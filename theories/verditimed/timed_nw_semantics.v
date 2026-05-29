@@ -120,6 +120,39 @@ Section TimedNetwork.
     eapply IH; eauto.
   Qed.
 
+  Lemma tag_packets_from_in :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      exists dst body,
+        In (dst, body) ps /\
+        tp_src p = src /\
+        tp_dst p = dst /\
+        tp_body p = body /\
+        tp_sent_at p = now.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
+    {
+      inversion Htag; subst; simpl in Hin; contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst p.
+      exists dst, body.
+      repeat split; simpl; auto.
+    }
+    destruct (IH _ _ _ _ Hrest Hin)
+      as [dst' [body' [Hin_sent [Hsrc [Hdst [Hbody Hsent_at]]]]]].
+    exists dst', body'.
+    repeat split; simpl; auto.
+  Qed.
+
   Definition timer_matches
       (h : name) (tm : timer) (scheduled : scheduled_timer) : bool :=
     if name_eq_dec (st_owner scheduled) h then
