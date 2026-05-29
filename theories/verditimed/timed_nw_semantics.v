@@ -48,6 +48,7 @@ Section TimedNetwork.
 
   Record timed_packet : Type := mkTimedPacket {
     tp_id : nat;
+    tp_sender : name;
     tp_src : name;
     tp_dst : name;
     tp_body : msg;
@@ -88,6 +89,7 @@ Section TimedNetwork.
         let tp :=
           {|
             tp_id := next;
+            tp_sender := src;
             tp_src := src;
             tp_dst := dst;
             tp_body := body;
@@ -102,6 +104,29 @@ Section TimedNetwork.
       tag_packets_from now next src ps = (tagged, next') ->
       In p tagged ->
       tp_sent_at p = now.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
+    {
+      inversion Htag; subst; simpl in Hin; contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst. reflexivity.
+    }
+    eapply IH; eauto.
+  Qed.
+
+  Lemma tag_packets_from_sender :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      tp_sender p = src.
   Proof.
     intros now next src ps.
     revert next.
@@ -180,6 +205,7 @@ Section TimedNetwork.
       exists
         {|
           tp_id := next;
+          tp_sender := src;
           tp_src := src;
           tp_dst := dst;
           tp_body := body;
