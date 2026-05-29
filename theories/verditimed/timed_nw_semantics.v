@@ -1,4 +1,5 @@
 From Stdlib Require Import Arith Lia List.
+From stdpp Require Import base decidable.
 From StructTact Require Import Update.
 From Verdi Require Import Net.
 
@@ -7,12 +8,23 @@ Import ListNotations.
 Set Implicit Arguments.
 Set Default Goal Selector "!".
 
+Unset Implicit Arguments.
 Inductive timer_command (timer : Type) : Type :=
 | ScheduleTimer : nat -> timer -> timer_command timer
 | CancelTimer : timer -> timer_command timer.
+Set Implicit Arguments.
 
+Arguments timer_command _ : clear implicits.
 Arguments ScheduleTimer {_} _ _.
 Arguments CancelTimer {_} _.
+
+Require Import Lens.Elpi.Elpi.
+From elpi.apps Require Import derive.std.
+Require Import Lens.Lens.
+
+Import LensNotations.
+
+#[local] Open Scope lens_scope.
 
 (**
   A physical-time network semantics in the style of Verdi's functional
@@ -35,7 +47,7 @@ Section TimedNetwork.
 
   Class TimedParams := {
     timer : Type;
-    timer_eq_dec : forall x y : timer, {x = y} + {x <> y};
+    timer_eq_dec : EqDecision timer;
     startup_handler :
       name -> data ->
       list output * data * list (name * msg) * list (timer_command timer);
@@ -45,6 +57,8 @@ Section TimedNetwork.
   }.
 
   Context {timed_params : TimedParams}.
+  #[local] Existing Instance timer_eq_dec.
+  #[local] Instance timed_name_eq_dec : EqDecision name := name_eq_dec.
 
   Record timed_packet : Type := mkTimedPacket {
     tp_id : nat;
@@ -70,6 +84,8 @@ Section TimedNetwork.
     tn_next_id : nat;
   }.
 
+  #[only(lens)] derive timed_network.
+
   Definition timed_init_network : timed_network :=
     {|
       tn_time := 0;
@@ -79,6 +95,150 @@ Section TimedNetwork.
       tn_started := [];
       tn_next_id := 0;
     |}.
+
+  Lemma tn_time_set_tn_time t net :
+    tn_time (net &: _tn_time .= t) = t.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_time t net :
+    tn_state (net &: _tn_time .= t) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_time t net :
+    tn_packets (net &: _tn_time .= t) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_time t net :
+    tn_timers (net &: _tn_time .= t) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_time t net :
+    tn_started (net &: _tn_time .= t) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_time t net :
+    tn_next_id (net &: _tn_time .= t) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_state state net :
+    tn_time (net &: _tn_state .= state) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_state state net :
+    tn_state (net &: _tn_state .= state) = state.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_state state net :
+    tn_packets (net &: _tn_state .= state) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_state state net :
+    tn_timers (net &: _tn_state .= state) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_state state net :
+    tn_started (net &: _tn_state .= state) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_state state net :
+    tn_next_id (net &: _tn_state .= state) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_packets packets net :
+    tn_time (net &: _tn_packets .= packets) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_packets packets net :
+    tn_state (net &: _tn_packets .= packets) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_packets packets net :
+    tn_packets (net &: _tn_packets .= packets) = packets.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_packets packets net :
+    tn_timers (net &: _tn_packets .= packets) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_packets packets net :
+    tn_started (net &: _tn_packets .= packets) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_packets packets net :
+    tn_next_id (net &: _tn_packets .= packets) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_timers timers net :
+    tn_time (net &: _tn_timers .= timers) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_timers timers net :
+    tn_state (net &: _tn_timers .= timers) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_timers timers net :
+    tn_packets (net &: _tn_timers .= timers) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_timers timers net :
+    tn_timers (net &: _tn_timers .= timers) = timers.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_timers timers net :
+    tn_started (net &: _tn_timers .= timers) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_timers timers net :
+    tn_next_id (net &: _tn_timers .= timers) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_started started net :
+    tn_time (net &: _tn_started .= started) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_started started net :
+    tn_state (net &: _tn_started .= started) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_started started net :
+    tn_packets (net &: _tn_started .= started) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_started started net :
+    tn_timers (net &: _tn_started .= started) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_started started net :
+    tn_started (net &: _tn_started .= started) = started.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_started started net :
+    tn_next_id (net &: _tn_started .= started) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_next_id next net :
+    tn_time (net &: _tn_next_id .= next) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_next_id next net :
+    tn_state (net &: _tn_next_id .= next) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_next_id next net :
+    tn_packets (net &: _tn_next_id .= next) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_next_id next net :
+    tn_timers (net &: _tn_next_id .= next) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_next_id next net :
+    tn_started (net &: _tn_next_id .= next) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_next_id next net :
+    tn_next_id (net &: _tn_next_id .= next) = next.
+  Proof. destruct net; reflexivity. Qed.
 
   Fixpoint tag_packets_from
       (now next : nat) (src : name) (ps : list (name * msg))
@@ -229,15 +389,47 @@ Section TimedNetwork.
 
   Definition timer_matches
       (h : name) (tm : timer) (scheduled : scheduled_timer) : bool :=
-    if name_eq_dec (st_owner scheduled) h then
-      if timer_eq_dec (st_timer scheduled) tm then true else false
+    if bool_decide (st_owner scheduled = h) then
+      if bool_decide (st_timer scheduled = tm) then true else false
     else
       false.
 
-  Definition cancel_timer
+	  Definition update_node_state
+	      (state : name -> data) (h : name) (d : data) : name -> data :=
+	    update (fun x y => decide (x = y)) state h d.
+
+	  Lemma update_node_state_eq state h d :
+	    update_node_state state h d h = d.
+	  Proof.
+	    unfold update_node_state, update.
+	    destruct (decide (h = h)) as [_ | Hneq].
+	    {
+	      reflexivity.
+	    }
+	    {
+	      contradiction.
+	    }
+	  Qed.
+
+	  Lemma update_node_state_neq state h d h' :
+	    h' <> h ->
+	    update_node_state state h d h' = state h'.
+	  Proof.
+	    intros Hneq.
+	    unfold update_node_state, update.
+	    destruct (decide (h' = h)) as [Heq | _].
+	    {
+	      contradiction.
+	    }
+	    {
+	      reflexivity.
+	    }
+	  Qed.
+
+	  Definition cancel_timer
       (h : name) (tm : timer)
       (timers : list scheduled_timer) : list scheduled_timer :=
-    filter
+    List.filter
       (fun scheduled => negb (timer_matches h tm scheduled))
       timers.
 
@@ -349,15 +541,12 @@ Section TimedNetwork.
           event_time (tn_next_id net) (tp_dst p) sent =
           (new_packets, next_id') ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state :=
-              update name_eq_dec (tn_state net) (tp_dst p) d;
-            tn_packets := new_packets ++ pre ++ post;
-            tn_timers := tn_timers net;
-            tn_started := tn_started net;
-            tn_next_id := next_id';
-          |}
+          (net
+             &: _tn_time .= event_time
+             &: _tn_state .=
+                  (update_node_state (tn_state net) (tp_dst p) d)
+             &: _tn_packets .= (new_packets ++ pre ++ post)
+             &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
             te_kind := TimedEventDeliver p outputs new_packets;
@@ -370,14 +559,11 @@ Section TimedNetwork.
         tag_packets_from event_time (tn_next_id net) h sent =
           (new_packets, next_id') ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state := update name_eq_dec (tn_state net) h d;
-            tn_packets := new_packets ++ tn_packets net;
-            tn_timers := tn_timers net;
-            tn_started := tn_started net;
-            tn_next_id := next_id';
-          |}
+          (net
+             &: _tn_time .= event_time
+             &: _tn_state .= (update_node_state (tn_state net) h d)
+             &: _tn_packets .= (new_packets ++ tn_packets net)
+             &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
             te_kind := TimedEventInput h inp outputs new_packets;
@@ -392,16 +578,15 @@ Section TimedNetwork.
         tag_packets_from event_time (tn_next_id net) h sent =
           (new_packets, next_id') ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state := update name_eq_dec (tn_state net) h d;
-            tn_packets := new_packets ++ tn_packets net;
-            tn_timers :=
-              apply_timer_commands
-                event_time h timer_commands (tn_timers net);
-            tn_started := h :: tn_started net;
-            tn_next_id := next_id';
-          |}
+          (net
+             &: _tn_time .= event_time
+             &: _tn_state .= (update_node_state (tn_state net) h d)
+             &: _tn_packets .= (new_packets ++ tn_packets net)
+             &: _tn_timers .=
+                  (apply_timer_commands
+                     event_time h timer_commands (tn_timers net))
+             &: _tn_started .= (h :: tn_started net)
+             &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
             te_kind :=
@@ -421,18 +606,17 @@ Section TimedNetwork.
           event_time (tn_next_id net) (st_owner scheduled) sent =
           (new_packets, next_id') ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state :=
-              update name_eq_dec (tn_state net) (st_owner scheduled) d;
-            tn_packets := new_packets ++ tn_packets net;
-            tn_timers :=
-              apply_timer_commands
-                event_time (st_owner scheduled)
-                timer_commands (pre ++ post);
-            tn_started := tn_started net;
-            tn_next_id := next_id';
-          |}
+          (net
+             &: _tn_time .= event_time
+             &: _tn_state .=
+                  (update_node_state
+                     (tn_state net) (st_owner scheduled) d)
+             &: _tn_packets .= (new_packets ++ tn_packets net)
+             &: _tn_timers .=
+                  (apply_timer_commands
+                     event_time (st_owner scheduled)
+                     timer_commands (pre ++ post))
+             &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
             te_kind :=
@@ -445,14 +629,9 @@ Section TimedNetwork.
         tn_time net < event_time ->
         tn_packets net = pre ++ p :: post ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state := tn_state net;
-            tn_packets := pre ++ post;
-            tn_timers := tn_timers net;
-            tn_started := tn_started net;
-            tn_next_id := tn_next_id net;
-          |}
+          (net
+             &: _tn_time .= event_time
+             &: _tn_packets .= (pre ++ post))
           {|
             te_time := event_time;
             te_kind := TimedEventDrop p;
@@ -461,14 +640,7 @@ Section TimedNetwork.
       forall net event_time,
         tn_time net < event_time ->
         timed_step net
-          {|
-            tn_time := event_time;
-            tn_state := tn_state net;
-            tn_packets := tn_packets net;
-            tn_timers := tn_timers net;
-            tn_started := tn_started net;
-            tn_next_id := tn_next_id net;
-          |}
+          (net &: _tn_time .= event_time)
           {|
             te_time := event_time;
             te_kind := TimedEventIdle;
@@ -600,7 +772,11 @@ Section TimedNetwork.
       te_time ev = tn_time net'.
   Proof.
     intros net net' ev Hstep.
-    destruct Hstep; simpl; lia.
+    destruct Hstep; destruct net;
+      cbn [Lens.set Lens.over
+        _tn_time _tn_state _tn_packets _tn_timers _tn_started _tn_next_id
+        tn_time te_time] in *;
+      simpl; lia.
   Qed.
 
   Lemma timed_step_event_sent_at :
@@ -771,3 +947,43 @@ Section TimedNetwork.
     eapply IH; eauto.
   Qed.
 End TimedNetwork.
+
+#[global] Hint Rewrite
+  @tn_time_set_tn_time
+  @tn_state_set_tn_time
+  @tn_packets_set_tn_time
+  @tn_timers_set_tn_time
+  @tn_started_set_tn_time
+  @tn_next_id_set_tn_time
+  @tn_time_set_tn_state
+  @tn_state_set_tn_state
+  @tn_packets_set_tn_state
+  @tn_timers_set_tn_state
+  @tn_started_set_tn_state
+  @tn_next_id_set_tn_state
+  @tn_time_set_tn_packets
+  @tn_state_set_tn_packets
+  @tn_packets_set_tn_packets
+  @tn_timers_set_tn_packets
+  @tn_started_set_tn_packets
+  @tn_next_id_set_tn_packets
+  @tn_time_set_tn_timers
+  @tn_state_set_tn_timers
+  @tn_packets_set_tn_timers
+  @tn_timers_set_tn_timers
+  @tn_started_set_tn_timers
+  @tn_next_id_set_tn_timers
+  @tn_time_set_tn_started
+  @tn_state_set_tn_started
+  @tn_packets_set_tn_started
+  @tn_timers_set_tn_started
+  @tn_started_set_tn_started
+  @tn_next_id_set_tn_started
+  @tn_time_set_tn_next_id
+  @tn_state_set_tn_next_id
+  @tn_packets_set_tn_next_id
+	  @tn_timers_set_tn_next_id
+	  @tn_started_set_tn_next_id
+	  @tn_next_id_set_tn_next_id
+	  @update_node_state_eq
+	  : timed_network_state.
