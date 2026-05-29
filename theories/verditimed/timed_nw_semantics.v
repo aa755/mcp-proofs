@@ -7,6 +7,13 @@ Import ListNotations.
 Set Implicit Arguments.
 Set Default Goal Selector "!".
 
+Inductive timer_command (timer : Type) : Type :=
+| ScheduleTimer : nat -> timer -> timer_command timer
+| CancelTimer : timer -> timer_command timer.
+
+Arguments ScheduleTimer {_} _ _.
+Arguments CancelTimer {_} _.
+
 (**
   A timing layer for Verdi's asynchronous network semantics.
 
@@ -21,16 +28,37 @@ Section TimedNetwork.
   Context {P : BaseParams}.
   Context {params : MultiParams P}.
 
+  Class TimedParams := {
+    timer : Type;
+    timer_eq_dec : forall x y : timer, {x = y} + {x <> y};
+    startup_handler :
+      name -> data ->
+      list output * data * list (name * msg) * list (timer_command timer);
+    handle_timer :
+      name -> timer -> data ->
+      list output * data * list (name * msg) * list (timer_command timer);
+  }.
+
+  Context {timed_params : TimedParams}.
+
   Record timed_packet : Type := mkTimedPacket {
     tp_id : nat;
     tp_packet : packet;
     tp_sent_at : nat;
   }.
 
+  Record scheduled_timer : Type := mkScheduledTimer {
+    st_owner : name;
+    st_deadline : nat;
+    st_timer : timer;
+  }.
+
   Record timed_network : Type := mkTimedNetwork {
     tn_time : nat;
     tn_net : network;
     tn_packets : list timed_packet;
+    tn_timers : list scheduled_timer;
+    tn_started : list name;
     tn_next_id : nat;
   }.
 
@@ -42,6 +70,8 @@ Section TimedNetwork.
       tn_time := 0;
       tn_net := step_async_init;
       tn_packets := [];
+      tn_timers := [];
+      tn_started := [];
       tn_next_id := 0;
     |}.
 
@@ -108,11 +138,48 @@ Section TimedNetwork.
     eapply IH; eauto.
   Qed.
 
+  Definition timer_matches
+      (h : name) (tm : timer) (scheduled : scheduled_timer) : bool :=
+    if name_eq_dec (st_owner scheduled) h then
+      if timer_eq_dec (st_timer scheduled) tm then true else false
+    else
+      false.
+
+  Definition cancel_timer
+      (h : name) (tm : timer)
+      (timers : list scheduled_timer) : list scheduled_timer :=
+    filter
+      (fun scheduled => negb (timer_matches h tm scheduled))
+      timers.
+
+  Fixpoint apply_timer_commands
+      (now : nat) (h : name)
+      (commands : list (timer_command timer))
+      (timers : list scheduled_timer) : list scheduled_timer :=
+    match commands with
+    | [] => timers
+    | ScheduleTimer delay tm :: rest =>
+        apply_timer_commands now h rest
+          ({|
+             st_owner := h;
+             st_deadline := now + delay;
+             st_timer := tm;
+           |} :: timers)
+    | CancelTimer tm :: rest =>
+        apply_timer_commands now h rest (cancel_timer h tm timers)
+    end.
+
   Inductive timed_event_kind : Type :=
   | TimedEventDeliver :
       timed_packet -> list output -> list timed_packet -> timed_event_kind
   | TimedEventInput :
       name -> input -> list output -> list timed_packet -> timed_event_kind
+  | TimedEventStartup :
+      name -> list output -> list timed_packet ->
+      list (timer_command timer) -> timed_event_kind
+  | TimedEventTimer :
+      name -> timer -> list output -> list timed_packet ->
+      list (timer_command timer) -> timed_event_kind
   | TimedEventDrop :
       timed_packet -> timed_event_kind
   | TimedEventIdle :
@@ -127,6 +194,8 @@ Section TimedNetwork.
     match te_kind ev with
     | TimedEventDeliver _ _ packets => packets
     | TimedEventInput _ _ _ packets => packets
+    | TimedEventStartup _ _ packets _ => packets
+    | TimedEventTimer _ _ _ packets _ => packets
     | TimedEventDrop _ => []
     | TimedEventIdle => []
     end.
@@ -138,6 +207,10 @@ Section TimedNetwork.
         pDst (tp_packet p) = h /\ In out outputs
     | TimedEventInput h' _ outputs _ =>
         h' = h /\ In out outputs
+    | TimedEventStartup h' outputs _ _ =>
+        h' = h /\ In out outputs
+    | TimedEventTimer h' _ outputs _ _ =>
+        h' = h /\ In out outputs
     | TimedEventDrop _ => False
     | TimedEventIdle => False
     end.
@@ -146,6 +219,19 @@ Section TimedNetwork.
       (h : name) (inp : input) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventInput h' inp' _ _ => h' = h /\ inp' = inp
+    | _ => False
+    end.
+
+  Definition event_timer
+      (h : name) (tm : timer) (ev : timed_event) : Prop :=
+    match te_kind ev with
+    | TimedEventTimer h' tm' _ _ _ => h' = h /\ tm' = tm
+    | _ => False
+    end.
+
+  Definition event_startup (h : name) (ev : timed_event) : Prop :=
+    match te_kind ev with
+    | TimedEventStartup h' _ _ _ => h' = h
     | _ => False
     end.
 
@@ -168,6 +254,10 @@ Section TimedNetwork.
         [(pDst (tp_packet p), inr outputs)]
     | TimedEventInput h inp outputs _ =>
         [(h, inl inp); (h, inr outputs)]
+    | TimedEventStartup h outputs _ _ =>
+        [(h, inr outputs)]
+    | TimedEventTimer h _ outputs _ _ =>
+        [(h, inr outputs)]
     | TimedEventDrop _ => []
     | TimedEventIdle => []
     end.
@@ -204,6 +294,8 @@ Section TimedNetwork.
             tn_time := S (tn_time net);
             tn_net := verdi_net';
             tn_packets := new_packets ++ pre ++ post;
+            tn_timers := tn_timers net;
+            tn_started := tn_started net;
             tn_next_id := next_id';
           |}
           {|
@@ -231,11 +323,83 @@ Section TimedNetwork.
             tn_time := S (tn_time net);
             tn_net := verdi_net';
             tn_packets := new_packets ++ tn_packets net;
+            tn_timers := tn_timers net;
+            tn_started := tn_started net;
             tn_next_id := next_id';
           |}
           {|
             te_time := tn_time net;
             te_kind := TimedEventInput h inp outputs new_packets;
+          |}
+  | TimedStepStartup :
+      forall net verdi_net' h outputs d sent timer_commands
+        new_packets next_id',
+        packet_projection net ->
+        ~ In h (tn_started net) ->
+        startup_handler h (nwState (tn_net net) h) =
+          (outputs, d, sent, timer_commands) ->
+        verdi_net' =
+          mkNetwork
+            (send_packets h sent ++ nwPackets (tn_net net))
+            (update name_eq_dec (nwState (tn_net net)) h d) ->
+        tag_packets_from
+          (tn_time net) (tn_next_id net)
+          (send_packets h sent) =
+          (new_packets, next_id') ->
+        timed_step net
+          {|
+            tn_time := S (tn_time net);
+            tn_net := verdi_net';
+            tn_packets := new_packets ++ tn_packets net;
+            tn_timers :=
+              apply_timer_commands
+                (tn_time net) h timer_commands (tn_timers net);
+            tn_started := h :: tn_started net;
+            tn_next_id := next_id';
+          |}
+          {|
+            te_time := tn_time net;
+            te_kind :=
+              TimedEventStartup h outputs new_packets timer_commands;
+          |}
+  | TimedStepTimer :
+      forall net verdi_net' pre post scheduled outputs d sent timer_commands
+        new_packets next_id',
+        packet_projection net ->
+        tn_timers net = pre ++ scheduled :: post ->
+        st_deadline scheduled <= tn_time net ->
+        handle_timer
+          (st_owner scheduled) (st_timer scheduled)
+          (nwState (tn_net net) (st_owner scheduled)) =
+          (outputs, d, sent, timer_commands) ->
+        verdi_net' =
+          mkNetwork
+            (send_packets (st_owner scheduled) sent ++
+             nwPackets (tn_net net))
+            (update name_eq_dec (nwState (tn_net net))
+              (st_owner scheduled) d) ->
+        tag_packets_from
+          (tn_time net) (tn_next_id net)
+          (send_packets (st_owner scheduled) sent) =
+          (new_packets, next_id') ->
+        timed_step net
+          {|
+            tn_time := S (tn_time net);
+            tn_net := verdi_net';
+            tn_packets := new_packets ++ tn_packets net;
+            tn_timers :=
+              apply_timer_commands
+                (tn_time net) (st_owner scheduled)
+                timer_commands (pre ++ post);
+            tn_started := tn_started net;
+            tn_next_id := next_id';
+          |}
+          {|
+            te_time := tn_time net;
+            te_kind :=
+              TimedEventTimer
+                (st_owner scheduled) (st_timer scheduled)
+                outputs new_packets timer_commands;
           |}
   | TimedStepDrop :
       forall net verdi_net' pre post p,
@@ -248,6 +412,8 @@ Section TimedNetwork.
             tn_time := S (tn_time net);
             tn_net := verdi_net';
             tn_packets := pre ++ post;
+            tn_timers := tn_timers net;
+            tn_started := tn_started net;
             tn_next_id := tn_next_id net;
           |}
           {|
@@ -262,6 +428,8 @@ Section TimedNetwork.
             tn_time := S (tn_time net);
             tn_net := tn_net net;
             tn_packets := tn_packets net;
+            tn_timers := tn_timers net;
+            tn_started := tn_started net;
             tn_next_id := tn_next_id net;
           |}
           {|
@@ -289,7 +457,20 @@ Section TimedNetwork.
       packet_projection net'.
   Proof.
     intros net net' ev Hstep.
-    destruct Hstep; unfold packet_projection in *; simpl in *; auto.
+    destruct Hstep as
+      [ net verdi_net' pre post p outputs d sent new_packets next_id'
+        Hproj Hpackets Hhandler Hnet' Hverdi Htag
+      | net verdi_net' h inp outputs d sent new_packets next_id'
+        Hproj Hhandler Hnet' Hverdi Htag
+      | net verdi_net' h outputs d sent timer_commands
+        new_packets next_id'
+        Hproj Hnot_started Hhandler Hnet' Htag
+      | net verdi_net' pre post scheduled outputs d sent timer_commands
+        new_packets next_id'
+        Hproj Htimers Hdeadline Hhandler Hnet' Htag
+      | net verdi_net' pre post p Hproj Hpackets Hverdi Hnet_packets
+      | net Hproj ];
+      unfold packet_projection in *; simpl in *.
     {
       subst.
       simpl.
@@ -297,18 +478,45 @@ Section TimedNetwork.
       rewrite (@tag_packets_from_packets
         (tn_time net) (tn_next_id net)
         (send_packets (pDst (tp_packet p)) sent)
-        new_packets next_id' H4).
+        new_packets next_id' Htag).
       reflexivity.
     }
     {
       subst.
       simpl.
-      rewrite H.
+      rewrite Hproj.
       repeat rewrite map_app.
       rewrite (@tag_packets_from_packets
         (tn_time net) (tn_next_id net)
-        (send_packets h sent) new_packets next_id' H3).
+        (send_packets h sent) new_packets next_id' Htag).
       reflexivity.
+    }
+    {
+      subst.
+      simpl.
+      rewrite Hproj.
+      repeat rewrite map_app.
+      rewrite (@tag_packets_from_packets
+        (tn_time net) (tn_next_id net)
+        (send_packets h sent) new_packets next_id' Htag).
+      reflexivity.
+    }
+    {
+      subst.
+      simpl.
+      rewrite Hproj.
+      repeat rewrite map_app.
+      rewrite (@tag_packets_from_packets
+        (tn_time net) (tn_next_id net)
+        (send_packets (st_owner scheduled) sent)
+        new_packets next_id' Htag).
+      reflexivity.
+    }
+    {
+      exact Hnet_packets.
+    }
+    {
+      exact Hproj.
     }
   Qed.
 
@@ -340,61 +548,6 @@ Section TimedNetwork.
     exact Hexec.
   Qed.
 
-  Lemma timed_step_projects_to_verdi :
-    forall net net' ev,
-      timed_step net net' ev ->
-      (tn_net net' = tn_net net /\ untimed_event_trace ev = []) \/
-      step_drop (tn_net net) (tn_net net') (untimed_event_trace ev).
-  Proof.
-    intros net net' ev Hstep.
-    destruct Hstep as
-      [ net verdi_net' pre post p outputs d sent new_packets next_id'
-        Hproj Hpackets Hhandler Hnet' Hverdi Htag
-      | net verdi_net' h inp outputs d sent new_packets next_id'
-        Hproj Hhandler Hnet' Hverdi Htag
-      | net verdi_net' pre post p Hproj Hpackets Hverdi Hnet_packets
-      | net Hproj ]; simpl.
-    {
-      right.
-      exact Hverdi.
-    }
-    {
-      right.
-      exact Hverdi.
-    }
-    {
-      right.
-      exact Hverdi.
-    }
-    {
-      left.
-      split; reflexivity.
-    }
-  Qed.
-
-  Lemma timed_step_star_projects_to_verdi :
-    forall net net' tr,
-      timed_step_star net net' tr ->
-      refl_trans_1n_trace
-        step_drop (tn_net net) (tn_net net') (untimed_trace tr).
-  Proof.
-    intros net net' tr Hstar.
-    induction Hstar as [net | net1 net2 net3 ev tr Hstep _ IH].
-    {
-      constructor.
-    }
-    simpl.
-    destruct (timed_step_projects_to_verdi Hstep)
-      as [[Hnet Htrace] | Hdrop].
-    {
-      rewrite Htrace.
-      simpl.
-      rewrite Hnet in IH.
-      exact IH.
-    }
-    econstructor; eauto.
-  Qed.
-
   Definition sent_in_trace (p : timed_packet) (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
@@ -412,6 +565,21 @@ Section TimedNetwork.
       (h : name) (inp : input) (deadline : nat)
       (tr : list timed_event) : Prop :=
     input_in_trace_by h inp deadline tr.
+
+  Definition timer_in_trace_by
+      (h : name) (tm : timer) (deadline : nat)
+      (tr : list timed_event) : Prop :=
+    exists ev,
+      In ev tr /\
+      event_timer h tm ev /\
+      te_time ev <= deadline.
+
+  Definition startup_in_trace_by
+      (h : name) (deadline : nat) (tr : list timed_event) : Prop :=
+    exists ev,
+      In ev tr /\
+      event_startup h ev /\
+      te_time ev <= deadline.
 
   Definition input_schedule_fair
       (scheduled_by : name -> input -> nat -> Prop)
@@ -498,8 +666,20 @@ Section TimedNetwork.
         Hproj Hpackets Hhandler Hnet' Hverdi Htag
       | net verdi_net' h inp outputs d sent new_packets next_id'
         Hproj Hhandler Hnet' Hverdi Htag
+      | net verdi_net' h outputs d sent timer_commands
+        new_packets next_id'
+        Hproj Hnot_started Hhandler Hnet' Htag
+      | net verdi_net' pre post scheduled outputs d sent timer_commands
+        new_packets next_id'
+        Hproj Htimers Hdeadline Hhandler Hnet' Htag
       | net verdi_net' pre post dropped Hproj Hpackets Hverdi Hnet_packets
       | net Hproj ]; simpl in *.
+    {
+      eapply tag_packets_from_sent_at; eauto.
+    }
+    {
+      eapply tag_packets_from_sent_at; eauto.
+    }
     {
       eapply tag_packets_from_sent_at; eauto.
     }
