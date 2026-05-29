@@ -15,13 +15,18 @@ Arguments ScheduleTimer {_} _ _.
 Arguments CancelTimer {_} _.
 
 (**
-  A timing layer for Verdi's asynchronous network semantics.
+  A physical-time network semantics in the style of Verdi's functional
+  handlers.
 
-  Verdi packets do not carry time or identity.  This file leaves Verdi's
-  [packet] and [network] definitions unchanged and tracks timing in a wrapper
-  around packets.  Application-specific notions such as honest nodes,
-  epochs, votes, or quorum are parameters of predicates over timed packets;
-  they do not appear in this generic network semantics.
+  This file intentionally reuses Verdi's [BaseParams] and [MultiParams]
+  protocol interface, but not Verdi's [network], [packet], or [step_drop]
+  semantics.  The network state, packet queue, physical clock, startup events,
+  and timers are defined directly here.
+
+  Time is physical model time.  A semantic step chooses a strictly later
+  timestamp; it is not a logical step counter.  Timer delays, packet send
+  times, GST, Delta, and application epoch-start functions are all interpreted
+  in this same physical-time domain.
 *)
 
 Section TimedNetwork.
@@ -43,7 +48,9 @@ Section TimedNetwork.
 
   Record timed_packet : Type := mkTimedPacket {
     tp_id : nat;
-    tp_packet : packet;
+    tp_src : name;
+    tp_dst : name;
+    tp_body : msg;
     tp_sent_at : nat;
   }.
 
@@ -55,80 +62,55 @@ Section TimedNetwork.
 
   Record timed_network : Type := mkTimedNetwork {
     tn_time : nat;
-    tn_net : network;
+    tn_state : name -> data;
     tn_packets : list timed_packet;
     tn_timers : list scheduled_timer;
     tn_started : list name;
     tn_next_id : nat;
   }.
 
-  Definition packet_projection (net : timed_network) : Prop :=
-    nwPackets (tn_net net) = map tp_packet (tn_packets net).
-
   Definition timed_init_network : timed_network :=
     {|
       tn_time := 0;
-      tn_net := step_async_init;
+      tn_state := init_handlers;
       tn_packets := [];
       tn_timers := [];
       tn_started := [];
       tn_next_id := 0;
     |}.
 
-  Lemma timed_init_packet_projection :
-    packet_projection timed_init_network.
-  Proof.
-    reflexivity.
-  Qed.
-
   Fixpoint tag_packets_from
-      (now next : nat) (ps : list packet)
+      (now next : nat) (src : name) (ps : list (name * msg))
       : list timed_packet * nat :=
     match ps with
     | [] => ([], next)
-    | p :: rest =>
+    | (dst, body) :: rest =>
         let tp :=
           {|
             tp_id := next;
-            tp_packet := p;
+            tp_src := src;
+            tp_dst := dst;
+            tp_body := body;
             tp_sent_at := now;
           |} in
-        let '(tagged, next') := tag_packets_from now (S next) rest in
+        let '(tagged, next') := tag_packets_from now (S next) src rest in
         (tp :: tagged, next')
     end.
 
-  Lemma tag_packets_from_packets :
-    forall now next ps tagged next',
-      tag_packets_from now next ps = (tagged, next') ->
-      map tp_packet tagged = ps.
-  Proof.
-    intros now next ps.
-    revert next.
-    induction ps as [| p ps IH]; intros next tagged next' Htag; simpl in Htag.
-    {
-      inversion Htag; reflexivity.
-    }
-    destruct (tag_packets_from now (S next) ps)
-      as [tagged_rest next_rest] eqn:Hrest.
-    inversion Htag; subst; simpl.
-    f_equal.
-    eapply IH; eauto.
-  Qed.
-
   Lemma tag_packets_from_sent_at :
-    forall now next ps tagged next' p,
-      tag_packets_from now next ps = (tagged, next') ->
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
       In p tagged ->
       tp_sent_at p = now.
   Proof.
-    intros now next ps.
+    intros now next src ps.
     revert next.
-    induction ps as [| q ps IH]; intros next tagged next' p Htag Hin;
-      simpl in Htag.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
     {
       inversion Htag; subst; simpl in Hin; contradiction.
     }
-    destruct (tag_packets_from now (S next) ps)
+    destruct (tag_packets_from now (S next) src ps)
       as [tagged_rest next_rest] eqn:Hrest.
     inversion Htag; subst; simpl in Hin.
     destruct Hin as [Hin | Hin].
@@ -204,7 +186,7 @@ Section TimedNetwork.
       (h : name) (out : output) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventDeliver p outputs _ =>
-        pDst (tp_packet p) = h /\ In out outputs
+        tp_dst p = h /\ In out outputs
     | TimedEventInput h' _ outputs _ =>
         h' = h /\ In out outputs
     | TimedEventStartup h' outputs _ _ =>
@@ -247,193 +229,141 @@ Section TimedNetwork.
     | _ => False
     end.
 
-  Definition untimed_event_trace
-      (ev : timed_event) : list (name * (input + list output)) :=
-    match te_kind ev with
-    | TimedEventDeliver p outputs _ =>
-        [(pDst (tp_packet p), inr outputs)]
-    | TimedEventInput h inp outputs _ =>
-        [(h, inl inp); (h, inr outputs)]
-    | TimedEventStartup h outputs _ _ =>
-        [(h, inr outputs)]
-    | TimedEventTimer h _ outputs _ _ =>
-        [(h, inr outputs)]
-    | TimedEventDrop _ => []
-    | TimedEventIdle => []
-    end.
-
-  Definition untimed_trace (tr : list timed_event)
-      : list (name * (input + list output)) :=
-    flat_map untimed_event_trace tr.
-
   Inductive timed_step : timed_network -> timed_network -> timed_event -> Prop :=
   | TimedStepDeliver :
-      forall net verdi_net' pre post p outputs d sent
-        new_packets next_id',
-        packet_projection net ->
+      forall net event_time pre post p outputs d sent new_packets next_id',
+        tn_time net < event_time ->
         tn_packets net = pre ++ p :: post ->
         net_handlers
-          (pDst (tp_packet p)) (pSrc (tp_packet p)) (pBody (tp_packet p))
-          (nwState (tn_net net) (pDst (tp_packet p))) =
+          (tp_dst p) (tp_src p) (tp_body p)
+          (tn_state net (tp_dst p)) =
           (outputs, d, sent) ->
-        verdi_net' =
-          mkNetwork
-            (send_packets (pDst (tp_packet p)) sent ++
-             map tp_packet (pre ++ post))
-            (update name_eq_dec (nwState (tn_net net))
-              (pDst (tp_packet p)) d) ->
-        step_drop
-          (tn_net net) verdi_net'
-          [(pDst (tp_packet p), inr outputs)] ->
         tag_packets_from
-          (tn_time net) (tn_next_id net)
-          (send_packets (pDst (tp_packet p)) sent) =
+          event_time (tn_next_id net) (tp_dst p) sent =
           (new_packets, next_id') ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := verdi_net';
+            tn_time := event_time;
+            tn_state :=
+              update name_eq_dec (tn_state net) (tp_dst p) d;
             tn_packets := new_packets ++ pre ++ post;
             tn_timers := tn_timers net;
             tn_started := tn_started net;
             tn_next_id := next_id';
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind := TimedEventDeliver p outputs new_packets;
           |}
   | TimedStepInput :
-      forall net verdi_net' h inp outputs d sent new_packets next_id',
-        packet_projection net ->
-        input_handlers h inp (nwState (tn_net net) h) =
+      forall net event_time h inp outputs d sent new_packets next_id',
+        tn_time net < event_time ->
+        input_handlers h inp (tn_state net h) =
           (outputs, d, sent) ->
-        verdi_net' =
-          mkNetwork
-            (send_packets h sent ++ nwPackets (tn_net net))
-            (update name_eq_dec (nwState (tn_net net)) h d) ->
-        step_drop
-          (tn_net net) verdi_net'
-          [(h, inl inp); (h, inr outputs)] ->
-        tag_packets_from
-          (tn_time net) (tn_next_id net)
-          (send_packets h sent) =
+        tag_packets_from event_time (tn_next_id net) h sent =
           (new_packets, next_id') ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := verdi_net';
+            tn_time := event_time;
+            tn_state := update name_eq_dec (tn_state net) h d;
             tn_packets := new_packets ++ tn_packets net;
             tn_timers := tn_timers net;
             tn_started := tn_started net;
             tn_next_id := next_id';
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind := TimedEventInput h inp outputs new_packets;
           |}
   | TimedStepStartup :
-      forall net verdi_net' h outputs d sent timer_commands
+      forall net event_time h outputs d sent timer_commands
         new_packets next_id',
-        packet_projection net ->
+        tn_time net < event_time ->
         ~ In h (tn_started net) ->
-        startup_handler h (nwState (tn_net net) h) =
+        startup_handler h (tn_state net h) =
           (outputs, d, sent, timer_commands) ->
-        verdi_net' =
-          mkNetwork
-            (send_packets h sent ++ nwPackets (tn_net net))
-            (update name_eq_dec (nwState (tn_net net)) h d) ->
-        tag_packets_from
-          (tn_time net) (tn_next_id net)
-          (send_packets h sent) =
+        tag_packets_from event_time (tn_next_id net) h sent =
           (new_packets, next_id') ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := verdi_net';
+            tn_time := event_time;
+            tn_state := update name_eq_dec (tn_state net) h d;
             tn_packets := new_packets ++ tn_packets net;
             tn_timers :=
               apply_timer_commands
-                (tn_time net) h timer_commands (tn_timers net);
+                event_time h timer_commands (tn_timers net);
             tn_started := h :: tn_started net;
             tn_next_id := next_id';
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind :=
               TimedEventStartup h outputs new_packets timer_commands;
           |}
   | TimedStepTimer :
-      forall net verdi_net' pre post scheduled outputs d sent timer_commands
+      forall net event_time pre post scheduled outputs d sent timer_commands
         new_packets next_id',
-        packet_projection net ->
+        tn_time net < event_time ->
         tn_timers net = pre ++ scheduled :: post ->
-        st_deadline scheduled <= tn_time net ->
+        st_deadline scheduled <= event_time ->
         handle_timer
           (st_owner scheduled) (st_timer scheduled)
-          (nwState (tn_net net) (st_owner scheduled)) =
+          (tn_state net (st_owner scheduled)) =
           (outputs, d, sent, timer_commands) ->
-        verdi_net' =
-          mkNetwork
-            (send_packets (st_owner scheduled) sent ++
-             nwPackets (tn_net net))
-            (update name_eq_dec (nwState (tn_net net))
-              (st_owner scheduled) d) ->
         tag_packets_from
-          (tn_time net) (tn_next_id net)
-          (send_packets (st_owner scheduled) sent) =
+          event_time (tn_next_id net) (st_owner scheduled) sent =
           (new_packets, next_id') ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := verdi_net';
+            tn_time := event_time;
+            tn_state :=
+              update name_eq_dec (tn_state net) (st_owner scheduled) d;
             tn_packets := new_packets ++ tn_packets net;
             tn_timers :=
               apply_timer_commands
-                (tn_time net) (st_owner scheduled)
+                event_time (st_owner scheduled)
                 timer_commands (pre ++ post);
             tn_started := tn_started net;
             tn_next_id := next_id';
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind :=
               TimedEventTimer
                 (st_owner scheduled) (st_timer scheduled)
                 outputs new_packets timer_commands;
           |}
   | TimedStepDrop :
-      forall net verdi_net' pre post p,
-        packet_projection net ->
+      forall net event_time pre post p,
+        tn_time net < event_time ->
         tn_packets net = pre ++ p :: post ->
-        step_drop (tn_net net) verdi_net' [] ->
-        nwPackets verdi_net' = map tp_packet (pre ++ post) ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := verdi_net';
+            tn_time := event_time;
+            tn_state := tn_state net;
             tn_packets := pre ++ post;
             tn_timers := tn_timers net;
             tn_started := tn_started net;
             tn_next_id := tn_next_id net;
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind := TimedEventDrop p;
           |}
-  | TimedStepIdle :
-      forall net,
-        packet_projection net ->
+  | TimedStepTimeAdvance :
+      forall net event_time,
+        tn_time net < event_time ->
         timed_step net
           {|
-            tn_time := S (tn_time net);
-            tn_net := tn_net net;
+            tn_time := event_time;
+            tn_state := tn_state net;
             tn_packets := tn_packets net;
             tn_timers := tn_timers net;
             tn_started := tn_started net;
             tn_next_id := tn_next_id net;
           |}
           {|
-            te_time := tn_time net;
+            te_time := event_time;
             te_kind := TimedEventIdle;
           |}.
 
@@ -450,103 +380,6 @@ Section TimedNetwork.
   Definition initialized_timed_execution
       (tr : list timed_event) (net : timed_network) : Prop :=
     timed_step_star timed_init_network net tr.
-
-  Lemma timed_step_preserves_packet_projection :
-    forall net net' ev,
-      timed_step net net' ev ->
-      packet_projection net'.
-  Proof.
-    intros net net' ev Hstep.
-    destruct Hstep as
-      [ net verdi_net' pre post p outputs d sent new_packets next_id'
-        Hproj Hpackets Hhandler Hnet' Hverdi Htag
-      | net verdi_net' h inp outputs d sent new_packets next_id'
-        Hproj Hhandler Hnet' Hverdi Htag
-      | net verdi_net' h outputs d sent timer_commands
-        new_packets next_id'
-        Hproj Hnot_started Hhandler Hnet' Htag
-      | net verdi_net' pre post scheduled outputs d sent timer_commands
-        new_packets next_id'
-        Hproj Htimers Hdeadline Hhandler Hnet' Htag
-      | net verdi_net' pre post p Hproj Hpackets Hverdi Hnet_packets
-      | net Hproj ];
-      unfold packet_projection in *; simpl in *.
-    {
-      subst.
-      simpl.
-      repeat rewrite map_app.
-      rewrite (@tag_packets_from_packets
-        (tn_time net) (tn_next_id net)
-        (send_packets (pDst (tp_packet p)) sent)
-        new_packets next_id' Htag).
-      reflexivity.
-    }
-    {
-      subst.
-      simpl.
-      rewrite Hproj.
-      repeat rewrite map_app.
-      rewrite (@tag_packets_from_packets
-        (tn_time net) (tn_next_id net)
-        (send_packets h sent) new_packets next_id' Htag).
-      reflexivity.
-    }
-    {
-      subst.
-      simpl.
-      rewrite Hproj.
-      repeat rewrite map_app.
-      rewrite (@tag_packets_from_packets
-        (tn_time net) (tn_next_id net)
-        (send_packets h sent) new_packets next_id' Htag).
-      reflexivity.
-    }
-    {
-      subst.
-      simpl.
-      rewrite Hproj.
-      repeat rewrite map_app.
-      rewrite (@tag_packets_from_packets
-        (tn_time net) (tn_next_id net)
-        (send_packets (st_owner scheduled) sent)
-        new_packets next_id' Htag).
-      reflexivity.
-    }
-    {
-      exact Hnet_packets.
-    }
-    {
-      exact Hproj.
-    }
-  Qed.
-
-  Lemma timed_step_star_preserves_packet_projection_from :
-    forall net net' tr,
-      packet_projection net ->
-      timed_step_star net net' tr ->
-      packet_projection net'.
-  Proof.
-    intros net net' tr Hproj Hstar.
-    induction Hstar.
-    {
-      exact Hproj.
-    }
-    apply IHHstar.
-    eapply timed_step_preserves_packet_projection; eauto.
-  Qed.
-
-  Lemma timed_step_star_preserves_packet_projection :
-    forall net tr,
-      initialized_timed_execution tr net ->
-      packet_projection net.
-  Proof.
-    intros net tr Hexec.
-    eapply timed_step_star_preserves_packet_projection_from.
-    {
-      apply timed_init_packet_projection.
-    }
-    exact Hexec.
-  Qed.
 
   Definition sent_in_trace (p : timed_packet) (tr : list timed_event) : Prop :=
     exists ev,
@@ -612,10 +445,10 @@ Section TimedNetwork.
       ~ dropped_in_trace_after p GST tr.
 
   (**
-    Bounded delivery is a finite-prefix synchrony assumption.  If a reliable
-    packet was sent after GST and this execution prefix reaches its delivery
-    deadline, then the delivery event for that timed packet must already appear
-    in the prefix.
+    Bounded delivery is a finite-prefix synchrony assumption over physical
+    model time.  If a reliable packet was sent after GST and this execution
+    prefix reaches its physical delivery deadline, then the delivery event for
+    that timed packet must already appear in the prefix.
   *)
   Definition bounded_delivery_after
       (GST Delta : nat) (reliable : timed_packet -> Prop)
@@ -647,11 +480,11 @@ Section TimedNetwork.
   Lemma timed_step_time :
     forall net net' ev,
       timed_step net net' ev ->
-      te_time ev = tn_time net /\
-      tn_time net' = S (tn_time net).
+      tn_time net < te_time ev /\
+      te_time ev = tn_time net'.
   Proof.
     intros net net' ev Hstep.
-    destruct Hstep; simpl; auto.
+    destruct Hstep; simpl; lia.
   Qed.
 
   Lemma timed_step_event_sent_at :
@@ -662,18 +495,16 @@ Section TimedNetwork.
   Proof.
     intros net net' ev p Hstep Hin.
     destruct Hstep as
-      [ net verdi_net' pre post delivered outputs d sent new_packets next_id'
-        Hproj Hpackets Hhandler Hnet' Hverdi Htag
-      | net verdi_net' h inp outputs d sent new_packets next_id'
-        Hproj Hhandler Hnet' Hverdi Htag
-      | net verdi_net' h outputs d sent timer_commands
-        new_packets next_id'
-        Hproj Hnot_started Hhandler Hnet' Htag
-      | net verdi_net' pre post scheduled outputs d sent timer_commands
-        new_packets next_id'
-        Hproj Htimers Hdeadline Hhandler Hnet' Htag
-      | net verdi_net' pre post dropped Hproj Hpackets Hverdi Hnet_packets
-      | net Hproj ]; simpl in *.
+      [ net event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htag
+      | net event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net event_time pre post dropped Htime Hpackets
+      | net event_time Htime ]; simpl in *.
     {
       eapply tag_packets_from_sent_at; eauto.
     }
@@ -694,19 +525,17 @@ Section TimedNetwork.
     }
   Qed.
 
-  Lemma timed_step_star_time :
+  Lemma timed_step_star_time_monotone :
     forall net net' tr,
       timed_step_star net net' tr ->
-      tn_time net' = tn_time net + length tr.
+      tn_time net <= tn_time net'.
   Proof.
     intros net net' tr Hstar.
     induction Hstar as [net | net1 net2 net3 ev tr Hstep _ IH].
     {
-      simpl. lia.
+      lia.
     }
-    destruct (timed_step_time Hstep) as [_ Htime].
-    simpl.
-    rewrite IH.
+    destruct (timed_step_time Hstep) as [Hlt Heq].
     lia.
   Qed.
 
@@ -714,7 +543,7 @@ Section TimedNetwork.
     forall net net' tr ev,
       timed_step_star net net' tr ->
       In ev tr ->
-      tn_time net <= te_time ev < tn_time net'.
+      tn_time net < te_time ev <= tn_time net'.
   Proof.
     intros net net' tr ev Hstar.
     induction Hstar as [net | net1 net2 net3 ev' tr Hstep Hstar IH];
@@ -723,32 +552,30 @@ Section TimedNetwork.
       simpl in Hin. contradiction.
     }
     simpl in Hin.
-    destruct (timed_step_time Hstep) as [Hev_time Hnet_time].
+    destruct (timed_step_time Hstep) as [Hstep_time Hnet_time].
+    pose proof (timed_step_star_time_monotone Hstar) as Hstar_time.
     destruct Hin as [Hin | Hin].
     {
       subst ev'.
-      rewrite Hev_time.
-      pose proof (timed_step_star_time Hstar) as Hstar_time.
-      rewrite Hstar_time, Hnet_time.
       lia.
     }
     specialize (IH Hin).
     lia.
   Qed.
 
-  Lemma event_time_in_initialized_execution_lt :
+  Lemma event_time_in_initialized_execution_le :
     forall tr net ev,
       initialized_timed_execution tr net ->
       In ev tr ->
-      te_time ev < tn_time net.
+      te_time ev <= tn_time net.
   Proof.
     intros tr net ev Hexec Hin.
     pose proof
       (event_time_in_timed_step_star_bounds
         (net:=timed_init_network) (net':=net) (tr:=tr)
         ev Hexec Hin)
-      as [_ Hlt].
-    exact Hlt.
+      as [_ Hle].
+    exact Hle.
   Qed.
 
   Lemma sent_packet_sent_at_trace_event_time :
