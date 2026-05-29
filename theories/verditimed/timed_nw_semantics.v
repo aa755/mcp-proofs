@@ -525,21 +525,30 @@ Section TimedNetwork.
       reliable p ->
       ~ dropped_in_trace_after p GST tr.
 
+  Definition gst_delivery_deadline (GST Delta sent_at : nat) : nat :=
+    Nat.max GST (sent_at + Delta).
+
   (**
     Bounded delivery is a finite-prefix synchrony assumption over physical
-    model time.  If a reliable packet was sent after GST and this execution
-    prefix reaches its physical delivery deadline, then the delivery event for
-    that timed packet must already appear in the prefix.
+    model time.  If a reliable packet has been sent and this execution prefix
+    reaches its physical delivery deadline, then the delivery event for that
+    timed packet must already appear in the prefix.
+
+    The deadline follows the Streamlet paper's partially synchronous model:
+    an honest packet sent at physical time [r] is delivered by
+    [max(GST, r + Delta)].  This matters for packets sent before GST: they are
+    not lost forever just because the send happened before the synchronous
+    period starts.
   *)
   Definition bounded_delivery_after
       (GST Delta : nat) (reliable : timed_packet -> Prop)
       (tr : list timed_event) (end_time : nat) : Prop :=
     forall p,
       sent_in_trace p tr ->
-      GST <= tp_sent_at p ->
       reliable p ->
-      tp_sent_at p + Delta <= end_time ->
-      delivered_in_trace_by p (tp_sent_at p + Delta) tr.
+      gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
+      delivered_in_trace_by
+        p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
   Definition post_gst_synchronous_prefix
       (GST Delta : nat) (reliable : timed_packet -> Prop)
@@ -618,6 +627,61 @@ Section TimedNetwork.
     }
     destruct (timed_step_time Hstep) as [Hlt Heq].
     lia.
+  Qed.
+
+  Lemma timed_step_star_event_step :
+    forall net net' tr ev,
+      timed_step_star net net' tr ->
+      In ev tr ->
+      exists pre post net_before net_after,
+        tr = pre ++ ev :: post /\
+        timed_step_star net net_before pre /\
+        timed_step net_before net_after ev /\
+        timed_step_star net_after net' post.
+  Proof.
+    intros net net' tr ev Hstar.
+    induction Hstar as
+      [ net0
+      | net1 net2 net3 ev' tr' Hstep Hstar IHHstar ];
+      intros Hin.
+    {
+      simpl in Hin.
+      contradiction.
+    }
+    simpl in Hin.
+    destruct Hin as [Heq | Hin].
+    {
+      subst ev'.
+      exists [], tr', net1, net2.
+      simpl.
+      repeat split.
+      {
+        constructor.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstar.
+      }
+    }
+    {
+      destruct (IHHstar Hin)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hev_step Hsuffix]]]]]]].
+      exists (ev' :: pre), post, net_before, net_after.
+      split.
+      {
+        simpl.
+        rewrite Htr.
+        reflexivity.
+      }
+      split.
+      {
+        econstructor; eauto.
+      }
+      split; assumption.
+    }
   Qed.
 
   Lemma event_time_in_timed_step_star_bounds :
