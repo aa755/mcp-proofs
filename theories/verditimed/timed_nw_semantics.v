@@ -987,3 +987,212 @@ End TimedNetwork.
 	  @tn_next_id_set_tn_next_id
 	  @update_node_state_eq
 	  : timed_network_state.
+
+Section TimedNetworkPacketTime.
+  Context {P : BaseParams}.
+  Context {params : MultiParams P}.
+  Context {timed_params : TimedParams}.
+
+  Definition packets_sent_by_time (net : timed_network) : Prop :=
+    forall p,
+      In p (tn_packets net) ->
+      tp_sent_at p <= tn_time net.
+
+  Lemma timed_init_packets_sent_by_time :
+    packets_sent_by_time timed_init_network.
+  Proof.
+    intros p Hin.
+    simpl in Hin.
+    contradiction.
+  Qed.
+
+  Lemma tag_packets_from_sent_by_time :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      tp_sent_at p <= now.
+  Proof.
+    intros now next src ps tagged next' p Htag Hin.
+    rewrite
+      (@tag_packets_from_sent_at
+        P params now next src ps tagged next' p Htag Hin).
+    lia.
+  Qed.
+
+  Lemma timed_step_packets_sent_by_time :
+    forall net net' ev,
+      packets_sent_by_time net ->
+      timed_step net net' ev ->
+      packets_sent_by_time net'.
+  Proof.
+    intros net net' ev Hsent_by_time Hstep p Hin.
+    unfold packets_sent_by_time in Hsent_by_time.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin |- *.
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        eapply tag_packets_from_sent_by_time; eauto.
+      }
+      {
+        rewrite Hpackets in Hsent_by_time.
+        apply in_app_iff in Hin_old.
+        destruct Hin_old as [Hin_pre | Hin_post].
+        {
+          specialize (Hsent_by_time p).
+          assert (Hin_queue : In p (pre ++ delivered :: post)).
+          {
+            apply in_app_iff.
+            left.
+            exact Hin_pre.
+          }
+          specialize (Hsent_by_time Hin_queue).
+          lia.
+        }
+        {
+          specialize (Hsent_by_time p).
+          assert (Hin_queue : In p (pre ++ delivered :: post)).
+          {
+            apply in_app_iff.
+            right.
+            simpl.
+            right.
+            exact Hin_post.
+          }
+          specialize (Hsent_by_time Hin_queue).
+          lia.
+        }
+      }
+    }
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        eapply tag_packets_from_sent_by_time; eauto.
+      }
+      {
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+    }
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        eapply tag_packets_from_sent_by_time; eauto.
+      }
+      {
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+    }
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        eapply tag_packets_from_sent_by_time; eauto.
+      }
+      {
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+    }
+    {
+      rewrite Hpackets in Hsent_by_time.
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_pre | Hin_post].
+      {
+        specialize (Hsent_by_time p).
+        assert (Hin_queue : In p (pre ++ dropped :: post)).
+        {
+          apply in_app_iff.
+          left.
+          exact Hin_pre.
+        }
+        specialize (Hsent_by_time Hin_queue).
+        lia.
+      }
+      {
+        specialize (Hsent_by_time p).
+        assert (Hin_queue : In p (pre ++ dropped :: post)).
+        {
+          apply in_app_iff.
+          right.
+          simpl.
+          right.
+          exact Hin_post.
+        }
+        specialize (Hsent_by_time Hin_queue).
+        lia.
+      }
+    }
+    {
+      specialize (Hsent_by_time p Hin).
+      lia.
+    }
+  Qed.
+
+  Lemma timed_step_delivered_after_sent :
+    forall net net' ev p outputs packets,
+      packets_sent_by_time net ->
+      timed_step net net' ev ->
+      te_kind ev = TimedEventDeliver p outputs packets ->
+      tp_sent_at p < te_time ev.
+  Proof.
+    intros net net' ev p outputs packets Hsent_by_time Hstep Hkind.
+    unfold packets_sent_by_time in Hsent_by_time.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs0 d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs0 d sent new_packets next_id'
+        Htime Hhandler Htag
+      | net0 event_time h outputs0 d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time h tm outputs0 d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    rewrite Hpackets in Hsent_by_time.
+    assert (Hin_queue : In p (pre ++ p :: post)).
+    {
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    specialize (Hsent_by_time p Hin_queue).
+    simpl.
+    lia.
+  Qed.
+
+  Lemma timed_step_star_packets_sent_by_time :
+    forall net net' tr,
+      packets_sent_by_time net ->
+      timed_step_star net net' tr ->
+      packets_sent_by_time net'.
+  Proof.
+    intros net net' tr Hsent_by_time Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev tr Hstep Hstar IH].
+    {
+      exact Hsent_by_time.
+    }
+    {
+      apply IH.
+      eapply timed_step_packets_sent_by_time; eauto.
+    }
+  Qed.
+End TimedNetworkPacketTime.
