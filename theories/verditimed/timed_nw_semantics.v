@@ -10,12 +10,12 @@ Set Default Goal Selector "!".
 
 Unset Implicit Arguments.
 Inductive timer_command (timer : Type) : Type :=
-| ScheduleTimer : nat -> timer -> timer_command timer
+| ScheduleTimerAt : nat -> timer -> timer_command timer
 | CancelTimer : timer -> timer_command timer.
 Set Implicit Arguments.
 
 Arguments timer_command _ : clear implicits.
-Arguments ScheduleTimer {_} _ _.
+Arguments ScheduleTimerAt {_} _ _.
 Arguments CancelTimer {_} _.
 
 Require Import Lens.Elpi.Elpi.
@@ -36,7 +36,7 @@ Import LensNotations.
   and timers are defined directly here.
 
   Time is physical model time.  A semantic step chooses a strictly later
-  timestamp; it is not a logical step counter.  Timer delays, packet send
+  timestamp; it is not a logical step counter.  Timer deadlines, packet send
   times, GST, Delta, and application epoch-start functions are all interpreted
   in this same physical-time domain.
 *)
@@ -434,20 +434,20 @@ Section TimedNetwork.
       timers.
 
   Fixpoint apply_timer_commands
-      (now : nat) (h : name)
+      (h : name)
       (commands : list (timer_command timer))
       (timers : list scheduled_timer) : list scheduled_timer :=
     match commands with
     | [] => timers
-    | ScheduleTimer delay tm :: rest =>
-        apply_timer_commands now h rest
+    | ScheduleTimerAt deadline tm :: rest =>
+        apply_timer_commands h rest
           ({|
              st_owner := h;
-             st_deadline := now + delay;
+             st_deadline := deadline;
              st_timer := tm;
            |} :: timers)
     | CancelTimer tm :: rest =>
-        apply_timer_commands now h rest (cancel_timer h tm timers)
+        apply_timer_commands h rest (cancel_timer h tm timers)
     end.
 
   Inductive timed_event_kind : Type :=
@@ -509,6 +509,53 @@ Section TimedNetwork.
     | TimedEventTimer h' tm' _ _ _ => h' = h /\ tm' = tm
     | _ => False
     end.
+
+  Definition event_timer_commands
+      (h : name) (commands : list (timer_command timer))
+      (ev : timed_event) : Prop :=
+    match te_kind ev with
+    | TimedEventStartup h' _ _ commands' =>
+        h' = h /\ commands' = commands
+    | TimedEventTimer h' _ _ _ commands' =>
+        h' = h /\ commands' = commands
+    | _ => False
+    end.
+
+  Definition event_schedules_timer
+      (h : name) (deadline : nat) (tm : timer)
+      (ev : timed_event) : Prop :=
+    exists commands,
+      event_timer_commands h commands ev /\
+      In (ScheduleTimerAt deadline tm) commands.
+
+  Definition event_cancels_timer
+      (h : name) (tm : timer) (ev : timed_event) : Prop :=
+    exists commands,
+      event_timer_commands h commands ev /\
+      In (CancelTimer tm) commands.
+
+  Definition timer_canceled_between
+      (h : name) (tm : timer) (start deadline : nat)
+      (tr : list timed_event) : Prop :=
+    exists ev,
+      In ev tr /\
+      start < te_time ev /\
+      te_time ev <= deadline /\
+      event_cancels_timer h tm ev.
+
+  Definition bounded_timer_fairness
+      (timer_slack : nat) (tr : list timed_event) (end_time : nat) : Prop :=
+    forall h deadline tm ev_sched,
+      In ev_sched tr ->
+      event_schedules_timer h deadline tm ev_sched ->
+      deadline + timer_slack <= end_time ->
+      ~ timer_canceled_between
+          h tm (te_time ev_sched) (deadline + timer_slack) tr ->
+      exists ev_fire,
+        In ev_fire tr /\
+        event_timer h tm ev_fire /\
+        deadline <= te_time ev_fire /\
+        te_time ev_fire <= deadline + timer_slack.
 
   Definition event_startup (h : name) (ev : timed_event) : Prop :=
     match te_kind ev with
@@ -584,7 +631,7 @@ Section TimedNetwork.
              &: _tn_packets .= (new_packets ++ tn_packets net)
              &: _tn_timers .=
                   (apply_timer_commands
-                     event_time h timer_commands (tn_timers net))
+                     h timer_commands (tn_timers net))
              &: _tn_started .= (h :: tn_started net)
              &: _tn_next_id .= next_id')
           {|
@@ -614,8 +661,7 @@ Section TimedNetwork.
              &: _tn_packets .= (new_packets ++ tn_packets net)
              &: _tn_timers .=
                   (apply_timer_commands
-                     event_time (st_owner scheduled)
-                     timer_commands (pre ++ post))
+                     (st_owner scheduled) timer_commands (pre ++ post))
              &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
