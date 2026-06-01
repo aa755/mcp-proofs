@@ -534,6 +534,18 @@ Section TimedNetwork.
       event_timer_commands h commands ev /\
       In (CancelTimer tm) commands.
 
+  Definition timers_ordered_by
+      (Eligible : name -> Prop) (timer_rank : timer -> nat)
+      (tr : list timed_event) : Prop :=
+    forall h tm1 tm2 ev1 ev2,
+      Eligible h ->
+      In ev1 tr ->
+      In ev2 tr ->
+      event_timer h tm1 ev1 ->
+      event_timer h tm2 ev2 ->
+      te_time ev1 < te_time ev2 ->
+      timer_rank tm1 < timer_rank tm2.
+
   Definition timer_canceled_between
       (h : name) (tm : timer) (start deadline : nat)
       (tr : list timed_event) : Prop :=
@@ -543,25 +555,40 @@ Section TimedNetwork.
       te_time ev <= deadline /\
       event_cancels_timer h tm ev.
 
+  Definition timer_fire_base (schedule_time deadline : nat) : nat :=
+    Nat.max schedule_time deadline.
+
   Definition bounded_timer_fairness
       (timer_slack : nat) (tr : list timed_event) (end_time : nat) : Prop :=
     forall h deadline tm ev_sched,
       In ev_sched tr ->
       event_schedules_timer h deadline tm ev_sched ->
-      deadline + timer_slack <= end_time ->
+      timer_fire_base (te_time ev_sched) deadline + timer_slack <= end_time ->
       ~ timer_canceled_between
-          h tm (te_time ev_sched) (deadline + timer_slack) tr ->
+          h tm (te_time ev_sched)
+          (timer_fire_base (te_time ev_sched) deadline + timer_slack) tr ->
       exists ev_fire,
         In ev_fire tr /\
         event_timer h tm ev_fire /\
-        deadline <= te_time ev_fire /\
-        te_time ev_fire <= deadline + timer_slack.
+        timer_fire_base (te_time ev_sched) deadline <= te_time ev_fire /\
+        te_time ev_fire <=
+          timer_fire_base (te_time ev_sched) deadline + timer_slack.
 
   Definition event_startup (h : name) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventStartup h' _ _ _ => h' = h
     | _ => False
     end.
+
+  Definition startup_by
+      (Eligible : name -> Prop) (deadline : name -> nat)
+      (tr : list timed_event) : Prop :=
+    forall h,
+      Eligible h ->
+      exists ev,
+        In ev tr /\
+        event_startup h ev /\
+        te_time ev <= deadline h.
 
   Definition delivered_in_event (p : timed_packet) (ev : timed_event) : Prop :=
     match te_kind ev with
