@@ -73,26 +73,41 @@ Section TimedNetwork.
   #[local] Instance timed_name_eq_dec : EqDecision name := name_eq_dec.
 
   Record timed_packet : Type := mkTimedPacket {
+    (* Unique identifier assigned by the semantics when the packet is sent. *)
     tp_id : nat;
+    (* Handler owner that emitted this packet. *)
     tp_sender : name;
+    (* Source address delivered to the receiver's network handler. *)
     tp_src : name;
+    (* Destination node. *)
     tp_dst : name;
+    (* Application-level network message. *)
     tp_body : msg;
+    (* Physical time at which the packet was emitted. *)
     tp_sent_at : PhysTimeNano;
   }.
 
   Record scheduled_timer : Type := mkScheduledTimer {
+    (* Node that owns and will receive the timer. *)
     st_owner : name;
+    (* Physical time at which the timer becomes eligible to fire. *)
     st_deadline : PhysTimeNano;
+    (* Application-level timer payload delivered to [handle_timer]. *)
     st_timer : timer;
   }.
 
   Record timed_network : Type := mkTimedNetwork {
+    (* Current physical-time observation horizon for this finite prefix. *)
     tn_time : PhysTimeNano;
+    (* Local state for each node. *)
     tn_state : name -> NodeState;
+    (* In-flight packet queue. *)
     tn_packets : list timed_packet;
+    (* One-shot timers that have been scheduled but not yet fired. *)
     tn_timers : list scheduled_timer;
+    (* Nodes whose startup handler has already run. *)
     tn_started : list name;
+    (* Next packet identifier to allocate. *)
     tn_next_id : nat;
   }.
 
@@ -149,23 +164,34 @@ Section TimedNetwork.
     end.
 
   Inductive timed_event_kind : Type :=
-  | TimedEventDeliver :
-      timed_packet -> list output -> list timed_packet -> timed_event_kind
-  | TimedEventInput :
-      name -> input -> list output -> list timed_packet -> timed_event_kind
-  | TimedEventStartup :
-      name -> list output -> list timed_packet ->
-      list (timer_command timer) -> timed_event_kind
-  | TimedEventTimer :
-      name -> timer -> list output -> list timed_packet ->
-      list (timer_command timer) -> timed_event_kind
-  | TimedEventDrop :
-      timed_packet -> timed_event_kind
-  | TimedEventIdle :
-      timed_event_kind.
+  | TimedEventDeliver
+      (delivered_packet : timed_packet)
+      (outputs : list output)
+      (new_packets : list timed_packet)
+  | TimedEventInput
+      (dst : name)
+      (inp : input)
+      (outputs : list output)
+      (new_packets : list timed_packet)
+  | TimedEventStartup
+      (node : name)
+      (outputs : list output)
+      (new_packets : list timed_packet)
+      (timer_commands : list (timer_command timer))
+  | TimedEventTimer
+      (node : name)
+      (timer_payload : timer)
+      (outputs : list output)
+      (new_packets : list timed_packet)
+      (timer_commands : list (timer_command timer))
+  | TimedEventDrop
+      (dropped_packet : timed_packet)
+  | TimedEventIdle.
 
   Record timed_event : Type := mkTimedEvent {
+    (* Physical time at which the semantic event occurs. *)
     te_time : PhysTimeNano;
+    (* Observable action taken at [te_time]. *)
     te_kind : timed_event_kind;
   }.
 
