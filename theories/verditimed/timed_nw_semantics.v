@@ -416,6 +416,14 @@ Section TimedNetwork.
             te_time := event_time;
             te_kind := TimedEventDrop p;
           |}
+  (*
+    Physical time can pass even when no protocol, network, startup, or timer
+    action is taken.  This stuttering step lets a finite execution prefix
+    advance its observation horizon [tn_time] so generic fairness assumptions
+    can say "by time T, due packets/timers have appeared" without forcing an
+    unrelated real event exactly at T.  The event carries no outputs or sent
+    packets and leaves all non-clock network state unchanged.
+  *)
   | TimedStepTimeAdvance :
       forall net event_time,
         tn_time net < event_time ->
