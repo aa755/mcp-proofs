@@ -1,7 +1,6 @@
 From Stdlib Require Import Arith Lia List.
 From stdpp Require Import base decidable.
 From StructTact Require Import Update.
-From Verdi Require Import Net.
 
 Import ListNotations.
 
@@ -30,10 +29,9 @@ Import LensNotations.
   A physical-time network semantics in the style of Verdi's functional
   handlers.
 
-  This file intentionally reuses Verdi's [BaseParams] and [MultiParams]
-  protocol interface, but not Verdi's [network], [packet], or [step_drop]
-  semantics.  The network state, packet queue, physical clock, startup events,
-  and timers are defined directly here.
+  This file keeps the Verdi style of pure protocol handlers, but the protocol
+  interface is defined directly by [TimedParams].  The network state, packet
+  queue, physical clock, startup events, and timers are all defined here.
 
   Time is physical model time.  A semantic step chooses a strictly later
   timestamp; it is not a logical step counter.  Timer deadlines, packet send
@@ -42,18 +40,32 @@ Import LensNotations.
 *)
 
 Section TimedNetwork.
-  Context {P : BaseParams}.
-  Context {params : MultiParams P}.
-
   Class TimedParams := {
+    name : Type;
+    msg : Type;
+    NodeState : Type;
+    input : Type;
+    output : Type;
+    name_eq_dec : EqDecision name;
+    msg_eq_dec : EqDecision msg;
+    nodes : list name;
+    all_names_nodes : forall n : name, In n nodes;
+    no_dup_nodes : List.NoDup nodes;
+    init_handlers : name -> NodeState;
+    net_handlers :
+      name -> name -> msg -> NodeState ->
+      list output * NodeState * list (name * msg);
+    input_handlers :
+      name -> input -> NodeState ->
+      list output * NodeState * list (name * msg);
     timer : Type;
     timer_eq_dec : EqDecision timer;
     startup_handler :
-      name -> data ->
-      list output * data * list (name * msg) * list (timer_command timer);
+      name -> NodeState ->
+      list output * NodeState * list (name * msg) * list (timer_command timer);
     handle_timer :
-      name -> timer -> data ->
-      list output * data * list (name * msg) * list (timer_command timer);
+      name -> timer -> NodeState ->
+      list output * NodeState * list (name * msg) * list (timer_command timer);
   }.
 
   Context {timed_params : TimedParams}.
@@ -77,7 +89,7 @@ Section TimedNetwork.
 
   Record timed_network : Type := mkTimedNetwork {
     tn_time : nat;
-    tn_state : name -> data;
+    tn_state : name -> NodeState;
     tn_packets : list timed_packet;
     tn_timers : list scheduled_timer;
     tn_started : list name;
@@ -123,7 +135,8 @@ Section TimedNetwork.
       false.
 
   Definition update_node_state
-      (state : name -> data) (h : name) (d : data) : name -> data :=
+      (state : name -> NodeState) (h : name) (d : NodeState)
+      : name -> NodeState :=
     update (fun x y => decide (x = y)) state h d.
 
   Definition cancel_timer
@@ -1089,8 +1102,6 @@ End TimedNetwork.
   : timed_network_state.
 
 Section TimedNetworkPacketTime.
-  Context {P : BaseParams}.
-  Context {params : MultiParams P}.
   Context {timed_params : TimedParams}.
 
   Definition packets_sent_by_time (net : timed_network) : Prop :=
@@ -1115,7 +1126,7 @@ Section TimedNetworkPacketTime.
     intros now next src ps tagged next' p Htag Hin.
     rewrite
       (@tag_packets_from_sent_at
-        P params now next src ps tagged next' p Htag Hin).
+        timed_params now next src ps tagged next' p Htag Hin).
     lia.
   Qed.
 
