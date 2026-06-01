@@ -96,150 +96,6 @@ Section TimedNetwork.
       tn_next_id := 0;
     |}.
 
-  Lemma tn_time_set_tn_time t net :
-    tn_time (net &: _tn_time .= t) = t.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_time t net :
-    tn_state (net &: _tn_time .= t) = tn_state net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_time t net :
-    tn_packets (net &: _tn_time .= t) = tn_packets net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_time t net :
-    tn_timers (net &: _tn_time .= t) = tn_timers net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_time t net :
-    tn_started (net &: _tn_time .= t) = tn_started net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_time t net :
-    tn_next_id (net &: _tn_time .= t) = tn_next_id net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_time_set_tn_state state net :
-    tn_time (net &: _tn_state .= state) = tn_time net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_state state net :
-    tn_state (net &: _tn_state .= state) = state.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_state state net :
-    tn_packets (net &: _tn_state .= state) = tn_packets net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_state state net :
-    tn_timers (net &: _tn_state .= state) = tn_timers net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_state state net :
-    tn_started (net &: _tn_state .= state) = tn_started net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_state state net :
-    tn_next_id (net &: _tn_state .= state) = tn_next_id net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_time_set_tn_packets packets net :
-    tn_time (net &: _tn_packets .= packets) = tn_time net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_packets packets net :
-    tn_state (net &: _tn_packets .= packets) = tn_state net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_packets packets net :
-    tn_packets (net &: _tn_packets .= packets) = packets.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_packets packets net :
-    tn_timers (net &: _tn_packets .= packets) = tn_timers net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_packets packets net :
-    tn_started (net &: _tn_packets .= packets) = tn_started net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_packets packets net :
-    tn_next_id (net &: _tn_packets .= packets) = tn_next_id net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_time_set_tn_timers timers net :
-    tn_time (net &: _tn_timers .= timers) = tn_time net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_timers timers net :
-    tn_state (net &: _tn_timers .= timers) = tn_state net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_timers timers net :
-    tn_packets (net &: _tn_timers .= timers) = tn_packets net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_timers timers net :
-    tn_timers (net &: _tn_timers .= timers) = timers.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_timers timers net :
-    tn_started (net &: _tn_timers .= timers) = tn_started net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_timers timers net :
-    tn_next_id (net &: _tn_timers .= timers) = tn_next_id net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_time_set_tn_started started net :
-    tn_time (net &: _tn_started .= started) = tn_time net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_started started net :
-    tn_state (net &: _tn_started .= started) = tn_state net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_started started net :
-    tn_packets (net &: _tn_started .= started) = tn_packets net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_started started net :
-    tn_timers (net &: _tn_started .= started) = tn_timers net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_started started net :
-    tn_started (net &: _tn_started .= started) = started.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_started started net :
-    tn_next_id (net &: _tn_started .= started) = tn_next_id net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_time_set_tn_next_id next net :
-    tn_time (net &: _tn_next_id .= next) = tn_time net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_state_set_tn_next_id next net :
-    tn_state (net &: _tn_next_id .= next) = tn_state net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_packets_set_tn_next_id next net :
-    tn_packets (net &: _tn_next_id .= next) = tn_packets net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_timers_set_tn_next_id next net :
-    tn_timers (net &: _tn_next_id .= next) = tn_timers net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_started_set_tn_next_id next net :
-    tn_started (net &: _tn_next_id .= next) = tn_started net.
-  Proof. destruct net; reflexivity. Qed.
-
-  Lemma tn_next_id_set_tn_next_id next net :
-    tn_next_id (net &: _tn_next_id .= next) = next.
-  Proof. destruct net; reflexivity. Qed.
-
   Fixpoint tag_packets_from
       (now next : nat) (src : name) (ps : list (name * msg))
       : list timed_packet * nat :=
@@ -259,134 +115,6 @@ Section TimedNetwork.
         (tp :: tagged, next')
     end.
 
-  Lemma tag_packets_from_sent_at :
-    forall now next src ps tagged next' p,
-      tag_packets_from now next src ps = (tagged, next') ->
-      In p tagged ->
-      tp_sent_at p = now.
-  Proof.
-    intros now next src ps.
-    revert next.
-    induction ps as [| [dst body] ps IH];
-      intros next tagged next' p Htag Hin; simpl in Htag.
-    {
-      inversion Htag; subst; simpl in Hin; contradiction.
-    }
-    destruct (tag_packets_from now (S next) src ps)
-      as [tagged_rest next_rest] eqn:Hrest.
-    inversion Htag; subst; simpl in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      subst. reflexivity.
-    }
-    eapply IH; eauto.
-  Qed.
-
-  Lemma tag_packets_from_sender :
-    forall now next src ps tagged next' p,
-      tag_packets_from now next src ps = (tagged, next') ->
-      In p tagged ->
-      tp_sender p = src.
-  Proof.
-    intros now next src ps.
-    revert next.
-    induction ps as [| [dst body] ps IH];
-      intros next tagged next' p Htag Hin; simpl in Htag.
-    {
-      inversion Htag; subst; simpl in Hin; contradiction.
-    }
-    destruct (tag_packets_from now (S next) src ps)
-      as [tagged_rest next_rest] eqn:Hrest.
-    inversion Htag; subst; simpl in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      subst. reflexivity.
-    }
-    eapply IH; eauto.
-  Qed.
-
-  Lemma tag_packets_from_in :
-    forall now next src ps tagged next' p,
-      tag_packets_from now next src ps = (tagged, next') ->
-      In p tagged ->
-      exists dst body,
-        In (dst, body) ps /\
-        tp_src p = src /\
-        tp_dst p = dst /\
-        tp_body p = body /\
-        tp_sent_at p = now.
-  Proof.
-    intros now next src ps.
-    revert next.
-    induction ps as [| [dst body] ps IH];
-      intros next tagged next' p Htag Hin; simpl in Htag.
-    {
-      inversion Htag; subst; simpl in Hin; contradiction.
-    }
-    destruct (tag_packets_from now (S next) src ps)
-      as [tagged_rest next_rest] eqn:Hrest.
-    inversion Htag; subst; simpl in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      subst p.
-      exists dst, body.
-      repeat split; simpl; auto.
-    }
-    destruct (IH _ _ _ _ Hrest Hin)
-      as [dst' [body' [Hin_sent [Hsrc [Hdst [Hbody Hsent_at]]]]]].
-    exists dst', body'.
-    repeat split; simpl; auto.
-  Qed.
-
-  Lemma tag_packets_from_out :
-    forall now next src ps tagged next' dst body,
-      tag_packets_from now next src ps = (tagged, next') ->
-      In (dst, body) ps ->
-      exists p,
-        In p tagged /\
-        tp_src p = src /\
-        tp_dst p = dst /\
-        tp_body p = body /\
-        tp_sent_at p = now.
-  Proof.
-    intros now next src ps.
-    revert next.
-    induction ps as [| [dst0 body0] ps IH];
-      intros next tagged next' dst body Htag Hin; simpl in Htag.
-    {
-      contradiction.
-    }
-    destruct (tag_packets_from now (S next) src ps)
-      as [tagged_rest next_rest] eqn:Hrest.
-    inversion Htag; subst; simpl in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      inversion Hin; subst.
-      exists
-        {|
-          tp_id := next;
-          tp_sender := src;
-          tp_src := src;
-          tp_dst := dst;
-          tp_body := body;
-          tp_sent_at := now;
-        |}.
-      split.
-      {
-        left. reflexivity.
-      }
-      repeat split; reflexivity.
-    }
-    destruct (IH _ _ _ _ _ Hrest Hin)
-      as [p [Hp_in [Hsrc [Hdst [Hbody Hsent_at]]]]].
-    exists p.
-    split.
-    {
-      right. exact Hp_in.
-    }
-    repeat split; assumption.
-  Qed.
-
   Definition timer_matches
       (h : name) (tm : timer) (scheduled : scheduled_timer) : bool :=
     if bool_decide (st_owner scheduled = h) then
@@ -394,39 +122,11 @@ Section TimedNetwork.
     else
       false.
 
-	  Definition update_node_state
-	      (state : name -> data) (h : name) (d : data) : name -> data :=
-	    update (fun x y => decide (x = y)) state h d.
+  Definition update_node_state
+      (state : name -> data) (h : name) (d : data) : name -> data :=
+    update (fun x y => decide (x = y)) state h d.
 
-	  Lemma update_node_state_eq state h d :
-	    update_node_state state h d h = d.
-	  Proof.
-	    unfold update_node_state, update.
-	    destruct (decide (h = h)) as [_ | Hneq].
-	    {
-	      reflexivity.
-	    }
-	    {
-	      contradiction.
-	    }
-	  Qed.
-
-	  Lemma update_node_state_neq state h d h' :
-	    h' <> h ->
-	    update_node_state state h d h' = state h'.
-	  Proof.
-	    intros Hneq.
-	    unfold update_node_state, update.
-	    destruct (decide (h' = h)) as [Heq | _].
-	    {
-	      contradiction.
-	    }
-	    {
-	      reflexivity.
-	    }
-	  Qed.
-
-	  Definition cancel_timer
+  Definition cancel_timer
       (h : name) (tm : timer)
       (timers : list scheduled_timer) : list scheduled_timer :=
     List.filter
@@ -863,6 +563,308 @@ Section TimedNetwork.
       bounded_delivery_after GST Delta reliable tr end_time;
   }.
 
+  (** ** Helper lemmas *)
+
+  Lemma tn_time_set_tn_time t net :
+    tn_time (net &: _tn_time .= t) = t.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_time t net :
+    tn_state (net &: _tn_time .= t) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_time t net :
+    tn_packets (net &: _tn_time .= t) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_time t net :
+    tn_timers (net &: _tn_time .= t) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_time t net :
+    tn_started (net &: _tn_time .= t) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_time t net :
+    tn_next_id (net &: _tn_time .= t) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_state state net :
+    tn_time (net &: _tn_state .= state) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_state state net :
+    tn_state (net &: _tn_state .= state) = state.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_state state net :
+    tn_packets (net &: _tn_state .= state) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_state state net :
+    tn_timers (net &: _tn_state .= state) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_state state net :
+    tn_started (net &: _tn_state .= state) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_state state net :
+    tn_next_id (net &: _tn_state .= state) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_packets packets net :
+    tn_time (net &: _tn_packets .= packets) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_packets packets net :
+    tn_state (net &: _tn_packets .= packets) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_packets packets net :
+    tn_packets (net &: _tn_packets .= packets) = packets.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_packets packets net :
+    tn_timers (net &: _tn_packets .= packets) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_packets packets net :
+    tn_started (net &: _tn_packets .= packets) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_packets packets net :
+    tn_next_id (net &: _tn_packets .= packets) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_timers timers net :
+    tn_time (net &: _tn_timers .= timers) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_timers timers net :
+    tn_state (net &: _tn_timers .= timers) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_timers timers net :
+    tn_packets (net &: _tn_timers .= timers) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_timers timers net :
+    tn_timers (net &: _tn_timers .= timers) = timers.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_timers timers net :
+    tn_started (net &: _tn_timers .= timers) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_timers timers net :
+    tn_next_id (net &: _tn_timers .= timers) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_started started net :
+    tn_time (net &: _tn_started .= started) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_started started net :
+    tn_state (net &: _tn_started .= started) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_started started net :
+    tn_packets (net &: _tn_started .= started) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_started started net :
+    tn_timers (net &: _tn_started .= started) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_started started net :
+    tn_started (net &: _tn_started .= started) = started.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_started started net :
+    tn_next_id (net &: _tn_started .= started) = tn_next_id net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_time_set_tn_next_id next net :
+    tn_time (net &: _tn_next_id .= next) = tn_time net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_state_set_tn_next_id next net :
+    tn_state (net &: _tn_next_id .= next) = tn_state net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_packets_set_tn_next_id next net :
+    tn_packets (net &: _tn_next_id .= next) = tn_packets net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_timers_set_tn_next_id next net :
+    tn_timers (net &: _tn_next_id .= next) = tn_timers net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_started_set_tn_next_id next net :
+    tn_started (net &: _tn_next_id .= next) = tn_started net.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tn_next_id_set_tn_next_id next net :
+    tn_next_id (net &: _tn_next_id .= next) = next.
+  Proof. destruct net; reflexivity. Qed.
+
+  Lemma tag_packets_from_sent_at :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      tp_sent_at p = now.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
+    {
+      inversion Htag; subst; simpl in Hin; contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst. reflexivity.
+    }
+    eapply IH; eauto.
+  Qed.
+
+  Lemma tag_packets_from_sender :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      tp_sender p = src.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
+    {
+      inversion Htag; subst; simpl in Hin; contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst. reflexivity.
+    }
+    eapply IH; eauto.
+  Qed.
+
+  Lemma tag_packets_from_in :
+    forall now next src ps tagged next' p,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In p tagged ->
+      exists dst body,
+        In (dst, body) ps /\
+        tp_src p = src /\
+        tp_dst p = dst /\
+        tp_body p = body /\
+        tp_sent_at p = now.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' p Htag Hin; simpl in Htag.
+    {
+      inversion Htag; subst; simpl in Hin; contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst p.
+      exists dst, body.
+      repeat split; simpl; auto.
+    }
+    destruct (IH _ _ _ _ Hrest Hin)
+      as [dst' [body' [Hin_sent [Hsrc [Hdst [Hbody Hsent_at]]]]]].
+    exists dst', body'.
+    repeat split; simpl; auto.
+  Qed.
+
+  Lemma tag_packets_from_out :
+    forall now next src ps tagged next' dst body,
+      tag_packets_from now next src ps = (tagged, next') ->
+      In (dst, body) ps ->
+      exists p,
+        In p tagged /\
+        tp_src p = src /\
+        tp_dst p = dst /\
+        tp_body p = body /\
+        tp_sent_at p = now.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst0 body0] ps IH];
+      intros next tagged next' dst body Htag Hin; simpl in Htag.
+    {
+      contradiction.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      inversion Hin; subst.
+      exists
+        {|
+          tp_id := next;
+          tp_sender := src;
+          tp_src := src;
+          tp_dst := dst;
+          tp_body := body;
+          tp_sent_at := now;
+        |}.
+      split.
+      {
+        left. reflexivity.
+      }
+      repeat split; reflexivity.
+    }
+    destruct (IH _ _ _ _ _ Hrest Hin)
+      as [p [Hp_in [Hsrc [Hdst [Hbody Hsent_at]]]]].
+    exists p.
+    split.
+    {
+      right. exact Hp_in.
+    }
+    repeat split; assumption.
+  Qed.
+
+  Lemma update_node_state_eq state h d :
+    update_node_state state h d h = d.
+  Proof.
+    unfold update_node_state, update.
+    destruct (decide (h = h)) as [_ | Hneq].
+    {
+      reflexivity.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma update_node_state_neq state h d h' :
+    h' <> h ->
+    update_node_state state h d h' = state h'.
+  Proof.
+    intros Hneq.
+    unfold update_node_state, update.
+    destruct (decide (h' = h)) as [Heq | _].
+    {
+      contradiction.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
   Lemma timed_step_time :
     forall net net' ev,
       timed_step net net' ev ->
@@ -1080,11 +1082,11 @@ End TimedNetwork.
   @tn_time_set_tn_next_id
   @tn_state_set_tn_next_id
   @tn_packets_set_tn_next_id
-	  @tn_timers_set_tn_next_id
-	  @tn_started_set_tn_next_id
-	  @tn_next_id_set_tn_next_id
-	  @update_node_state_eq
-	  : timed_network_state.
+  @tn_timers_set_tn_next_id
+  @tn_started_set_tn_next_id
+  @tn_next_id_set_tn_next_id
+  @update_node_state_eq
+  : timed_network_state.
 
 Section TimedNetworkPacketTime.
   Context {P : BaseParams}.
