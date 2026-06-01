@@ -574,6 +574,31 @@ Section TimedNetwork.
         te_time ev_fire <=
           timer_fire_base (te_time ev_sched) deadline + timer_slack.
 
+  Record timer_clock_environment
+      (Eligible : name -> Prop)
+      (timer_deadline : timer -> nat)
+      (timer_slack : nat)
+      (tr : list timed_event) (end_time : nat) : Prop := {
+    clock_timer_not_early :
+      forall h tm ev,
+        Eligible h ->
+        In ev tr ->
+        event_timer h tm ev ->
+        timer_deadline tm <= te_time ev;
+    clock_timer_fires_once :
+      forall h tm ev1 ev2,
+        Eligible h ->
+        In ev1 tr ->
+        In ev2 tr ->
+        event_timer h tm ev1 ->
+        event_timer h tm ev2 ->
+        ev1 = ev2;
+    clock_timer_fairness :
+      bounded_timer_fairness timer_slack tr end_time;
+    clock_timers_ordered_by_deadline :
+      timers_ordered_by Eligible timer_deadline tr;
+  }.
+
   Definition event_startup (h : name) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventStartup h' _ _ _ => h' = h
