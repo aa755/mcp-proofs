@@ -9,13 +9,11 @@ Set Default Goal Selector "!".
 
 Unset Implicit Arguments.
 Inductive timer_command (TimerPayload : Type) : Type :=
-| ScheduleTimerAt (deadline : nat) (payload : TimerPayload)
-| CancelTimer (payload : TimerPayload).
+| ScheduleTimerAt (deadline : nat) (payload : TimerPayload).
 Set Implicit Arguments.
 
 Arguments timer_command _ : clear implicits.
 Arguments ScheduleTimerAt {_} _ _.
-Arguments CancelTimer {_} _.
 
 Require Import Lens.Elpi.Elpi.
 From elpi.apps Require Import derive.std.
@@ -127,24 +125,10 @@ Section TimedNetwork.
         (tp :: tagged, next')
     end.
 
-  Definition timer_matches
-      (h : name) (tm : timer) (scheduled : scheduled_timer) : bool :=
-    if bool_decide (st_owner scheduled = h) then
-      if bool_decide (st_timer scheduled = tm) then true else false
-    else
-      false.
-
   Definition update_node_state
       (state : name -> NodeState) (h : name) (d : NodeState)
       : name -> NodeState :=
     update (fun x y => decide (x = y)) state h d.
-
-  Definition cancel_timer
-      (h : name) (tm : timer)
-      (timers : list scheduled_timer) : list scheduled_timer :=
-    List.filter
-      (fun scheduled => negb (timer_matches h tm scheduled))
-      timers.
 
   Fixpoint apply_timer_commands
       (h : name)
@@ -159,8 +143,6 @@ Section TimedNetwork.
              st_deadline := deadline;
              st_timer := tm;
            |} :: timers)
-    | CancelTimer tm :: rest =>
-        apply_timer_commands h rest (cancel_timer h tm timers)
     end.
 
   Inductive timed_event_kind : Type :=
@@ -241,12 +223,6 @@ Section TimedNetwork.
       event_timer_commands h commands ev /\
       In (ScheduleTimerAt deadline tm) commands.
 
-  Definition event_cancels_timer
-      (h : name) (tm : timer) (ev : timed_event) : Prop :=
-    exists commands,
-      event_timer_commands h commands ev /\
-      In (CancelTimer tm) commands.
-
   Definition timers_ordered_by
       (Eligible : name -> Prop) (timer_rank : timer -> nat)
       (tr : list timed_event) : Prop :=
@@ -259,15 +235,6 @@ Section TimedNetwork.
       te_time ev1 < te_time ev2 ->
       timer_rank tm1 < timer_rank tm2.
 
-  Definition timer_canceled_between
-      (h : name) (tm : timer) (start deadline : nat)
-      (tr : list timed_event) : Prop :=
-    exists ev,
-      In ev tr /\
-      start < te_time ev /\
-      te_time ev <= deadline /\
-      event_cancels_timer h tm ev.
-
   Definition timer_fire_base (schedule_time deadline : nat) : nat :=
     Nat.max schedule_time deadline.
 
@@ -277,9 +244,6 @@ Section TimedNetwork.
       In ev_sched tr ->
       event_schedules_timer h deadline tm ev_sched ->
       timer_fire_base (te_time ev_sched) deadline + timer_slack <= end_time ->
-      ~ timer_canceled_between
-          h tm (te_time ev_sched)
-          (timer_fire_base (te_time ev_sched) deadline + timer_slack) tr ->
       exists ev_fire,
         In ev_fire tr /\
         event_timer h tm ev_fire /\
