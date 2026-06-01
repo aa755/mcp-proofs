@@ -8,9 +8,9 @@ Set Implicit Arguments.
 Set Default Goal Selector "!".
 
 Unset Implicit Arguments.
-Inductive timer_command (timer : Type) : Type :=
-| ScheduleTimerAt (deadline : nat) (tm : timer)
-| CancelTimer (tm : timer).
+Inductive timer_command (TimerPayload : Type) : Type :=
+| ScheduleTimerAt (deadline : nat) (payload : TimerPayload)
+| CancelTimer (payload : TimerPayload).
 Set Implicit Arguments.
 
 Arguments timer_command _ : clear implicits.
