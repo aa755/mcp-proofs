@@ -7,9 +7,11 @@ Import ListNotations.
 Set Implicit Arguments.
 Set Default Goal Selector "!".
 
+Definition PhysTimeNano := nat.
+
 Unset Implicit Arguments.
 Inductive timer_command (TimerPayload : Type) : Type :=
-| ScheduleTimerAt (deadline : nat) (payload : TimerPayload).
+| ScheduleTimerAt (deadline : PhysTimeNano) (payload : TimerPayload).
 Set Implicit Arguments.
 
 Arguments timer_command _ : clear implicits.
@@ -76,17 +78,17 @@ Section TimedNetwork.
     tp_src : name;
     tp_dst : name;
     tp_body : msg;
-    tp_sent_at : nat;
+    tp_sent_at : PhysTimeNano;
   }.
 
   Record scheduled_timer : Type := mkScheduledTimer {
     st_owner : name;
-    st_deadline : nat;
+    st_deadline : PhysTimeNano;
     st_timer : timer;
   }.
 
   Record timed_network : Type := mkTimedNetwork {
-    tn_time : nat;
+    tn_time : PhysTimeNano;
     tn_state : name -> NodeState;
     tn_packets : list timed_packet;
     tn_timers : list scheduled_timer;
@@ -107,7 +109,8 @@ Section TimedNetwork.
     |}.
 
   Fixpoint tag_packets_from
-      (now next : nat) (src : name) (ps : list (name * msg))
+      (now : PhysTimeNano) (next : nat)
+      (src : name) (ps : list (name * msg))
       : list timed_packet * nat :=
     match ps with
     | [] => ([], next)
@@ -162,7 +165,7 @@ Section TimedNetwork.
       timed_event_kind.
 
   Record timed_event : Type := mkTimedEvent {
-    te_time : nat;
+    te_time : PhysTimeNano;
     te_kind : timed_event_kind;
   }.
 
@@ -217,7 +220,7 @@ Section TimedNetwork.
     end.
 
   Definition event_schedules_timer
-      (h : name) (deadline : nat) (tm : timer)
+      (h : name) (deadline : PhysTimeNano) (tm : timer)
       (ev : timed_event) : Prop :=
     exists commands,
       event_timer_commands h commands ev /\
@@ -235,11 +238,13 @@ Section TimedNetwork.
       te_time ev1 < te_time ev2 ->
       timer_rank tm1 < timer_rank tm2.
 
-  Definition timer_fire_base (schedule_time deadline : nat) : nat :=
+  Definition timer_fire_base
+      (schedule_time deadline : PhysTimeNano) : PhysTimeNano :=
     Nat.max schedule_time deadline.
 
   Definition bounded_timer_fairness
-      (timer_slack : nat) (tr : list timed_event) (end_time : nat) : Prop :=
+      (timer_slack : PhysTimeNano)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
     forall h deadline tm ev_sched,
       In ev_sched tr ->
       event_schedules_timer h deadline tm ev_sched ->
@@ -253,9 +258,9 @@ Section TimedNetwork.
 
   Record timer_clock_environment
       (Eligible : name -> Prop)
-      (timer_deadline : timer -> nat)
-      (timer_slack : nat)
-      (tr : list timed_event) (end_time : nat) : Prop := {
+      (timer_deadline : timer -> PhysTimeNano)
+      (timer_slack : PhysTimeNano)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop := {
     clock_timer_not_early :
       forall h tm ev,
         Eligible h ->
@@ -283,7 +288,7 @@ Section TimedNetwork.
     end.
 
   Definition startup_by
-      (Eligible : name -> Prop) (deadline : name -> nat)
+      (Eligible : name -> Prop) (deadline : name -> PhysTimeNano)
       (tr : list timed_event) : Prop :=
     forall h,
       Eligible h ->
@@ -441,7 +446,7 @@ Section TimedNetwork.
       In p (event_sent_packets ev).
 
   Definition input_in_trace_by
-      (h : name) (inp : input) (deadline : nat)
+      (h : name) (inp : input) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
@@ -449,12 +454,12 @@ Section TimedNetwork.
       te_time ev <= deadline.
 
   Definition input_occurs_by
-      (h : name) (inp : input) (deadline : nat)
+      (h : name) (inp : input) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     input_in_trace_by h inp deadline tr.
 
   Definition timer_in_trace_by
-      (h : name) (tm : timer) (deadline : nat)
+      (h : name) (tm : timer) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
@@ -462,21 +467,22 @@ Section TimedNetwork.
       te_time ev <= deadline.
 
   Definition startup_in_trace_by
-      (h : name) (deadline : nat) (tr : list timed_event) : Prop :=
+      (h : name) (deadline : PhysTimeNano)
+      (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
       event_startup h ev /\
       te_time ev <= deadline.
 
   Definition input_schedule_fair
-      (scheduled_by : name -> input -> nat -> Prop)
+      (scheduled_by : name -> input -> PhysTimeNano -> Prop)
       (tr : list timed_event) : Prop :=
     forall h inp deadline,
       scheduled_by h inp deadline ->
       input_occurs_by h inp deadline tr.
 
   Definition delivered_in_trace_by
-      (p : timed_packet) (deadline : nat)
+      (p : timed_packet) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
@@ -484,7 +490,7 @@ Section TimedNetwork.
       te_time ev <= deadline.
 
   Definition dropped_in_trace_after
-      (p : timed_packet) (from_time : nat)
+      (p : timed_packet) (from_time : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
@@ -492,13 +498,14 @@ Section TimedNetwork.
       from_time <= te_time ev.
 
   Definition no_reliable_drops_after
-      (GST : nat) (reliable : timed_packet -> Prop)
+      (GST : PhysTimeNano) (reliable : timed_packet -> Prop)
       (tr : list timed_event) : Prop :=
     forall p,
       reliable p ->
       ~ dropped_in_trace_after p GST tr.
 
-  Definition gst_delivery_deadline (GST Delta sent_at : nat) : nat :=
+  Definition gst_delivery_deadline
+      (GST Delta sent_at : PhysTimeNano) : PhysTimeNano :=
     Nat.max GST (sent_at + Delta).
 
   (**
@@ -514,8 +521,8 @@ Section TimedNetwork.
     period starts.
   *)
   Definition bounded_delivery_after
-      (GST Delta : nat) (reliable : timed_packet -> Prop)
-      (tr : list timed_event) (end_time : nat) : Prop :=
+      (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
     forall p,
       sent_in_trace p tr ->
       reliable p ->
@@ -524,16 +531,16 @@ Section TimedNetwork.
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
   Definition post_gst_synchronous_prefix
-      (GST Delta : nat) (reliable : timed_packet -> Prop)
-      (tr : list timed_event) (end_time : nat) : Prop :=
+      (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
     no_reliable_drops_after GST reliable tr /\
     bounded_delivery_after GST Delta reliable tr end_time.
 
   Record timed_packet_environment
-      (GST Delta : nat)
+      (GST Delta : PhysTimeNano)
       (reliable : timed_packet -> Prop)
       (tr : list timed_event)
-      (end_time : nat) : Prop := {
+      (end_time : PhysTimeNano) : Prop := {
     env_no_reliable_drops :
       no_reliable_drops_after GST reliable tr;
     env_bounded_reliable_delivery :
