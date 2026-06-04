@@ -7,11 +7,13 @@ Import ListNotations.
 Set Implicit Arguments.
 Set Default Goal Selector "!".
 
-Definition PhysTimeNano := nat.
+Definition GlobalTime := nat.
+Definition LocalTime := nat.
+Definition PhysTimeNano := GlobalTime.
 
 Unset Implicit Arguments.
 Inductive timer_command (TimerPayload : Type) : Type :=
-| ScheduleTimerAt (deadline : PhysTimeNano) (payload : TimerPayload).
+| ScheduleTimerAt (deadline : LocalTime) (payload : TimerPayload).
 Set Implicit Arguments.
 
 Arguments timer_command _ : clear implicits.
@@ -33,10 +35,11 @@ Import LensNotations.
   interface is defined directly by [TimedParams].  The network state, packet
   queue, physical clock, startup events, and timers are all defined here.
 
-  Time is physical model time.  A semantic step chooses a strictly later
-  timestamp; it is not a logical step counter.  Timer deadlines, packet send
-  times, GST, Delta, and application epoch-start functions are all interpreted
-  in this same physical-time domain.
+  Event timestamps, packet send times, GST, Delta, and application epoch-start
+  functions are interpreted in global physical time.  Timer deadlines are local
+  clock readings: a timer becomes eligible when the owner's local clock reaches
+  the scheduled deadline.  The exact-clock model is recovered by taking
+  [local_time h t = t].
 *)
 
 Section TimedNetwork.
@@ -51,6 +54,7 @@ Section TimedNetwork.
     nodes : list name;
     all_names_nodes : forall n : name, In n nodes;
     no_dup_nodes : List.NoDup nodes;
+    local_time : name -> GlobalTime -> LocalTime;
     init_handlers : name -> NodeState;
     net_handlers :
       name -> name -> msg -> NodeState ->
@@ -90,8 +94,8 @@ Section TimedNetwork.
   Record scheduled_timer : Type := mkScheduledTimer {
     (* Node that owns and will receive the timer. *)
     st_owner : name;
-    (* Physical time at which the timer becomes eligible to fire. *)
-    st_deadline : PhysTimeNano;
+    (* Owner-local clock reading at which the timer becomes eligible to fire. *)
+    st_deadline : LocalTime;
     (* Application-level timer payload delivered to [handle_timer]. *)
     st_timer : timer;
   }.
@@ -246,7 +250,7 @@ Section TimedNetwork.
     end.
 
   Definition event_schedules_timer
-      (h : name) (deadline : PhysTimeNano) (tm : timer)
+      (h : name) (deadline : LocalTime) (tm : timer)
       (ev : timed_event) : Prop :=
     exists commands,
       event_timer_commands h commands ev /\
@@ -304,6 +308,55 @@ Section TimedNetwork.
     clock_timer_fairness :
       bounded_timer_fairness timer_slack tr end_time;
     clock_timers_ordered_by_deadline :
+      timers_ordered_by Eligible timer_deadline tr;
+  }.
+
+  Definition bounded_clock_skew
+      (Eligible : name -> Prop) (clock_epsilon : GlobalTime) : Prop :=
+    forall h t,
+      Eligible h ->
+      local_time h t <= t + clock_epsilon /\
+      t <= local_time h t + clock_epsilon.
+
+  Definition bounded_local_timer_fairness
+      (timer_lag : GlobalTime)
+      (tr : list timed_event) (end_time : GlobalTime) : Prop :=
+    forall h deadline tm ev_sched due_time,
+      In ev_sched tr ->
+      event_schedules_timer h deadline tm ev_sched ->
+      te_time ev_sched <= due_time ->
+      deadline <= local_time h due_time ->
+      due_time + timer_lag <= end_time ->
+      exists ev_fire,
+        In ev_fire tr /\
+        event_timer h tm ev_fire /\
+        due_time <= te_time ev_fire /\
+        te_time ev_fire <= due_time + timer_lag.
+
+  Record local_timer_clock_environment
+      (Eligible : name -> Prop)
+      (timer_deadline : timer -> LocalTime)
+      (clock_epsilon timer_lag : GlobalTime)
+      (tr : list timed_event) (end_time : GlobalTime) : Prop := {
+    local_clock_skew :
+      bounded_clock_skew Eligible clock_epsilon;
+    local_clock_timer_not_early :
+      forall h tm ev,
+        Eligible h ->
+        In ev tr ->
+        event_timer h tm ev ->
+        timer_deadline tm <= local_time h (te_time ev);
+    local_clock_timer_fires_once :
+      forall h tm ev1 ev2,
+        Eligible h ->
+        In ev1 tr ->
+        In ev2 tr ->
+        event_timer h tm ev1 ->
+        event_timer h tm ev2 ->
+        ev1 = ev2;
+    local_clock_timer_fairness :
+      bounded_local_timer_fairness timer_lag tr end_time;
+    local_clock_timers_ordered_by_deadline :
       timers_ordered_by Eligible timer_deadline tr;
   }.
 
@@ -404,7 +457,8 @@ Section TimedNetwork.
         new_packets next_id',
         tn_time net < event_time ->
         tn_timers net = pre ++ scheduled :: post ->
-        st_deadline scheduled <= event_time ->
+        st_deadline scheduled <=
+        local_time (st_owner scheduled) event_time ->
         handle_timer
           (st_owner scheduled) (st_timer scheduled)
           (tn_state net (st_owner scheduled)) =
