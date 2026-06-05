@@ -602,11 +602,10 @@ Section TimedNetwork.
     reaches its physical delivery deadline, then the delivery event for that
     timed packet must already appear in the prefix.
 
-    The deadline follows the Streamlet paper's partially synchronous model:
-    an honest packet sent at physical time [r] is delivered by
-    [max(GST, r + Delta)].  This matters for packets sent before GST: they are
-    not lost forever just because the send happened before the synchronous
-    period starts.
+    The deadline follows the usual partially synchronous model after GST:
+    a reliable packet sent at physical time [r] at or after GST is delivered
+    by [max(GST, r + Delta)].  Packets sent before GST are intentionally
+    outside this assumption.
   *)
   Definition bounded_delivery_after
       (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
@@ -614,6 +613,7 @@ Section TimedNetwork.
     forall p,
       sent_in_trace p tr ->
       reliable p ->
+      GST <= tp_sent_at p ->
       gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
       delivered_in_trace_by
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
