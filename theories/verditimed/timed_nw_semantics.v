@@ -533,6 +533,10 @@ Section TimedNetwork.
       In ev tr /\
       In p (event_sent_packets ev).
 
+  Definition sent_packets_in_trace (tr : list timed_event)
+      : list timed_packet :=
+    flat_map event_sent_packets tr.
+
   Definition input_in_trace_by
       (h : name) (inp : input) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
@@ -596,6 +600,40 @@ Section TimedNetwork.
       (GST Delta sent_at : PhysTimeNano) : PhysTimeNano :=
     Nat.max GST (sent_at + Delta).
 
+  Definition same_packet_queue (p q : timed_packet) : Prop :=
+    tp_sender p = tp_sender q /\ tp_dst p = tp_dst q.
+
+  Definition same_packet_queueb (p q : timed_packet) : bool :=
+    bool_decide (tp_sender p = tp_sender q) &&
+    bool_decide (tp_dst p = tp_dst q).
+
+  Definition newer_same_queue_packet_before
+      (p : timed_packet) (deadline : PhysTimeNano)
+      (q : timed_packet) : bool :=
+    same_packet_queueb p q &&
+    Nat.ltb (tp_id p) (tp_id q) &&
+    Nat.leb (tp_sent_at q) deadline.
+
+  Definition newer_same_queue_packets_before
+      (p : timed_packet) (deadline : PhysTimeNano)
+      (tr : list timed_event) : list timed_packet :=
+    List.filter
+      (newer_same_queue_packet_before p deadline)
+      (sent_packets_in_trace tr).
+
+  (**
+    A bounded per-sender/per-destination queue with capacity [K] retains [p]
+    until [deadline] if fewer than [K] newer packets from the same sender to the
+    same destination have been enqueued by then.  This captures the small
+    "slot table / per-peer fair queue" abstraction needed by liveness proofs:
+    stale packets from the same sender may be displaced, but Byzantine traffic
+    from a different sender cannot evict honest packets in this queue.
+  *)
+  Definition packet_retained_by_bounded_queue
+      (K : nat) (p : timed_packet) (deadline : PhysTimeNano)
+      (tr : list timed_event) : Prop :=
+    length (newer_same_queue_packets_before p deadline tr) < K.
+
   (**
     Bounded delivery is a finite-prefix synchrony assumption over physical
     model time.  If a reliable packet has been sent and this execution prefix
@@ -618,6 +656,28 @@ Section TimedNetwork.
       delivered_in_trace_by
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
+  (**
+    Bounded-queue delivery weakens raw reliable delivery: a reliable packet sent
+    after GST is delivered only if the finite per-(sender,destination) queue
+    would still retain it until its delivery deadline.  This is the generic hook
+    for implementations that replace stale packets instead of buffering an
+    unbounded pre-GST or backpressure backlog.
+  *)
+  Definition bounded_queue_delivery_after
+      (GST Delta : PhysTimeNano) (queue_capacity : nat)
+      (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
+    forall p,
+      sent_in_trace p tr ->
+      reliable p ->
+      GST <= tp_sent_at p ->
+      gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
+      packet_retained_by_bounded_queue
+        queue_capacity p
+        (gst_delivery_deadline GST Delta (tp_sent_at p)) tr ->
+      delivered_in_trace_by
+        p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
+
   Definition post_gst_synchronous_prefix
       (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
       (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
@@ -633,6 +693,17 @@ Section TimedNetwork.
       no_reliable_drops_after GST reliable tr;
     env_bounded_reliable_delivery :
       bounded_delivery_after GST Delta reliable tr end_time;
+  }.
+
+  Record timed_bounded_queue_packet_environment
+      (GST Delta : PhysTimeNano)
+      (queue_capacity : nat)
+      (reliable : timed_packet -> Prop)
+      (tr : list timed_event)
+      (end_time : PhysTimeNano) : Prop := {
+    env_queue_bounded_reliable_delivery :
+      bounded_queue_delivery_after
+        GST Delta queue_capacity reliable tr end_time;
   }.
 
   (** ** Helper lemmas *)
