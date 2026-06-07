@@ -678,6 +678,19 @@ Section TimedNetwork.
       delivered_in_trace_by
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
+  Definition reliable_packets_retained_after
+      (GST Delta : PhysTimeNano) (queue_capacity : nat)
+      (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
+    forall p,
+      sent_in_trace p tr ->
+      reliable p ->
+      GST <= tp_sent_at p ->
+      gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
+      packet_retained_by_bounded_queue
+        queue_capacity p
+        (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
+
   Definition post_gst_synchronous_prefix
       (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
       (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
@@ -701,8 +714,13 @@ Section TimedNetwork.
       (reliable : timed_packet -> Prop)
       (tr : list timed_event)
       (end_time : PhysTimeNano) : Prop := {
+    env_queue_no_reliable_drops :
+      no_reliable_drops_after GST reliable tr;
     env_queue_bounded_reliable_delivery :
       bounded_queue_delivery_after
+        GST Delta queue_capacity reliable tr end_time;
+    env_queue_reliable_packets_retained :
+      reliable_packets_retained_after
         GST Delta queue_capacity reliable tr end_time;
   }.
 
