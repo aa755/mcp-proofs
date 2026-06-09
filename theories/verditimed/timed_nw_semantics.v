@@ -601,17 +601,17 @@ Section TimedNetwork.
     Nat.max GST (sent_at + Delta).
 
   Definition same_packet_queue (p q : timed_packet) : Prop :=
-    tp_sender p = tp_sender q /\ tp_dst p = tp_dst q.
+    tp_sender p = tp_sender q.
 
   Definition same_packet_queueb (p q : timed_packet) : bool :=
-    bool_decide (tp_sender p = tp_sender q) &&
-    bool_decide (tp_dst p = tp_dst q).
+    bool_decide (tp_sender p = tp_sender q).
 
   Definition newer_same_queue_packet_before
       (p : timed_packet) (deadline : PhysTimeNano)
       (q : timed_packet) : bool :=
     same_packet_queueb p q &&
     Nat.ltb (tp_id p) (tp_id q) &&
+    Nat.leb (tp_sent_at p) (tp_sent_at q) &&
     Nat.leb (tp_sent_at q) deadline.
 
   Definition newer_same_queue_packets_before
@@ -621,13 +621,39 @@ Section TimedNetwork.
       (newer_same_queue_packet_before p deadline)
       (sent_packets_in_trace tr).
 
+  Definition packet_from_sender_between
+      (sender : name) (lo hi : PhysTimeNano) (p : timed_packet) : bool :=
+    bool_decide (tp_sender p = sender) &&
+    Nat.leb lo (tp_sent_at p) &&
+    Nat.leb (tp_sent_at p) hi.
+
+  Definition packets_from_sender_between
+      (sender : name) (lo hi : PhysTimeNano)
+      (tr : list timed_event) : list timed_packet :=
+    List.filter
+      (packet_from_sender_between sender lo hi)
+      (sent_packets_in_trace tr).
+
+  Definition event_sender_packet_bound_for
+      (sender : name) (C : nat) (tr : list timed_event) : Prop :=
+    forall ev,
+      In ev tr ->
+      length
+        (List.filter
+          (fun p => bool_decide (tp_sender p = sender))
+          (event_sent_packets ev)) <= C.
+
+  Definition event_sender_packet_bound
+      (C : nat) (tr : list timed_event) : Prop :=
+    forall sender, event_sender_packet_bound_for sender C tr.
+
   (**
-    A bounded per-sender/per-destination queue with capacity [K] retains [p]
-    until [deadline] if fewer than [K] newer packets from the same sender to the
-    same destination have been enqueued by then.  This captures the small
-    "slot table / per-peer fair queue" abstraction needed by liveness proofs:
-    stale packets from the same sender may be displaced, but Byzantine traffic
-    from a different sender cannot evict honest packets in this queue.
+    A bounded per-sender queue with capacity [K] retains [p] until [deadline]
+    if fewer than [K] newer packets from the same sender have been enqueued by
+    then.  This captures the sender-fair queue abstraction needed by liveness
+    proofs: stale packets from one sender may be displaced by that same
+    sender's later traffic, but Byzantine traffic from a different sender
+    cannot evict honest packets in this queue.
   *)
   Definition packet_retained_by_bounded_queue
       (K : nat) (p : timed_packet) (deadline : PhysTimeNano)
@@ -658,10 +684,10 @@ Section TimedNetwork.
 
   (**
     Bounded-queue delivery weakens raw reliable delivery: a reliable packet sent
-    after GST is delivered only if the finite per-(sender,destination) queue
-    would still retain it until its delivery deadline.  This is the generic hook
-    for implementations that replace stale packets instead of buffering an
-    unbounded pre-GST or backpressure backlog.
+    after GST is delivered only if the finite per-sender queue would still
+    retain it until its delivery deadline.  This is the generic hook for
+    implementations that replace stale packets from the same sender instead of
+    buffering an unbounded pre-GST or backpressure backlog.
   *)
   Definition bounded_queue_delivery_after
       (GST Delta : PhysTimeNano) (queue_capacity : nat)
@@ -677,19 +703,6 @@ Section TimedNetwork.
         (gst_delivery_deadline GST Delta (tp_sent_at p)) tr ->
       delivered_in_trace_by
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
-
-  Definition reliable_packets_retained_after
-      (GST Delta : PhysTimeNano) (queue_capacity : nat)
-      (reliable : timed_packet -> Prop)
-      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
-    forall p,
-      sent_in_trace p tr ->
-      reliable p ->
-      GST <= tp_sent_at p ->
-      gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
-      packet_retained_by_bounded_queue
-        queue_capacity p
-        (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
   Definition post_gst_synchronous_prefix
       (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
@@ -718,9 +731,6 @@ Section TimedNetwork.
       no_reliable_drops_after GST reliable tr;
     env_queue_bounded_reliable_delivery :
       bounded_queue_delivery_after
-        GST Delta queue_capacity reliable tr end_time;
-    env_queue_reliable_packets_retained :
-      reliable_packets_retained_after
         GST Delta queue_capacity reliable tr end_time;
   }.
 
@@ -914,6 +924,27 @@ Section TimedNetwork.
       subst. reflexivity.
     }
     eapply IH; eauto.
+  Qed.
+
+  Lemma tag_packets_from_length :
+    forall now next src ps tagged next',
+      tag_packets_from now next src ps = (tagged, next') ->
+      length tagged = length ps.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' Htag; simpl in Htag.
+    {
+      inversion Htag; subst.
+      reflexivity.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst.
+    simpl.
+    rewrite (IH _ _ _ Hrest).
+    reflexivity.
   Qed.
 
   Lemma tag_packets_from_in :
@@ -1206,6 +1237,589 @@ Section TimedNetwork.
       eapply timed_step_event_sent_at; eauto.
     }
     eapply IH; eauto.
+  Qed.
+
+  Lemma filter_length_le_by_imp :
+    forall {A : Type} (f g : A -> bool) xs,
+      (forall x, f x = true -> g x = true) ->
+      length (List.filter f xs) <= length (List.filter g xs).
+  Proof.
+    intros A f g xs Himp.
+    induction xs as [| x xs IH].
+    {
+      simpl.
+      apply Nat.le_0_l.
+    }
+    simpl.
+    destruct (f x) eqn:Hfx.
+    {
+      rewrite (Himp x Hfx).
+      simpl.
+      lia.
+    }
+    {
+      destruct (g x); simpl; lia.
+    }
+  Qed.
+
+  Lemma filter_length_le_by_in_imp :
+    forall {A : Type} (f g : A -> bool) xs,
+      (forall x, In x xs -> f x = true -> g x = true) ->
+      length (List.filter f xs) <= length (List.filter g xs).
+  Proof.
+    intros A f g xs Himp.
+    induction xs as [| x xs IH].
+    {
+      simpl.
+      apply Nat.le_0_l.
+    }
+    simpl.
+    destruct (f x) eqn:Hfx.
+    {
+      rewrite (Himp x (or_introl eq_refl) Hfx).
+      simpl.
+      assert
+        (Htail :
+          length (List.filter f xs) <= length (List.filter g xs)).
+      {
+        apply IH.
+        intros y Hin Hfy.
+        apply Himp.
+        {
+          right.
+          exact Hin.
+        }
+        {
+          exact Hfy.
+        }
+      }
+      lia.
+    }
+    {
+      destruct (g x); simpl.
+      {
+        {
+          eapply Nat.le_trans.
+          {
+            apply IH.
+            intros y Hin Hfy.
+            apply Himp.
+            {
+              right.
+              exact Hin.
+            }
+            {
+              exact Hfy.
+            }
+          }
+          {
+            lia.
+          }
+        }
+      }
+      {
+        apply IH.
+        intros y Hin Hfy.
+        apply Himp.
+        {
+          right.
+          exact Hin.
+        }
+        {
+          exact Hfy.
+        }
+      }
+    }
+  Qed.
+
+  Lemma newer_same_queue_packets_before_sender_window :
+    forall p deadline tr,
+      length (newer_same_queue_packets_before p deadline tr) <=
+      length
+        (packets_from_sender_between
+          (tp_sender p) (tp_sent_at p) deadline tr).
+  Proof.
+    intros p deadline tr.
+    unfold newer_same_queue_packets_before,
+      packets_from_sender_between.
+    apply filter_length_le_by_imp.
+    intros q Hnewer.
+    unfold newer_same_queue_packet_before in Hnewer.
+    repeat rewrite andb_true_iff in Hnewer.
+    destruct Hnewer as [[[Hsame _Hid] Hlo] Hhi].
+    unfold packet_from_sender_between.
+    apply bool_decide_eq_true_1 in Hsame.
+    symmetry in Hsame.
+    apply andb_true_intro.
+    split.
+    {
+      apply andb_true_intro.
+      split.
+      {
+        apply bool_decide_true.
+        exact Hsame.
+      }
+      {
+        exact Hlo.
+      }
+    }
+    {
+      exact Hhi.
+    }
+  Qed.
+
+  Lemma event_sender_packet_bound_for_cons :
+    forall sender C ev tr,
+      event_sender_packet_bound_for sender C (ev :: tr) ->
+      event_sender_packet_bound_for sender C tr.
+  Proof.
+    intros sender C ev tr Hbound ev' Hin.
+    apply Hbound.
+    simpl.
+    right.
+    exact Hin.
+  Qed.
+
+  Lemma event_sender_packet_bound_for_head :
+    forall sender C ev tr,
+      event_sender_packet_bound_for sender C (ev :: tr) ->
+      length
+        (List.filter
+          (fun p => bool_decide (tp_sender p = sender))
+          (event_sent_packets ev)) <= C.
+  Proof.
+    intros sender C ev tr Hbound.
+    apply Hbound.
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma event_sender_packet_bound_for_from_all :
+    forall sender C tr,
+      event_sender_packet_bound C tr ->
+      event_sender_packet_bound_for sender C tr.
+  Proof.
+    intros sender C tr Hbound.
+    apply Hbound.
+  Qed.
+
+  Lemma event_packets_from_sender_between_zero :
+    forall net net' ev sender lo hi,
+      timed_step net net' ev ->
+      (te_time ev < lo \/ hi < te_time ev) ->
+      length
+        (List.filter
+          (packet_from_sender_between sender lo hi)
+          (event_sent_packets ev)) = 0.
+  Proof.
+    intros net net' ev sender lo hi Hstep Houtside.
+    remember (event_sent_packets ev) as packets eqn:Hpackets.
+    assert
+      (Hall :
+        forall p,
+          In p packets ->
+          tp_sent_at p = te_time ev).
+    {
+      intros p Hin.
+      subst packets.
+      eapply timed_step_event_sent_at; eauto.
+    }
+    clear Hpackets Hstep.
+    induction packets as [| p packets IH].
+    {
+      reflexivity.
+    }
+    simpl.
+    assert (Hsent_at : tp_sent_at p = te_time ev).
+    {
+      apply Hall.
+      simpl.
+      left.
+      reflexivity.
+    }
+    unfold packet_from_sender_between at 1.
+    destruct Houtside as [Hlt | Hlt].
+    {
+      rewrite Hsent_at.
+      replace (lo <=? te_time ev) with false
+        by (symmetry; apply Nat.leb_gt; exact Hlt).
+      replace
+        (bool_decide (tp_sender p = sender) &&
+         false && (te_time ev <=? hi)) with false
+        by (destruct (bool_decide (tp_sender p = sender)); reflexivity).
+      simpl.
+      apply IH.
+      intros q Hin.
+      apply Hall.
+      simpl.
+      right.
+      exact Hin.
+    }
+    {
+      rewrite Hsent_at.
+      replace (te_time ev <=? hi) with false
+        by (symmetry; apply Nat.leb_gt; exact Hlt).
+      replace
+        (bool_decide (tp_sender p = sender) &&
+         (lo <=? te_time ev) && false) with false
+        by (destruct (bool_decide (tp_sender p = sender));
+            destruct (lo <=? te_time ev); reflexivity).
+      apply IH.
+      intros q Hin.
+      apply Hall.
+      simpl.
+      right.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma event_packets_from_sender_between_le_sender :
+    forall net net' ev sender lo hi,
+      timed_step net net' ev ->
+      length
+        (List.filter
+          (packet_from_sender_between sender lo hi)
+          (event_sent_packets ev)) <=
+      length
+        (List.filter
+          (fun p => bool_decide (tp_sender p = sender))
+          (event_sent_packets ev)).
+  Proof.
+    intros net net' ev sender lo hi _Hstep.
+    apply filter_length_le_by_imp.
+    intros p Hbetween.
+    unfold packet_from_sender_between in Hbetween.
+    repeat rewrite andb_true_iff in Hbetween.
+    destruct Hbetween as [[Hsender _Hlo] _Hhi].
+    exact Hsender.
+  Qed.
+
+  Lemma sent_packets_in_trace_after_time :
+    forall net net' tr t p,
+      timed_step_star net net' tr ->
+      t <= tn_time net ->
+      In p (sent_packets_in_trace tr) ->
+      t < tp_sent_at p.
+  Proof.
+    intros net net' tr t p Hstar Ht Hin.
+    unfold sent_packets_in_trace in Hin.
+    apply in_flat_map in Hin.
+    destruct Hin as [ev [Hin_ev Hin_p]].
+    pose proof
+      (@sent_packet_sent_at_trace_event_time
+        net net' tr ev p Hstar Hin_ev Hin_p)
+      as Hsent_at.
+    pose proof
+      (@event_time_in_timed_step_star_bounds
+        net net' tr ev Hstar Hin_ev)
+      as [Htime _].
+    lia.
+  Qed.
+
+  Lemma packets_from_sender_between_tail_shift :
+    forall net net' tr sender lo hi lo',
+      timed_step_star net net' tr ->
+      lo <= lo' ->
+      lo' = S (tn_time net) ->
+      length (packets_from_sender_between sender lo hi tr) <=
+      length (packets_from_sender_between sender lo' hi tr).
+  Proof.
+    intros net net' tr sender lo hi lo' Hstar Hlo Hlo'.
+    unfold packets_from_sender_between.
+    apply filter_length_le_by_in_imp.
+    intros p Hin Hbetween.
+    unfold packet_from_sender_between in *.
+    repeat rewrite andb_true_iff in Hbetween.
+    destruct Hbetween as [[Hsender Hlo_p] Hhi_p].
+    apply andb_true_intro.
+    split.
+    {
+      apply andb_true_intro.
+      split.
+      {
+        exact Hsender.
+      }
+      {
+        apply Nat.leb_le.
+        assert (lo' <= tp_sent_at p).
+        {
+          pose proof
+            (@sent_packets_in_trace_after_time
+              net net' tr (tn_time net) p Hstar) as Hafter.
+          specialize (Hafter (Nat.le_refl _) Hin).
+          subst lo'.
+          lia.
+        }
+        exact H.
+      }
+    }
+    {
+      exact Hhi_p.
+    }
+  Qed.
+
+  Lemma packets_from_sender_between_bound :
+    forall net net' tr C sender lo hi,
+      timed_step_star net net' tr ->
+      event_sender_packet_bound_for sender C tr ->
+      length (packets_from_sender_between sender lo hi tr) <=
+      C * (S hi - Nat.max lo (S (tn_time net))).
+  Proof.
+    intros net net' tr C sender lo hi Hstar.
+    revert sender lo hi.
+    induction Hstar as [net0 | net1 net2 net3 ev tr' Hstep Htail IH];
+      intros sender lo hi Hbound.
+    {
+      simpl.
+      exact (Nat.le_0_l _).
+    }
+    simpl.
+    unfold packets_from_sender_between.
+    simpl.
+    rewrite filter_app.
+    rewrite app_length.
+    fold (sent_packets_in_trace tr').
+    fold (packets_from_sender_between sender lo hi tr').
+    destruct (timed_step_time Hstep) as [Hstep_time Hnet2].
+    destruct (le_gt_dec (Nat.max lo (S (tn_time net1))) (te_time ev))
+      as [Hlower | Hbefore_window].
+    {
+      destruct (le_gt_dec (te_time ev) hi) as [Hupper | Hafter_window].
+      {
+        assert
+          (Hhead :
+            length
+              (List.filter
+                (packet_from_sender_between sender lo hi)
+                (event_sent_packets ev)) <= C).
+        {
+          eapply Nat.le_trans.
+          {
+            eapply event_packets_from_sender_between_le_sender.
+            exact Hstep.
+          }
+          {
+            eapply event_sender_packet_bound_for_head.
+            exact Hbound.
+          }
+        }
+        assert
+          (Htail_shift :
+            length (packets_from_sender_between sender lo hi tr') <=
+            length
+              (packets_from_sender_between
+                sender (S (te_time ev)) hi tr')).
+        {
+          eapply packets_from_sender_between_tail_shift.
+          {
+            exact Htail.
+          }
+          {
+            lia.
+          }
+          {
+            rewrite <- Hnet2.
+            reflexivity.
+          }
+        }
+        assert
+          (Htail_bound :
+            length
+              (packets_from_sender_between
+                sender (S (te_time ev)) hi tr') <=
+            C * (S hi - Nat.max (S (te_time ev)) (S (tn_time net2)))).
+        {
+          apply IH.
+          eapply event_sender_packet_bound_for_cons.
+          exact Hbound.
+        }
+        eapply Nat.le_trans.
+        {
+          apply Nat.add_le_mono.
+          {
+            exact Hhead.
+          }
+          {
+            eapply Nat.le_trans.
+            {
+              exact Htail_shift.
+            }
+            {
+              exact Htail_bound.
+            }
+          }
+        }
+        replace (Nat.max (S (te_time ev)) (S (tn_time net2)))
+          with (S (te_time ev)) by lia.
+        set (window_start := Nat.max lo (S (tn_time net1))) in *.
+        replace
+          (C + C * (S hi - S (te_time ev)))
+          with (C * (1 + (S hi - S (te_time ev)))) by nia.
+        apply Nat.mul_le_mono_l.
+        replace (S hi - S (te_time ev)) with (hi - te_time ev) by lia.
+        destruct window_start; simpl in *; lia.
+      }
+      {
+        assert
+          (Hhead_zero :
+            length
+              (List.filter
+                (packet_from_sender_between sender lo hi)
+                (event_sent_packets ev)) = 0).
+        {
+          eapply event_packets_from_sender_between_zero.
+          {
+            exact Hstep.
+          }
+          {
+            right.
+            exact Hafter_window.
+          }
+        }
+        rewrite Hhead_zero.
+        simpl.
+        assert
+          (Htail_zero :
+            length (packets_from_sender_between sender lo hi tr') = 0).
+        {
+          unfold packets_from_sender_between.
+          remember (sent_packets_in_trace tr') as packets eqn:Hpackets.
+          assert
+            (Hall :
+              forall p,
+                In p packets ->
+                hi < tp_sent_at p).
+          {
+            intros p Hin.
+            subst packets.
+            unfold sent_packets_in_trace in Hin.
+            apply in_flat_map in Hin.
+            destruct Hin as [ev' [Hin_ev' Hin_p]].
+            pose proof
+              (@sent_packet_sent_at_trace_event_time
+                net2 net3 tr' ev' p Htail Hin_ev' Hin_p)
+              as Hsent_at.
+            pose proof
+              (@event_time_in_timed_step_star_bounds
+                net2 net3 tr' ev' Htail Hin_ev')
+              as [Htail_time _].
+            rewrite <- Hnet2 in Htail_time.
+            lia.
+          }
+          clear Hpackets Htail.
+          induction packets as [| p packets IHpackets].
+          {
+            reflexivity.
+          }
+          simpl.
+          assert (Hsent_after : hi < tp_sent_at p).
+          {
+            apply Hall.
+            simpl.
+            left.
+            reflexivity.
+          }
+          unfold packet_from_sender_between at 1.
+          replace (tp_sent_at p <=? hi) with false
+            by (symmetry; apply Nat.leb_gt; exact Hsent_after).
+          replace
+            (bool_decide (tp_sender p = sender) &&
+             (lo <=? tp_sent_at p) && false) with false
+            by (destruct (bool_decide (tp_sender p = sender));
+                destruct (lo <=? tp_sent_at p); reflexivity).
+          apply IHpackets.
+          intros q Hin.
+          apply Hall.
+          simpl.
+          right.
+          exact Hin.
+        }
+        rewrite Htail_zero.
+        lia.
+      }
+    }
+    {
+      assert
+        (Hhead_zero :
+          length
+            (List.filter
+              (packet_from_sender_between sender lo hi)
+              (event_sent_packets ev)) = 0).
+      {
+        eapply event_packets_from_sender_between_zero.
+        {
+          exact Hstep.
+        }
+        {
+          left.
+          lia.
+        }
+      }
+      rewrite Hhead_zero.
+      simpl.
+      assert
+        (Htail_event_bound :
+          event_sender_packet_bound_for sender C tr').
+      {
+        eapply event_sender_packet_bound_for_cons.
+        exact Hbound.
+      }
+      specialize
+        (IH sender lo hi Htail_event_bound).
+      eapply Nat.le_trans.
+      {
+        exact IH.
+      }
+      rewrite <- Hnet2.
+      assert (Hlo_future : te_time ev < lo).
+      {
+        destruct (Nat.max_spec lo (S (tn_time net1)))
+          as [[_ Hmax] | [_ Hmax]];
+          rewrite Hmax in Hbefore_window;
+          lia.
+      }
+      assert
+        (Hmax_ev : Nat.max lo (S (te_time ev)) = lo)
+        by (apply Nat.max_l; lia).
+      assert
+        (Hmax_net1 : Nat.max lo (S (tn_time net1)) = lo)
+        by (apply Nat.max_l; lia).
+      rewrite Hmax_ev.
+      rewrite Hmax_net1.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma packet_retained_by_bounded_queue_from_sender_bound :
+    forall net net' tr C Delta K p,
+      timed_step_star net net' tr ->
+      event_sender_packet_bound_for (tp_sender p) C tr ->
+      C * (Delta + 1) < K ->
+      packet_retained_by_bounded_queue
+        K p (tp_sent_at p + Delta) tr.
+  Proof.
+    intros net net' tr C Delta K p Hstar Hbound Hcapacity.
+    unfold packet_retained_by_bounded_queue.
+    eapply Nat.le_lt_trans.
+    {
+      eapply newer_same_queue_packets_before_sender_window.
+    }
+    eapply Nat.le_lt_trans.
+    {
+      eapply packets_from_sender_between_bound.
+      {
+        exact Hstar.
+      }
+      {
+        exact Hbound.
+      }
+    }
+    assert
+      (S (tp_sent_at p + Delta) -
+       Nat.max (tp_sent_at p) (S (tn_time net)) <=
+       Delta + 1) by lia.
+    nia.
   Qed.
 End TimedNetwork.
 
