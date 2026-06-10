@@ -21,14 +21,14 @@
   protocol-independent; GST and delivery bounds appear only in these reusable
   predicates.
 
-  Background: this follows Verdi's functional-handler style.  The Verdi paper
-  is "Verdi: A Framework for Implementing and Formally Verifying Distributed
-  Systems", PLDI 2015:
-  https://homes.cs.washington.edu/~ztatlock/pubs/verdi-wilcox-pldi15.pdf
+  Background: this follows Verdi's functional-handler style.  The
+  #<a href="https://homes.cs.washington.edu/~ztatlock/pubs/verdi-wilcox-pldi15.pdf">Verdi paper</a>#
+  is the PLDI 2015 paper "Verdi: A Framework for Implementing and Formally
+  Verifying Distributed Systems".
 
-  The local Verdi source used for comparison is mirrored from uwplse/verdi at
-  commit c45dfdb4ab0c91c63761abf340ce875eee1888aa.  Most names in the
-  generated HTML are hyperlinks to their definitions.
+  The Verdi source links below are stable permalinks to the corresponding
+  uwplse/verdi definitions.  Most names in these HTML files are hyperlinks to
+  their definitions.
 *)
 
 From Stdlib Require Import Arith Lia List.
@@ -79,8 +79,9 @@ Import LensNotations.
 
 Section TimedNetwork.
   (**
-    Verdi analogue: [MultiParams] in Core/Net.v.
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L31-L43
+    Verdi analogue:
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L31-L43">MultiParams</a>#
+    in Core/Net.v.
 
     The common shape is the Verdi API for distributed protocols: node names,
     messages, local state, initial state, network-message handlers, and external
@@ -143,8 +144,9 @@ Section TimedNetwork.
     environment_local_time.
 
   (**
-    Verdi analogue: [packet] in Core/Net.v.
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L310-L312
+    Verdi analogue:
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L310-L312">packet</a>#
+    in Core/Net.v.
 
     Verdi packets contain source, destination, and body.  Timed packets keep
     those fields and add semantic metadata: a fresh packet id, the handler owner
@@ -177,8 +179,9 @@ Section TimedNetwork.
   }.
 
   (**
-    Verdi analogue: [network] and [step_async_init] in Core/Net.v.
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L320-L324
+    Verdi analogue:
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L320-L324">network and step_async_init</a>#
+    in Core/Net.v.
 
     Verdi's asynchronous network is just an in-flight packet list plus local
     node state.  This timed version keeps those fields and adds a physical-time
@@ -476,9 +479,11 @@ Section TimedNetwork.
     end.
 
   (**
-    Verdi analogues: [step_async] and [step_drop] in Core/Net.v.
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L326-L340
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L396-L413
+    Verdi analogues:
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L326-L340">step_async</a>#
+    and
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L396-L413">step_drop</a>#
+    in Core/Net.v.
 
     [TimedStepDeliver] and [TimedStepInput] mirror Verdi's deliver/input cases:
     run the appropriate pure handler, update that node's local state, and put
@@ -618,9 +623,11 @@ Section TimedNetwork.
           |}.
 
   (**
-    Verdi analogue: [refl_trans_1n_trace] and [step_async_star] in Core/Net.v.
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L105-L110
-    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L340
+    Verdi analogue:
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L105-L110">refl_trans_1n_trace</a>#
+    and
+    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L340">step_async_star</a>#
+    in Core/Net.v.
 
     This is the same finite-prefix idea as Verdi's reflexive-transitive closure,
     specialized to [timed_step] and storing one [timed_event] per step.
