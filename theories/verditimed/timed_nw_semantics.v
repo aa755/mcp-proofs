@@ -31,9 +31,11 @@ Import LensNotations.
   A physical-time network semantics in the style of Verdi's functional
   handlers.
 
-  This file keeps the Verdi style of pure protocol handlers, but the protocol
-  interface is defined directly by [TimedParams].  The network state, packet
-  queue, physical clock, startup events, and timers are all defined here.
+  This file keeps the Verdi style of pure protocol handlers.  The protocol
+  interface is defined by [TimedProtocolParams], while [TimedEnvironmentParams]
+  supplies the local-clock model used by the network/timer semantics.  The
+  network state, packet queue, physical clock, startup events, and timers are
+  all defined here.
 
   Event timestamps, packet send times, GST, Delta, and application epoch-start
   functions are interpreted in global physical time.  Timer deadlines are local
@@ -43,7 +45,7 @@ Import LensNotations.
 *)
 
 Section TimedNetwork.
-  Class TimedParams := {
+  Class TimedProtocolParams := {
     name : Type;
     msg : Type;
     NodeState : Type;
@@ -54,7 +56,6 @@ Section TimedNetwork.
     nodes : list name;
     all_names_nodes : forall n : name, In n nodes;
     no_dup_nodes : List.NoDup nodes;
-    local_time : name -> GlobalTime -> LocalTime;
     init_handlers : name -> NodeState;
     net_handlers :
       name -> name -> msg -> NodeState ->
@@ -62,19 +63,35 @@ Section TimedNetwork.
     input_handlers :
       name -> input -> NodeState ->
       list output * NodeState * list (name * msg);
-    timer : Type;
-    timer_eq_dec : EqDecision timer;
+    timer_payload : Type;
+    timer_payload_eq_dec : EqDecision timer_payload;
     startup_handler :
       name -> NodeState ->
-      list output * NodeState * list (name * msg) * list (timer_command timer);
+      list output * NodeState * list (name * msg) *
+        list (timer_command timer_payload);
     handle_timer :
-      name -> timer -> NodeState ->
-      list output * NodeState * list (name * msg) * list (timer_command timer);
+      name -> timer_payload -> NodeState ->
+      list output * NodeState * list (name * msg) *
+        list (timer_command timer_payload);
+  }.
+
+  Class TimedEnvironmentParams `{TimedProtocolParams} := {
+    environment_local_time : name -> GlobalTime -> LocalTime;
+  }.
+
+  Class TimedParams := {
+    timed_protocol_params :> TimedProtocolParams;
+    timed_environment_params :> TimedEnvironmentParams;
   }.
 
   Context {timed_params : TimedParams}.
-  #[local] Existing Instance timer_eq_dec.
+  #[local] Existing Instance timed_protocol_params.
+  #[local] Existing Instance timed_environment_params.
+  #[local] Existing Instance timer_payload_eq_dec.
   #[local] Instance timed_name_eq_dec : EqDecision name := name_eq_dec.
+
+  Definition local_time : name -> GlobalTime -> LocalTime :=
+    environment_local_time.
 
   Record timed_packet : Type := mkTimedPacket {
     (* Unique identifier assigned by the semantics when the packet is sent. *)
@@ -97,7 +114,7 @@ Section TimedNetwork.
     (* Owner-local clock reading at which the timer becomes eligible to fire. *)
     st_deadline : LocalTime;
     (* Application-level timer payload delivered to [handle_timer]. *)
-    st_timer : timer;
+    st_timer : timer_payload;
   }.
 
   Record timed_network : Type := mkTimedNetwork {
@@ -154,7 +171,7 @@ Section TimedNetwork.
 
   Fixpoint apply_timer_commands
       (h : name)
-      (commands : list (timer_command timer))
+      (commands : list (timer_command timer_payload))
       (timers : list scheduled_timer) : list scheduled_timer :=
     match commands with
     | [] => timers
@@ -181,13 +198,13 @@ Section TimedNetwork.
       (node : name)
       (outputs : list output)
       (new_packets : list timed_packet)
-      (timer_commands : list (timer_command timer))
+      (timer_commands : list (timer_command timer_payload))
   | TimedEventTimer
       (node : name)
-      (timer_payload : timer)
+      (fired_timer : timer_payload)
       (outputs : list output)
       (new_packets : list timed_packet)
-      (timer_commands : list (timer_command timer))
+      (timer_commands : list (timer_command timer_payload))
   | TimedEventDrop
       (dropped_packet : timed_packet)
   | TimedEventIdle.
@@ -232,14 +249,14 @@ Section TimedNetwork.
     end.
 
   Definition event_timer
-      (h : name) (tm : timer) (ev : timed_event) : Prop :=
+      (h : name) (tm : timer_payload) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventTimer h' tm' _ _ _ => h' = h /\ tm' = tm
     | _ => False
     end.
 
   Definition event_timer_commands
-      (h : name) (commands : list (timer_command timer))
+      (h : name) (commands : list (timer_command timer_payload))
       (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventStartup h' _ _ commands' =>
@@ -250,14 +267,14 @@ Section TimedNetwork.
     end.
 
   Definition event_schedules_timer
-      (h : name) (deadline : LocalTime) (tm : timer)
+      (h : name) (deadline : LocalTime) (tm : timer_payload)
       (ev : timed_event) : Prop :=
     exists commands,
       event_timer_commands h commands ev /\
       In (ScheduleTimerAt deadline tm) commands.
 
   Definition timers_ordered_by
-      (Eligible : name -> Prop) (timer_rank : timer -> nat)
+      (Eligible : name -> Prop) (timer_rank : timer_payload -> nat)
       (tr : list timed_event) : Prop :=
     forall h tm1 tm2 ev1 ev2,
       Eligible h ->
@@ -288,7 +305,7 @@ Section TimedNetwork.
 
   Record timer_clock_environment
       (Eligible : name -> Prop)
-      (timer_deadline : timer -> PhysTimeNano)
+      (timer_deadline : timer_payload -> PhysTimeNano)
       (timer_slack : PhysTimeNano)
       (tr : list timed_event) (end_time : PhysTimeNano) : Prop := {
     clock_timer_not_early :
@@ -335,7 +352,7 @@ Section TimedNetwork.
 
   Record local_timer_clock_environment
       (Eligible : name -> Prop)
-      (timer_deadline : timer -> LocalTime)
+      (timer_deadline : timer_payload -> LocalTime)
       (clock_epsilon timer_lag : GlobalTime)
       (tr : list timed_event) (end_time : GlobalTime) : Prop := {
     local_clock_skew :
@@ -551,7 +568,7 @@ Section TimedNetwork.
     input_in_trace_by h inp deadline tr.
 
   Definition timer_in_trace_by
-      (h : name) (tm : timer) (deadline : PhysTimeNano)
+      (h : name) (tm : timer_payload) (deadline : PhysTimeNano)
       (tr : list timed_event) : Prop :=
     exists ev,
       In ev tr /\
