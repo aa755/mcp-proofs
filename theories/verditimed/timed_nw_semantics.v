@@ -1,5 +1,5 @@
 From Stdlib Require Import Arith Lia List.
-From stdpp Require Import base decidable.
+From stdpp Require Import base decidable numbers.
 From StructTact Require Import Update.
 
 Import ListNotations.
@@ -627,9 +627,9 @@ Section TimedNetwork.
       (p : timed_packet) (deadline : PhysTimeNano)
       (q : timed_packet) : bool :=
     same_packet_queueb p q &&
-    Nat.ltb (tp_id p) (tp_id q) &&
-    Nat.leb (tp_sent_at p) (tp_sent_at q) &&
-    Nat.leb (tp_sent_at q) deadline.
+    bool_decide (tp_id p < tp_id q) &&
+    bool_decide (tp_sent_at p <= tp_sent_at q) &&
+    bool_decide (tp_sent_at q <= deadline).
 
   Definition newer_same_queue_packets_before
       (p : timed_packet) (deadline : PhysTimeNano)
@@ -641,8 +641,8 @@ Section TimedNetwork.
   Definition packet_from_sender_between
       (sender : name) (lo hi : PhysTimeNano) (p : timed_packet) : bool :=
     bool_decide (tp_sender p = sender) &&
-    Nat.leb lo (tp_sent_at p) &&
-    Nat.leb (tp_sent_at p) hi.
+    bool_decide (lo <= tp_sent_at p) &&
+    bool_decide (tp_sent_at p <= hi).
 
   Definition packets_from_sender_between
       (sender : name) (lo hi : PhysTimeNano)
@@ -1471,35 +1471,23 @@ Section TimedNetwork.
     destruct Houtside as [Hlt | Hlt].
     {
       rewrite Hsent_at.
-      replace (lo <=? te_time ev) with false
-        by (symmetry; apply Nat.leb_gt; exact Hlt).
-      replace
-        (bool_decide (tp_sender p = sender) &&
-         false && (te_time ev <=? hi)) with false
-        by (destruct (bool_decide (tp_sender p = sender)); reflexivity).
-      simpl.
-      apply IH.
-      intros q Hin.
-      apply Hall.
-      simpl.
-      right.
-      exact Hin.
+      repeat case_bool_decide; simpl; try lia.
+      all: apply IH.
+      all: intros q Hin.
+      all: apply Hall.
+      all: simpl.
+      all: right.
+      all: exact Hin.
     }
     {
       rewrite Hsent_at.
-      replace (te_time ev <=? hi) with false
-        by (symmetry; apply Nat.leb_gt; exact Hlt).
-      replace
-        (bool_decide (tp_sender p = sender) &&
-         (lo <=? te_time ev) && false) with false
-        by (destruct (bool_decide (tp_sender p = sender));
-            destruct (lo <=? te_time ev); reflexivity).
-      apply IH.
-      intros q Hin.
-      apply Hall.
-      simpl.
-      right.
-      exact Hin.
+      repeat case_bool_decide; simpl; try lia.
+      all: apply IH.
+      all: intros q Hin.
+      all: apply Hall.
+      all: simpl.
+      all: right.
+      all: exact Hin.
     }
   Qed.
 
@@ -1570,7 +1558,7 @@ Section TimedNetwork.
         exact Hsender.
       }
       {
-        apply Nat.leb_le.
+        apply bool_decide_true.
         assert (lo' <= tp_sent_at p).
         {
           pose proof
@@ -1750,22 +1738,16 @@ Section TimedNetwork.
             reflexivity.
           }
           unfold packet_from_sender_between at 1.
-          replace (tp_sent_at p <=? hi) with false
-            by (symmetry; apply Nat.leb_gt; exact Hsent_after).
-          replace
-            (bool_decide (tp_sender p = sender) &&
-             (lo <=? tp_sent_at p) && false) with false
-            by (destruct (bool_decide (tp_sender p = sender));
-                destruct (lo <=? tp_sent_at p); reflexivity).
-          apply IHpackets.
-          intros q Hin.
-          apply Hall.
-          simpl.
-          right.
-          exact Hin.
+          repeat case_bool_decide; simpl; try lia.
+          all: apply IHpackets.
+          all: intros q Hin.
+          all: apply Hall.
+          all: simpl.
+          all: right.
+          all: exact Hin.
         }
         rewrite Htail_zero.
-        lia.
+        apply Nat.le_0_l.
       }
     }
     {
