@@ -1,3 +1,31 @@
+(**
+  Timed Verdi-style network semantics.
+
+  This file gives a small generic execution model for distributed protocols
+  written as pure handlers.  Protocol authors instantiate
+  [TimedProtocolParams] with node names, messages, local state, inputs, outputs,
+  startup handlers, packet handlers, input handlers, and timer handlers.
+  Separately, [TimedEnvironmentParams] supplies the local-clock function used to
+  reason about timer delivery without letting protocol code read that clock.
+
+  The central state is [timed_network].  A [timed_step] either delivers a
+  packet, injects an external input, starts a node, fires a scheduled timer,
+  drops a packet, or advances physical time without a protocol event.
+  [initialized_timed_execution] is the finite-execution predicate used by the
+  Streamlet development.
+
+  The main environment vocabulary is also here: [bounded_timer_fairness] and
+  [local_timer_clock_environment] express timer assumptions, while
+  [packet_retained_by_bounded_queue] and [bounded_queue_delivery_after] express
+  post-GST delivery with bounded per-sender queues.  The semantics itself is
+  protocol-independent; GST and delivery bounds appear only in these reusable
+  predicates.
+
+  In generated Coqdoc HTML, identifiers in brackets link to their definitions,
+  so this page is intended to be read by jumping between the interface records,
+  the [timed_step] constructors, and the delivery/timer assumptions.
+*)
+
 From Stdlib Require Import Arith Lia List.
 From stdpp Require Import base decidable numbers.
 From StructTact Require Import Update.
