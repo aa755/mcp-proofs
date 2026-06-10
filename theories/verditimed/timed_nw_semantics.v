@@ -710,30 +710,6 @@ Section TimedNetwork.
     no_reliable_drops_after GST reliable tr /\
     bounded_delivery_after GST Delta reliable tr end_time.
 
-  Record timed_packet_environment
-      (GST Delta : PhysTimeNano)
-      (reliable : timed_packet -> Prop)
-      (tr : list timed_event)
-      (end_time : PhysTimeNano) : Prop := {
-    env_no_reliable_drops :
-      no_reliable_drops_after GST reliable tr;
-    env_bounded_reliable_delivery :
-      bounded_delivery_after GST Delta reliable tr end_time;
-  }.
-
-  Record timed_bounded_queue_packet_environment
-      (GST Delta : PhysTimeNano)
-      (queue_capacity : nat)
-      (reliable : timed_packet -> Prop)
-      (tr : list timed_event)
-      (end_time : PhysTimeNano) : Prop := {
-    env_queue_no_reliable_drops :
-      no_reliable_drops_after GST reliable tr;
-    env_queue_bounded_reliable_delivery :
-      bounded_queue_delivery_after
-        GST Delta queue_capacity reliable tr end_time;
-  }.
-
   (** ** Helper lemmas *)
 
   Lemma tn_time_set_tn_time t net :
