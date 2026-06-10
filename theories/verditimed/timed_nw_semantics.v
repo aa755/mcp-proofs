@@ -21,9 +21,14 @@
   protocol-independent; GST and delivery bounds appear only in these reusable
   predicates.
 
-  In generated Coqdoc HTML, identifiers in brackets link to their definitions,
-  so this page is intended to be read by jumping between the interface records,
-  the [timed_step] constructors, and the delivery/timer assumptions.
+  Background: this follows Verdi's functional-handler style.  The Verdi paper
+  is "Verdi: A Framework for Implementing and Formally Verifying Distributed
+  Systems", PLDI 2015:
+  https://homes.cs.washington.edu/~ztatlock/pubs/verdi-wilcox-pldi15.pdf
+
+  The local Verdi source used for comparison is mirrored from uwplse/verdi at
+  commit c45dfdb4ab0c91c63761abf340ce875eee1888aa.  Most names in the
+  generated HTML are hyperlinks to their definitions.
 *)
 
 From Stdlib Require Import Arith Lia List.
@@ -73,6 +78,22 @@ Import LensNotations.
 *)
 
 Section TimedNetwork.
+  (**
+    Verdi analogue: [MultiParams] in Core/Net.v.
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L31-L43
+
+    The common shape is the Verdi API for distributed protocols: node names,
+    messages, local state, initial state, network-message handlers, and external
+    input handlers.  The changes here are:
+
+    - [NodeState] is named explicitly rather than inherited through
+      [BaseParams].
+    - equality uses stdpp [EqDecision].
+    - startup and timer handlers are part of the protocol interface, because
+      Streamlet progress depends on a pacemaker.
+    - local clocks are deliberately not part of this record; they live in
+      [TimedEnvironmentParams] so protocol code cannot inspect clock skew.
+  *)
   Class TimedProtocolParams := {
     name : Type;
     msg : Type;
@@ -121,6 +142,16 @@ Section TimedNetwork.
   Definition local_time : name -> GlobalTime -> LocalTime :=
     environment_local_time.
 
+  (**
+    Verdi analogue: [packet] in Core/Net.v.
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L310-L312
+
+    Verdi packets contain source, destination, and body.  Timed packets keep
+    those fields and add semantic metadata: a fresh packet id, the handler owner
+    that emitted the packet, and the physical send time.  The extra metadata is
+    ghost state for the network/timing model; protocol handlers still receive
+    only the source, destination, and message body.
+  *)
   Record timed_packet : Type := mkTimedPacket {
     (* Unique identifier assigned by the semantics when the packet is sent. *)
     tp_id : nat;
@@ -145,6 +176,17 @@ Section TimedNetwork.
     st_timer : timer_payload;
   }.
 
+  (**
+    Verdi analogue: [network] and [step_async_init] in Core/Net.v.
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L320-L324
+
+    Verdi's asynchronous network is just an in-flight packet list plus local
+    node state.  This timed version keeps those fields and adds a physical-time
+    horizon, scheduled one-shot timers, startup bookkeeping, and the next packet
+    id.  These additions are the minimum extra state needed to state
+    partial-synchrony and timer assumptions without making them Streamlet
+    specific.
+  *)
   Record timed_network : Type := mkTimedNetwork {
     (* Current physical-time observation horizon for this finite prefix. *)
     tn_time : PhysTimeNano;
@@ -433,6 +475,22 @@ Section TimedNetwork.
     | _ => False
     end.
 
+  (**
+    Verdi analogues: [step_async] and [step_drop] in Core/Net.v.
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L326-L340
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L396-L413
+
+    [TimedStepDeliver] and [TimedStepInput] mirror Verdi's deliver/input cases:
+    run the appropriate pure handler, update that node's local state, and put
+    newly sent packets at the front of the packet queue.  [TimedStepDrop]
+    mirrors Verdi's explicit packet-drop case.
+
+    The timed semantics changes the event shape and available steps.  Each real
+    step chooses a strictly later physical timestamp and records a [timed_event].
+    The semantics also has startup events, timer-firing events, and an idle
+    time-advance event.  Reliability and bounded-delay assumptions are not baked
+    into [timed_step]; they are stated as separate trace predicates below.
+  *)
   Inductive timed_step : timed_network -> timed_network -> timed_event -> Prop :=
   | TimedStepDeliver :
       forall net event_time pre post p outputs d sent new_packets next_id',
@@ -559,6 +617,14 @@ Section TimedNetwork.
             te_kind := TimedEventIdle;
           |}.
 
+  (**
+    Verdi analogue: [refl_trans_1n_trace] and [step_async_star] in Core/Net.v.
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L105-L110
+    https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v#L340
+
+    This is the same finite-prefix idea as Verdi's reflexive-transitive closure,
+    specialized to [timed_step] and storing one [timed_event] per step.
+  *)
   Inductive timed_step_star
       : timed_network -> timed_network -> list timed_event -> Prop :=
   | TimedStepStarRefl :
