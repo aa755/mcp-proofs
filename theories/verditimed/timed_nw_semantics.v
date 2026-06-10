@@ -1193,6 +1193,42 @@ Section TimedNetwork.
     exact Hle.
   Qed.
 
+  Lemma timed_step_star_last_event_time :
+    forall net net' tr ev,
+      timed_step_star net net' (tr ++ [ev]) ->
+      te_time ev = tn_time net'.
+  Proof.
+    intros net net' tr.
+    revert net net'.
+    induction tr as [| ev0 tr IH]; intros net net' ev Hstar.
+    {
+      simpl in Hstar.
+      inversion Hstar as
+        [| ? net_after ? ev_step tr_tail Hstep Htail];
+        subst; clear Hstar.
+      inversion Htail; subst; clear Htail.
+      destruct (timed_step_time Hstep) as [_ Htime].
+      exact Htime.
+    }
+    {
+      simpl in Hstar.
+      inversion Hstar as
+        [| ? net_after ? ev_step tr_tail Hstep Htail];
+        subst; clear Hstar.
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma initialized_timed_execution_last_event_time :
+    forall tr net ev,
+      initialized_timed_execution (tr ++ [ev]) net ->
+      te_time ev = tn_time net.
+  Proof.
+    intros tr net ev Hexec.
+    eapply timed_step_star_last_event_time.
+    exact Hexec.
+  Qed.
+
   Lemma sent_packet_sent_at_trace_event_time :
     forall net net' tr ev p,
       timed_step_star net net' tr ->
