@@ -79,9 +79,7 @@ Import LensNotations.
 
 Section TimedNetwork.
   (**
-    Verdi analogue:
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L31-L43">MultiParams</a>#
-    in Core/Net.v.
+    Verdi analogue: #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L31-L43">MultiParams</a>#.
 
     The common shape is the Verdi API for distributed protocols: node names,
     messages, local state, initial state, network-message handlers, and external
@@ -144,9 +142,7 @@ Section TimedNetwork.
     environment_local_time.
 
   (**
-    Verdi analogue:
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L310-L312">packet</a>#
-    in Core/Net.v.
+    Verdi analogue: #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L310-L312">packet</a>#.
 
     Verdi packets contain source, destination, and body.  Timed packets keep
     those fields and add semantic metadata: a fresh packet id, the handler owner
@@ -179,9 +175,7 @@ Section TimedNetwork.
   }.
 
   (**
-    Verdi analogue:
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L320-L324">network and step_async_init</a>#
-    in Core/Net.v.
+    Verdi analogue: #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L320-L324">network and step_async_init</a>#.
 
     Verdi's asynchronous network is just an in-flight packet list plus local
     node state.  This timed version keeps those fields and adds a physical-time
@@ -479,11 +473,8 @@ Section TimedNetwork.
     end.
 
   (**
-    Verdi analogues:
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L326-L340">step_async</a>#
-    and
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L396-L413">step_drop</a>#
-    in Core/Net.v.
+    Verdi analogues: #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L326-L340">step_async</a>#
+    and #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L396-L413">step_drop</a>#.
 
     [TimedStepDeliver] and [TimedStepInput] mirror Verdi's deliver/input cases:
     run the appropriate pure handler, update that node's local state, and put
@@ -623,11 +614,8 @@ Section TimedNetwork.
           |}.
 
   (**
-    Verdi analogue:
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L105-L110">refl_trans_1n_trace</a>#
-    and
-    #<a href="https://github.com/uwplse/verdi/blob/c45dfdb4ab0c91c63761abf340ce875eee1888aa/theories/Core/Net.v&#35;L340">step_async_star</a>#
-    in Core/Net.v.
+    Verdi analogue: #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L105-L110">refl_trans_1n_trace</a>#
+    and #<a href="https://github.com/uwplse/verdi/blob/7e1641b758d8f0032aa7de63620bc115330e0a6b/theories/Core/Net.v&#35;L340">step_async_star</a>#.
 
     This is the same finite-prefix idea as Verdi's reflexive-transitive closure,
     specialized to [timed_step] and storing one [timed_event] per step.
@@ -830,6 +818,7 @@ Section TimedNetwork.
 
   (** ** Helper lemmas *)
 
+  (* begin hide *)
   Lemma tn_time_set_tn_time t net :
     tn_time (net &: _tn_time .= t) = t.
   Proof. destruct net; reflexivity. Qed.
@@ -973,6 +962,7 @@ Section TimedNetwork.
   Lemma tn_next_id_set_tn_next_id next net :
     tn_next_id (net &: _tn_next_id .= next) = next.
   Proof. destruct net; reflexivity. Qed.
+  (* end hide *)
 
   Lemma tag_packets_from_sent_at :
     forall now next src ps tagged next' p,
@@ -1935,6 +1925,7 @@ Section TimedNetwork.
   Qed.
 End TimedNetwork.
 
+(* begin hide *)
 #[global] Hint Rewrite
   @tn_time_set_tn_time
   @tn_state_set_tn_time
@@ -1974,6 +1965,7 @@ End TimedNetwork.
   @tn_next_id_set_tn_next_id
   @update_node_state_eq
   : timed_network_state.
+(* end hide *)
 
 Section TimedNetworkPacketTime.
   Context {timed_params : TimedParams}.
