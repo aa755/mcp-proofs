@@ -293,9 +293,6 @@ Section McpProtocol.
   Definition mcp_quorum_size : nat :=
     (2 * length validators) / 3 + 1.
 
-  Definition quorum_reached {A : Type} (xs : list A) : bool :=
-    bool_decide (mcp_quorum_size <= length xs).
-
   Inductive McpMessage : Type :=
   | MMsgChunk
       (chunk_msg : ChunkMessage)
@@ -1077,6 +1074,27 @@ Section McpProtocol.
             vote_message_voter old = vote_message_voter vote))
       votes.
 
+  Definition vote_from_voter_seen
+      (v : Validator) (votes : list VoteMessage) : bool :=
+    existsb
+      (fun vote =>
+         bool_decide (vote_message_voter vote = v))
+      votes.
+
+  (**
+    The paper's fallback guard is a quorum of valid [Vote] messages, where the
+    quorum is over validator identities, not over list cells.  The handler only
+    records validated votes, and this predicate additionally counts each
+    registered validator at most once.
+  *)
+  Definition vote_quorum_reached (votes : list VoteMessage) : bool :=
+    bool_decide
+      (mcp_quorum_size <=
+       length
+         (List.filter
+            (fun v => vote_from_voter_seen v votes)
+            validators)).
+
   Definition commit_vote_seen
       (vote : CommitVoteRecord) (votes : list CommitVoteRecord) : bool :=
     existsb
@@ -1129,7 +1147,7 @@ Section McpProtocol.
     if bool_decide
          (slot_deadline s + phase_gap <= now /\
           mss_path_vote slot_state = PathVoteNone /\
-          quorum_reached (mss_votes slot_state) = true)
+          vote_quorum_reached (mss_votes slot_state) = true)
     then
       let '(fallback_vote, sent_chunks) :=
         fallback_vote_and_messages_for me s slot_state in

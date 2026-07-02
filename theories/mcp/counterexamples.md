@@ -242,6 +242,15 @@ These restrictions are needed before a later liveness proof can derive useful
 bounded honest traffic from the protocol rather than assuming infinite network
 buffers.
 
+The fallback-entry guard must also count vote senders, not raw list cells.  The
+paper's "2f+1 valid Vote messages" is a quorum over validator identities.  A
+handler that checked only `length mss_votes` would be relying on a separate
+deduplication invariant and could become unsound if local votes or future
+message paths ever inserted a second list cell with the same voter.  The
+executable fallback guard now counts the registered validators for which some
+accepted first-round vote is present, so duplicate cells cannot by themselves
+trigger the fallback path.
+
 The liveness statement now also exposes the Conductor bounded-concurrency
 parameter.  This is separate from deduplication: even with perfect duplicate
 filtering, an honest fallback phase may re-disseminate evidence for locally
