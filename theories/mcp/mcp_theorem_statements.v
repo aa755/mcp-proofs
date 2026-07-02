@@ -675,7 +675,9 @@ Section McpTheoremStatements.
       The Conductor/log layer resolves the earlier slot-number prefix needed to
       emit watched slots in log order.  Lower slot numbers are resolved either
       by slot-consensus completion output or by the paper's implicit skip rule
-      when a higher slot is opened.
+      when a higher slot is opened.  Resolution is required by the same
+      observation deadline used in the liveness conclusion, not merely by the
+      end of the finite trace.
     *)
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
@@ -683,7 +685,8 @@ Section McpTheoremStatements.
         honest_node v ->
         0 < slot_no ->
         slot_no < slot_number s ->
-        mcp_slot_resolved_by_time tr (tn_time net) v slot_no;
+        mcp_slot_resolved_by_time
+          tr (mcp_liveness_observation_deadline mvba_latency s) v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
       entry list.  This is a black-box module assumption from the paper's DA

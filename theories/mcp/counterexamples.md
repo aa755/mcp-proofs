@@ -160,7 +160,10 @@ the proposal vector to appear in the log by
 `slot_deadline + 5 * network_delta + mvba_latency`, matching the conservative
 Chorus termination horizon used in the paper discussion.  This avoids a weak
 finite-trace statement that merely says the vector appears at some unspecified
-time if the trace happens to contain it.
+time if the trace happens to contain it.  The lower-slot prefix-resolution
+assumption is tied to that same observation deadline; resolving lower slots
+only by the end of a much longer finite trace would be too late to justify the
+bounded log output.
 
 ## Abstract certificates must be constrained
 
