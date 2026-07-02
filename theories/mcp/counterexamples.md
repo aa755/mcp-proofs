@@ -402,6 +402,14 @@ not trace-progress assumptions: they do not say the votes or certificates have
 already appeared.  The protocol and network proof still have to derive those
 lists from openings, timers, broadcasts, and bounded delivery.
 
+The quorum predicates must count validator identities, not list cells.  A
+too-weak statement that only requires `length quorum_votes >= quorum_size`
+would treat repeated copies of one valid vote as a quorum and would force a
+realistic aggregation hook to certify duplicates.  The statement surface
+therefore requires each counted vote to come from a validator and requires
+`NoDup` on the counted voter identities; stale or irrelevant extra votes may
+still appear in the surrounding local list.
+
 The local fast path also has to validate the fast metablock it constructs from
 `try_fast_metablock`, not merely check that the metablock names the right slot.
 Otherwise a bad abstract hook could return a slot-matching metablock that

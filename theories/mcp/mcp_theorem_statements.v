@@ -777,48 +777,54 @@ Section McpTheoremStatements.
 
   (**
     A first-round vote is usable for slot [s] when the payload names [s] and
-    the vote verifier accepts it under the voter named inside the payload.
+    the vote verifier accepts it under a validator identity named inside the
+    payload.
   *)
   Definition mcp_valid_vote_for_slot
       (s : SlotT)
       (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
       : Prop :=
     vote_message_slot vote = s /\
+    In (vote_message_voter vote) validators /\
     valid_vote_message (vote_message_voter vote) vote = true.
 
   (**
     A fast commit vote is usable for committing [entries] in slot [s] when the
-    payload names exactly that slot and entry list, and verifies under its
-    payload voter.
+    payload names exactly that slot and entry list, and verifies under a
+    validator identity named inside the payload.
   *)
   Definition mcp_valid_commit_vote_for_entries
       (s : SlotT) (entries : list (@Entry Validator Root))
       (vote : @CommitVoteRecord Validator Root Sig) : Prop :=
     commit_vote_slot vote = s /\
     commit_vote_entries vote = entries /\
+    In (commit_vote_voter vote) validators /\
     valid_commit_vote (commit_vote_voter vote) vote = true.
 
   (**
     A fallback vote is usable for slot [s] when the payload names [s] and
-    verifies under its payload voter.
+    verifies under a validator identity named inside the payload.
   *)
   Definition mcp_valid_fallback_vote_for_slot
       (s : SlotT)
       (vote : @FallbackVoteMessage Validator Root Sig) : Prop :=
     fallback_vote_slot vote = s /\
+    In (fallback_vote_voter vote) validators /\
     valid_fallback_vote (fallback_vote_voter vote) vote = true.
 
   (**
     A local commit-vote list contains a quorum for [entries] when some sublist
-    of that local list has quorum size and every element is a valid commit vote
-    for the same slot and entries.  This permits extra Byzantine, stale, or
-    otherwise irrelevant votes in the local list.
+    of that local list has quorum size, distinct voter identities, and every
+    element is a valid commit vote for the same slot and entries.  This permits
+    extra Byzantine, stale, or otherwise irrelevant votes in the local list, but
+    does not let duplicated copies of one vote count as a quorum.
   *)
   Definition mcp_contains_commit_quorum_for_entries
       (s : SlotT) (entries : list (@Entry Validator Root))
       (votes : list (@CommitVoteRecord Validator Root Sig)) : Prop :=
     exists quorum_votes,
       mcp_quorum_size validators <= length quorum_votes /\
+      List.NoDup (List.map commit_vote_voter quorum_votes) /\
       forall vote,
         In vote quorum_votes ->
         In vote votes /\
@@ -826,14 +832,15 @@ Section McpTheoremStatements.
 
   (**
     A local fallback-vote list contains a quorum for [s] when some sublist of
-    that local list has quorum size and every element is a valid fallback vote
-    for [s].
+    that local list has quorum size, distinct voter identities, and every
+    element is a valid fallback vote for [s].
   *)
   Definition mcp_contains_fallback_quorum_for_slot
       (s : SlotT)
       (votes : list (@FallbackVoteMessage Validator Root Sig)) : Prop :=
     exists quorum_votes,
       mcp_quorum_size validators <= length quorum_votes /\
+      List.NoDup (List.map fallback_vote_voter quorum_votes) /\
       forall vote,
         In vote quorum_votes ->
         In vote votes /\
