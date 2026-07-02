@@ -229,16 +229,18 @@ use the honest handler itself as an amplifier:
 The executable handler now filters exact duplicate chunks, one vote per
 validator per slot, one commit vote per validator per slot, and one fallback
 vote per validator per slot.  It also ignores repeated commit proofs once the
-slot is locally finalized.  Normal chunk receipt no longer rebroadcasts the
-chunk at all: the paper's voting path records validated chunks, while the only
-chunk re-dissemination rule is the explicit fallback rule for decoded positive
-fallback entries.  Chunks are also treated as ordinary slot traffic: an honest
-node records them only while actively participating in that slot.  Without that
-guard, an adversary could deliver a valid chunk for a not-yet-open slot and
-affect the validator's later deadline vote before the paper says the local
-slot-consensus instance has started.  These restrictions are needed before a
-later liveness proof can derive useful bounded honest traffic from the protocol
-rather than assuming infinite network buffers.
+slot is locally finalized.  Normal chunk receipt follows the paper's DA path:
+the first valid chunk assigned to an honest validator is rebroadcast once, but
+later duplicate deliveries of the same chunk do not trigger another broadcast.
+The fallback path still has the separate paper rule that re-disseminates
+decoded positive fallback entries.  Chunks are also treated as ordinary slot
+traffic: an honest node records and rebroadcasts them only while actively
+participating in that slot.  Without that guard, an adversary could deliver a
+valid chunk for a not-yet-open slot and affect the validator's later deadline
+vote before the paper says the local slot-consensus instance has started.
+These restrictions are needed before a later liveness proof can derive useful
+bounded honest traffic from the protocol rather than assuming infinite network
+buffers.
 
 The liveness statement now also exposes the Conductor bounded-concurrency
 parameter.  This is separate from deduplication: even with perfect duplicate

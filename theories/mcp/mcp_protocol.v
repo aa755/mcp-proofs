@@ -1384,7 +1384,11 @@ Section McpProtocol.
             let st' :=
               put_slot_state
                 s (record_chunk eligible_for_vote chunk slot_state) st in
-            ([], st', [])
+            let sent :=
+              if bool_decide (chunk_message_recipient chunk = me)
+              then broadcast (MMsgChunk chunk)
+              else [] in
+            ([], st', sent)
           else ([], st, [])
         else ([], st, [])
     | MMsgVote vote =>
