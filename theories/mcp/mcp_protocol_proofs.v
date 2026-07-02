@@ -263,12 +263,29 @@ Section McpLocalStateProofs.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
 
+  Definition finalized_vectors_wf (st : McpLocalStateT) : Prop :=
+    forall pv,
+      In pv (mls_finalized_vectors st) ->
+      proposal_vector_wf pv.
+
+  Definition mcp_local_state_wf (st : McpLocalStateT) : Prop :=
+    log_wf (mls_log st) /\ finalized_vectors_wf st.
+
   Lemma put_slot_state_preserves_log
       (s : SlotT) (slot_state : McpSlotStateT)
       (st : McpLocalStateT) :
     mls_log (put_slot_state s slot_state st) = mls_log st.
   Proof.
     reflexivity.
+  Qed.
+
+  Lemma put_slot_state_finalized_vectors_wf
+      (s : SlotT) (slot_state : McpSlotStateT)
+      (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (put_slot_state s slot_state st).
+  Proof.
+    exact (fun Hwf => Hwf).
   Qed.
 
   Lemma update_slot_state_preserves_log
@@ -279,11 +296,28 @@ Section McpLocalStateProofs.
     reflexivity.
   Qed.
 
+  Lemma update_slot_state_finalized_vectors_wf
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (update_slot_state s f st).
+  Proof.
+    exact (fun Hwf => Hwf).
+  Qed.
+
   Lemma set_pending_proposals_preserves_log
       (pending : list ProposalT) (st : McpLocalStateT) :
     mls_log (set_pending_proposals pending st) = mls_log st.
   Proof.
     reflexivity.
+  Qed.
+
+  Lemma set_pending_proposals_finalized_vectors_wf
+      (pending : list ProposalT) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (set_pending_proposals pending st).
+  Proof.
+    exact (fun Hwf => Hwf).
   Qed.
 
   Lemma add_pending_proposal_preserves_log
@@ -293,6 +327,16 @@ Section McpLocalStateProofs.
     unfold add_pending_proposal.
     destruct (pending_proposal_seen proposal (mls_pending_proposals st));
       reflexivity.
+  Qed.
+
+  Lemma add_pending_proposal_finalized_vectors_wf
+      (proposal : ProposalT) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (add_pending_proposal proposal st).
+  Proof.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st));
+      simpl; auto.
   Qed.
 
   Lemma mark_completed_log_extends
@@ -317,6 +361,25 @@ Section McpLocalStateProofs.
     apply flush_completed_log_wf.
   Qed.
 
+  Lemma mark_completed_finalized_vectors_wf
+      (slot_no : nat) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (mark_completed slot_no st).
+  Proof.
+    exact (fun Hwf => Hwf).
+  Qed.
+
+  Lemma mark_completed_local_state_wf
+      (slot_no : nat) (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    mcp_local_state_wf (mark_completed slot_no st).
+  Proof.
+    intros [Hlog Hfinalized].
+    split.
+    { apply mark_completed_log_wf; assumption. }
+    { apply mark_completed_finalized_vectors_wf; assumption. }
+  Qed.
+
   Lemma mark_skipped_many_log_extends
       (slot_nos : list nat) (st : McpLocalStateT) :
     log_extends (mls_log st) (mls_log (mark_skipped_many slot_nos st)).
@@ -339,12 +402,57 @@ Section McpLocalStateProofs.
     apply flush_completed_log_wf.
   Qed.
 
+  Lemma mark_skipped_many_finalized_vectors_wf
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (mark_skipped_many slot_nos st).
+  Proof.
+    exact (fun Hwf => Hwf).
+  Qed.
+
+  Lemma mark_skipped_many_local_state_wf
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    mcp_local_state_wf (mark_skipped_many slot_nos st).
+  Proof.
+    intros [Hlog Hfinalized].
+    split.
+    { apply mark_skipped_many_log_wf; assumption. }
+    { apply mark_skipped_many_finalized_vectors_wf; assumption. }
+  Qed.
+
   Lemma add_open_slot_preserves_log
       (s : SlotT) (st : McpLocalStateT) :
     mls_log (add_open_slot s st) = mls_log st.
   Proof.
     unfold add_open_slot.
     destruct (slot_opened s st); reflexivity.
+  Qed.
+
+  Lemma add_open_slot_finalized_vectors_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (add_open_slot s st).
+  Proof.
+    unfold add_open_slot.
+    destruct (slot_opened s st); simpl; auto.
+  Qed.
+
+  Lemma add_open_slot_local_state_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    mcp_local_state_wf (add_open_slot s st).
+  Proof.
+    intros [Hlog Hfinalized].
+    split.
+    {
+      rewrite add_open_slot_preserves_log.
+      exact Hlog.
+    }
+    {
+      apply add_open_slot_finalized_vectors_wf.
+      exact Hfinalized.
+    }
   Qed.
 
   Lemma open_slot_and_skip_lower_log_extends
@@ -382,6 +490,29 @@ Section McpLocalStateProofs.
     intros pv Hin.
     unfold add_open_slot in Hin.
     destruct (slot_opened s st); simpl in Hin; eauto.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_finalized_vectors_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    finalized_vectors_wf (open_slot_and_skip_lower s st).
+  Proof.
+    unfold open_slot_and_skip_lower.
+    intros Hfinalized.
+    apply mark_skipped_many_finalized_vectors_wf.
+    apply add_open_slot_finalized_vectors_wf.
+    exact Hfinalized.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_local_state_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    mcp_local_state_wf (open_slot_and_skip_lower s st).
+  Proof.
+    intros [Hlog Hfinalized].
+    split.
+    { apply open_slot_and_skip_lower_log_wf; assumption. }
+    { apply open_slot_and_skip_lower_finalized_vectors_wf; assumption. }
   Qed.
 End McpLocalStateProofs.
 
@@ -447,6 +578,54 @@ Section McpCommitOutputProofs.
     {
       apply Hfinalized.
       exact Hin.
+    }
+  Qed.
+
+  Lemma emit_commit_outputs_finalized_vectors_wf
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    proposal_vector_wf
+      (recover_proposals s (metablock_entries mb)) ->
+    finalized_vectors_wf st ->
+    finalized_vectors_wf st'.
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit Hpv_wf Hfinalized.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    intros pv Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst pv.
+      exact Hpv_wf.
+    }
+    {
+      apply Hfinalized.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma emit_commit_outputs_local_state_wf
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    mcp_local_state_wf st ->
+    proposal_vector_wf
+      (recover_proposals s (metablock_entries mb)) ->
+    mcp_local_state_wf st'.
+  Proof.
+    intros Hemit [Hlog Hfinalized] Hpv_wf.
+    split.
+    {
+      eapply emit_commit_outputs_log_wf; eauto.
+    }
+    {
+      eapply emit_commit_outputs_finalized_vectors_wf; eauto.
     }
   Qed.
 
@@ -731,6 +910,80 @@ Section McpInputHandlerProofs.
       rewrite update_slot_state_preserves_log.
       eapply emit_commit_outputs_log_output_matches_state; eauto. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
+  Qed.
+
+  Lemma honest_input_handler_local_state_wf
+      (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    mcp_local_state_wf st ->
+    let '(_, st', _) :=
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input
+        valid_mvba_certificate me inp st in
+    mcp_local_state_wf st'.
+  Proof.
+    intros Hrecover Hwf.
+    destruct inp as [proposal|s|s mb cert]; simpl.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)); simpl.
+      {
+        destruct Hwf as [Hlog Hfinalized].
+        split.
+        {
+          rewrite add_pending_proposal_preserves_log.
+          exact Hlog.
+        }
+        {
+          apply add_pending_proposal_finalized_vectors_wf.
+          exact Hfinalized.
+        }
+      }
+      exact Hwf.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st); simpl.
+      { exact Hwf. }
+      apply open_slot_and_skip_lower_local_state_wf.
+      exact Hwf.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false)) eqn:Hcommit_guard;
+      simpl.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit]
+        eqn:Hemit.
+      pose proof
+        (emit_commit_outputs_local_state_wf
+           (recover_proposals:=recover_proposals)
+           Hemit Hwf (Hrecover s (metablock_entries mb)))
+        as Hcommit_wf.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      split.
+      {
+        rewrite update_slot_state_preserves_log.
+        exact (proj1 Hcommit_wf).
+      }
+      {
+        apply update_slot_state_finalized_vectors_wf.
+        exact (proj2 Hcommit_wf).
+      }
+    }
+    exact Hwf.
   Qed.
 End McpInputHandlerProofs.
 
