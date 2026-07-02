@@ -98,6 +98,14 @@ The well-formedness predicate still rules out duplicate proposers and missing
 entries, so the extensional comparison is the paper's mapping equality rather
 than a permission to hide malformed vectors.
 
+The same issue also applies to liveness log membership.  A statement that says
+the exact Coq record `pv` must occur in the emitted log would be stronger than
+the paper and would depend on association-list ordering choices inside DA
+recovery.  `log_contains_vector` therefore uses `proposal_vectors_identical`
+rather than raw record equality.  The liveness observation predicate still
+requires the emitted log snapshot to satisfy `log_wf`; extensional membership
+is not allowed to turn a malformed association-list artifact into progress.
+
 ## Heartbeat timers are an idealized pacemaker
 
 The generic timed-network interface lets startup and timer handlers schedule

@@ -231,11 +231,18 @@ Section McpCore.
         log_contains_slot slot_no rest
     end.
 
+  (**
+    Paper log membership is extensional: a proposal vector is present when the
+    log contains the same slot-to-proposer mapping, not necessarily the same
+    association-list record.  This matches [proposal_vectors_identical] and
+    avoids making the executable representation's list order observable.
+  *)
   Fixpoint log_contains_vector
       (pv : ProposalVector) (log : McpLog) : Prop :=
     match log with
     | [] => False
-    | pv' :: rest => pv' = pv \/ log_contains_vector pv rest
+    | pv' :: rest =>
+        proposal_vectors_identical pv pv' \/ log_contains_vector pv rest
     end.
 End McpCore.
 

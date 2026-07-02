@@ -439,11 +439,18 @@ Section McpTheoremStatements.
       | _ => False
       end.
 
+  (**
+    Validator [v] has emitted a well-formed log snapshot by time [t] that
+    contains the paper vector [pv].  The contained vector is compared
+    extensionally, but the log snapshot itself must still satisfy [log_wf], so
+    liveness cannot be witnessed by a malformed representation artifact.
+  *)
   Definition mcp_vector_in_log_by_time
       (tr : list McpEventT) (t : nat)
       (v : Validator) (pv : ProposalVectorT) : Prop :=
     exists log,
       mcp_log_output_by_time tr t v log /\
+      log_wf log /\
       log_contains_vector pv log.
 
   (**
@@ -592,15 +599,17 @@ Section McpTheoremStatements.
     A finite-observation version of the paper's [ell]-liveness definition.
     Every watched slot that starts at least [ell] after GST must eventually
     appear in every honest validator's emitted local log as a well-formed
-    proposal vector.  The finite version strengthens "eventually" to the
+    proposal vector.  Membership is extensional: association-list order in the
+    executable representation is not part of the paper vector.  The finite
+    version strengthens "eventually" to the
     explicit Chorus observation horizon used by the proof sketch: slot deadline
     plus [5 * network_delta] plus the MVBA latency.
 
-    Full well-formedness of every emitted local log is stated in
+    Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
-    liveness property repeats the well-formedness requirement for the progressed
-    vector itself so that a malformed recovered vector cannot count as slot
-    progress even when liveness is inspected on its own.
+    liveness observation predicate still requires the witnessing log snapshot
+    to be well-formed, so liveness cannot be witnessed by malformed log output
+    even when inspected on its own.
   *)
   Definition mcp_liveness_observation_deadline
       (mvba_latency : nat) (s : SlotT) : nat :=
