@@ -744,7 +744,7 @@ Section McpTheoremStatements.
     entries already occur.
   *)
   Record McpLivenessEnvironment
-      (GST ell mvba_latency : nat)
+      (GST ell mvba_latency active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
     (**
@@ -767,12 +767,6 @@ Section McpTheoremStatements.
     *)
     mcp_liveness_mvba_latency_lower :
       2 * network_delta <= mvba_latency;
-    (**
-      The public liveness grace period covers the deadline-to-finalization
-      pipeline plus the MVBA decision latency.
-    *)
-    mcp_liveness_budget_covers_pipeline :
-      5 * network_delta + mvba_latency <= ell;
     (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim
@@ -863,26 +857,25 @@ Section McpTheoremStatements.
           (tn_time net);
     (**
       The Conductor keeps each honest validator's number of active slot
-      consensus instances bounded.  This is the paper's bounded-concurrency
-      property; without it, a heartbeat could process an unbounded open-slot
-      list and overflow any finite per-sender queue even after GST.
+      consensus instances bounded by [active_slot_bound].  This is the paper's
+      bounded-concurrency property; without it, a heartbeat could process an
+      unbounded open-slot list and overflow any finite per-sender queue even
+      after GST.
     *)
-    mcp_liveness_active_slot_bound : nat;
     mcp_liveness_conductor_bounded_active_slots :
-      mcp_honest_active_slot_bound tr mcp_liveness_active_slot_bound;
+      mcp_honest_active_slot_bound tr active_slot_bound;
     (**
-      Capacity of the sender-fair network queue used by the finite liveness
-      window.  The lower bound is chosen from the protocol's per-event send
-      budget and the network delay: if honest sends respect
+      [queue_capacity] is the capacity of the sender-fair network queue used by
+      the finite liveness window.  The lower bound is chosen from the protocol's
+      per-event send budget and the network delay: if honest sends respect
       [mcp_liveness_sender_packet_budget], then the generic timed-network lemma
       can prove that every needed honest packet remains retained until its
       delivery deadline.
     *)
-    mcp_liveness_queue_capacity : nat;
     mcp_liveness_queue_capacity_bound :
       mcp_liveness_sender_packet_budget
-        mcp_liveness_active_slot_bound * (network_delta + 1) <
-      mcp_liveness_queue_capacity;
+        active_slot_bound * (network_delta + 1) <
+      queue_capacity;
     (**
       Honest-to-honest packets sent after GST are delivered within the network
       delay bound when retained by the per-sender bounded queue.  Retention is
@@ -892,7 +885,7 @@ Section McpTheoremStatements.
     *)
     mcp_liveness_bounded_queue_synchrony :
       @bounded_queue_delivery_after McpTimedParamsT
-        GST network_delta mcp_liveness_queue_capacity
+        GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**
       Conductor opens every watched slot for every honest validator.  This is
@@ -979,11 +972,14 @@ Section McpTheoremStatements.
   Definition mcp_liveness_statement : Prop :=
     forall
       (GST ell mvba_latency : nat)
+      (active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT)
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
-      McpLivenessEnvironment GST ell mvba_latency watched_slots tr net ->
+      McpLivenessEnvironment
+        GST ell mvba_latency active_slot_bound queue_capacity
+        watched_slots tr net ->
       mcp_liveness_property GST ell mvba_latency watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=

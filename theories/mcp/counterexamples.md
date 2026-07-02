@@ -235,6 +235,13 @@ assumption is tied to that same observation deadline; resolving lower slots
 only by the end of a much longer finite trace would be too late to justify the
 bounded log output.
 
+The paper's `ell` parameter is the post-GST grace period before a slot's start
+time is covered by the liveness theorem.  It is not itself the slot
+deadline-to-finalization latency.  The Coq statement therefore does not require
+`ell` to exceed the finite observation deadline above; `ell` selects eligible
+slots, while the explicit deadline says when the finite trace must show their
+log inclusion.
+
 ## Abstract certificates must be constrained
 
 The protocol treats fast commit certificates and MVBA certificates abstractly.
