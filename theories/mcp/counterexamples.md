@@ -311,27 +311,38 @@ and the finite observation deadline pays for that lag.
 ## Chunk receipt is time-sensitive
 
 The paper's voting algorithm records a positive entry for proposer `p` only
-when the assigned chunk from `p` is validated before the slot deadline.  The
-current timed execution interface gives packet handlers the packet source,
-destination, payload, and local state, but not the event time or local-clock
-reading at which the packet was delivered.  As a result, the current MCP
-handler records a valid chunk whenever the slot is active, even if the chunk is
-delivered after the paper deadline but before the delayed vote timer fires.
+when the assigned chunk from `p` is validated before the slot deadline.  A
+time-blind packet handler would be too strong: it could count a chunk delivered
+after the paper deadline as a positive entry if the validator's delayed vote
+timer had not fired yet.
 
-That makes the executable protocol slightly stronger than the paper protocol:
-late chunks can be counted as positive entries instead of `bottom`.  This does
-not by itself falsify the current safety statement, and liveness only asks for
-some well-formed proposal vector for the slot, not for inclusion of every timely
-proposal.  It is still a real faithfulness gap in the protocol model and would
-matter for censorship-resistance or hiding statements.
+The timed execution interface now passes the receiver's current local-clock
+reading to packet handlers.  The MCP handler stores every valid chunk in
+`mss_chunks`, so late chunks can still help DA/fallback recovery, but it stores
+only chunks delivered before the local deadline in `mss_vote_chunks`.  Deadline
+votes are built from `mss_vote_chunks`.  This matches the separation in the
+paper between DA ingestion, which continues after the deadline, and the
+deadline vote entry, which is fixed by what arrived in time.
 
-The clean repair is generic: packet handlers should receive the handler's
-current local-clock reading, or at least enough timed metadata to decide
-whether a chunk arrived before the slot deadline.  Then the MCP handler can
-store only deadline-eligible chunks in `mss_chunks`, matching
-`alg_voting.tex`.  Making that change in `timed_nw_semantics.v` is deliberately
-left as a separate interface change because it affects the previously completed
-Streamlet instantiation too.
+The remaining timing proof obligation is to use the local-clock skew
+assumptions correctly when relating "local time before the deadline" to global
+delivery bounds.  The protocol surface no longer hides the issue by making all
+active chunks vote-eligible.
+
+There is also a boundary counterexample for future censorship/content
+statements.  The paper's voting pseudocode uses the strict test "local time
+`< s.deadline`".  If a proposer disseminates exactly at
+`slot_start = s.deadline - Delta` and the post-GST network delivers exactly at
+the `Delta` bound, then with an exact local clock the assigned chunk may arrive
+at local time `s.deadline`, which is too late to become a positive entry.  This
+does not refute the current liveness statement, which only asks that some
+well-formed proposal vector for the slot appears in the log and may be an
+all-bottom vector.  It would refute a naive censorship-resistance statement
+that tries to prove inclusion of every honest timely proposal using the same
+closed network-delay bound and no extra margin.  Such a statement will need
+either an earlier dissemination/pre-deadline delivery margin, an explicit
+strict-delivery assumption, or a protocol rule that treats boundary delivery as
+deadline-eligible.
 
 The lower-prefix resolution premise is the main place where the current finite
 statement depends on the not-yet-modeled Conductor proof.  Without it, a

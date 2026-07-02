@@ -377,8 +377,10 @@ Section McpProtocol.
   Record McpSlotState : Type := mkMcpSlotState {
     (* Slot whose per-slot protocol state this record stores. *)
     mss_slot : SlotT;
-    (* Validated chunks known locally. *)
+    (* Validated chunks known locally, including chunks that arrived late. *)
     mss_chunks : list ChunkMessage;
+    (* Validated chunks that arrived before the local voting deadline. *)
+    mss_vote_chunks : list ChunkMessage;
     (* Proposal votes accepted by the fast/fallback logic. *)
     mss_votes : list VoteMessage;
     (* Strongest per-proposer evidence known locally. *)
@@ -432,6 +434,7 @@ Section McpProtocol.
     {|
       mss_slot := s;
       mss_chunks := [];
+      mss_vote_chunks := [];
       mss_votes := [];
       mss_evidence := [];
       mss_fallback_votes := [];
@@ -709,6 +712,7 @@ Section McpProtocol.
     {|
       mss_slot := mss_slot slot_state;
       mss_chunks := mss_chunks slot_state;
+      mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
@@ -826,8 +830,8 @@ Section McpProtocol.
       : VoteMessage :=
     mkVoteMessage
       s me
-      (signed_entries_for_vote me s (mss_chunks slot_state))
-      (chunks_for_vote me s (mss_chunks slot_state))
+      (signed_entries_for_vote me s (mss_vote_chunks slot_state))
+      (chunks_for_vote me s (mss_vote_chunks slot_state))
       (decrypt_share me s).
 
   Fixpoint lookup_evidence
@@ -998,6 +1002,7 @@ Section McpProtocol.
         {|
           mss_slot := mss_slot slot_state;
           mss_chunks := mss_chunks slot_state;
+          mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := vote :: mss_votes slot_state;
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1024,6 +1029,7 @@ Section McpProtocol.
         {|
           mss_slot := mss_slot slot_state;
           mss_chunks := mss_chunks slot_state;
+          mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := mss_votes slot_state;
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := fallback_vote :: mss_fallback_votes slot_state;
@@ -1051,6 +1057,7 @@ Section McpProtocol.
             ({|
                mss_slot := mss_slot slot_state;
                mss_chunks := mss_chunks slot_state;
+               mss_vote_chunks := mss_vote_chunks slot_state;
                mss_votes := mss_votes slot_state;
                mss_evidence := mss_evidence slot_state;
                mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1120,14 +1127,23 @@ Section McpProtocol.
     slot_phase_timer_step me tm st.
 
   Definition record_chunk
+      (eligible_for_vote : bool)
       (chunk : ChunkMessage) (slot_state : McpSlotState)
       : McpSlotState :=
     if chunk_seen chunk (mss_chunks slot_state)
     then slot_state
     else
+      let vote_chunks :=
+        if eligible_for_vote
+        then
+          if chunk_seen chunk (mss_vote_chunks slot_state)
+          then mss_vote_chunks slot_state
+          else chunk :: mss_vote_chunks slot_state
+        else mss_vote_chunks slot_state in
       {|
         mss_slot := mss_slot slot_state;
         mss_chunks := chunk :: mss_chunks slot_state;
+        mss_vote_chunks := vote_chunks;
         mss_votes := mss_votes slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1146,6 +1162,7 @@ Section McpProtocol.
       {|
         mss_slot := mss_slot slot_state;
         mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := vote :: mss_votes slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1164,6 +1181,7 @@ Section McpProtocol.
       {|
         mss_slot := mss_slot slot_state;
         mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1182,6 +1200,7 @@ Section McpProtocol.
       {|
         mss_slot := mss_slot slot_state;
         mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_evidence :=
           fallback_vote_evidence vote ++ mss_evidence slot_state;
@@ -1197,6 +1216,7 @@ Section McpProtocol.
     {|
       mss_slot := mss_slot slot_state;
       mss_chunks := mss_chunks slot_state;
+      mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1221,6 +1241,7 @@ Section McpProtocol.
     else (slot_state, []).
 
   Definition honest_net_handler
+      (now : LocalTime)
       (me src : Validator) (msg : McpMessage) (st : McpLocalState)
       : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
     match msg with
@@ -1233,7 +1254,11 @@ Section McpProtocol.
                (active_participating s st = true /\
                 chunk_seen chunk (mss_chunks slot_state) = false)
           then
-            let st' := put_slot_state s (record_chunk chunk slot_state) st in
+            let eligible_for_vote :=
+              bool_decide (now < slot_deadline s) in
+            let st' :=
+              put_slot_state
+                s (record_chunk eligible_for_vote chunk slot_state) st in
             let sent :=
               if bool_decide (chunk_message_recipient chunk = me)
               then broadcast (MMsgChunk chunk)
@@ -1349,12 +1374,13 @@ Section McpProtocol.
     ([], st, [], []).
 
   Definition mcp_net_handler
+      (now : LocalTime)
       (me src : Validator) (msg : McpMessage) (st : McpNodeState)
       : list McpOutput * McpNodeState * list (Validator * McpMessage) :=
     match st with
     | McpHonestState honest_state =>
         let '(outs, st', sent) :=
-          honest_net_handler me src msg honest_state in
+          honest_net_handler now me src msg honest_state in
         (outs, McpHonestState st', sent)
     | McpByzantineState byz_state =>
         let '(outs, st', sent) :=

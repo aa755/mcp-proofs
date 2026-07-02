@@ -6,7 +6,8 @@
   [TimedProtocolParams] with node names, messages, local state, inputs, outputs,
   startup handlers, packet handlers, input handlers, and timer handlers.
   Separately, [TimedEnvironmentParams] supplies the local-clock function used to
-  reason about timer delivery without letting protocol code read that clock.
+  reason about timer delivery and to compute the current local time passed to
+  packet handlers.
 
   The central state is [timed_network].  A [timed_step] either delivers a
   packet, injects an external input, starts a node, fires a scheduled timer,
@@ -90,8 +91,12 @@ Section TimedNetwork.
     - equality uses stdpp [EqDecision].
     - startup and timer handlers are part of the protocol interface, because
       Streamlet progress depends on a pacemaker.
-    - local clocks are deliberately not part of this record; they live in
-      [TimedEnvironmentParams] so protocol code cannot inspect clock skew.
+    - packet handlers receive the receiver's current local-clock reading.
+      This is needed for protocols such as MCP whose message-processing rules
+      distinguish packets delivered before or after a local deadline.  The
+      local-clock function itself still lives in [TimedEnvironmentParams], so
+      protocol code only sees the current reading selected by the semantics,
+      not the entire clock model.
   *)
   Class TimedProtocolParams := {
     name : Type;
@@ -106,7 +111,7 @@ Section TimedNetwork.
     no_dup_nodes : List.NoDup nodes;
     init_handlers : name -> NodeState;
     net_handlers :
-      name -> name -> msg -> NodeState ->
+      LocalTime -> name -> name -> msg -> NodeState ->
       list output * NodeState * list (name * msg);
     input_handlers :
       name -> input -> NodeState ->
@@ -511,6 +516,7 @@ Section TimedNetwork.
         tn_time net < event_time ->
         tn_packets net = pre ++ p :: post ->
         net_handlers
+          (local_time (tp_dst p) event_time)
           (tp_dst p) (tp_src p) (tp_body p)
           (tn_state net (tp_dst p)) =
           (outputs, d, sent) ->
