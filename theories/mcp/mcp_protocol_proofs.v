@@ -40,6 +40,41 @@ Section McpProtocolProofs.
       In pv vectors ->
       slot_ok (pv_slot pv).
 
+  Definition skipped_between
+      (lower upper : nat) (skipped : list nat) : Prop :=
+    forall slot_no,
+      lower < slot_no ->
+      slot_no < upper ->
+      slot_number_skipped slot_no skipped = true.
+
+  Fixpoint log_slots_resolved_from
+      (previous : nat) (log : McpLogT)
+      (completed skipped : list nat) : Prop :=
+    match log with
+    | [] => True
+    | pv :: rest =>
+        skipped_between previous (slot_number (pv_slot pv)) skipped /\
+        slot_number_completed
+          (slot_number (pv_slot pv)) completed = true /\
+        slot_number_skipped
+          (slot_number (pv_slot pv)) skipped = false /\
+        log_slots_resolved_from
+          (slot_number (pv_slot pv)) rest completed skipped
+    end.
+
+  Definition log_slots_resolved
+      (log : McpLogT) (completed skipped : list nat) : Prop :=
+    log_slots_resolved_from 0 log completed skipped.
+
+  Definition completed_slots_have_finalized_vectors
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT) : Prop :=
+    forall slot_no,
+      slot_number_completed slot_no completed = true ->
+      slot_number_skipped slot_no skipped = false ->
+      exists pv,
+        finalized_vector_for_slot slot_no finalized = Some pv.
+
   Lemma flush_completed_log_from_appends
       (fuel next_slot : nat)
       (completed skipped : list nat)
@@ -132,6 +167,29 @@ Section McpProtocolProofs.
     reflexivity.
   Qed.
 
+  Lemma skipped_between_empty
+      (slot_no : nat) (skipped : list nat) :
+    skipped_between slot_no (S slot_no) skipped.
+  Proof.
+    unfold skipped_between.
+    intros n Hlower Hupper.
+    lia.
+  Qed.
+
+  Lemma skipped_between_step
+      (lower next_slot : nat) (skipped : list nat) :
+    skipped_between lower next_slot skipped ->
+    slot_number_skipped next_slot skipped = true ->
+    skipped_between lower (S next_slot) skipped.
+  Proof.
+    unfold skipped_between.
+    intros Hbetween Hskipped n Hlower Hupper.
+    destruct (Nat.eq_dec n next_slot) as [Heq | Hneq].
+    { subst n.
+      exact Hskipped. }
+    apply Hbetween; [exact Hlower|lia].
+  Qed.
+
   Lemma strictly_increasing_slot_numbers_from_app_one
       (previous : nat) (log : McpLogT) (pv : ProposalVectorT) :
     strictly_increasing_slot_numbers_from previous log ->
@@ -192,6 +250,32 @@ Section McpProtocolProofs.
     exact Hlast.
   Qed.
 
+  Lemma log_slots_resolved_from_app_one
+      (previous : nat) (log : McpLogT) (pv : ProposalVectorT)
+      (completed skipped : list nat) :
+    log_slots_resolved_from previous log completed skipped ->
+    skipped_between
+      (log_last_slot_number_from previous log)
+      (slot_number (pv_slot pv)) skipped ->
+    slot_number_completed (slot_number (pv_slot pv)) completed = true ->
+    slot_number_skipped (slot_number (pv_slot pv)) skipped = false ->
+    log_slots_resolved_from
+      previous (log ++ [pv]) completed skipped.
+  Proof.
+    revert previous.
+    induction log as [|pv_head log IH]; intros previous Hlog Hbetween
+      Hcompleted Hskipped; simpl in *.
+    {
+      repeat split; try assumption.
+    }
+    {
+      destruct Hlog as [Hhead_between [Hhead_completed
+        [Hhead_skipped Htail]]].
+      repeat split; try assumption.
+      apply IH; assumption.
+    }
+  Qed.
+
   Lemma finalized_vector_for_slot_some
       (slot_no : nat) (finalized : list ProposalVectorT)
       (pv : ProposalVectorT) :
@@ -211,6 +295,97 @@ Section McpProtocolProofs.
       destruct (IH Hsome) as [Hin Hslot].
       split; [right; exact Hin|exact Hslot].
     }
+  Qed.
+
+  Lemma resolved_not_skipped_completed
+      (slot_no : nat) (completed skipped : list nat) :
+    slot_number_resolved slot_no completed skipped = true ->
+    slot_number_skipped slot_no skipped = false ->
+    slot_number_completed slot_no completed = true.
+  Proof.
+    unfold slot_number_resolved.
+    intros Hresolved Hskipped.
+    rewrite Hskipped in Hresolved.
+    rewrite Bool.orb_false_r in Hresolved.
+    exact Hresolved.
+  Qed.
+
+  Lemma flush_completed_log_from_slots_resolved
+      (previous fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_slots_resolved_from previous log completed skipped ->
+    skipped_between
+      (log_last_slot_number_from previous log) next_slot skipped ->
+    completed_slots_have_finalized_vectors completed skipped finalized ->
+    log_slots_resolved_from previous
+      (flush_completed_log_from
+         fuel next_slot completed skipped finalized log)
+      completed skipped.
+  Proof.
+    revert next_slot log.
+    induction fuel as [|fuel IH]; intros next_slot log Hlog Hbetween
+      Hcompleted_finalized; simpl.
+    { exact Hlog. }
+    destruct (slot_number_resolved next_slot completed skipped)
+      eqn:Hresolved.
+    {
+      destruct (slot_number_skipped next_slot skipped) eqn:Hskipped.
+      {
+        apply IH; [exact Hlog| |exact Hcompleted_finalized].
+        apply skipped_between_step; assumption.
+      }
+      pose proof
+        (resolved_not_skipped_completed
+           next_slot completed skipped Hresolved Hskipped)
+        as Hcompleted.
+      destruct
+        (Hcompleted_finalized next_slot Hcompleted Hskipped)
+        as [pv Hfound].
+      rewrite Hfound.
+      apply IH.
+      {
+        pose proof
+          (finalized_vector_for_slot_some _ _ Hfound)
+          as [_ Hpv_slot].
+        apply log_slots_resolved_from_app_one.
+        { exact Hlog. }
+        { rewrite Hpv_slot.
+          exact Hbetween. }
+        { rewrite Hpv_slot.
+          exact Hcompleted. }
+        { rewrite Hpv_slot.
+          exact Hskipped. }
+      }
+      {
+        rewrite log_last_slot_number_from_app_one.
+        pose proof
+          (finalized_vector_for_slot_some _ _ Hfound)
+          as [_ Hpv_slot].
+        rewrite Hpv_slot.
+        apply skipped_between_empty.
+      }
+      exact Hcompleted_finalized.
+    }
+    exact Hlog.
+  Qed.
+
+  Lemma flush_completed_log_slots_resolved
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_slots_resolved log completed skipped ->
+    completed_slots_have_finalized_vectors completed skipped finalized ->
+    log_slots_resolved
+      (flush_completed_log completed skipped finalized log)
+      completed skipped.
+  Proof.
+    unfold flush_completed_log, log_slots_resolved.
+    intros Hlog Hcompleted_finalized.
+    eapply flush_completed_log_from_slots_resolved; eauto.
+    rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
+    apply skipped_between_empty.
   Qed.
 
   Lemma flush_completed_log_from_uses_slots
@@ -345,6 +520,8 @@ Section McpLocalStateProofs.
 
   Let SlotT : Type := Slot Validator.
   Let ProposalT : Type := Proposal Validator Payload.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let McpLogT : Type := McpLog Validator Payload.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
@@ -366,6 +543,101 @@ Section McpLocalStateProofs.
       (slot_ok : SlotT -> Prop) (st : McpLocalStateT) : Prop :=
     log_uses_slots slot_ok (mls_log st) /\
     finalized_vectors_use_slots slot_ok st.
+
+  Definition finalized_vectors_cover_completed
+      (st : McpLocalStateT) : Prop :=
+    completed_slots_have_finalized_vectors
+      (mls_completed_slots st) (mls_skipped_slots st)
+      (mls_finalized_vectors st).
+
+  Definition mcp_local_state_log_slots_resolved
+      (st : McpLocalStateT) : Prop :=
+    log_slots_resolved
+      (mls_log st) (mls_completed_slots st)
+      (mls_skipped_slots st).
+
+  Definition mcp_local_state_log_resolution_wf
+      (st : McpLocalStateT) : Prop :=
+    mcp_local_state_log_slots_resolved st /\
+    finalized_vectors_cover_completed st.
+
+  Lemma log_slots_resolved_from_completed_cons
+      (previous : nat) (log : McpLogT)
+      (slot_no : nat) (completed skipped : list nat) :
+    log_slots_resolved_from previous log completed skipped ->
+    log_slots_resolved_from previous log (slot_no :: completed) skipped.
+  Proof.
+    revert previous.
+    induction log as [|pv log IH]; intros previous Hlog; simpl in *.
+    { exact I. }
+    destruct Hlog as [Hbetween [Hcompleted [Hskipped Htail]]].
+    repeat split; try assumption.
+    {
+      simpl.
+      destruct
+        (bool_decide
+           (slot_number (pv_slot pv) = slot_no)) eqn:Heq.
+      {
+        apply bool_decide_eq_true_1 in Heq.
+        subst slot_no.
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+      rewrite Hcompleted.
+      destruct
+        (bool_decide
+           (slot_no = slot_number (pv_slot pv)));
+        reflexivity.
+    }
+    apply IH.
+    exact Htail.
+  Qed.
+
+  Lemma log_slots_resolved_completed_cons
+      (log : McpLogT)
+      (slot_no : nat) (completed skipped : list nat) :
+    log_slots_resolved log completed skipped ->
+    log_slots_resolved log (slot_no :: completed) skipped.
+  Proof.
+    apply log_slots_resolved_from_completed_cons.
+  Qed.
+
+  Lemma completed_slots_have_finalized_vectors_cons
+      (slot_no : nat) (pv : ProposalVectorT)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT) :
+    slot_number (pv_slot pv) = slot_no ->
+    completed_slots_have_finalized_vectors completed skipped finalized ->
+    completed_slots_have_finalized_vectors
+      (slot_no :: completed) skipped (pv :: finalized).
+  Proof.
+    unfold completed_slots_have_finalized_vectors.
+    intros Hpv_slot Hcover n Hcompleted Hskipped.
+    simpl in Hcompleted.
+    destruct (bool_decide (n = slot_no)) eqn:Heq.
+    {
+      apply bool_decide_eq_true_1 in Heq.
+      subst n.
+      exists pv.
+      simpl.
+      rewrite bool_decide_eq_true_2 by exact Hpv_slot.
+      reflexivity.
+    }
+    {
+      simpl.
+      destruct (bool_decide (slot_number (pv_slot pv) = n))
+        eqn:Hpv_head.
+      {
+        exists pv.
+        reflexivity.
+      }
+      apply bool_decide_eq_false_1 in Heq.
+      rewrite bool_decide_eq_false_2 in Hcompleted by congruence.
+      simpl in Hcompleted.
+      apply Hcover; assumption.
+    }
+  Qed.
 
   Lemma put_slot_state_preserves_log
       (s : SlotT) (slot_state : McpSlotStateT)
@@ -994,6 +1266,43 @@ Section McpCommitOutputProofs.
     }
     {
       eapply emit_commit_outputs_finalized_vectors_use_slots; eauto.
+    }
+  Qed.
+
+  Lemma emit_commit_outputs_log_resolution_wf
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    mcp_local_state_log_resolution_wf st ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit [Hlog_resolved Hcompleted_finalized] Hpv_slot.
+    inversion Hemit; subst; clear Hemit.
+    split.
+    {
+      simpl.
+      apply flush_completed_log_slots_resolved.
+      {
+        apply log_slots_resolved_completed_cons.
+        exact Hlog_resolved.
+      }
+      {
+        apply completed_slots_have_finalized_vectors_cons.
+        { rewrite Hpv_slot.
+          reflexivity. }
+        exact Hcompleted_finalized.
+      }
+    }
+    {
+      simpl.
+      apply completed_slots_have_finalized_vectors_cons.
+      { rewrite Hpv_slot.
+        reflexivity. }
+      exact Hcompleted_finalized.
     }
   Qed.
 
