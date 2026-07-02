@@ -292,7 +292,11 @@ Section McpProtocol.
       (completed_slot_number : nat)
   | MInputDeadlineDecided
       (first_slot_number : nat)
-      (first_slot_deadline : nat).
+      (first_slot_deadline : nat)
+  | MInputMvbaDecision
+      (mvba_decision_slot : SlotT)
+      (mvba_decision_block : MetaBlock)
+      (mvba_decision_certificate : MvbaCert).
 
   #[global] Instance mcp_input_eq_decision : EqDecision McpInput.
   Proof. mcp_decide_equality. Defined.
@@ -632,6 +636,20 @@ Section McpProtocol.
             chunk_header_slot (chunk_message_header chunk) = s))
       chunks.
 
+  Definition mark_slot_finalized
+      (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := true;
+    |}.
+
   Definition emit_commit_outputs
       (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
       : list McpOutput * McpLocalState :=
@@ -678,6 +696,16 @@ Section McpProtocol.
         ([MOutputLog (mls_log st')], st', [])
     | MInputDeadlineDecided first_slot deadline =>
         ([], record_window_deadline first_slot deadline st, [])
+    | MInputMvbaDecision s mb cert =>
+        if bool_decide
+             (valid_mvba_certificate mb cert = true /\
+              metablock_slot mb = s)
+        then
+          let '(outs, st') := emit_commit_outputs s mb st in
+          (outs,
+           update_slot_state s mark_slot_finalized st',
+           broadcast (MMsgCommit s mb cert))
+        else ([], st, [])
     end.
 
   Definition dissemination_messages
@@ -1059,20 +1087,6 @@ Section McpProtocol.
       mss_path_vote := PathVoteFast;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
       mss_finalized := mss_finalized slot_state;
-    |}.
-
-  Definition mark_slot_finalized
-      (slot_state : McpSlotState) : McpSlotState :=
-    {|
-      mss_slot := mss_slot slot_state;
-      mss_chunks := mss_chunks slot_state;
-      mss_votes := mss_votes slot_state;
-      mss_evidence := mss_evidence slot_state;
-      mss_fallback_votes := mss_fallback_votes slot_state;
-      mss_commit_votes := mss_commit_votes slot_state;
-      mss_path_vote := mss_path_vote slot_state;
-      mss_mvba_invoked := mss_mvba_invoked slot_state;
-      mss_finalized := true;
     |}.
 
   Definition process_fast_metablock

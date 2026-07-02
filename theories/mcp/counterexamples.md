@@ -43,6 +43,21 @@ fairness assumption strong enough to keep this heartbeat chain running.  If
 heartbeats stop, proposals, votes, fallback votes, and MVBA proposals can stop
 even in a synchronous network.
 
+## MVBA is modeled as an external callback interface
+
+The fallback path does not perform MVBA internally.  Honest validators emit
+`MOutputMvbaPropose s mb` when the fallback evidence they have collected causes
+them to propose a metablock to the black-box MVBA module.  The modeled module
+returns a decision through `MInputMvbaDecision s mb cert`; the honest handler
+validates `cert`, finalizes the slot, emits the usual log/finalization outputs,
+and rebroadcasts the transferable commit certificate.
+
+The liveness statement therefore assumes a concrete trace-level MVBA callback
+guarantee for watched slots: every honest MVBA proposal output receives a valid
+decision input within the configured MVBA latency.  This is still an assumption
+about the unmodeled MVBA component, but it is no longer an arbitrary opaque
+`Prop` in the public statement.
+
 ## Abstract certificates must be constrained
 
 The protocol treats fast commit certificates and MVBA certificates abstractly.

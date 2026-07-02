@@ -109,13 +109,6 @@ Section McpTheoremStatements.
     Validator -> @FallbackVoteMessage Validator Root Sig -> bool.
   Variable valid_mvba_certificate :
     @MetaBlock Validator Root Sig -> MvbaCert -> bool.
-  (**
-    Black-box MVBA termination/validity contract used by the fallback path.
-    This statement file names the module assumption explicitly; the proof file
-    should later expand it into the exact trace-level MVBA guarantee needed for
-    MCP liveness.
-  *)
-  Variable mvba_module_contract : Prop.
 
   Variable try_fast_metablock :
     SlotT ->
@@ -147,7 +140,8 @@ Section McpTheoremStatements.
       @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert).
   Variable byzantine_input_handler :
-    Validator -> @McpInput Validator Payload -> ByzantineData ->
+    Validator -> @McpInput Validator Payload Root Sig MvbaCert ->
+    ByzantineData ->
     list (@McpOutput Validator Payload Root Sig) * ByzantineData *
     list (Validator *
       @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -281,6 +275,38 @@ Section McpTheoremStatements.
        | _ => False
        end).
 
+  (**
+    An honest validator proposed [mb] to the black-box MVBA module for slot [s]
+    by time [t].  In the executable model, MVBA invocation is visible as an
+    [MOutputMvbaPropose] output rather than as an internal oracle step.
+  *)
+  Definition mcp_mvba_proposed_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT)
+      (mb : @MetaBlock Validator Root Sig) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      mcp_event_outputs v (MOutputMvbaPropose s mb) ev.
+
+  (**
+    The black-box MVBA module returned a decision callback to validator [v].
+    The protocol handles this as an external input carrying the decided
+    metablock and the MVBA certificate that makes the decision transferable.
+  *)
+  Definition mcp_mvba_decision_input_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT)
+      (mb : @MetaBlock Validator Root Sig) (cert : MvbaCert) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      match te_kind ev with
+      | TimedEventInput h (MInputMvbaDecision s' mb' cert') _ _ =>
+          h = v /\ s' = s /\ mb' = mb /\ cert' = cert
+      | _ => False
+      end.
+
   Definition mcp_vector_in_log_by_time
       (tr : list McpEventT) (t : nat)
       (v : Validator) (pv : ProposalVectorT) : Prop :=
@@ -400,24 +426,36 @@ Section McpTheoremStatements.
     certificates, finalizations, or log entries already occur.
   *)
   Record McpLivenessEnvironment
-      (GST ell : nat)
+      (GST ell mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
     (**
       The finite execution prefix lasts long enough to observe the watched
       slots' claimed liveness outcomes.  The paper's Chorus proof uses an MVBA
-      latency [ell_MVBA] with [ell_MVBA >= 2 * Delta] and a
-      deadline-to-finalization budget [5 * Delta + ell_MVBA].  The public grace
-      period [ell] must cover that budget, and the finite trace must extend
-      past the corresponding observation deadline for each watched slot.
+      latency [ell_MVBA] with [ell_MVBA >= 2 * Delta].  The [mvba_latency]
+      parameter names that latency so the callback assumption and observation
+      horizon use the same bound.
     *)
-    mcp_liveness_observation_timing :
-      exists mvba_latency,
-        2 * network_delta <= mvba_latency /\
-        5 * network_delta + mvba_latency <= ell /\
-        forall s,
-          In s watched_slots ->
-          slot_deadline s + 5 * network_delta + mvba_latency <= tn_time net;
+    (**
+      The MVBA module has at least the two-network-delay budget required by
+      the paper's fallback argument.
+    *)
+    mcp_liveness_mvba_latency_lower :
+      2 * network_delta <= mvba_latency;
+    (**
+      The public liveness grace period covers the deadline-to-finalization
+      pipeline plus the MVBA decision latency.
+    *)
+    mcp_liveness_budget_covers_pipeline :
+      5 * network_delta + mvba_latency <= ell;
+    (**
+      The finite execution prefix reaches the observation deadline for every
+      watched slot.
+    *)
+    mcp_liveness_trace_reaches_deadline :
+      forall s,
+        In s watched_slots ->
+        slot_deadline s + 5 * network_delta + mvba_latency <= tn_time net;
     (**
       Honest nodes have started early enough for their pacemaker timers to
       drive the slot handlers.
@@ -479,22 +517,31 @@ Section McpTheoremStatements.
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
     (**
-      MVBA instances used by the fallback path satisfy the paper's termination
-      and validity contract.  The concrete latency budget is recorded in
-      [mcp_liveness_observation_timing]; later proof files should expand this
-      field into a real trace-level decision guarantee.
+      When an honest validator invokes MVBA for a watched slot, the black-box
+      MVBA module eventually calls back with a certificate accepted by the
+      protocol verifier.  This is still an assumption about an unmodeled module,
+      but it is a concrete trace-level interface assumption rather than an
+      arbitrary [Prop].
     *)
-    mcp_liveness_mvba_module_contract : mvba_module_contract
+    mcp_liveness_mvba_decisions :
+      forall s v mb t,
+        In s watched_slots ->
+        honest_node v ->
+        mcp_mvba_proposed_by_time tr t v s mb ->
+        exists cert,
+          valid_mvba_certificate mb cert = true /\
+          mcp_mvba_decision_input_by_time
+            tr (t + mvba_latency) v s mb cert
   }.
 
   Definition mcp_liveness_statement : Prop :=
     forall
-      (GST ell : nat)
+      (GST ell mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT)
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
-      McpLivenessEnvironment GST ell watched_slots tr net ->
+      McpLivenessEnvironment GST ell mvba_latency watched_slots tr net ->
       mcp_liveness_property GST ell watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
