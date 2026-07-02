@@ -124,4 +124,22 @@ Section McpCoreProofs.
     { eapply logs_consistent_trans_prefix; eauto; lia. }
     lia.
   Qed.
+
+  Lemma logs_consistent_app_right
+      (prefix suffix : McpLog Validator Payload) :
+    logs_consistent prefix (prefix ++ suffix).
+  Proof.
+    induction prefix as [|pv prefix IH]; simpl; auto.
+    split; [apply proposal_vectors_identical_refl|exact IH].
+  Qed.
+
+  Lemma log_extends_app_right
+      (prefix suffix : McpLog Validator Payload) :
+    log_extends prefix (prefix ++ suffix).
+  Proof.
+    split.
+    { apply logs_consistent_app_right. }
+    rewrite List.length_app.
+    lia.
+  Qed.
 End McpCoreProofs.
