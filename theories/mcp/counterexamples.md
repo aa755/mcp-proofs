@@ -320,6 +320,19 @@ not trace-progress assumptions: they do not say the votes or certificates have
 already appeared.  The protocol and network proof still have to derive those
 lists from openings, timers, broadcasts, and bounded delivery.
 
+The local fast path also has to validate the fast metablock it constructs from
+`try_fast_metablock`, not merely check that the metablock names the right slot.
+Otherwise a bad abstract hook could return a slot-matching metablock that
+`valid_fast_metablock` rejects.  The local validator would cast a fast commit
+vote and set `pathVote = fast`, while peers would reject the broadcast
+`FastBlock` and remain on the fallback path.  In the tight case where the
+honest validators are exactly one quorum, removing that one validator from
+fallback can prevent both a fallback quorum and a fast-commit quorum.  The
+handler now uses the same `valid_fast_metablock` check before locally taking
+the fast path that receivers use for incoming fastblock messages; invalid
+abstract output falls through to fallback instead of consuming the second-phase
+vote.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an

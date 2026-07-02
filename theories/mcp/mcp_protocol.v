@@ -1236,7 +1236,9 @@ Section McpProtocol.
           let slot_state := record_vote vote slot_state0 in
           match try_fast_metablock s (mss_votes slot_state) with
           | Some mb =>
-              if metablock_for_slot s mb
+              if bool_decide
+                   (metablock_for_slot s mb = true /\
+                    valid_fast_metablock mb = true)
               then
                 let '(slot_state', sent_commit) :=
                   process_fast_metablock me s mb slot_state in
