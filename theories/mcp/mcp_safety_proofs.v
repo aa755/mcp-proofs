@@ -52,6 +52,7 @@ Section McpWrapperSafetyProofs.
     @McpInput Validator Payload Root Sig MvbaCert.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
+  Let McpLogT : Type := McpLog Validator Payload.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
   Let McpNodeStateT : Type :=
@@ -139,6 +140,29 @@ Section McpWrapperSafetyProofs.
     exact Hextends.
   Qed.
 
+  Lemma mcp_input_handler_honest_log_output_matches_state
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (log : McpLogT) :
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me inp (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputLog log) outs ->
+    log = mls_log st'.
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_input_handler_log_output_matches_state; eauto.
+  Qed.
+
   Lemma mcp_net_handler_honest_log_extends
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (st st' : McpLocalStateT)
@@ -189,6 +213,43 @@ Section McpWrapperSafetyProofs.
     exact Hextends.
   Qed.
 
+  Lemma mcp_net_handler_honest_log_output_matches_state
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (log : McpLogT) :
+    mcp_net_handler
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share recover_proposals
+      fallback_decoded_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries valid_chunk_message
+      valid_vote_message valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+      valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      byzantine_net_handler now me src msg (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputLog log) outs ->
+    log = mls_log st'.
+  Proof.
+    unfold mcp_net_handler.
+    destruct
+      (honest_net_handler
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share recover_proposals
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+         valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         now me src msg st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_net_handler_log_output_matches_state; eauto.
+  Qed.
+
   Lemma mcp_timer_handler_honest_log_extends
       (now : LocalTime) (me : Validator) (tm : McpTimerT)
       (st st' : McpLocalStateT)
@@ -232,6 +293,61 @@ Section McpWrapperSafetyProofs.
     apply log_extends_refl.
   Qed.
 
+  Lemma mcp_timer_handler_honest_no_log_output
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (log : McpLogT) :
+    mcp_timer_handler
+      validators network_delta phase_gap proposal_root proposal_chunk
+      proposal_merkle_proof fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      byzantine_timer_handler now me tm (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    ~ In (MOutputLog log) outs.
+  Proof.
+    unfold mcp_timer_handler, honest_timer_handler, slot_phase_timer_step.
+    destruct tm as [s|s|s|s]; simpl.
+    { unfold slot_start_timer_step.
+      destruct
+        (partition_due_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root me now st
+           (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      intros Hhandler Hin.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      exact Hin. }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      intros Hhandler Hin;
+      inversion Hhandler; subst; clear Hhandler;
+      pose proof
+        (@slot_phase_step_no_log_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st log)
+        as Hno_log;
+      rewrite Hphase in Hno_log;
+      simpl in Hno_log;
+      exact (Hno_log Hin).
+  Qed.
+
   Lemma mcp_startup_handler_honest_log_extends
       (me : Validator) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
@@ -255,5 +371,27 @@ Section McpWrapperSafetyProofs.
     simpl in Hpreserves.
     rewrite Hpreserves.
     apply log_extends_refl.
+  Qed.
+
+  Lemma mcp_startup_handler_honest_no_log_output
+      (me : Validator) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (log : McpLogT) :
+    mcp_startup_handler
+      byzantine_startup_handler me (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    ~ In (MOutputLog log) outs.
+  Proof.
+    unfold mcp_startup_handler.
+    destruct
+      (honest_startup_handler me st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hhonest.
+    inversion Hhonest; subst; clear Hhonest.
+    simpl in Hin.
+    exact Hin.
   Qed.
 End McpWrapperSafetyProofs.
