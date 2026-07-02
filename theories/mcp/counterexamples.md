@@ -467,3 +467,29 @@ or prove `proposal_vector_wf`.  A degenerate `recover_proposals` could otherwise
 return a record with the right `pv_slot` but missing proposers, duplicate
 proposers, or proposals for the wrong slot/proposer; a bare "slot field equals
 `s`" liveness statement would incorrectly accept that as progress.
+
+## Evidence harvesting must be monotone
+
+The paper's fast/fallback state has a per-proposer `Ev` variable that evolves
+monotonically from no evidence toward stronger evidence: fallback signed entry,
+FallbackQC, EquivCert, and FastQC.  A received fallback vote is not supposed to
+blindly replace `Ev` with every evidence item it carries.  The message is
+recorded in the fallback-message set `M_i`; only stronger carried evidence is
+harvested into `Ev`.
+
+The executable model used to prepend all evidence carried by a received
+fallback vote to `mss_evidence`.  Since `lookup_evidence` uses the first matching
+item, a single fallback-signed entry from a Byzantine vote could shadow locally
+known stronger evidence just before an honest validator casts its own fallback
+vote.  That was not faithful to the paper and was also bad for later liveness
+proofs, because the honest handler could broadcast weaker evidence than its
+local state actually knew.
+
+The handler now merges evidence by rank and ignores single fallback-signed
+entries when harvesting from received fallback votes.  FastBlock processing also
+stores the FastQC evidence it carries, not just the fast commit vote.  This
+matters after a validator has already entered fallback: the paper can still use
+all-FastQC evidence at the MVBA phase, whereas the old model forgot that
+evidence.  The MVBA timer now first checks whether local `Ev` contains FastQC
+evidence for every proposer and proposes that fast metablock to MVBA before
+falling back to the fallback-vote aggregation hook.

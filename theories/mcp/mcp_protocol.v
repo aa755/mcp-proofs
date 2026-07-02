@@ -845,6 +845,100 @@ Section McpProtocol.
         else lookup_evidence proposer rest
     end.
 
+  Definition evidence_for_slot_proposer
+      (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
+    let entry := evidence_entry ev in
+    bool_decide
+      (entry_slot entry = s /\ entry_proposer entry = proposer).
+
+  Definition evidence_rank (ev : Evidence) : nat :=
+    match ev with
+    | EvidenceFallbackSigned _ _ _ _ => 1
+    | EvidenceFallbackQC _ _ => 2
+    | EvidenceEquivCert _ _ _ _ _ _ => 3
+    | EvidenceFastQC _ _ => 4
+    end.
+
+  Definition insert_evidence
+      (s : SlotT) (item : Validator * Evidence)
+      (evidence : list (Validator * Evidence))
+      : list (Validator * Evidence) :=
+    let '(proposer, ev) := item in
+    if evidence_for_slot_proposer s proposer ev
+    then
+      match lookup_evidence proposer evidence with
+      | Some old =>
+          if bool_decide (evidence_rank old < evidence_rank ev)
+          then item :: evidence
+          else evidence
+      | None => item :: evidence
+      end
+    else evidence.
+
+  Fixpoint merge_evidence
+      (s : SlotT) (items : list (Validator * Evidence))
+      (evidence : list (Validator * Evidence))
+      : list (Validator * Evidence) :=
+    match items with
+    | [] => evidence
+    | item :: rest => merge_evidence s rest (insert_evidence s item evidence)
+    end.
+
+  Definition insert_fallback_harvested_evidence
+      (s : SlotT) (item : Validator * Evidence)
+      (evidence : list (Validator * Evidence))
+      : list (Validator * Evidence) :=
+    match snd item with
+    | EvidenceFallbackSigned _ _ _ _ => evidence
+    | _ => insert_evidence s item evidence
+    end.
+
+  Fixpoint merge_fallback_harvested_evidence
+      (s : SlotT) (items : list (Validator * Evidence))
+      (evidence : list (Validator * Evidence))
+      : list (Validator * Evidence) :=
+    match items with
+    | [] => evidence
+    | item :: rest =>
+        merge_fallback_harvested_evidence
+          s rest (insert_fallback_harvested_evidence s item evidence)
+    end.
+
+  Definition evidence_fast_qc_for_slot_proposer
+      (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
+    match ev with
+    | EvidenceFastQC _ _ => evidence_for_slot_proposer s proposer ev
+    | _ => false
+    end.
+
+  Fixpoint fast_evidence_for_proposers
+      (s : SlotT) (proposers : list Validator)
+      (evidence : list (Validator * Evidence))
+      : option (list (Validator * Evidence)) :=
+    match proposers with
+    | [] => Some []
+    | proposer :: rest =>
+        match lookup_evidence proposer evidence with
+        | Some ev =>
+            if evidence_fast_qc_for_slot_proposer s proposer ev
+            then
+              match fast_evidence_for_proposers s rest evidence with
+              | Some rest_evidence => Some ((proposer, ev) :: rest_evidence)
+              | None => None
+              end
+            else None
+        | None => None
+        end
+    end.
+
+  Definition fast_metablock_from_evidence
+      (s : SlotT) (evidence : list (Validator * Evidence))
+      : option MetaBlock :=
+    match fast_evidence_for_proposers s (slot_proposers s) evidence with
+    | Some fast_evidence => Some (mkMetaBlock s fast_evidence None)
+    | None => None
+    end.
+
   Definition fallback_entry_and_proposer_signature
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       (proposer : Validator) : Entry * option Sig :=
@@ -1050,25 +1144,33 @@ Section McpProtocol.
          (slot_deadline s + 2 * network_delta <= now /\
           mss_mvba_invoked slot_state = false)
     then
-      match try_fallback_metablock s (mss_fallback_votes slot_state) with
+      let invoke_mvba mb :=
+        ({|
+           mss_slot := mss_slot slot_state;
+           mss_chunks := mss_chunks slot_state;
+           mss_vote_chunks := mss_vote_chunks slot_state;
+           mss_votes := mss_votes slot_state;
+           mss_evidence := mss_evidence slot_state;
+           mss_fallback_votes := mss_fallback_votes slot_state;
+           mss_commit_votes := mss_commit_votes slot_state;
+           mss_path_vote := mss_path_vote slot_state;
+           mss_mvba_invoked := true;
+           mss_finalized := mss_finalized slot_state;
+         |},
+         [MOutputMvbaPropose s mb]) in
+      match fast_metablock_from_evidence s (mss_evidence slot_state) with
       | Some mb =>
-          if metablock_for_slot s mb
-          then
-            ({|
-               mss_slot := mss_slot slot_state;
-               mss_chunks := mss_chunks slot_state;
-               mss_vote_chunks := mss_vote_chunks slot_state;
-               mss_votes := mss_votes slot_state;
-               mss_evidence := mss_evidence slot_state;
-               mss_fallback_votes := mss_fallback_votes slot_state;
-               mss_commit_votes := mss_commit_votes slot_state;
-               mss_path_vote := mss_path_vote slot_state;
-               mss_mvba_invoked := true;
-               mss_finalized := mss_finalized slot_state;
-             |},
-             [MOutputMvbaPropose s mb])
+          if bool_decide (valid_fast_metablock mb = true)
+          then invoke_mvba mb
           else (slot_state, [])
-      | None => (slot_state, [])
+      | None =>
+          match try_fallback_metablock s (mss_fallback_votes slot_state) with
+          | Some mb =>
+              if metablock_for_slot s mb
+              then invoke_mvba mb
+              else (slot_state, [])
+          | None => (slot_state, [])
+          end
       end
     else (slot_state, []).
 
@@ -1203,7 +1305,10 @@ Section McpProtocol.
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_evidence :=
-          fallback_vote_evidence vote ++ mss_evidence slot_state;
+          merge_fallback_harvested_evidence
+            (fallback_vote_slot vote)
+            (fallback_vote_evidence vote)
+            (mss_evidence slot_state);
         mss_fallback_votes := vote :: mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
@@ -1230,6 +1335,20 @@ Section McpProtocol.
       (me : Validator) (s : SlotT) (mb : MetaBlock)
       (slot_state : McpSlotState)
       : McpSlotState * list (Validator * McpMessage) :=
+    let slot_state :=
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_evidence :=
+          merge_evidence s (metablock_evidence mb) (mss_evidence slot_state);
+        mss_fallback_votes := mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |} in
     if bool_decide (mss_path_vote slot_state = PathVoteNone)
     then
       let entries := metablock_entries mb in
