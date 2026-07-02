@@ -109,9 +109,11 @@ The honest handler now records only proposals whose embedded proposer is the
 local validator and whose proposer is designated for the slot.  It also keeps
 at most one pending proposal per proposer/slot-number key and disseminates a
 pending proposal only after the slot is locally opened and the start time has
-arrived.  This matches the framework boundary: application proposal data may be
-known before opening, but the slot-consensus proposal action is gated by
-Conductor opening.
+arrived.  Dissemination is additionally gated by active participation, so a late
+local proposal input for an already-completed slot is dropped rather than being
+broadcast from a stale `opened` entry.  This matches the framework boundary:
+application proposal data may be known before opening, but the slot-consensus
+proposal action is gated by Conductor opening and stops after abandon.
 
 ## Replay needs deduplication under bounded queues
 
@@ -137,6 +139,19 @@ a not-yet-open slot and affect the validator's later deadline vote before the
 paper says the local slot-consensus instance has started.  These restrictions
 are needed before a later liveness proof can derive useful bounded honest
 traffic from the protocol rather than assuming infinite network buffers.
+
+The liveness statement now also exposes the Conductor bounded-concurrency
+parameter.  This is separate from deduplication: even with perfect duplicate
+filtering, an honest heartbeat polls every locally open slot.  If the Conductor
+could leave an unbounded number of slots open, one honest timer event could emit
+an unbounded number of broadcasts, and any finite per-sender queue could evict
+the packets needed for a watched slot.  The paper's Conductor prevents this by
+bounding the number of opened-but-not-completed slots.  The Coq statement records
+that trace-level fact as `mcp_honest_active_slot_bound` and requires the
+sender-fair queue capacity to exceed the resulting per-event send budget over a
+`network_delta`-long delivery window.  It still does not assume that particular
+packets are retained; the later proof must derive retention for the packets it
+uses from bounded active slots, deduplication, and the handler definitions.
 
 ## Vote identity is the signed voter, not the packet source
 

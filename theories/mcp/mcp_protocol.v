@@ -821,20 +821,20 @@ Section McpProtocol.
       (fallback_evidence_for_vote me s slot_state).
 
   Fixpoint partition_due_proposals
-      (me : Validator) (now : nat) (opened : list SlotT)
+      (me : Validator) (now : nat) (st : McpLocalState)
       (pending : list ProposalT)
       : list ProposalT * list (Validator * McpMessage) :=
     match pending with
     | [] => ([], [])
     | proposal :: rest =>
         let '(remaining, sent) :=
-          partition_due_proposals me now opened rest in
+          partition_due_proposals me now st rest in
         if bool_decide
+             (slot_finalized (proposal_slot proposal) st = true)
+        then (remaining, sent)
+        else if bool_decide
              (own_slot_proposal me proposal = true /\
-              existsb
-                (fun s =>
-                   bool_decide (s = proposal_slot proposal))
-                opened = true /\
+              active_participating (proposal_slot proposal) st = true /\
               slot_start network_delta (proposal_slot proposal) <= now)
         then (remaining, dissemination_messages proposal ++ sent)
         else (proposal :: remaining, sent)
@@ -991,7 +991,7 @@ Section McpProtocol.
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     let '(remaining, sent_proposals) :=
       partition_due_proposals
-        me now (mls_open_slots st) (mls_pending_proposals st) in
+        me now st (mls_pending_proposals st) in
     let st1 := set_pending_proposals remaining st in
     let '(outs, st2, sent_slots) :=
       heartbeat_slots_step me now (mls_open_slots st1) st1 in

@@ -13,7 +13,9 @@
     snapshots are mutually consistent.
   - [mcp_liveness_statement]: for every watched slot whose start time is at
     least [ell] after GST, every honest validator eventually emits a log
-    containing a well-formed proposal vector for that slot.
+    containing a well-formed proposal vector for that slot, assuming the
+    Conductor keeps only a bounded number of slots active and the post-GST
+    network delivers retained honest-to-honest packets.
   - [mcp_correctness_statement]: the bundle of safety and finite-observation
     liveness used by this formalization.
 
@@ -356,6 +358,35 @@ Section McpTheoremStatements.
     mcp_slot_skipped_by_time tr t v slot_no.
 
   (**
+    Slot [s] is still active for validator [v] at time [t] when [v] has opened
+    it but has not yet emitted the completion notification for that slot number.
+    This is the observable trace form of the framework's "opened but not yet
+    abandoned" slot-consensus instances.
+  *)
+  Definition mcp_slot_active_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT) : Prop :=
+    mcp_slot_opened_by_time tr t v s /\
+    ~ mcp_slot_completed_by_time tr t v (slot_number s).
+
+  (**
+    Trace-level form of the Conductor bounded-concurrency guarantee from the
+    paper: at any physical time, an honest validator has at most [bound]
+    distinct opened-but-not-completed slots.  The property is phrased over any
+    duplicate-free list of active slots, avoiding a need to enumerate all slots
+    in the model.
+  *)
+  Definition mcp_honest_active_slot_bound
+      (tr : list McpEventT) (bound : nat) : Prop :=
+    forall v t active_slots,
+      honest_node v ->
+      List.NoDup active_slots ->
+      (forall s,
+        In s active_slots ->
+        mcp_slot_active_by_time tr t v s) ->
+      length active_slots <= bound.
+
+  (**
     An honest validator proposed [mb] to the black-box MVBA module for slot [s]
     by time [t].  In the executable model, MVBA invocation is visible as an
     [MOutputMvbaPropose] output rather than as an internal oracle step.
@@ -579,6 +610,19 @@ Section McpTheoremStatements.
       length (List.filter node_is_honest validators).
 
   (**
+    Conservative per-event send budget used to size the per-sender queue.  With
+    [active_slot_bound] active slots, one heartbeat can emit at most a constant
+    number of broadcasts per active slot: proposal dissemination, the first vote,
+    and a fallback vote.  Network/input handlers are smaller than the extra
+    "+1" slot allowance.  Later proofs should derive the generic
+    [event_sender_packet_bound_for] fact from this bound and the executable
+    handlers.
+  *)
+  Definition mcp_liveness_sender_packet_budget
+      (active_slot_bound : nat) : nat :=
+    3 * (active_slot_bound + 1) * length validators.
+
+  (**
     A first-round vote is usable for slot [s] when the payload names [s] and
     the vote verifier accepts it under the voter named inside the payload.
   *)
@@ -667,13 +711,6 @@ Section McpTheoremStatements.
       forall s,
         In s watched_slots ->
         mcp_slot_in_schedule s;
-    (**
-      The finite execution prefix lasts long enough to observe the watched
-      slots' claimed liveness outcomes.  The paper's Chorus proof uses an MVBA
-      latency [ell_MVBA] with [ell_MVBA >= 2 * Delta].  The [mvba_latency]
-      parameter names that latency so the callback assumption and observation
-      horizon use the same bound.
-    *)
     (**
       The MVBA module has at least the two-network-delay budget required by
       the paper's fallback argument.
@@ -772,14 +809,38 @@ Section McpTheoremStatements.
           honest_node mcp_timer_deadline clock_epsilon timer_lag tr
           (tn_time net);
     (**
+      The Conductor keeps each honest validator's number of active slot
+      consensus instances bounded.  This is the paper's bounded-concurrency
+      property; without it, a heartbeat could process an unbounded open-slot
+      list and overflow any finite per-sender queue even after GST.
+    *)
+    mcp_liveness_active_slot_bound : nat;
+    mcp_liveness_conductor_bounded_active_slots :
+      mcp_honest_active_slot_bound tr mcp_liveness_active_slot_bound;
+    (**
+      Capacity of the sender-fair network queue used by the finite liveness
+      window.  The lower bound is chosen from the protocol's per-event send
+      budget and the network delay: if honest sends respect
+      [mcp_liveness_sender_packet_budget], then the generic timed-network lemma
+      can prove that every needed honest packet remains retained until its
+      delivery deadline.
+    *)
+    mcp_liveness_queue_capacity : nat;
+    mcp_liveness_queue_capacity_bound :
+      mcp_liveness_sender_packet_budget
+        mcp_liveness_active_slot_bound * (network_delta + 1) <
+      mcp_liveness_queue_capacity;
+    (**
       Honest-to-honest packets sent after GST are delivered within the network
-      delay bound when retained by the per-sender bounded queue.
+      delay bound when retained by the per-sender bounded queue.  Retention is
+      not assumed here; it is the protocol proof obligation discharged from the
+      bounded-active-slot fact above plus the executable handlers' deduplication
+      and send bounds.
     *)
     mcp_liveness_bounded_queue_synchrony :
-      exists queue_capacity,
-        @bounded_queue_delivery_after McpTimedParamsT
-          GST network_delta queue_capacity
-          mcp_reliable_packet tr (tn_time net);
+      @bounded_queue_delivery_after McpTimedParamsT
+        GST network_delta mcp_liveness_queue_capacity
+        mcp_reliable_packet tr (tn_time net);
     (**
       Conductor opens every watched slot for every honest validator.  This is
       the interface assumption that the current protocol model uses instead of
