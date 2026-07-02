@@ -211,6 +211,35 @@ Section McpWrapperSafetyProofs.
     eapply honest_input_handler_opened_output_matches_state; eauto.
   Qed.
 
+  Lemma mcp_input_handler_honest_opened_slots_source
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me inp (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    opened_slots_source st outs st'.
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (@honest_input_handler_opened_slots_source
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st) as Hsource.
+    rewrite Hhonest in Hsource.
+    simpl in Hsource.
+    exact (Hsource st' outs sent eq_refl).
+  Qed.
+
   Lemma mcp_input_handler_honest_completed_output_matches_state
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
