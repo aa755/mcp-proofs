@@ -419,8 +419,10 @@ Section McpProtocol.
     mls_finalized_vectors : list ProposalVectorT;
     (* Slots opened by the conductor layer. *)
     mls_open_slots : list SlotT;
-    (* Slot numbers reported complete to the conductor. *)
+    (* Slot numbers that really finalized and were reported complete. *)
     mls_completed_slots : list nat;
+    (* Slot numbers locally skipped by opening a later slot. *)
+    mls_skipped_slots : list nat;
   }.
 
   #[global] Instance mcp_local_state_eq_decision :
@@ -461,6 +463,7 @@ Section McpProtocol.
       mls_finalized_vectors := [];
       mls_open_slots := [];
       mls_completed_slots := [];
+      mls_skipped_slots := [];
     |}.
 
   Definition initial_node_state (v : Validator) : McpNodeState :=
@@ -511,6 +514,7 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
+      mls_skipped_slots := mls_skipped_slots st;
     |}.
 
   Definition update_slot_state
@@ -523,11 +527,35 @@ Section McpProtocol.
       (fun s' => bool_decide (s' = s))
       (mls_open_slots st).
 
+  Definition slot_number_opened
+      (slot_no : nat) (opened : list SlotT) : bool :=
+    existsb
+      (fun s => bool_decide (slot_number s = slot_no))
+      opened.
+
+  Definition slot_number_completed
+      (slot_no : nat) (completed : list nat) : bool :=
+    existsb (fun n => bool_decide (n = slot_no)) completed.
+
+  Definition slot_number_skipped
+      (slot_no : nat) (skipped : list nat) : bool :=
+    existsb (fun n => bool_decide (n = slot_no)) skipped.
+
+  Definition slot_number_resolved
+      (slot_no : nat) (completed skipped : list nat) : bool :=
+    slot_number_completed slot_no completed ||
+    slot_number_skipped slot_no skipped.
+
   Definition slot_finalized (s : SlotT) (st : McpLocalState) : bool :=
     mss_finalized (get_slot_state s st).
 
+  Definition slot_skipped (s : SlotT) (st : McpLocalState) : bool :=
+    slot_number_skipped (slot_number s) (mls_skipped_slots st).
+
   Definition active_participating (s : SlotT) (st : McpLocalState) : bool :=
-    slot_opened s st && negb (slot_finalized s st).
+    slot_opened s st &&
+    negb (slot_finalized s st) &&
+    negb (slot_skipped s st).
 
   Definition add_open_slot (s : SlotT) (st : McpLocalState) : McpLocalState :=
     if slot_opened s st
@@ -540,23 +568,14 @@ Section McpProtocol.
         mls_finalized_vectors := mls_finalized_vectors st;
         mls_open_slots := s :: mls_open_slots st;
         mls_completed_slots := mls_completed_slots st;
+        mls_skipped_slots := mls_skipped_slots st;
       |}.
-
-  Definition slot_number_opened
-      (slot_no : nat) (opened : list SlotT) : bool :=
-    existsb
-      (fun s => bool_decide (slot_number s = slot_no))
-      opened.
 
   Definition last_log_slot_number (log : McpLogT) : nat :=
     match List.rev log with
     | [] => 0
     | pv :: _ => slot_number (pv_slot pv)
     end.
-
-  Definition slot_number_completed
-      (slot_no : nat) (completed : list nat) : bool :=
-    existsb (fun n => bool_decide (n = slot_no)) completed.
 
   Fixpoint finalized_vector_for_slot
       (slot_no : nat) (finalized : list ProposalVectorT)
@@ -571,36 +590,43 @@ Section McpProtocol.
 
   Fixpoint flush_completed_log_from
       (fuel next_slot : nat)
-      (completed : list nat)
+      (completed skipped : list nat)
       (finalized : list ProposalVectorT)
       (log : McpLogT) : McpLogT :=
     match fuel with
     | 0 => log
     | S fuel' =>
-        if slot_number_completed next_slot completed
+        if slot_number_resolved next_slot completed skipped
         then
           let log' :=
-            match finalized_vector_for_slot next_slot finalized with
-            | Some pv => log ++ [pv]
-            | None => log
-            end in
-          flush_completed_log_from fuel' (S next_slot) completed finalized log'
+            if slot_number_skipped next_slot skipped
+            then log
+            else
+              match finalized_vector_for_slot next_slot finalized with
+              | Some pv => log ++ [pv]
+              | None => log
+              end in
+          flush_completed_log_from
+            fuel' (S next_slot) completed skipped finalized log'
         else log
     end.
 
   Definition flush_completed_log
-      (completed : list nat)
+      (completed skipped : list nat)
       (finalized : list ProposalVectorT)
       (log : McpLogT) : McpLogT :=
     flush_completed_log_from
-      (length completed) (S (last_log_slot_number log))
-      completed finalized log.
+      (length completed + length skipped)
+      (S (last_log_slot_number log))
+      completed skipped finalized log.
 
   Definition mark_completed
       (slot_no : nat) (st : McpLocalState) : McpLocalState :=
     let completed := slot_no :: mls_completed_slots st in
     let new_log :=
-      flush_completed_log completed (mls_finalized_vectors st) (mls_log st) in
+      flush_completed_log
+        completed (mls_skipped_slots st)
+        (mls_finalized_vectors st) (mls_log st) in
     {|
       mls_slots := mls_slots st;
       mls_pending_proposals := mls_pending_proposals st;
@@ -608,10 +634,12 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := completed;
+      mls_skipped_slots := mls_skipped_slots st;
     |}.
 
   Fixpoint implicit_skipped_numbers_from
-      (fuel next_slot upper_slot : nat) (opened : list SlotT)
+      (fuel next_slot upper_slot : nat)
+      (opened : list SlotT) (completed : list nat)
       : list nat :=
     match fuel with
     | 0 => []
@@ -620,27 +648,44 @@ Section McpProtocol.
         then
           let rest :=
             implicit_skipped_numbers_from
-              fuel' (S next_slot) upper_slot opened in
-          if slot_number_opened next_slot opened
+              fuel' (S next_slot) upper_slot opened completed in
+          if slot_number_opened next_slot opened ||
+             slot_number_completed next_slot completed
           then rest
           else next_slot :: rest
         else []
     end.
 
   Definition implicit_skipped_numbers
-      (opened_slot : SlotT) (opened : list SlotT) : list nat :=
+      (opened_slot : SlotT)
+      (opened : list SlotT) (completed : list nat) : list nat :=
     implicit_skipped_numbers_from
-      (slot_number opened_slot) 1 (slot_number opened_slot) opened.
+      (slot_number opened_slot) 1 (slot_number opened_slot)
+      opened completed.
 
-  Definition mark_completed_many
+  Definition mark_skipped_many
       (slot_nos : list nat) (st : McpLocalState) : McpLocalState :=
-    List.fold_left (fun acc slot_no => mark_completed slot_no acc) slot_nos st.
+    let skipped := slot_nos ++ mls_skipped_slots st in
+    let new_log :=
+      flush_completed_log
+        (mls_completed_slots st) skipped
+        (mls_finalized_vectors st) (mls_log st) in
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := new_log;
+      mls_finalized_vectors := mls_finalized_vectors st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_skipped_slots := skipped;
+    |}.
 
   Definition open_slot_and_skip_lower
       (s : SlotT) (st : McpLocalState) : McpLocalState :=
     let st_open := add_open_slot s st in
-    mark_completed_many
-      (implicit_skipped_numbers s (mls_open_slots st_open))
+    mark_skipped_many
+      (implicit_skipped_numbers
+         s (mls_open_slots st_open) (mls_completed_slots st_open))
       st_open.
 
   Definition set_pending_proposals
@@ -652,6 +697,7 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
+      mls_skipped_slots := mls_skipped_slots st;
     |}.
 
   Definition slot_proposer_member (me : Validator) (s : SlotT) : bool :=
@@ -742,7 +788,9 @@ Section McpProtocol.
     let pv := recover_proposals s (metablock_entries mb) in
     let completed := slot_number s :: mls_completed_slots st in
     let finalized := pv :: mls_finalized_vectors st in
-    let new_log := flush_completed_log completed finalized (mls_log st) in
+    let new_log :=
+      flush_completed_log
+        completed (mls_skipped_slots st) finalized (mls_log st) in
     let st' :=
       {|
         mls_slots := mls_slots st;
@@ -751,6 +799,7 @@ Section McpProtocol.
         mls_finalized_vectors := finalized;
         mls_open_slots := mls_open_slots st;
         mls_completed_slots := completed;
+        mls_skipped_slots := mls_skipped_slots st;
       |} in
     ([MOutputFinalized pv; MOutputLog new_log; MOutputCompleted (slot_number s)],
      st').
@@ -1544,7 +1593,8 @@ Section McpProtocol.
     | MMsgFastCommitQC s entries cert =>
         if bool_decide
              (valid_fast_commit_certificate s entries cert = true /\
-              slot_finalized s st = false)
+              slot_finalized s st = false /\
+              slot_skipped s st = false)
         then
           let mb :=
             mkMetaBlock
@@ -1576,7 +1626,8 @@ Section McpProtocol.
              (valid_mvba_input mb = true /\
               valid_mvba_certificate mb cert = true /\
               metablock_slot mb = s /\
-              slot_finalized s st = false)
+              slot_finalized s st = false /\
+              slot_skipped s st = false)
         then
           let '(outs, st') := emit_commit_outputs s mb st in
           (outs,

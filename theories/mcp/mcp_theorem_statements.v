@@ -401,10 +401,14 @@ Section McpTheoremStatements.
   (**
     Slot [slot_no] was implicitly skipped by time [t].  This follows the
     framework line that, when a validator opens a higher slot, it marks every
-    lower-numbered slot it has not opened as skipped.  The negative condition
-    ranges over any opened slot with the same number, not just the canonical
-    schedule slot, so it matches the executable handler's number-based skip
-    frontier.
+    lower-numbered slot it has neither opened nor completed as skipped.  The
+    negative opening condition ranges over any opened slot with the same number,
+    not just the canonical schedule slot, so it matches the executable handler's
+    number-based skip frontier.  The completion exclusion matters because
+    transferable commit proofs have no active-participation precondition: an
+    honest validator can learn a valid commitment for an unopened lower slot
+    before it later opens a higher slot, and that lower slot should then count
+    as completed rather than skipped.
   *)
   Definition mcp_slot_skipped_by_time
       (tr : list McpEventT) (t : nat)
@@ -414,11 +418,12 @@ Section McpTheoremStatements.
       In ev tr /\
       te_time ev <= t /\
       mcp_event_outputs v (MOutputOpened higher) ev /\
-      ~ exists lower ev_lower,
-        slot_number lower = slot_no /\
-        In ev_lower tr /\
-        te_time ev_lower <= te_time ev /\
-        mcp_event_outputs v (MOutputOpened lower) ev_lower.
+      ( ~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower <= te_time ev /\
+          mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+      ~ mcp_slot_completed_by_time tr (te_time ev) v slot_no.
 
   Definition mcp_slot_resolved_by_time
       (tr : list McpEventT) (t : nat)

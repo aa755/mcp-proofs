@@ -14,15 +14,16 @@ later slot 9 vector could no longer be appended after slot 10.
 
 The executable model now separates finalization from log emission:
 `mls_finalized_vectors` buffers finalized vectors, `mls_completed_slots`
-records the Conductor completion/skip frontier, and `flush_completed_log`
-extends the emitted log only across a contiguous completed prefix.  A later
-slot may be finalized early, but it is not externally logged until all earlier
-slots have been completed or skipped.
+records slots that really completed, `mls_skipped_slots` records slots skipped
+by opening a later slot, and `flush_completed_log` extends the emitted log only
+across a contiguous resolved prefix.  A later slot may be finalized early, but
+it is not externally logged until all earlier slots have been completed or
+skipped.
 
 The remaining proof obligation is on the Conductor interface: if earlier slots
 are skipped rather than finalized, that skip must follow from the paper's
 implicit-skip rule when a higher slot opens.  The executable model now updates
-the local completion frontier during `MInputOpenSlot`; the environment no
+the local resolved frontier during `MInputOpenSlot`; the environment no
 longer gets a direct completed-slot input that can advance the frontier by
 fiat.  The liveness statement is intentionally phrased over `MOutputLog`, not
 merely `MOutputFinalized`, so a missing frontier advance is still visible.
@@ -601,3 +602,34 @@ would make fast-path liveness depend on an avoidable network echo.  The commit
 vote handler now records the newly received commit vote, forms the fast commit
 certificate, emits the finalization/log outputs, marks the slot finalized, and
 broadcasts the certificate for peers.
+
+## Implicit skips are not completions
+
+The Cadence framework has no explicit skip output.  A validator implicitly
+skips lower-numbered slots when it opens a higher slot without having opened
+those lower slots; for a skipped slot, no slot-consensus instance is spawned and
+no proposal vector is produced.
+
+The executable model used to represent implicit skips by inserting the skipped
+slot number into the same local `mls_completed_slots` list used for real
+finalizations.  That conflates two different facts.  A completed slot has a
+finalized proposal vector that may be appended to the log once the prefix is
+resolved.  A skipped slot only advances the log frontier; it must not later
+contribute a proposal vector.
+
+There is a concrete counterexample to the conflated model.  Suppose a validator
+opens slot `s2` without opening lower slot `s1`; the handler marks `s1` as
+"completed" only to advance the prefix.  Later a Byzantine node delivers an
+abstractly valid transferable commit proof for `s1`.  Since fast and fallback
+commit proofs deliberately have no active-participation precondition in the
+paper, the old handler accepted the proof and could append a vector for `s1` to
+the log if no higher vector had yet advanced the log.  That violates the
+framework interpretation of an implicit skip: a skipped slot contributes no
+vector.
+
+The model now keeps `mls_completed_slots` and `mls_skipped_slots` separate.
+Both kinds of slot number can advance the local log frontier, but only real
+completions can append a proposal vector.  Transferable commit proofs for a
+locally skipped slot are ignored.  The trace predicate
+`mcp_slot_skipped_by_time` also excludes slot numbers that had already completed
+before the higher-slot open; such slots are resolved by completion, not by skip.
