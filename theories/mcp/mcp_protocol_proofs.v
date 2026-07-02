@@ -620,6 +620,7 @@ Section McpLocalStateProofs.
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
 
   Definition finalized_vectors_wf (st : McpLocalStateT) : Prop :=
     forall pv,
@@ -918,6 +919,114 @@ Section McpLocalStateProofs.
     simpl.
     rewrite bool_decide_eq_true_2 by reflexivity.
     reflexivity.
+  Qed.
+
+  Lemma slot_number_completed_cons_inv slot_no head completed :
+    slot_number_completed slot_no (head :: completed) = true ->
+    head = slot_no \/ slot_number_completed slot_no completed = true.
+  Proof.
+    unfold slot_number_completed.
+    simpl.
+    case_bool_decide; simpl.
+    {
+      intros _.
+      left.
+      assumption.
+    }
+    {
+      intros Hcompleted.
+      right.
+      exact Hcompleted.
+    }
+  Qed.
+
+  Definition completed_slots_source
+      (st : McpLocalStateT) (outs : list McpOutputT)
+      (st' : McpLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_completed slot_no (mls_completed_slots st') = true ->
+      slot_number_completed slot_no (mls_completed_slots st) = true \/
+      In (MOutputCompleted slot_no) outs.
+
+  Lemma put_slot_state_completed_slots_source
+      (s : SlotT) (slot_state : McpSlotStateT) (st : McpLocalStateT) :
+    completed_slots_source st [] (put_slot_state s slot_state st).
+  Proof.
+    intros slot_no Hcompleted.
+    left.
+    exact Hcompleted.
+  Qed.
+
+  Lemma update_slot_state_completed_slots_source
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st : McpLocalStateT) :
+    completed_slots_source st [] (update_slot_state s f st).
+  Proof.
+    unfold update_slot_state.
+    apply put_slot_state_completed_slots_source.
+  Qed.
+
+  Lemma set_pending_proposals_completed_slots_source
+      (pending : list ProposalT) (st : McpLocalStateT) :
+    completed_slots_source st [] (set_pending_proposals pending st).
+  Proof.
+    intros slot_no Hcompleted.
+    left.
+    exact Hcompleted.
+  Qed.
+
+  Lemma add_pending_proposal_completed_slots_source
+      (proposal : ProposalT) (st : McpLocalStateT) :
+    completed_slots_source st [] (add_pending_proposal proposal st).
+  Proof.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
+    {
+      intros slot_no Hcompleted.
+      left.
+      exact Hcompleted.
+    }
+    apply set_pending_proposals_completed_slots_source.
+  Qed.
+
+  Lemma add_open_slot_completed_slots_source
+      (s : SlotT) (st : McpLocalStateT) :
+    completed_slots_source st [] (add_open_slot s st).
+  Proof.
+    unfold add_open_slot.
+    destruct (slot_opened s st).
+    all:
+      intros slot_no Hcompleted;
+      left;
+      exact Hcompleted.
+  Qed.
+
+  Lemma mark_skipped_many_completed_slots_source
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    completed_slots_source st [] (mark_skipped_many slot_nos st).
+  Proof.
+    intros slot_no Hcompleted.
+    left.
+    exact Hcompleted.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_completed_slots_source
+      (s : SlotT) (st : McpLocalStateT) :
+    completed_slots_source st [] (open_slot_and_skip_lower s st).
+  Proof.
+    unfold open_slot_and_skip_lower.
+    intros slot_no Hcompleted.
+    pose proof
+      (mark_skipped_many_completed_slots_source
+         (implicit_skipped_numbers
+            s (mls_open_slots (add_open_slot s st))
+            (mls_completed_slots (add_open_slot s st)))
+         (add_open_slot s st) slot_no Hcompleted) as [Hcompleted_open | []].
+    pose proof
+      (add_open_slot_completed_slots_source s st slot_no Hcompleted_open)
+      as [Hcompleted_initial | []].
+    left.
+    exact Hcompleted_initial.
   Qed.
 
   Lemma slot_number_opened_add_open_slot
@@ -1998,6 +2107,35 @@ Section McpCommitOutputProofs.
     right.
     left.
     reflexivity.
+  Qed.
+
+  Lemma emit_commit_outputs_completed_slots_source
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    completed_slots_source st outs st'.
+  Proof.
+    unfold emit_commit_outputs, completed_slots_source.
+    intros Hemit slot_no Hcompleted.
+    inversion Hemit; subst; clear Hemit.
+    simpl in Hcompleted.
+    apply slot_number_completed_cons_inv in Hcompleted.
+    destruct Hcompleted as [Hnew | Hold].
+    {
+      subst slot_no.
+      right.
+      simpl.
+      right.
+      right.
+      left.
+      reflexivity.
+    }
+    {
+      left.
+      exact Hold.
+    }
   Qed.
 
   Lemma emit_commit_outputs_log_output_matches_state
@@ -3385,6 +3523,80 @@ Section McpInputHandlerProofs.
       apply slot_number_completed_cons_true.
     }
     inversion Hhandler; subst; simpl in Hin; contradiction.
+  Qed.
+
+  Lemma honest_input_handler_completed_slots_source
+      (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    completed_slots_source st outs st'.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler slot_no Hcompleted.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)) eqn:Hguard.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        pose proof
+          (add_pending_proposal_completed_slots_source
+             proposal st slot_no Hcompleted) as [Hold | []].
+        left.
+        exact Hold.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      left.
+      exact Hcompleted.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st) eqn:Hguard.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        left.
+        exact Hcompleted.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof
+        (open_slot_and_skip_lower_completed_slots_source
+           s st slot_no Hcompleted) as [Hold | []].
+      left.
+      exact Hold.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false)) eqn:Hcommit_guard;
+      simpl in Hhandler.
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hcompleted.
+      apply slot_number_completed_cons_inv in Hcompleted.
+      destruct Hcompleted as [Hnew | Hold].
+      {
+        subst slot_no.
+        right.
+        simpl.
+        right.
+        right.
+        left.
+        reflexivity.
+      }
+      {
+        left.
+        exact Hold.
+      }
+    }
+    inversion Hhandler; subst; clear Hhandler.
+    left.
+    exact Hcompleted.
   Qed.
 
   Lemma honest_input_handler_local_state_wf
