@@ -601,6 +601,89 @@ Section McpLivenessProofs.
     eapply mcp_liveness_partition_due_proposals_sends_due_proposal; eauto.
   Qed.
 
+  Theorem mcp_vote_timer_event_sends_vote
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerVote s) ev ->
+    exists st_before outputs st_after sent timer_commands new_packets,
+      te_kind ev =
+        @TimedEventTimer McpTimedParamsT
+          v (MTimerVote s) outputs new_packets timer_commands /\
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        _ validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input try_fallback_metablock
+        (local_clock v (te_time ev)) v (MTimerVote s) st_before =
+        (outputs, st_after, sent, timer_commands) /\
+      forall msg,
+        active_participating s st_before = true ->
+        slot_deadline s <= local_clock v (te_time ev) ->
+        mss_own_vote_sent (get_slot_state s st_before) = false ->
+        In msg
+          (broadcast validators
+             (MMsgVote
+                (vote_message_for decrypt_share sign_entry
+                   v s (get_slot_state s st_before)))) ->
+        In msg sent.
+  Proof.
+    intros Hexec Hhonest Hin Htimer.
+    destruct
+      (@mcp_honest_timer_event_runs_honest_handler
+         tr net v (MTimerVote s) ev
+         Hexec Hhonest Hin Htimer)
+      as [st_before [outputs [st_after [sent [timer_commands
+        [new_packets [Hkind Hhandler]]]]]]].
+    exists st_before, outputs, st_after, sent, timer_commands, new_packets.
+    split.
+    {
+      exact Hkind.
+    }
+    split.
+    {
+      exact Hhandler.
+    }
+    intros msg Hactive Hdeadline Hnot_voted Hmsg.
+    unfold honest_timer_handler in Hhandler.
+    unfold slot_phase_timer_step in Hhandler.
+    unfold slot_phase_step in Hhandler.
+    rewrite Hactive in Hhandler.
+    destruct
+      (slot_vote_phase_step
+         validators decrypt_share sign_entry
+         v (local_clock v (te_time ev)) s
+         (get_slot_state s st_before))
+      as [slot_state1 sent_vote] eqn:Hvote_step.
+    destruct
+      (slot_fallback_phase_step
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         sign_fallback_entry sign_fallback_slot
+         v (local_clock v (te_time ev)) s slot_state1)
+      as [slot_state2 sent_fallback] eqn:Hfallback_step.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock
+         (local_clock v (te_time ev)) s slot_state2)
+      as [slot_state3 outs_mvba] eqn:Hmvba_step.
+    unfold slot_vote_phase_step in Hvote_step.
+    rewrite decidable.bool_decide_eq_true_2 in Hvote_step
+      by (split; assumption).
+    inversion Hvote_step; subst; clear Hvote_step.
+    inversion Hhandler; subst; clear Hhandler.
+    apply in_or_app.
+    left.
+    exact Hmsg.
+  Qed.
+
   Variable slot_at : nat -> SlotT.
 
   Theorem mcp_liveness_conductor_open_schedules_phase_timers
