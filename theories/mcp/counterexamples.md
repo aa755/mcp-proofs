@@ -541,3 +541,12 @@ FastBlock broadcast, and receiving a copied FastBlock could emit repeated
 speculative outputs.  The current helper still lets a received FastBlock cause
 the first local all-FastQC transition after it harvests evidence, but that
 transition runs at most once per slot.
+
+A validator that locally aggregates a fast commit certificate also already
+holds a transferable commitment proof.  It should therefore finalize locally
+when the certificate is formed, not wait until the network later delivers the
+same certificate back through `MMsgFastCommitQC`.  Relying on self-delivery
+would make fast-path liveness depend on an avoidable network echo.  The commit
+vote handler now records the newly received commit vote, forms the fast commit
+certificate, emits the finalization/log outputs, marks the slot finalized, and
+broadcasts the certificate for peers.

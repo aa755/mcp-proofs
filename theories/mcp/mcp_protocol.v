@@ -1483,9 +1483,19 @@ Section McpProtocol.
           with
           | Some cert =>
             let entries := commit_vote_entries vote in
-            ([],
-               put_slot_state s slot_state st,
-               broadcast (MMsgFastCommitQC s entries cert))
+            let mb :=
+              mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None in
+            let '(outs, st') :=
+              emit_commit_outputs s mb (put_slot_state s slot_state st) in
+            (outs,
+             update_slot_state s mark_slot_finalized st',
+             broadcast (MMsgFastCommitQC s entries cert))
           | None =>
               ([], put_slot_state s slot_state st, [])
           end
