@@ -6365,10 +6365,18 @@ Section McpTimedStepSafetyProofs.
             v (MOutputCompleted slot_no) ev_completed) /\
       forall slot_no,
         slot_number_skipped slot_no skipped = true ->
-        exists ev_opened opened,
+        exists (ev_opened : McpEventT) (opened : SlotT)
+          (net_before_open : McpNetworkT)
+          (st_before_open : McpLocalStateT),
           In ev_opened tr /\
           te_time ev_opened <= te_time ev /\
+          @tn_state McpTimedParamsT net_before_open v =
+          McpHonestState st_before_open /\
           slot_no < slot_number opened /\
+          slot_number_opened slot_no
+            (mls_open_slots st_before_open) = false /\
+          slot_number_completed slot_no
+            (mls_completed_slots st_before_open) = false /\
           @event_outputs McpTimedParamsT
             v (MOutputOpened opened) ev_opened.
   Proof.
@@ -6511,9 +6519,12 @@ Section McpTimedStepSafetyProofs.
         destruct Hskipped_source as [st_before_open Hskipped_source].
         destruct Hskipped_source as [opened Hskipped_source].
         destruct Hskipped_source
-          as [Hprefix_decomp [_ [_ [_ [Hlt [_ [_ Hout_opened]]]]]]].
+          as [Hprefix_decomp [_ [_ [Hstate_before_open
+            [Hlt [Hnot_opened [Hnot_completed Hout_opened]]]]]]].
         exists ev_opened.
         exists opened.
+        exists net_before_open.
+        exists st_before_open.
         assert (Hin_opened_prefix : In ev_opened (pre ++ [ev])).
         {
           rewrite Hprefix_decomp.
@@ -6556,7 +6567,19 @@ Section McpTimedStepSafetyProofs.
         }
         split.
         {
+          exact Hstate_before_open.
+        }
+        split.
+        {
           exact Hlt.
+        }
+        split.
+        {
+          exact Hnot_opened.
+        }
+        split.
+        {
+          exact Hnot_completed.
         }
         {
           exact Hout_opened.
