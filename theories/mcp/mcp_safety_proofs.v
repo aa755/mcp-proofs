@@ -540,6 +540,42 @@ Section McpWrapperSafetyProofs.
     eapply honest_net_handler_completed_output_matches_state; eauto.
   Qed.
 
+  Lemma mcp_net_handler_honest_no_opened_output
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (opened : SlotT) :
+    mcp_net_handler
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share recover_proposals
+      fallback_decoded_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries valid_chunk_message
+      valid_vote_message valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+      valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      byzantine_net_handler now me src msg (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    ~ In (MOutputOpened opened) outs.
+  Proof.
+    unfold mcp_net_handler.
+    destruct
+      (honest_net_handler
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share recover_proposals
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+         valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         now me src msg st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_net_handler_no_opened_output; eauto.
+  Qed.
+
   Lemma mcp_net_handler_honest_completed_slots_source
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (st st' : McpLocalStateT)
@@ -977,6 +1013,63 @@ Section McpWrapperSafetyProofs.
       exact (Hno_completed Hin).
   Qed.
 
+  Lemma mcp_timer_handler_honest_no_opened_output
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (opened : SlotT) :
+    mcp_timer_handler
+      validators network_delta phase_gap proposal_root proposal_chunk
+      proposal_merkle_proof fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      byzantine_timer_handler now me tm (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    ~ In (MOutputOpened opened) outs.
+  Proof.
+    unfold mcp_timer_handler, honest_timer_handler, slot_phase_timer_step.
+    destruct tm as [s|s|s|s]; simpl.
+    {
+      unfold slot_start_timer_step.
+      destruct
+        (partition_due_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root me now st
+           (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      intros Hhandler Hin.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      exact Hin.
+    }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      intros Hhandler Hin;
+      inversion Hhandler; subst; clear Hhandler;
+      pose proof
+        (@slot_phase_step_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st opened)
+        as Hno_opened;
+      rewrite Hphase in Hno_opened;
+      simpl in Hno_opened;
+      exact (Hno_opened Hin).
+  Qed.
+
   Lemma mcp_timer_handler_honest_completed_slots_source
       (now : LocalTime) (me : Validator) (tm : McpTimerT)
       (st st' : McpLocalStateT)
@@ -1263,6 +1356,28 @@ Section McpWrapperSafetyProofs.
       byzantine_startup_handler me (McpHonestState st) =
       (outs, McpHonestState st', sent, timer_commands) ->
     ~ In (MOutputCompleted slot_no) outs.
+  Proof.
+    unfold mcp_startup_handler.
+    destruct
+      (honest_startup_handler me st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hhonest.
+    inversion Hhonest; subst; clear Hhonest.
+    simpl in Hin.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_startup_handler_honest_no_opened_output
+      (me : Validator) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (opened : SlotT) :
+    mcp_startup_handler
+      byzantine_startup_handler me (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    ~ In (MOutputOpened opened) outs.
   Proof.
     unfold mcp_startup_handler.
     destruct
@@ -2731,6 +2846,193 @@ Section McpTimedStepSafetyProofs.
            outs_h sent_h timer_commands_h log Hmcp) as Hno_log.
       exfalso.
       exact (Hno_log Hin).
+    }
+    all:
+      contradiction.
+  Qed.
+
+  Lemma mcp_timed_step_opened_output_matches_post_state
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (v : Validator) (st : McpLocalStateT) (opened : SlotT) :
+    @timed_step McpTimedParamsT net net' ev ->
+    tn_state net v = McpHonestState st ->
+    @event_outputs McpTimedParamsT v (MOutputOpened opened) ev ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      slot_number_opened
+        (slot_number opened) (mls_open_slots st') = true.
+  Proof.
+    intros Hstep Hstate Hout.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_mcp_timed_handlers;
+      autorewrite with timed_network_state in *;
+      simpl in Hout.
+    {
+      destruct Hout as [Hdst Hin].
+      subst v.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@mcp_net_handler_honest_state_shape
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ _ _ _ _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share recover_proposals
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries valid_chunk_message
+           valid_vote_message valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate try_fast_metablock
+           try_fast_commit_certificate try_fallback_metablock
+           byzantine_net_handler
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st outputs d sent
+           Hhandler) as [st' Hd].
+      subst d.
+      pose proof
+        (@mcp_net_handler_honest_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ _ _ _ _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share recover_proposals
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries valid_chunk_message
+           valid_vote_message valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate try_fast_metablock
+           try_fast_commit_certificate try_fallback_metablock
+           byzantine_net_handler
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st st'
+           outputs sent opened Hhandler) as Hno_opened.
+      exfalso.
+      exact (Hno_opened Hin).
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@mcp_input_handler_honest_state_shape
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ validators recover_proposals valid_mvba_input
+           valid_mvba_certificate byzantine_input_handler
+           h inp st outputs d sent Hhandler) as [st' Hd].
+      subst d.
+      exists st'.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      exact
+        (@mcp_input_handler_honest_opened_output_matches_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate byzantine_input_handler
+           h inp st st' outputs sent opened Hhandler Hin).
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@mcp_input_handler_honest_state_shape
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ validators recover_proposals valid_mvba_input
+           valid_mvba_certificate byzantine_input_handler
+           h inp st outputs d sent Hhandler) as [st' Hd].
+      subst d.
+      exists st'.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      exact
+        (@mcp_input_handler_honest_opened_output_matches_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate byzantine_input_handler
+           h inp st st' outputs sent opened Hhandler Hin).
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@mcp_startup_handler_honest_state_shape
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           byzantine_startup_handler h st outputs d sent
+           timer_commands Hhandler) as [st' Hd].
+      subst d.
+      pose proof
+        (@mcp_startup_handler_honest_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           byzantine_startup_handler h st st' outputs sent
+           timer_commands opened Hhandler) as Hno_opened.
+      exfalso.
+      exact (Hno_opened Hin).
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@mcp_timer_handler_honest_state_shape
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ validators network_delta phase_gap proposal_root
+           proposal_chunk proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           byzantine_timer_handler
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st outputs d sent
+           timer_commands Hhandler) as [st' Hd].
+      subst d.
+      pose proof
+        (@mcp_timer_handler_honest_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _
+           validators network_delta phase_gap proposal_root proposal_chunk
+           proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           byzantine_timer_handler
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st st'
+           outputs sent timer_commands opened Hhandler) as Hno_opened.
+      exfalso.
+      exact (Hno_opened Hin).
     }
     all:
       contradiction.
@@ -4530,6 +4832,7 @@ Section McpTimedStepSafetyProofs.
         tr = pre ++ ev_open :: post /\
         @timed_step_star McpTimedParamsT net net_before pre /\
         @timed_step McpTimedParamsT net_before net_after ev_open /\
+        @timed_step_star McpTimedParamsT net_after net' post /\
         tn_state net_before v = McpHonestState st_before /\
         slot_no < slot_number opened /\
         slot_number_opened slot_no (mls_open_slots st_before) = false /\
@@ -4587,6 +4890,10 @@ Section McpTimedStepSafetyProofs.
           }
           split.
           {
+            exact Hstar.
+          }
+          split.
+          {
             exact Hstate0.
           }
           repeat split; assumption.
@@ -4601,7 +4908,7 @@ Section McpTimedStepSafetyProofs.
         destruct Hskipped_event as [st_before Hskipped_event].
         destruct Hskipped_event as [opened Hskipped_event].
         destruct Hskipped_event as [Htr [Hprefix [Hopen_step Hrest]]].
-        destruct Hrest as [Hstate_before [Hlt Hrest]].
+        destruct Hrest as [Hsuffix [Hstate_before [Hlt Hrest]]].
         destruct Hrest as [Hnot_opened [Hnot_completed Hout_open]].
         right.
         exists (ev :: pre), post, ev_open.
@@ -4619,6 +4926,10 @@ Section McpTimedStepSafetyProofs.
         split.
         {
           exact Hopen_step.
+        }
+        split.
+        {
+          exact Hsuffix.
         }
         split.
         {
@@ -4658,6 +4969,33 @@ Section McpTimedStepSafetyProofs.
       }
       {
         exact (IH Hstep).
+      }
+    }
+  Qed.
+
+  Lemma mcp_timed_step_star_app
+      (net1 net2 net3 : McpNetworkT)
+      (tr1 tr2 : list McpEventT) :
+    @timed_step_star McpTimedParamsT net1 net2 tr1 ->
+    @timed_step_star McpTimedParamsT net2 net3 tr2 ->
+    @timed_step_star McpTimedParamsT net1 net3 (tr1 ++ tr2).
+  Proof.
+    intros Hleft Hright.
+    induction Hleft as
+      [net
+      | net_a net_b net_c ev_head tr_tail Hstep_head Htail IH ].
+    {
+      simpl.
+      exact Hright.
+    }
+    {
+      simpl.
+      econstructor.
+      {
+        exact Hstep_head.
+      }
+      {
+        exact (IH Hright).
       }
     }
   Qed.
@@ -6365,10 +6703,18 @@ Section McpTimedStepSafetyProofs.
             v (MOutputCompleted slot_no) ev_completed) /\
       forall slot_no,
         slot_number_skipped slot_no skipped = true ->
-        exists (ev_opened : McpEventT) (opened : SlotT)
-          (net_before_open : McpNetworkT)
+        exists (pre_open post_open : list McpEventT)
+          (ev_opened : McpEventT) (opened : SlotT)
+          (net_before_open net_after_open : McpNetworkT)
           (st_before_open : McpLocalStateT),
-          In ev_opened tr /\
+          tr = pre_open ++ ev_opened :: post_open /\
+          @timed_step_star McpTimedParamsT
+            (@timed_init_network McpTimedParamsT)
+            net_before_open pre_open /\
+          @timed_step McpTimedParamsT
+            net_before_open net_after_open ev_opened /\
+          @timed_step_star McpTimedParamsT
+            net_after_open net post_open /\
           te_time ev_opened <= te_time ev /\
           @tn_state McpTimedParamsT net_before_open v =
           McpHonestState st_before_open /\
@@ -6518,13 +6864,50 @@ Section McpTimedStepSafetyProofs.
         destruct Hskipped_source as [net_after_open Hskipped_source].
         destruct Hskipped_source as [st_before_open Hskipped_source].
         destruct Hskipped_source as [opened Hskipped_source].
-        destruct Hskipped_source
-          as [Hprefix_decomp [_ [_ [Hstate_before_open
-            [Hlt [Hnot_opened [Hnot_completed Hout_opened]]]]]]].
+        destruct Hskipped_source as [Hprefix_decomp Hskipped_source].
+        destruct Hskipped_source as [Hprefix_open Hskipped_source].
+        destruct Hskipped_source as [Hopen_step Hskipped_source].
+        destruct Hskipped_source as [Hsuffix_open Hskipped_source].
+        destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+        destruct Hskipped_source as [Hlt Hskipped_source].
+        destruct Hskipped_source as [Hnot_opened Hskipped_source].
+        destruct Hskipped_source as [Hnot_completed Hout_opened].
+        exists pre_open.
+        exists (post_open ++ post).
         exists ev_opened.
         exists opened.
         exists net_before_open.
+        exists net_after_open.
         exists st_before_open.
+        assert
+          (Hfull_decomp :
+            pre ++ ev :: post =
+            pre_open ++ ev_opened :: (post_open ++ post)).
+        {
+          replace (pre ++ ev :: post) with ((pre ++ [ev]) ++ post).
+          {
+            rewrite Hprefix_decomp.
+            rewrite <- app_assoc.
+            reflexivity.
+          }
+          {
+            rewrite <- app_assoc.
+            reflexivity.
+          }
+        }
+        assert
+          (Hsuffix_full :
+            @timed_step_star McpTimedParamsT
+              net_after_open net (post_open ++ post)).
+        {
+          eapply mcp_timed_step_star_app.
+          {
+            exact Hsuffix_open.
+          }
+          {
+            exact Hsuffix.
+          }
+        }
         assert (Hin_opened_prefix : In ev_opened (pre ++ [ev])).
         {
           rewrite Hprefix_decomp.
@@ -6536,21 +6919,19 @@ Section McpTimedStepSafetyProofs.
         }
         split.
         {
-          apply in_app_iff in Hin_opened_prefix.
-          destruct Hin_opened_prefix as [Hin_pre | Hin_last].
-          {
-            apply in_app_iff.
-            left.
-            exact Hin_pre.
-          }
-          {
-            apply in_app_iff.
-            right.
-            simpl in Hin_last.
-            destruct Hin_last as [Heq | []].
-            left.
-            exact Heq.
-          }
+          exact Hfull_decomp.
+        }
+        split.
+        {
+          exact Hprefix_open.
+        }
+        split.
+        {
+          exact Hopen_step.
+        }
+        split.
+        {
+          exact Hsuffix_full.
         }
         split.
         {

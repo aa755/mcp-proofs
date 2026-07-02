@@ -404,7 +404,10 @@ Section McpTheoremStatements.
     lower-numbered slot it has neither opened nor completed as skipped.  The
     negative opening condition ranges over any opened slot with the same number,
     not just the canonical schedule slot, so it matches the executable handler's
-    number-based skip frontier.  The completion exclusion matters because
+    number-based skip frontier.  The exclusions are strict in event time because
+    a timed event is atomic: opening a higher slot skips lower numbers from the
+    pre-state of that same event, so only strictly earlier openings/completions
+    can block the skip interpretation.  The completion exclusion matters because
     transferable commit proofs have no active-participation precondition: an
     honest validator can learn a valid commitment for an unopened lower slot
     before it later opens a higher slot, and that lower slot should then count
@@ -421,9 +424,13 @@ Section McpTheoremStatements.
       ( ~ exists lower ev_lower,
           slot_number lower = slot_no /\
           In ev_lower tr /\
-          te_time ev_lower <= te_time ev /\
+          te_time ev_lower < te_time ev /\
           mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
-      ~ mcp_slot_completed_by_time tr (te_time ev) v slot_no.
+      ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed < te_time ev /\
+          mcp_event_outputs
+            v (MOutputCompleted slot_no) ev_completed.
 
   Definition mcp_slot_resolved_by_time
       (tr : list McpEventT) (t : nat)

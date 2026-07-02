@@ -3,15 +3,10 @@
 
   The low-level file [mcp_safety_proofs.v] proves facts directly over timed
   events and executable handlers.  This file packages those facts using the
-  statement vocabulary from [mcp_theorem_statements.v].  At this stage it
-  proves the well-formedness and append-only conjuncts of
-  [mcp_safety_property], plus the certificate-provenance fact that every vector
-  in an honest emitted log came from a valid fast or MVBA certificate.  The
-  cross-validator consistency conjunct still requires the log-resolution bridge
-  from local completed/skipped slots to trace-level Conductor observations.
+  statement vocabulary from [mcp_theorem_statements.v].
 *)
 
-From Stdlib Require Import List.
+From Stdlib Require Import Lia List.
 From stdpp Require Import base.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -20,6 +15,8 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
 
 Set Implicit Arguments.
 Set Default Goal Selector "!".
@@ -57,6 +54,9 @@ Section McpPublicSafetyProofs.
     @McpInput Validator Payload Root Sig MvbaCert.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpLogT : Type := @McpLog Validator Payload.
 
   Variable slot_at : nat -> SlotT.
   Variable validators : list Validator.
@@ -335,7 +335,321 @@ Section McpPublicSafetyProofs.
          Hout_earlier Hout_later).
   Qed.
 
-  Theorem mcp_log_consistency_property_holds_with_cross_conflict_free
+  Lemma mcp_event_strictly_before_split_in_prefix
+      (tr pre post : list McpEventT)
+      (ev_middle ev : McpEventT)
+      (net_before_middle net_after_middle net_final : McpNetworkT) :
+    tr = pre ++ ev_middle :: post ->
+    @timed_step McpTimedParamsT
+      net_before_middle net_after_middle ev_middle ->
+    @timed_step_star McpTimedParamsT net_after_middle net_final post ->
+    In ev tr ->
+    te_time ev < te_time ev_middle ->
+    In ev pre.
+  Proof.
+    intros Htr Hmiddle_step Hsuffix Hin Hbefore.
+    rewrite Htr in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_pre | Hin_middle_or_post].
+    {
+      exact Hin_pre.
+    }
+    simpl in Hin_middle_or_post.
+    destruct Hin_middle_or_post as [Heq | Hin_post].
+    {
+      subst ev.
+      lia.
+    }
+    pose proof
+      (@event_time_in_timed_step_star_bounds
+         McpTimedParamsT net_after_middle net_final post ev
+         Hsuffix Hin_post)
+      as [Hafter_middle _].
+    destruct (timed_step_time Hmiddle_step) as [_ Hmiddle_time].
+    lia.
+  Qed.
+
+  Lemma mcp_skipped_observation_by_time
+      (tr pre_open post_open : list McpEventT)
+      (net : McpNetworkT)
+      (ev_opened : McpEventT) (opened : SlotT)
+      (net_before_open net_after_open : McpNetworkT)
+      (st_before_open : McpLocalStateT)
+      (v : Validator) (slot_no t : nat) :
+    node_is_honest v = true ->
+    tr = pre_open ++ ev_opened :: post_open ->
+    @timed_step_star McpTimedParamsT
+      (@timed_init_network McpTimedParamsT) net_before_open pre_open ->
+    @timed_step McpTimedParamsT
+      net_before_open net_after_open ev_opened ->
+    @timed_step_star McpTimedParamsT
+      net_after_open net post_open ->
+    te_time ev_opened <= t ->
+    tn_state net_before_open v = McpHonestState st_before_open ->
+    slot_no < slot_number opened ->
+    slot_number_opened slot_no (mls_open_slots st_before_open) = false ->
+    slot_number_completed slot_no
+      (mls_completed_slots st_before_open) = false ->
+    @event_outputs McpTimedParamsT
+      v (MOutputOpened opened) ev_opened ->
+    mcp_slot_skipped_by_time tr t v slot_no.
+  Proof.
+    intros Hhonest Htr Hprefix_open Hopen_step Hsuffix_open Htime
+      Hstate_before_open Hlt Hnot_opened Hnot_completed Hout_opened.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    exists opened, ev_opened.
+    split.
+    {
+      exact Hlt.
+    }
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    split.
+    {
+      exact Htime.
+    }
+    split.
+    {
+      change (mcp_event_outputs v (MOutputOpened opened) ev_opened).
+      exact Hout_opened.
+    }
+    split.
+    {
+      intros [lower [ev_lower
+        [Hlower_slot [Hin_lower [Hlower_time Hout_lower]]]]].
+      assert (Hin_lower_pre : In ev_lower pre_open).
+      {
+        eapply mcp_event_strictly_before_split_in_prefix;
+          eauto.
+      }
+      destruct
+        (@timed_step_star_event_step
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT)
+           net_before_open pre_open ev_lower
+           Hprefix_open Hin_lower_pre)
+        as [pre_lower [post_lower [net_before_lower
+          [net_after_lower
+            [Hpre_decomp [Hprefix_lower
+              [Hlower_step Hsuffix_lower]]]]]]].
+      destruct
+        (mcp_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_before_lower) (tr:=pre_lower)
+           (st:=initial_mcp_local_state) v Hprefix_lower Hinit_state)
+        as [st_before_lower Hstate_before_lower].
+      change
+        (@event_outputs McpTimedParamsT
+           v (MOutputOpened lower) ev_lower)
+        in Hout_lower.
+      destruct
+        (mcp_timed_step_opened_output_matches_post_state
+           (net:=net_before_lower) (net':=net_after_lower)
+           (ev:=ev_lower) v (st:=st_before_lower) lower
+           Hlower_step Hstate_before_lower Hout_lower)
+        as [st_after_lower
+          [Hstate_after_lower Hopened_after_lower]].
+      pose proof
+        (mcp_timed_step_star_opened_slots_preserved_for_node
+           (net:=net_after_lower) (net':=net_before_open)
+           (tr:=post_lower) v
+           (st:=st_after_lower) (st':=st_before_open)
+           Hsuffix_lower Hstate_after_lower Hstate_before_open)
+        as Hopened_preserved.
+      unfold opened_slots_preserved in Hopened_preserved.
+      rewrite Hlower_slot in Hopened_after_lower.
+      specialize (Hopened_preserved slot_no Hopened_after_lower).
+      rewrite Hnot_opened in Hopened_preserved.
+      discriminate.
+    }
+    {
+      intros [ev_completed
+        [Hin_completed [Hcompleted_time Hout_completed]]].
+      assert (Hin_completed_pre : In ev_completed pre_open).
+      {
+        eapply mcp_event_strictly_before_split_in_prefix;
+          eauto.
+      }
+      destruct
+        (@timed_step_star_event_step
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT)
+           net_before_open pre_open ev_completed
+           Hprefix_open Hin_completed_pre)
+        as [pre_completed [post_completed [net_before_completed
+          [net_after_completed
+            [Hpre_decomp [Hprefix_completed
+              [Hcompleted_step Hsuffix_completed]]]]]]].
+      destruct
+        (mcp_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_before_completed) (tr:=pre_completed)
+           (st:=initial_mcp_local_state) v Hprefix_completed Hinit_state)
+        as [st_before_completed Hstate_before_completed].
+      change
+        (@event_outputs McpTimedParamsT
+           v (MOutputCompleted slot_no) ev_completed)
+        in Hout_completed.
+      destruct
+        (mcp_timed_step_completed_output_matches_post_state
+           (net:=net_before_completed) (net':=net_after_completed)
+           (ev:=ev_completed) v (st:=st_before_completed) slot_no
+           Hcompleted_step Hstate_before_completed Hout_completed)
+        as [st_after_completed
+          [Hstate_after_completed Hcompleted_after]].
+      pose proof
+        (mcp_timed_step_star_completed_slots_preserved_for_node
+           (net:=net_after_completed) (net':=net_before_open)
+           (tr:=post_completed) v
+           (st:=st_after_completed) (st':=st_before_open)
+           Hsuffix_completed Hstate_after_completed Hstate_before_open)
+        as Hcompleted_preserved.
+      unfold completed_slots_preserved in Hcompleted_preserved.
+      specialize (Hcompleted_preserved slot_no Hcompleted_after).
+      rewrite Hnot_completed in Hcompleted_preserved.
+      discriminate.
+    }
+  Qed.
+
+  Lemma mcp_log_resolution_observed_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (t : nat) (log : McpLogT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @McpSafetyEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock tr ->
+    @honest_node Validator node_is_honest v ->
+    mcp_log_output_by_time tr t v log ->
+    exists (completed skipped : list nat) (finalized : list ProposalVectorT),
+      log_slots_resolved log completed skipped /\
+      completed_slots_have_finalized_vectors completed skipped finalized /\
+      (forall slot_no,
+        slot_number_completed slot_no completed = true ->
+        mcp_slot_completed_by_time tr t v slot_no) /\
+      forall slot_no,
+        slot_number_skipped slot_no skipped = true ->
+        mcp_slot_skipped_by_time tr t v slot_no.
+  Proof.
+    intros Hexec Henv Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [Htime Hout]]].
+    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev)
+      in Hout.
+    pose proof Hhonest as Hhonest_bool.
+    unfold honest_node in Hhonest_bool.
+    destruct
+      (mcp_timed_trace_log_outputs_resolution_observed
+         (tr:=tr) (net:=net) v ev log
+         Hexec Hhonest_bool
+         (mcp_recover_proposals_slot Henv) Hin Hout)
+      as [completed [skipped [finalized
+        [Hresolved [Hcompleted_finalized
+          [Hcompleted_observed Hskipped_observed]]]]]].
+    exists completed, skipped, finalized.
+    split.
+    {
+      exact Hresolved.
+    }
+    split.
+    {
+      exact Hcompleted_finalized.
+    }
+    split.
+    {
+      intros slot_no Hcompleted.
+      destruct (Hcompleted_observed slot_no Hcompleted)
+        as [ev_completed [Hin_completed
+          [Hcompleted_time Hout_completed]]].
+      exists ev_completed.
+      split.
+      {
+        exact Hin_completed.
+      }
+      split.
+      {
+        lia.
+      }
+      {
+        change
+          (mcp_event_outputs v (MOutputCompleted slot_no) ev_completed).
+        exact Hout_completed.
+      }
+    }
+    {
+      intros slot_no Hskipped.
+      destruct (Hskipped_observed slot_no Hskipped)
+        as [pre_open Hskipped_source].
+      destruct Hskipped_source as [post_open Hskipped_source].
+      destruct Hskipped_source as [ev_opened Hskipped_source].
+      destruct Hskipped_source as [opened Hskipped_source].
+      destruct Hskipped_source as [net_before_open Hskipped_source].
+      destruct Hskipped_source as [net_after_open Hskipped_source].
+      destruct Hskipped_source as [st_before_open Hskipped_source].
+      destruct Hskipped_source as [Htr_open Hskipped_source].
+      destruct Hskipped_source as [Hprefix_open Hskipped_source].
+      destruct Hskipped_source as [Hopen_step Hskipped_source].
+      destruct Hskipped_source as [Hsuffix_open Hskipped_source].
+      destruct Hskipped_source as [Hopened_time Hskipped_source].
+      destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+      destruct Hskipped_source as [Hlt Hskipped_source].
+      destruct Hskipped_source as [Hnot_opened Hskipped_source].
+      destruct Hskipped_source as [Hnot_completed Hout_opened].
+      refine
+        (mcp_skipped_observation_by_time
+           (tr:=tr) (pre_open:=pre_open) (post_open:=post_open)
+           (net:=net) (ev_opened:=ev_opened) opened
+           (net_before_open:=net_before_open)
+           (net_after_open:=net_after_open)
+           (st_before_open:=st_before_open)
+           (v:=v) (slot_no:=slot_no) (t:=t)
+           Hhonest_bool Htr_open Hprefix_open Hopen_step Hsuffix_open
+           _ Hstate_before_open Hlt Hnot_opened Hnot_completed
+           Hout_opened).
+      etransitivity.
+      {
+        exact Hopened_time.
+      }
+      {
+        exact Htime.
+      }
+    }
+  Qed.
+
+  Theorem mcp_log_consistency_property_holds
       (tr : list McpEventT) (net : McpNetworkT) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     @McpSafetyEnvironment
@@ -356,21 +670,6 @@ Section McpPublicSafetyProofs.
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock tr ->
-    (forall v1 v2 t1 t2 log1 log2
-       completed1 skipped1 (finalized1 : list ProposalVectorT)
-       completed2 skipped2 (finalized2 : list ProposalVectorT),
-      @honest_node Validator node_is_honest v1 ->
-      @honest_node Validator node_is_honest v2 ->
-      mcp_log_output_by_time tr t1 v1 log1 ->
-      mcp_log_output_by_time tr t2 v2 log2 ->
-      log_slots_resolved log1 completed1 skipped1 ->
-      completed_slots_have_finalized_vectors
-        completed1 skipped1 finalized1 ->
-      log_slots_resolved log2 completed2 skipped2 ->
-      completed_slots_have_finalized_vectors
-        completed2 skipped2 finalized2 ->
-      completed_skipped_cross_conflict_free completed1 skipped2 /\
-      completed_skipped_cross_conflict_free completed2 skipped1) ->
     @mcp_log_consistency_property
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert ByzantineData
@@ -389,64 +688,94 @@ Section McpPublicSafetyProofs.
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock tr.
   Proof.
-    intros Hexec Henv Hcross.
-    pose proof Henv as Henv_fields.
-    destruct Henv_fields as
-      [Hschedule _ _ _ _ _ Hfast_agree Hmvba_agree
-       Hfast_mvba_agree Hrecover_slot _].
+    intros Hexec Henv.
+    pose proof (mcp_fast_commit_certificate_agreement Henv)
+      as Hfast_agree.
+    pose proof (mcp_mvba_certificate_agreement Henv)
+      as Hmvba_agree.
+    pose proof (mcp_fast_mvba_certificate_agreement Henv)
+      as Hfast_mvba_agree.
+    pose proof (mcp_recover_proposals_slot Henv)
+      as Hrecover_slot.
+    pose proof (mcp_conductor_no_honest_complete_skip_conflict Henv)
+      as Hcomplete_skip_conflict.
     unfold mcp_log_consistency_property.
     intros v1 v2 t1 t2 log1 log2
       Hhonest1 Hhonest2 Hlog_by_time1 Hlog_by_time2.
-    pose proof Hlog_by_time1 as Hlog_by_time1_copy.
-    pose proof Hlog_by_time2 as Hlog_by_time2_copy.
-    destruct Hlog_by_time1 as [ev1 [Hin1 [_ Hout1]]].
-    destruct Hlog_by_time2 as [ev2 [Hin2 [_ Hout2]]].
-    change (@event_outputs McpTimedParamsT v1 (MOutputLog log1) ev1)
-      in Hout1.
-    change (@event_outputs McpTimedParamsT v2 (MOutputLog log2) ev2)
-      in Hout2.
-    pose proof Hhonest1 as Hhonest1_bool.
-    pose proof Hhonest2 as Hhonest2_bool.
-    unfold honest_node in Hhonest1_bool, Hhonest2_bool.
     destruct
-      (mcp_timed_trace_log_outputs_resolution_observed
-         (tr:=tr) (net:=net) v1 ev1 log1
-         Hexec Hhonest1_bool Hrecover_slot Hin1 Hout1)
+      (mcp_log_resolution_observed_by_time
+         (tr:=tr) (net:=net) (v:=v1) (t:=t1) (log:=log1)
+         Hexec Henv Hhonest1 Hlog_by_time1)
       as [completed1 [skipped1 [finalized1
-        [Hresolved1 [Hcompleted_finalized1 _]]]]].
+        [Hresolved1 [Hcompleted_finalized1
+          [Hcompleted_observed1 Hskipped_observed1]]]]]].
     destruct
-      (mcp_timed_trace_log_outputs_resolution_observed
-         (tr:=tr) (net:=net) v2 ev2 log2
-         Hexec Hhonest2_bool Hrecover_slot Hin2 Hout2)
+      (mcp_log_resolution_observed_by_time
+         (tr:=tr) (net:=net) (v:=v2) (t:=t2) (log:=log2)
+         Hexec Henv Hhonest2 Hlog_by_time2)
       as [completed2 [skipped2 [finalized2
-        [Hresolved2 [Hcompleted_finalized2 _]]]]].
+        [Hresolved2 [Hcompleted_finalized2
+          [Hcompleted_observed2 Hskipped_observed2]]]]]].
     pose proof
       (mcp_log_wf_property_holds
          (tr:=tr) (net:=net) Hexec Henv)
       as Hwf_property.
     destruct
-      (Hwf_property v1 t1 log1 Hhonest1 Hlog_by_time1_copy)
+      (Hwf_property v1 t1 log1 Hhonest1 Hlog_by_time1)
       as [Hwf1 Huses1].
     destruct
-      (Hwf_property v2 t2 log2 Hhonest2 Hlog_by_time2_copy)
+      (Hwf_property v2 t2 log2 Hhonest2 Hlog_by_time2)
       as [Hwf2 Huses2].
     pose proof
       (mcp_log_vectors_certified_property_holds
          (tr:=tr) (net:=net) (v:=v1) (t:=t1) (log:=log1)
-         Hexec Hhonest1 Hlog_by_time1_copy)
+         Hexec Hhonest1 Hlog_by_time1)
       as Hcert1.
     pose proof
       (mcp_log_vectors_certified_property_holds
          (tr:=tr) (net:=net) (v:=v2) (t:=t2) (log:=log2)
-         Hexec Hhonest2 Hlog_by_time2_copy)
+         Hexec Hhonest2 Hlog_by_time2)
       as Hcert2.
-    destruct
-      (Hcross v1 v2 t1 t2 log1 log2
-         completed1 skipped1 finalized1 completed2 skipped2 finalized2
-         Hhonest1 Hhonest2 Hlog_by_time1_copy Hlog_by_time2_copy
-         Hresolved1 Hcompleted_finalized1 Hresolved2
-         Hcompleted_finalized2)
-      as [Hcross12 Hcross21].
+    assert
+      (Hcross12 :
+        completed_skipped_cross_conflict_free completed1 skipped2).
+    {
+      unfold completed_skipped_cross_conflict_free.
+      intros slot_no Hcompleted Hskipped.
+      eapply Hcomplete_skip_conflict.
+      {
+        exact Hhonest1.
+      }
+      {
+        exact Hhonest2.
+      }
+      {
+        exact (Hcompleted_observed1 slot_no Hcompleted).
+      }
+      {
+        exact (Hskipped_observed2 slot_no Hskipped).
+      }
+    }
+    assert
+      (Hcross21 :
+        completed_skipped_cross_conflict_free completed2 skipped1).
+    {
+      unfold completed_skipped_cross_conflict_free.
+      intros slot_no Hcompleted Hskipped.
+      eapply Hcomplete_skip_conflict.
+      {
+        exact Hhonest2.
+      }
+      {
+        exact Hhonest1.
+      }
+      {
+        exact (Hcompleted_observed2 slot_no Hcompleted).
+      }
+      {
+        exact (Hskipped_observed1 slot_no Hskipped).
+      }
+    }
     refine
       (@logs_consistent_from_resolved_certified
          Validator Payload Root Sig FastCommitCert MvbaCert _
@@ -464,5 +793,40 @@ Section McpPublicSafetyProofs.
     rewrite <- Hs'.
     rewrite Hnum.
     reflexivity.
+  Qed.
+
+  Theorem mcp_safety_statement_holds :
+    @mcp_safety_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof.
+    intros tr net Hexec Henv.
+    unfold mcp_safety_property.
+    split.
+    {
+      exact (mcp_log_wf_property_holds Hexec Henv).
+    }
+    split.
+    {
+      exact (mcp_log_append_only_property_holds Hexec).
+    }
+    {
+      exact (mcp_log_consistency_property_holds Hexec Henv).
+    }
   Qed.
 End McpPublicSafetyProofs.
