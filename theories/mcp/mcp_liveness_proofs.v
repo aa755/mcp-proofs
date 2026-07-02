@@ -817,6 +817,53 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_commit_vote_seen_cons_same
+      (vote : CommitVoteRecordT) votes :
+    commit_vote_seen vote (vote :: votes) = true.
+  Proof.
+    unfold commit_vote_seen.
+    simpl.
+    rewrite decidable.bool_decide_eq_true_2.
+    {
+      reflexivity.
+    }
+    {
+      split; reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_record_commit_vote_seen
+      (vote : CommitVoteRecordT) (slot_state : McpSlotStateT) :
+    commit_vote_seen vote
+      (mss_commit_votes (record_commit_vote vote slot_state)) = true.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state))
+      eqn:Hseen.
+    {
+      exact Hseen.
+    }
+    {
+      apply mcp_liveness_commit_vote_seen_cons_same.
+    }
+  Qed.
+
+  Lemma mcp_liveness_update_slot_state_mark_finalized_preserves_commit_vote_seen
+      (s : SlotT) (vote : CommitVoteRecordT) (st : McpLocalStateT) :
+    commit_vote_seen vote
+      (mss_commit_votes (get_slot_state s st)) = true ->
+    commit_vote_seen vote
+      (mss_commit_votes
+         (get_slot_state s (update_slot_state s mark_slot_finalized st))) =
+    true.
+  Proof.
+    intro Hseen.
+    unfold update_slot_state.
+    rewrite mcp_liveness_get_put_slot_state_eq.
+    simpl.
+    exact Hseen.
+  Qed.
+
   Lemma mcp_liveness_slot_vote_phase_step_preserves_vote_seen
       (me : Validator) (now : LocalTime) (s : SlotT)
       (slot_state slot_state' : McpSlotStateT)
@@ -1312,6 +1359,96 @@ Section McpLivenessProofs.
       {
         exact Hactive.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_commit_vote_seen
+      (now : LocalTime) (me src : Validator)
+      (vote : CommitVoteRecordT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommitVote vote) st = (outputs, st', sent) ->
+    validator_member validators (commit_vote_voter vote) = true ->
+    valid_commit_vote (commit_vote_voter vote) vote = true ->
+    active_participating (commit_vote_slot vote) st = true ->
+    commit_vote_seen vote
+      (mss_commit_votes (get_slot_state (commit_vote_slot vote) st)) =
+    false ->
+    commit_vote_seen vote
+      (mss_commit_votes (get_slot_state (commit_vote_slot vote) st')) =
+    true.
+  Proof.
+    intros Hhandler Hmember Hvalid Hactive Hnot_seen.
+    unfold honest_net_handler in Hhandler.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    set (s := commit_vote_slot vote) in *.
+    set (slot_state0 := get_slot_state s st) in *.
+    set (slot_state := record_commit_vote vote slot_state0) in *.
+    assert
+      (Hseen_slot_state :
+        commit_vote_seen vote (mss_commit_votes slot_state) = true).
+    {
+      subst slot_state.
+      apply mcp_liveness_record_commit_vote_seen.
+    }
+    destruct
+      (try_fast_commit_certificate
+         s (commit_vote_entries vote) (mss_commit_votes slot_state))
+      as [cert|] eqn:Hcert.
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate
+              s (commit_vote_entries vote) cert = true))
+        eqn:Hcert_valid.
+      {
+        set
+          (entries := commit_vote_entries vote) in *.
+        set
+          (mb :=
+             mkMetaBlock
+               s
+               (List.map
+                  (fun entry =>
+                     (entry_proposer entry, EvidenceFastQC entry []))
+                  entries)
+               None) in *.
+        set (st_with_vote := put_slot_state s slot_state st) in Hhandler.
+        destruct
+          (emit_commit_outputs recover_proposals s mb st_with_vote)
+          as [commit_outputs st_after_outputs] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply
+          mcp_liveness_update_slot_state_mark_finalized_preserves_commit_vote_seen.
+        unfold get_slot_state.
+        simpl.
+        rewrite mcp_liveness_lookup_slot_state_upsert_eq.
+        exact Hseen_slot_state.
+      }
+      {
+        set (st_with_vote := put_slot_state s slot_state st) in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        subst st_with_vote.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        exact Hseen_slot_state.
+      }
+    }
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      exact Hseen_slot_state.
     }
   Qed.
 
