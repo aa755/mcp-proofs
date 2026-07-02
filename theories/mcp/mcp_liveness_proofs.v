@@ -3828,4 +3828,200 @@ Section McpLivenessProofs.
       lia.
     }
   Qed.
+
+  Theorem mcp_liveness_open_vote_timer_vote_observed_if_retained
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (s : SlotT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    honest_node node_is_honest dst ->
+    In dst validators ->
+    exists ev_open ev_vote_timer (sender_st_before : McpLocalStateT),
+      In ev_open tr /\
+      mcp_open_slot_input_event v s ev_open /\
+      mcp_event_outputs v (MOutputOpened s) ev_open /\
+      In ev_vote_timer tr /\
+      @event_timer McpTimedParamsT v (MTimerVote s) ev_vote_timer /\
+      slot_deadline s <= te_time ev_vote_timer /\
+      slot_deadline s <= local_clock v (te_time ev_vote_timer) /\
+      te_time ev_vote_timer <=
+        slot_start network_delta s + conductor_open_lag + phase_gap +
+          timer_lag /\
+      (active_participating s sender_st_before = true ->
+       mss_own_vote_sent (get_slot_state s sender_st_before) = false ->
+       exists p,
+         @sent_in_trace McpTimedParamsT p tr /\
+         In p (@event_sent_packets McpTimedParamsT ev_vote_timer) /\
+         tp_sender p = v /\
+         tp_src p = v /\
+         tp_dst p = dst /\
+         tp_body p =
+           MMsgVote
+             (vote_message_for decrypt_share sign_entry
+                v s (get_slot_state s sender_st_before)) /\
+         tp_sent_at p = te_time ev_vote_timer /\
+         (@packet_retained_by_bounded_queue McpTimedParamsT
+            queue_capacity p
+            (gst_delivery_deadline GST network_delta
+               (te_time ev_vote_timer)) tr ->
+          exists deliver_ev deliver_outputs deliver_new_packets
+            receiver_st_before receiver_st_after sent next_id next_id',
+            In deliver_ev tr /\
+            te_time deliver_ev <=
+              gst_delivery_deadline GST network_delta
+                (te_time ev_vote_timer) /\
+            te_kind deliver_ev =
+              @TimedEventDeliver
+                McpTimedParamsT p deliver_outputs deliver_new_packets /\
+            @honest_net_handler
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _ _ _ _ _
+              validators phase_gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share recover_proposals fallback_decoded_root
+              sign_entry sign_fallback_entry sign_fallback_slot
+              sign_commit_entries valid_chunk_message valid_vote_message
+              valid_fast_metablock valid_commit_vote
+              valid_fast_commit_certificate
+              valid_fallback_vote valid_mvba_input valid_mvba_certificate
+              try_fast_metablock try_fast_commit_certificate
+              try_fallback_metablock
+              (local_clock (tp_dst p) (te_time deliver_ev))
+              (tp_dst p) (tp_src p) (tp_body p) receiver_st_before =
+            (deliver_outputs, receiver_st_after, sent) /\
+            @tag_packets_from McpTimedParamsT
+              (te_time deliver_ev) next_id (tp_dst p) sent =
+            (deliver_new_packets, next_id') /\
+            (active_participating s receiver_st_before = true ->
+             vote_seen
+               (vote_message_for decrypt_share sign_entry
+                  v s (get_slot_state s sender_st_before))
+               (mss_votes (get_slot_state s receiver_st_after)) = true))).
+  Proof.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
+    destruct
+      (mcp_liveness_open_vote_timer_fires
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest_sender)
+      as [ev_open [ev_vote_timer [Hopen_in [Hinput [Hopened
+        [Hvote_in [Htimer [Hvote_global [Hvote_local Hvote_time]]]]]]]]].
+    destruct
+      (mcp_vote_timer_event_vote_observed_if_retained_and_receiver_active
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (v:=v) (dst:=dst) s ev_vote_timer
+         Hexec Henv Hhonest_sender Hhonest_dst Hvote_in Htimer Hdst_in)
+      as [sender_st_before Hvote_observed].
+    exists ev_open, ev_vote_timer, sender_st_before.
+    split; [ exact Hopen_in | ].
+    split; [ exact Hinput | ].
+    split; [ exact Hopened | ].
+    split; [ exact Hvote_in | ].
+    split; [ exact Htimer | ].
+    split; [ exact Hvote_global | ].
+    split; [ exact Hvote_local | ].
+    split; [ exact Hvote_time | ].
+    intros Hactive Hnot_voted.
+    assert (Hpost_gst : GST <= te_time ev_vote_timer).
+    {
+      transitivity (slot_start network_delta s).
+      {
+        unfold mcp_liveness_slot_eligible in Helig.
+        lia.
+      }
+      {
+        transitivity (slot_deadline s).
+        {
+          unfold slot_start.
+          lia.
+        }
+        {
+          exact Hvote_global.
+        }
+      }
+    }
+    assert
+      (Hdeadline_reached :
+        gst_delivery_deadline GST network_delta (te_time ev_vote_timer) <=
+        tn_time net).
+    {
+      pose proof
+        (mcp_liveness_trace_reaches_deadline Henv Hin Helig)
+        as Htrace_end.
+      pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+      unfold mcp_timer_reaction_lag in Hphase_gap.
+      assert
+        (Hvote_before_observation_deadline :
+          te_time ev_vote_timer <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s).
+      {
+        unfold mcp_liveness_observation_deadline.
+        lia.
+      }
+      assert (Hvote_before_trace_end : te_time ev_vote_timer <= tn_time net).
+      {
+        etransitivity.
+        {
+          exact Hvote_before_observation_deadline.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
+      assert
+        (Hvote_delivery_before_observation_deadline :
+          te_time ev_vote_timer + network_delta <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s).
+      {
+        unfold mcp_liveness_observation_deadline.
+        lia.
+      }
+      assert
+        (Hvote_delivery_before_trace_end :
+          te_time ev_vote_timer + network_delta <= tn_time net).
+      {
+        etransitivity.
+        {
+          exact Hvote_delivery_before_observation_deadline.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
+      unfold gst_delivery_deadline.
+      apply PeanoNat.Nat.max_lub.
+      {
+        lia.
+      }
+      {
+        exact Hvote_delivery_before_trace_end.
+      }
+    }
+    destruct
+      (Hvote_observed Hactive Hvote_local Hnot_voted
+         Hpost_gst Hdeadline_reached)
+      as [p Hp].
+    exists p.
+    exact Hp.
+  Qed.
 End McpLivenessProofs.
