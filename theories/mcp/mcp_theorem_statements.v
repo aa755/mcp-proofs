@@ -617,9 +617,9 @@ Section McpTheoremStatements.
     appear in every honest validator's emitted local log as a well-formed
     proposal vector.  Membership is extensional: association-list order in the
     executable representation is not part of the paper vector.  The finite
-    version strengthens "eventually" to the
-    explicit Chorus observation horizon used by the proof sketch: slot deadline
-    plus [5 * network_delta] plus the MVBA latency.
+    version strengthens "eventually" to the explicit Chorus observation horizon
+    used by the proof sketch: slot deadline plus the serialized Conductor-open
+    lag, plus [5 * network_delta], plus the MVBA latency.
 
     Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
@@ -845,6 +845,15 @@ Section McpTheoremStatements.
         In s watched_slots ->
         mcp_liveness_observation_deadline
           conductor_open_lag mvba_latency s <= tn_time net;
+    (**
+      The startup deadline is after the timed network's initial time.  Startup
+      is represented by a real event, and every real event has timestamp
+      strictly greater than the previous network time.  Since the initial time
+      is 0, a "startup by 0" assumption would make the liveness environment
+      impossible to satisfy for any honest validator.
+    *)
+    mcp_liveness_startup_deadline_positive :
+      0 < GST + ell;
     (**
       Honest nodes have started by the beginning of the post-GST eligibility
       boundary.  This is intentionally not "by time 0": the timed semantics

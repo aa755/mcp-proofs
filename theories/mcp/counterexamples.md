@@ -42,8 +42,9 @@ before its official start time `slot_deadline - Delta`.  Allowing early opens
 would make the slot-consensus liveness statement too strong, because the
 protocol could collect chunks and prepare votes before the time at which the
 paper says the slot begins.  The liveness environment now separates the two
-facts: watched slots are opened by their start time, and honest openings of
-watched slots are not before their start time.
+facts: watched slots are opened within a bounded serialization lag after their
+start time, and honest openings of watched slots are not before their start
+time.
 
 For safety, Conductor assumptions are not only about timing.  If one honest
 validator opens slot number `k` while another implicitly skips `k` and later
