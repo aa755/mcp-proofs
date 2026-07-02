@@ -828,6 +828,171 @@ Section McpWrapperSafetyProofs.
     simpl in Huses'.
     exact Huses'.
   Qed.
+
+  Lemma mcp_input_handler_honest_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
+    mcp_local_state_vectors_satisfy P st ->
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me inp (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hmvba_vector Hsatisfy Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (@honest_input_handler_vectors_satisfy
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate P me inp st
+         Hmvba_vector Hsatisfy) as Hsatisfy'.
+    rewrite Hhonest in Hsatisfy'.
+    simpl in Hsatisfy'.
+    exact Hsatisfy'.
+  Qed.
+
+  Lemma mcp_net_handler_honest_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      P (recover_proposals s entries)) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
+    mcp_local_state_vectors_satisfy P st ->
+    mcp_net_handler
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share recover_proposals
+      fallback_decoded_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries valid_chunk_message
+      valid_vote_message valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+      valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      byzantine_net_handler now me src msg (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    unfold mcp_net_handler.
+    destruct
+      (honest_net_handler
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share recover_proposals
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+         valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         now me src msg st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hfast_vector Hmvba_vector Hsatisfy Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (@honest_net_handler_vectors_satisfy
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _ _ _ _
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share recover_proposals
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+         valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         P now me src msg st
+         Hfast_vector Hmvba_vector Hsatisfy) as Hsatisfy'.
+    rewrite Hhonest in Hsatisfy'.
+    simpl in Hsatisfy'.
+    exact Hsatisfy'.
+  Qed.
+
+  Lemma mcp_timer_handler_honest_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    mcp_local_state_vectors_satisfy P st ->
+    mcp_timer_handler
+      validators network_delta phase_gap proposal_root proposal_chunk
+      proposal_merkle_proof fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      byzantine_timer_handler now me tm (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    unfold mcp_timer_handler.
+    destruct
+      (honest_timer_handler
+         validators network_delta phase_gap proposal_root proposal_chunk
+         proposal_merkle_proof fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         now me tm st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hsatisfy Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (@honest_timer_handler_vectors_satisfy
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap proposal_root proposal_chunk
+         proposal_merkle_proof fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share
+         fallback_decoded_root sign_proposal_root sign_entry
+         sign_fallback_entry sign_fallback_slot valid_fast_metablock
+         valid_mvba_input try_fallback_metablock P me now tm st
+         Hsatisfy) as Hsatisfy'.
+    rewrite Hhonest in Hsatisfy'.
+    simpl in Hsatisfy'.
+    exact Hsatisfy'.
+  Qed.
+
+  Lemma mcp_startup_handler_honest_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (me : Validator) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    mcp_local_state_vectors_satisfy P st ->
+    mcp_startup_handler
+      byzantine_startup_handler me (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    unfold mcp_startup_handler.
+    destruct
+      (honest_startup_handler me st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hsatisfy Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (@honest_startup_handler_vectors_satisfy
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert P me st Hsatisfy) as Hsatisfy'.
+    rewrite Hhonest in Hsatisfy'.
+    simpl in Hsatisfy'.
+    exact Hsatisfy'.
+  Qed.
 End McpWrapperSafetyProofs.
 
 Section McpTimedStepSafetyProofs.
@@ -1561,6 +1726,24 @@ Section McpTimedStepSafetyProofs.
     }
   Qed.
 
+  Lemma initial_mcp_local_state_vectors_satisfy
+      (P : ProposalVectorT -> Prop) :
+    mcp_local_state_vectors_satisfy P (@initial_mcp_local_state
+      Validator Payload Root Chunk MerkleProof Share Sig).
+  Proof.
+    split.
+    {
+      intros pv Hin.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      intros pv Hin.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_timed_step_honest_local_state_wf_for_node
       (net net' : McpNetworkT) (ev : McpEventT)
       (v : Validator) (st : McpLocalStateT) :
@@ -2128,6 +2311,296 @@ Section McpTimedStepSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_timed_step_honest_local_state_vectors_satisfy_for_node
+      (P : ProposalVectorT -> Prop)
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (v : Validator) (st : McpLocalStateT) :
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      P (recover_proposals s entries)) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
+    @timed_step McpTimedParamsT net net' ev ->
+    tn_state net v = McpHonestState st ->
+    mcp_local_state_vectors_satisfy P st ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    intros Hfast_vector Hmvba_vector Hstep Hstate Hsatisfy.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_mcp_timed_handlers;
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@mcp_net_handler_honest_state_shape
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             _ _ _ _ _
+             validators phase_gap fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof decrypt_share recover_proposals
+             fallback_decoded_root sign_entry sign_fallback_entry
+             sign_fallback_slot sign_commit_entries valid_chunk_message
+             valid_vote_message valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             byzantine_net_handler
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st outputs d sent
+             Hhandler) as [st' Hd].
+        exists st'.
+        split.
+        {
+          exact Hd.
+        }
+        {
+          rewrite Hd in Hhandler.
+          eapply
+            (@mcp_net_handler_honest_vectors_satisfy
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert ByzantineData
+               _ _ _ _ _
+               validators phase_gap fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof decrypt_share recover_proposals
+               fallback_decoded_root sign_entry sign_fallback_entry
+               sign_fallback_slot sign_commit_entries valid_chunk_message
+               valid_vote_message valid_fast_metablock valid_commit_vote
+               valid_fast_commit_certificate valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate try_fast_metablock
+               try_fast_commit_certificate try_fallback_metablock
+               byzantine_net_handler
+               P
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p)
+               st st' outputs sent); eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@mcp_input_handler_honest_state_shape
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             _ validators recover_proposals valid_mvba_input
+             valid_mvba_certificate byzantine_input_handler
+             h inp st outputs d sent Hhandler) as [st' Hd].
+        exists st'.
+        split.
+        {
+          exact Hd.
+        }
+        {
+          rewrite Hd in Hhandler.
+          eapply
+            (@mcp_input_handler_honest_vectors_satisfy
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert ByzantineData
+               _ validators recover_proposals valid_mvba_input
+               valid_mvba_certificate byzantine_input_handler
+               P h inp st st' outputs sent); eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@mcp_input_handler_honest_state_shape
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             _ validators recover_proposals valid_mvba_input
+             valid_mvba_certificate byzantine_input_handler
+             h inp st outputs d sent Hhandler) as [st' Hd].
+        exists st'.
+        split.
+        {
+          exact Hd.
+        }
+        {
+          rewrite Hd in Hhandler.
+          eapply
+            (@mcp_input_handler_honest_vectors_satisfy
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert ByzantineData
+               _ validators recover_proposals valid_mvba_input
+               valid_mvba_certificate byzantine_input_handler
+               P h inp st st' outputs sent); eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@mcp_startup_handler_honest_state_shape
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             byzantine_startup_handler h st outputs d sent
+             timer_commands Hhandler) as [st' Hd].
+        exists st'.
+        split.
+        {
+          exact Hd.
+        }
+        {
+          rewrite Hd in Hhandler.
+          eapply
+            (@mcp_startup_handler_honest_vectors_satisfy
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert ByzantineData
+               byzantine_startup_handler P h st st'
+               outputs sent timer_commands); eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@mcp_timer_handler_honest_state_shape
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             _ validators network_delta phase_gap proposal_root
+             proposal_chunk proposal_merkle_proof fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof decrypt_share
+             fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             byzantine_timer_handler
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st outputs d sent
+             timer_commands Hhandler) as [st' Hd].
+        exists st'.
+        split.
+        {
+          exact Hd.
+        }
+        {
+          rewrite Hd in Hhandler.
+          eapply
+            (@mcp_timer_handler_honest_vectors_satisfy
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert ByzantineData
+               _ validators network_delta phase_gap proposal_root
+               proposal_chunk proposal_merkle_proof fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof decrypt_share
+               fallback_decoded_root sign_proposal_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               byzantine_timer_handler
+               P
+               (local_clock (st_owner scheduled) event_time)
+               (st_owner scheduled) (st_timer scheduled)
+               st st' outputs sent timer_commands); eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    all:
+      exists st;
+      split; assumption.
+  Qed.
+
+  Lemma mcp_timed_step_star_honest_local_state_vectors_satisfy_for_node
+      (P : ProposalVectorT -> Prop)
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st : McpLocalStateT) :
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      P (recover_proposals s entries)) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    mcp_local_state_vectors_satisfy P st ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    intros Hfast_vector Hmvba_vector Hstar.
+    revert st.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st Hstate Hsatisfy.
+    {
+      exists st.
+      split; assumption.
+    }
+    {
+      destruct
+        (mcp_timed_step_honest_local_state_vectors_satisfy_for_node
+           (P:=P)
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hfast_vector Hmvba_vector Hstep Hstate Hsatisfy)
+        as [st2 [Hstate2 Hsatisfy2]].
+      eapply IH; eauto.
+    }
+  Qed.
+
   Lemma mcp_timed_step_star_preserves_honest_state_shape_for_node
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v : Validator) (st : McpLocalStateT) :
@@ -2462,5 +2935,77 @@ Section McpTimedStepSafetyProofs.
     subst st_after_log.
     rewrite Hlog.
     exact (proj1 Huses_after).
+  Qed.
+
+  Theorem mcp_timed_trace_log_outputs_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT) (log : McpLogT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      P (recover_proposals s entries)) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
+    In ev tr ->
+    @event_outputs McpTimedParamsT v (MOutputLog log) ev ->
+    log_vectors_satisfy P log.
+  Proof.
+    intros Hexec Hhonest Hfast_vector Hmvba_vector Hin Hout.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_honest_local_state_vectors_satisfy_for_node
+         (P:=P)
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) v
+         Hfast_vector Hmvba_vector Hprefix Hinit_state
+         (initial_mcp_local_state_vectors_satisfy P))
+      as [st_before [Hstate_before Hsatisfy_before]].
+    change
+      (@event_outputs McpTimedParamsT
+         v (MOutputLog log) ev)
+      in Hout.
+    destruct
+      (mcp_timed_step_honest_local_state_vectors_satisfy_for_node
+         (P:=P)
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         (st:=st_before) v Hfast_vector Hmvba_vector
+         Hstep Hstate_before Hsatisfy_before)
+      as [st_after [Hstate_after Hsatisfy_after]].
+    destruct
+      (mcp_timed_step_log_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         (st:=st_before) v log Hstep Hstate_before Hout)
+      as [st_after_log [Hstate_after_log [Hlog _]]].
+    rewrite Hstate_after in Hstate_after_log.
+    injection Hstate_after_log as Hstate_after_log_eq.
+    subst st_after_log.
+    rewrite Hlog.
+    exact (proj1 Hsatisfy_after).
   Qed.
 End McpTimedStepSafetyProofs.
