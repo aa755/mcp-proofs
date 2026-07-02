@@ -501,8 +501,11 @@ Section TimedNetwork.
 
     [TimedStepDeliver] and [TimedStepInput] mirror Verdi's deliver/input cases:
     run the appropriate pure handler, update that node's local state, and put
-    newly sent packets at the front of the packet queue.  [TimedStepDrop]
-    mirrors Verdi's explicit packet-drop case.
+    newly sent packets at the front of the packet queue.  [TimedStepInput] is
+    the no-timer case and is only available when the protocol's
+    [input_timer_commands] are empty; otherwise [TimedStepInputTimers] must be
+    used so scheduled timers cannot be silently lost.  [TimedStepDrop] mirrors
+    Verdi's explicit packet-drop case.
 
     The timed semantics changes the event shape and available steps.  Each real
     step chooses a strictly later physical timestamp and records a [timed_event].
@@ -539,6 +542,7 @@ Section TimedNetwork.
         tn_time net < event_time ->
         input_handlers h inp (tn_state net h) =
           (outputs, d, sent) ->
+        input_timer_commands h inp (tn_state net h) = [] ->
         tag_packets_from event_time (tn_next_id net) h sent =
           (new_packets, next_id') ->
         timed_step net
@@ -1212,7 +1216,7 @@ Section TimedNetwork.
       [ net event_time pre post delivered outputs d sent
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htag
+        Htime Hhandler Htimer_commands_empty Htag
       | net event_time h inp outputs d sent timer_commands
         new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net event_time h outputs d sent timer_commands
@@ -2059,7 +2063,7 @@ Section TimedNetworkPacketTime.
       [ net0 event_time pre post delivered outputs d sent
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htag
+        Htime Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
         new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
@@ -2197,7 +2201,7 @@ Section TimedNetworkPacketTime.
       [ net0 event_time pre post delivered outputs0 d sent
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net0 event_time h inp outputs0 d sent new_packets next_id'
-        Htime Hhandler Htag
+        Htime Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs0 d sent timer_commands
         new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h outputs0 d sent timer_commands

@@ -139,12 +139,13 @@ constant pacemaker lag is therefore false for large slot deadlines.
 The current generic timed-network interface lets input handlers schedule
 timers, and the MCP model uses that directly: an honest `MInputOpenSlot s`
 event schedules one-shot timers for slot start, deadline,
-`deadline + phase_gap`, and `deadline + 2 * phase_gap`.  The public liveness
-environment assumes the Conductor opens watched slots by a bounded time and
-that the same open event schedules those four timers; generic local-timer
-fairness then forces the timer events.  This is still a clock/scheduler
-assumption, but it no longer assumes that votes, certificates, MVBA decisions,
-or log entries occur.
+`deadline + phase_gap`, and `deadline + 2 * phase_gap`.  The generic timed
+semantics must actually apply nonempty input timer commands; otherwise an
+open-slot input could emit `MOutputOpened` while silently losing the scheduled
+phase timers.  That would force liveness to assume timer scheduling as an
+environment fact.  The semantics now permits the no-timer input step only when
+`input_timer_commands` is empty, so MCP timer scheduling can be derived from
+the honest open-slot handler rather than assumed.
 
 The finite liveness deadline must still account for local timing uncertainty.
 The generic timer model allows local clocks to be skewed and scheduled timers

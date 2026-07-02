@@ -1098,13 +1098,15 @@ Section McpTheoremStatements.
     (**
       Conductor opens every eligible watched slot for every honest validator
       within a bounded physical-time serialization window after the slot's
-      start, and the open-slot input event schedules the four one-shot phase
-      timers.  The paper says these openings happen exactly at the start time;
+      start.  The paper says these openings happen exactly at the start time;
       the Coq network semantics serializes events with strictly increasing
       timestamps, so simultaneous opens by several honest validators are
-      represented by a small bounded window.  The separate no-early-open field
-      below prevents this from becoming a shortcut where slot consensus starts
-      before the slot's official start time.
+      represented by a small bounded window.  Timer scheduling is deliberately
+      not assumed here: after the generic timed semantics rules out silent
+      loss of nonempty [input_timer_commands], the proof can derive the four
+      scheduled phase timers from the honest [MInputOpenSlot] handler.  The
+      separate no-early-open field below prevents this from becoming a shortcut
+      where slot consensus starts before the slot's official start time.
     *)
     mcp_liveness_conductor_opens_watched_slots :
       forall s v,
@@ -1115,7 +1117,6 @@ Section McpTheoremStatements.
           In ev tr /\
           mcp_open_slot_input_event v s ev /\
           mcp_event_outputs v (MOutputOpened s) ev /\
-          mcp_slot_phase_timers_scheduled v s ev /\
           te_time ev <= slot_start network_delta s + conductor_open_lag;
     (**
       Conductor integrity for eligible watched slots: honest validators do not
