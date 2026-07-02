@@ -1634,6 +1634,240 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_deliver_fast_block_commit_vote_if_active
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists st_before st_after sent next_id next_id',
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (local_clock (tp_dst p) (te_time ev))
+        (tp_dst p) (tp_src p) (tp_body p) st_before =
+      (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id (tp_dst p) sent =
+      (new_packets, next_id') /\
+      (active_participating s st_before = true ->
+       mss_fast_block_sent (get_slot_state s st_before) = false ->
+       mss_path_vote (get_slot_state s st_before) = PathVoteNone ->
+       let vote :=
+         mkCommitVoteRecord
+           s (tp_dst p) (metablock_entries mb)
+           (sign_commit_entries
+              (tp_dst p) s (metablock_entries mb)) in
+       commit_vote_seen vote
+         (mss_commit_votes (get_slot_state s st_after)) = true /\
+       forall dst,
+         In dst validators ->
+         In (dst, MMsgCommitVote vote) sent).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hvalid Hslot.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [st_before [st_after [sent [next_id [next_id'
+        [Hhandler Htag]]]]]].
+    exists st_before, st_after, sent, next_id, next_id'.
+    split.
+    {
+      exact Hhandler.
+    }
+    split.
+    {
+      exact Htag.
+    }
+    {
+      intros Hactive Hnot_sent Hpath.
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_fast_block_commit_vote;
+        eauto.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_deliver_fast_block_commit_vote_packet_if_active
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (s : SlotT) (mb : MetaBlockT)
+      (dst : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In dst validators ->
+    exists receiver_st_before : McpLocalStateT,
+      active_participating s receiver_st_before = true ->
+      mss_fast_block_sent (get_slot_state s receiver_st_before) = false ->
+      mss_path_vote (get_slot_state s receiver_st_before) = PathVoteNone ->
+      exists p_commit,
+        @sent_in_trace McpTimedParamsT p_commit tr /\
+        In p_commit (@event_sent_packets McpTimedParamsT ev) /\
+        tp_sender p_commit = tp_dst p /\
+        tp_src p_commit = tp_dst p /\
+        tp_dst p_commit = dst /\
+        tp_body p_commit =
+          MMsgCommitVote
+            (mkCommitVoteRecord
+               s (tp_dst p) (metablock_entries mb)
+               (sign_commit_entries
+                  (tp_dst p) s (metablock_entries mb))) /\
+        tp_sent_at p_commit = te_time ev.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hvalid Hslot Hdst.
+    assert
+      (Hcommit_delivery :
+        exists st_before st_after sent next_id next_id',
+          @honest_net_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _ _ _ _ _
+            validators phase_gap
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share recover_proposals fallback_decoded_root
+            sign_entry sign_fallback_entry sign_fallback_slot
+            sign_commit_entries valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote
+            valid_fast_commit_certificate
+            valid_fallback_vote valid_mvba_input valid_mvba_certificate
+            try_fast_metablock try_fast_commit_certificate
+            try_fallback_metablock
+            (local_clock (tp_dst p) (te_time ev))
+            (tp_dst p) (tp_src p) (tp_body p) st_before =
+          (outputs, st_after, sent) /\
+          @tag_packets_from McpTimedParamsT
+            (te_time ev) next_id (tp_dst p) sent =
+          (new_packets, next_id') /\
+          (active_participating s st_before = true ->
+           mss_fast_block_sent (get_slot_state s st_before) = false ->
+           mss_path_vote (get_slot_state s st_before) = PathVoteNone ->
+           let vote :=
+             mkCommitVoteRecord
+               s (tp_dst p) (metablock_entries mb)
+               (sign_commit_entries
+                  (tp_dst p) s (metablock_entries mb)) in
+           commit_vote_seen vote
+             (mss_commit_votes (get_slot_state s st_after)) = true /\
+           forall dst0,
+             In dst0 validators ->
+             In (dst0, MMsgCommitVote vote) sent)).
+    {
+      eapply mcp_liveness_honest_deliver_fast_block_commit_vote_if_active.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest_dst.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+    }
+    destruct Hcommit_delivery
+      as [receiver_st_before [receiver_st_after [sent
+        [next_id [next_id' [Hhandler [Htag Hcommit_if_active]]]]]]].
+    exists receiver_st_before.
+    intros Hactive Hnot_sent Hpath.
+    destruct (Hcommit_if_active Hactive Hnot_sent Hpath)
+      as [_ Hsent_commit].
+    set
+      (commit_msg :=
+        MMsgCommitVote
+          (mkCommitVoteRecord
+             s (tp_dst p) (metablock_entries mb)
+             (sign_commit_entries
+                (tp_dst p) s (metablock_entries mb)))).
+    assert (Hsent : In (dst, commit_msg) sent).
+    {
+      subst commit_msg.
+      apply Hsent_commit.
+      exact Hdst.
+    }
+    destruct
+      (@tag_packets_from_out McpTimedParamsT
+         (te_time ev) next_id (tp_dst p) sent new_packets next_id'
+         dst commit_msg Htag Hsent)
+      as [p_commit [Hp_in [Hsrc [Hdst_packet [Hbody_commit Hsent_at]]]]].
+    pose proof
+      (@tag_packets_from_sender McpTimedParamsT
+         (te_time ev) next_id (tp_dst p) sent new_packets next_id'
+         p_commit Htag Hp_in)
+      as Hsender.
+    assert (Hp_event : In p_commit (@event_sent_packets McpTimedParamsT ev)).
+    {
+      unfold event_sent_packets.
+      rewrite Hdeliver.
+      simpl.
+      exact Hp_in.
+    }
+    exists p_commit.
+    repeat split.
+    {
+      unfold sent_in_trace.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Hp_event.
+      }
+    }
+    {
+      exact Hp_event.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      subst commit_msg.
+      exact Hbody_commit.
+    }
+    {
+      exact Hsent_at.
+    }
+  Qed.
+
   Lemma mcp_liveness_honest_net_handler_commit_vote_seen
       (now : LocalTime) (me src : Validator)
       (vote : CommitVoteRecordT) (st st' : McpLocalStateT)
@@ -2474,6 +2708,463 @@ Section McpLivenessProofs.
         intro Hreceiver_active.
         subst vote.
         exact (Hseen_if_active Hreceiver_active).
+      }
+    }
+  Qed.
+
+  Theorem
+    mcp_fast_block_delivery_commit_vote_packet_delivered_if_retained
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p_fast : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_fast : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) (dst : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest (tp_dst p_fast) ->
+    @honest_node Validator node_is_honest dst ->
+    In ev_fast tr ->
+    te_kind ev_fast =
+      @TimedEventDeliver McpTimedParamsT p_fast outputs new_packets ->
+    tp_body p_fast = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In dst validators ->
+    exists receiver_st_before : McpLocalStateT,
+      active_participating s receiver_st_before = true ->
+      mss_fast_block_sent (get_slot_state s receiver_st_before) = false ->
+      mss_path_vote (get_slot_state s receiver_st_before) = PathVoteNone ->
+      GST <= te_time ev_fast ->
+      gst_delivery_deadline GST network_delta (te_time ev_fast) <=
+        tn_time net ->
+      exists p_commit,
+        @sent_in_trace McpTimedParamsT p_commit tr /\
+        In p_commit (@event_sent_packets McpTimedParamsT ev_fast) /\
+        tp_sender p_commit = tp_dst p_fast /\
+        tp_src p_commit = tp_dst p_fast /\
+        tp_dst p_commit = dst /\
+        tp_body p_commit =
+          MMsgCommitVote
+            (mkCommitVoteRecord
+               s (tp_dst p_fast) (metablock_entries mb)
+               (sign_commit_entries
+                  (tp_dst p_fast) s (metablock_entries mb))) /\
+        tp_sent_at p_commit = te_time ev_fast /\
+        (@packet_retained_by_bounded_queue McpTimedParamsT
+           queue_capacity p_commit
+           (gst_delivery_deadline GST network_delta (te_time ev_fast)) tr ->
+         @delivered_in_trace_by McpTimedParamsT
+           p_commit
+           (gst_delivery_deadline GST network_delta (te_time ev_fast)) tr).
+  Proof.
+    intros Hexec Henv Hhonest_sender Hhonest_dst Hin Hdeliver Hbody
+      Hvalid Hslot Hdst.
+    assert
+      (Hfast_block_packet :
+        exists receiver_st_before : McpLocalStateT,
+          active_participating s receiver_st_before = true ->
+          mss_fast_block_sent
+            (get_slot_state s receiver_st_before) = false ->
+          mss_path_vote
+            (get_slot_state s receiver_st_before) = PathVoteNone ->
+          exists p_commit,
+            @sent_in_trace McpTimedParamsT p_commit tr /\
+            In p_commit (@event_sent_packets McpTimedParamsT ev_fast) /\
+            tp_sender p_commit = tp_dst p_fast /\
+            tp_src p_commit = tp_dst p_fast /\
+            tp_dst p_commit = dst /\
+            tp_body p_commit =
+              MMsgCommitVote
+                (mkCommitVoteRecord
+                   s (tp_dst p_fast) (metablock_entries mb)
+                   (sign_commit_entries
+                      (tp_dst p_fast) s (metablock_entries mb))) /\
+            tp_sent_at p_commit = te_time ev_fast).
+    {
+      eapply mcp_liveness_honest_deliver_fast_block_commit_vote_packet_if_active.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest_sender.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hdst.
+      }
+    }
+    destruct Hfast_block_packet as [receiver_st_before Hpacket].
+    exists receiver_st_before.
+    intros Hactive Hnot_sent Hpath Hpost_gst Hdeadline_reached.
+    destruct (Hpacket Hactive Hnot_sent Hpath)
+      as [p_commit [Hsent [Hevent [Hsender [Hsrc [Hdst_packet
+        [Hbody_commit Hsent_at]]]]]]].
+    exists p_commit.
+    repeat split.
+    {
+      exact Hsent.
+    }
+    {
+      exact Hevent.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      exact Hbody_commit.
+    }
+    {
+      exact Hsent_at.
+    }
+    {
+      intro Hretained.
+      rewrite <- Hsent_at in Hpost_gst.
+      rewrite <- Hsent_at in Hdeadline_reached.
+      rewrite <- Hsent_at in Hretained.
+      rewrite <- Hsent_at.
+      assert (Hreliable : mcp_reliable_packet p_commit).
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          pose proof Hhonest_sender as Hhonest_sender'.
+          rewrite <- Hsender in Hhonest_sender'.
+          exact Hhonest_sender'.
+        }
+        {
+          pose proof Hhonest_dst as Hhonest_dst'.
+          rewrite <- Hdst_packet in Hhonest_dst'.
+          exact Hhonest_dst'.
+        }
+      }
+      pose proof (mcp_liveness_bounded_queue_synchrony Henv) as Hsync.
+      unfold bounded_queue_delivery_after in Hsync.
+      eapply Hsync.
+      {
+        exact Hsent.
+      }
+      {
+        exact Hreliable.
+      }
+      {
+        exact Hpost_gst.
+      }
+      {
+        exact Hdeadline_reached.
+      }
+      {
+        exact Hretained.
+      }
+    }
+  Qed.
+
+  Theorem
+    mcp_fast_block_delivery_commit_vote_observed_if_retained_and_receiver_active
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p_fast : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_fast : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) (dst : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest (tp_dst p_fast) ->
+    @honest_node Validator node_is_honest dst ->
+    In ev_fast tr ->
+    te_kind ev_fast =
+      @TimedEventDeliver McpTimedParamsT p_fast outputs new_packets ->
+    tp_body p_fast = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In dst validators ->
+    exists fast_receiver_st_before : McpLocalStateT,
+      active_participating s fast_receiver_st_before = true ->
+      mss_fast_block_sent
+        (get_slot_state s fast_receiver_st_before) = false ->
+      mss_path_vote
+        (get_slot_state s fast_receiver_st_before) = PathVoteNone ->
+      GST <= te_time ev_fast ->
+      gst_delivery_deadline GST network_delta (te_time ev_fast) <=
+        tn_time net ->
+      exists p_commit,
+        @sent_in_trace McpTimedParamsT p_commit tr /\
+        In p_commit (@event_sent_packets McpTimedParamsT ev_fast) /\
+        tp_sender p_commit = tp_dst p_fast /\
+        tp_src p_commit = tp_dst p_fast /\
+        tp_dst p_commit = dst /\
+        tp_body p_commit =
+          MMsgCommitVote
+            (mkCommitVoteRecord
+               s (tp_dst p_fast) (metablock_entries mb)
+               (sign_commit_entries
+                  (tp_dst p_fast) s (metablock_entries mb))) /\
+        tp_sent_at p_commit = te_time ev_fast /\
+        (@packet_retained_by_bounded_queue McpTimedParamsT
+           queue_capacity p_commit
+           (gst_delivery_deadline GST network_delta (te_time ev_fast)) tr ->
+         exists deliver_ev deliver_outputs deliver_new_packets
+           receiver_st_before receiver_st_after sent next_id next_id',
+           In deliver_ev tr /\
+           te_time deliver_ev <=
+             gst_delivery_deadline GST network_delta (te_time ev_fast) /\
+           te_kind deliver_ev =
+             @TimedEventDeliver
+               McpTimedParamsT p_commit
+               deliver_outputs deliver_new_packets /\
+           @honest_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input valid_mvba_certificate
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock
+             (local_clock (tp_dst p_commit) (te_time deliver_ev))
+             (tp_dst p_commit) (tp_src p_commit)
+             (tp_body p_commit) receiver_st_before =
+           (deliver_outputs, receiver_st_after, sent) /\
+           @tag_packets_from McpTimedParamsT
+             (te_time deliver_ev) next_id (tp_dst p_commit) sent =
+           (deliver_new_packets, next_id') /\
+           (active_participating s receiver_st_before = true ->
+            commit_vote_seen
+              (mkCommitVoteRecord
+                 s (tp_dst p_fast) (metablock_entries mb)
+                 (sign_commit_entries
+                    (tp_dst p_fast) s (metablock_entries mb)))
+              (mss_commit_votes
+                 (get_slot_state s receiver_st_before)) = false ->
+            commit_vote_seen
+              (mkCommitVoteRecord
+                 s (tp_dst p_fast) (metablock_entries mb)
+                 (sign_commit_entries
+                    (tp_dst p_fast) s (metablock_entries mb)))
+              (mss_commit_votes
+                 (get_slot_state s receiver_st_after)) = true)).
+  Proof.
+    intros Hexec Henv Hhonest_sender Hhonest_dst Hin Hdeliver Hbody
+      Hvalid Hslot Hdst.
+    assert
+      (Hfast_block_packet :
+        exists fast_receiver_st_before : McpLocalStateT,
+          active_participating s fast_receiver_st_before = true ->
+          mss_fast_block_sent
+            (get_slot_state s fast_receiver_st_before) = false ->
+          mss_path_vote
+            (get_slot_state s fast_receiver_st_before) = PathVoteNone ->
+          GST <= te_time ev_fast ->
+          gst_delivery_deadline GST network_delta (te_time ev_fast) <=
+            tn_time net ->
+          exists p_commit,
+            @sent_in_trace McpTimedParamsT p_commit tr /\
+            In p_commit (@event_sent_packets McpTimedParamsT ev_fast) /\
+            tp_sender p_commit = tp_dst p_fast /\
+            tp_src p_commit = tp_dst p_fast /\
+            tp_dst p_commit = dst /\
+            tp_body p_commit =
+              MMsgCommitVote
+                (mkCommitVoteRecord
+                   s (tp_dst p_fast) (metablock_entries mb)
+                   (sign_commit_entries
+                      (tp_dst p_fast) s (metablock_entries mb))) /\
+            tp_sent_at p_commit = te_time ev_fast /\
+            (@packet_retained_by_bounded_queue McpTimedParamsT
+               queue_capacity p_commit
+               (gst_delivery_deadline GST network_delta (te_time ev_fast)) tr ->
+             @delivered_in_trace_by McpTimedParamsT
+               p_commit
+               (gst_delivery_deadline GST network_delta (te_time ev_fast)) tr)).
+    {
+      eapply mcp_fast_block_delivery_commit_vote_packet_delivered_if_retained.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest_sender.
+      }
+      {
+        exact Hhonest_dst.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hdst.
+      }
+    }
+    destruct Hfast_block_packet as [fast_receiver_st_before Hpacket].
+    exists fast_receiver_st_before.
+    intros Hactive Hnot_sent Hpath Hpost_gst Hdeadline_reached.
+    destruct
+      (Hpacket Hactive Hnot_sent Hpath Hpost_gst Hdeadline_reached)
+      as [p_commit [Hsent [Hevent [Hsender [Hsrc [Hdst_packet
+        [Hbody_commit [Hsent_at Hdelivered_if_retained]]]]]]]].
+    exists p_commit.
+    repeat split.
+    {
+      exact Hsent.
+    }
+    {
+      exact Hevent.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      exact Hbody_commit.
+    }
+    {
+      exact Hsent_at.
+    }
+    {
+      intro Hretained.
+      destruct (Hdelivered_if_retained Hretained)
+        as [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]].
+      unfold delivered_in_event in Hdelivered_event.
+      destruct (te_kind deliver_ev)
+        as [p_deliver deliver_outputs deliver_new_packets
+           | h inp input_outputs input_packets
+           | h startup_outputs startup_packets startup_timer_commands
+           | h timer timer_outputs timer_packets timer_commands
+           | p_drop
+           |] eqn:Hdeliver_kind;
+        try contradiction.
+      subst p_deliver.
+      set
+        (vote :=
+           mkCommitVoteRecord
+             s (tp_dst p_fast) (metablock_entries mb)
+             (sign_commit_entries
+                (tp_dst p_fast) s (metablock_entries mb))).
+      assert (Hbody_vote : tp_body p_commit = MMsgCommitVote vote).
+      {
+        subst vote.
+        exact Hbody_commit.
+      }
+      assert
+        (Hmember :
+          validator_member validators (commit_vote_voter vote) = true).
+      {
+        subst vote.
+        simpl.
+        unfold validator_member.
+        apply existsb_exists.
+        exists (tp_dst p_fast).
+        split.
+        {
+          apply validators_all.
+        }
+        {
+          apply decidable.bool_decide_eq_true_2.
+          reflexivity.
+        }
+      }
+      assert
+        (Hvalid_commit :
+          valid_commit_vote (commit_vote_voter vote) vote = true).
+      {
+        subst vote.
+        simpl.
+        exact
+          (mcp_liveness_honest_commit_votes_verify
+             Henv (v:=tp_dst p_fast) s (metablock_entries mb)
+             Hhonest_sender).
+      }
+      assert
+        (Hhonest_packet_dst :
+          @honest_node Validator node_is_honest (tp_dst p_commit)).
+      {
+        rewrite Hdst_packet.
+        exact Hhonest_dst.
+      }
+      destruct
+        (mcp_liveness_honest_deliver_commit_vote_packet_seen_if_active
+           (tr:=tr) (net:=net) (p:=p_commit)
+           (outputs:=deliver_outputs)
+           (new_packets:=deliver_new_packets) deliver_ev
+           Hexec Hhonest_packet_dst Hin_deliver Hdeliver_kind
+           Hbody_vote Hmember Hvalid_commit)
+        as [receiver_st_before [receiver_st_after [sent
+          [next_id [next_id' [Hhandler [Htag Hseen_if_active]]]]]]].
+      exists deliver_ev, deliver_outputs, deliver_new_packets,
+        receiver_st_before, receiver_st_after, sent, next_id, next_id'.
+      repeat split.
+      {
+        exact Hin_deliver.
+      }
+      {
+        exact Hdeliver_time.
+      }
+      {
+        exact Hdeliver_kind.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Htag.
+      }
+      {
+        intros Hreceiver_active Hnot_seen.
+        subst vote.
+        exact (Hseen_if_active Hreceiver_active Hnot_seen).
       }
     }
   Qed.
