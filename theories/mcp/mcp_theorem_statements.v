@@ -191,14 +191,14 @@ Section McpTheoremStatements.
     list (Validator *
       @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert) *
-    list (timer_command (@McpTimer Validator Payload)).
+    list (timer_command McpTimer).
   Variable byzantine_timer_handler :
-    Validator -> @McpTimer Validator Payload -> ByzantineData ->
+    Validator -> McpTimer -> ByzantineData ->
     list (@McpOutput Validator Payload Root Sig) * ByzantineData *
     list (Validator *
       @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert) *
-    list (timer_command (@McpTimer Validator Payload)).
+    list (timer_command McpTimer).
 
   (**
     [local_clock v t] is validator [v]'s local clock reading at global physical
@@ -212,11 +212,9 @@ Section McpTheoremStatements.
     protocol and Byzantine handlers into [timed_nw_semantics.v].
   *)
   Let McpTimedParamsT : TimedParams :=
-    @McpTimedParams
-      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-      MvbaCert ByzantineData
-      _ _ _ _ _ _ _ _ _
-      validators validators_all validators_nodup node_is_honest network_delta
+    McpTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest network_delta
       proposal_root proposal_chunk proposal_merkle_proof decrypt_share
       recover_proposals fallback_decoded_root sign_proposal_root sign_entry
       sign_fallback_entry sign_fallback_slot sign_commit_entries
@@ -407,19 +405,17 @@ Section McpTheoremStatements.
       mcp_slot_in_schedule (pv_slot pv).
 
   (**
-    Timer deadlines used by the executable MCP model.  The heartbeat timer is
-    the internal pacemaker currently used to avoid changing the generic timed
-    interface: startup schedules heartbeat 0 and each heartbeat schedules the
-    next one.
+    Timer deadlines used by the executable MCP model.  The current timed
+    interface does not let external input handlers schedule timers, so slot
+    openings and proposal inputs are driven by an internal heartbeat pacemaker:
+    startup schedules heartbeat 0 and each heartbeat schedules the next one.
+    The heartbeat handler polls the slot schedule and runs the dissemination,
+    deadline-vote, fallback, and MVBA-proposal transitions when their local
+    time guards become true.
   *)
   Definition mcp_timer_deadline
-      (tm : @McpTimer Validator Payload) : LocalTime :=
+      (tm : McpTimer) : LocalTime :=
     match tm with
-    | MTimerDisseminate proposal =>
-        slot_start network_delta (proposal_slot proposal)
-    | MTimerVote s => slot_deadline s
-    | MTimerFallback s => slot_deadline s + network_delta
-    | MTimerFastMvbaDelay s => slot_deadline s + 2 * network_delta
     | MTimerHeartbeat now => now
     end.
 

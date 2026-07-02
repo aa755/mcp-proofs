@@ -302,14 +302,6 @@ Section McpProtocol.
   Proof. mcp_decide_equality. Defined.
 
   Inductive McpTimer : Type :=
-  | MTimerDisseminate
-      (timer_proposal : ProposalT)
-  | MTimerVote
-      (timer_vote_slot : SlotT)
-  | MTimerFallback
-      (timer_fallback_slot : SlotT)
-  | MTimerFastMvbaDelay
-      (timer_mvba_slot : SlotT)
   | MTimerHeartbeat
       (heartbeat_time : nat).
 
@@ -1011,83 +1003,6 @@ Section McpProtocol.
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     match tm with
-    | MTimerDisseminate proposal =>
-        if bool_decide
-             (own_slot_proposal me proposal = true /\
-              active_participating (proposal_slot proposal) st = true)
-        then ([], st, dissemination_messages proposal, [])
-        else ([], st, [], [])
-    | MTimerVote s =>
-        if active_participating s st
-        then
-          let slot_state := get_slot_state s st in
-          let vote := vote_message_for me s slot_state in
-          let slot_state' :=
-            {|
-              mss_slot := mss_slot slot_state;
-              mss_chunks := mss_chunks slot_state;
-              mss_votes := vote :: mss_votes slot_state;
-              mss_evidence := mss_evidence slot_state;
-              mss_fallback_votes := mss_fallback_votes slot_state;
-              mss_commit_votes := mss_commit_votes slot_state;
-              mss_path_vote := mss_path_vote slot_state;
-              mss_mvba_invoked := mss_mvba_invoked slot_state;
-              mss_finalized := mss_finalized slot_state;
-            |} in
-          ([], put_slot_state s slot_state' st,
-           broadcast (MMsgVote vote), [])
-        else ([], st, [], [])
-    | MTimerFallback s =>
-        let slot_state := get_slot_state s st in
-        if bool_decide
-             (active_participating s st = true /\
-              mss_path_vote slot_state = PathVoteNone)
-        then
-          let fallback_vote := fallback_vote_for me s slot_state in
-          let slot_state' :=
-            {|
-              mss_slot := mss_slot slot_state;
-              mss_chunks := mss_chunks slot_state;
-              mss_votes := mss_votes slot_state;
-              mss_evidence := mss_evidence slot_state;
-              mss_fallback_votes :=
-                fallback_vote :: mss_fallback_votes slot_state;
-              mss_commit_votes := mss_commit_votes slot_state;
-              mss_path_vote := PathVoteFallback;
-              mss_mvba_invoked := mss_mvba_invoked slot_state;
-              mss_finalized := mss_finalized slot_state;
-            |} in
-          ([], put_slot_state s slot_state' st,
-           broadcast (MMsgFallbackVote fallback_vote), [])
-        else ([], st, [], [])
-    | MTimerFastMvbaDelay s =>
-        let slot_state := get_slot_state s st in
-        if bool_decide
-             (active_participating s st = false \/
-              mss_mvba_invoked slot_state = true)
-        then ([], st, [], [])
-        else
-          match try_fallback_metablock s (mss_fallback_votes slot_state) with
-          | Some mb =>
-              if metablock_for_slot s mb
-              then
-                let slot_state' :=
-                  {|
-                    mss_slot := mss_slot slot_state;
-                    mss_chunks := mss_chunks slot_state;
-                    mss_votes := mss_votes slot_state;
-                    mss_evidence := mss_evidence slot_state;
-                    mss_fallback_votes := mss_fallback_votes slot_state;
-                    mss_commit_votes := mss_commit_votes slot_state;
-                    mss_path_vote := mss_path_vote slot_state;
-                    mss_mvba_invoked := true;
-                    mss_finalized := mss_finalized slot_state;
-                  |} in
-                ([MOutputMvbaPropose s mb],
-                 put_slot_state s slot_state' st, [], [])
-              else ([], st, [], [])
-          | None => ([], st, [], [])
-          end
     | MTimerHeartbeat now =>
         heartbeat_step me now st
     end.

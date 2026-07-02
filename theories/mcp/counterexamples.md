@@ -78,12 +78,22 @@ number-based.
 
 ## Heartbeat timers are an idealized pacemaker
 
-To avoid changing the generic timed-network interface, the MCP model currently
-uses an internal `MTimerHeartbeat now` pacemaker: startup schedules heartbeat 0,
-and each heartbeat schedules the next one.  Liveness will require a timer
-fairness assumption strong enough to keep this heartbeat chain running.  If
-heartbeats stop, proposals, votes, fallback votes, and MVBA proposals can stop
-even in a synchronous network.
+The generic timed-network interface lets startup and timer handlers schedule
+future timers, but external input handlers do not return timer commands.  MCP
+slot openings and proposal availability arrive as external inputs, while the
+paper describes several local actions that occur when the local time reaches a
+slot start or deadline.  The current executable model therefore uses one
+internal `MTimerHeartbeat now` pacemaker per node: startup schedules heartbeat
+0, and each heartbeat schedules the next one.
+
+The heartbeat handler polls all open slots and pending local proposals.  It
+runs proposal dissemination after the slot start, vote emission at the slot
+deadline, fallback voting after one network delay, and MVBA proposal emission
+after the fallback delay.  Liveness therefore needs a timer fairness assumption
+strong enough to keep this heartbeat chain running.  If heartbeats stop,
+proposals, votes, fallback votes, and MVBA proposals can stop even in a
+synchronous network.  A future model could instead extend the generic interface
+so input handlers may schedule one-shot timers when a slot opens.
 
 ## Proposal input must not bypass slot opening
 
