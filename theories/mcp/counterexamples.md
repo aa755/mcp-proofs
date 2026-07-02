@@ -139,6 +139,24 @@ proposals, votes, fallback votes, and MVBA proposals can stop even in a
 synchronous network.  A future model could instead extend the generic interface
 so input handlers may schedule one-shot timers when a slot opens.
 
+There is a sharper catch-up issue.  The current heartbeat is not a reusable
+"call me at the current local time" timer; it carries a natural number `now`,
+and heartbeat `now` schedules heartbeat `S now`.  If a node's startup event
+occurs at global time 1000, startup still schedules heartbeat 0.  Even with
+zero clock skew and zero timer lag, the timed semantics serializes real events
+at strictly increasing timestamps, so reaching heartbeat 1000 requires roughly
+1000 timer events.  A liveness statement that pays only a constant pacemaker
+lag would therefore be false for large slot deadlines.
+
+The public liveness environment consequently contains an explicit phase
+heartbeat contract: after a watched slot opens, each honest validator must get
+heartbeat events whose payloads have caught up to the slot-start, deadline,
+fallback, and MVBA-proposal guards within the finite timing budget.  This is a
+pacemaker/scheduler assumption and does not assert that the handler emits any
+vote, certificate, or log entry.  It is still less satisfying than a real
+protocol model with slot-specific one-shot timers scheduled when the slot is
+opened; that should replace the unit-step heartbeat in a later refinement.
+
 The finite liveness deadline must also pay for this heartbeat implementation
 choice.  The generic timer model allows local clocks to be skewed and scheduled
 timers to fire with bounded lag.  If the public liveness deadline ignored those

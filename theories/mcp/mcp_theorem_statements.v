@@ -645,6 +645,27 @@ Section McpTheoremStatements.
       (clock_epsilon timer_lag : nat) : nat :=
     4 * mcp_heartbeat_reaction_lag clock_epsilon timer_lag.
 
+  Definition mcp_phase_heartbeat_deadline
+      (conductor_open_lag clock_epsilon timer_lag phase_time : nat) : nat :=
+    phase_time + conductor_open_lag +
+      mcp_pacemaker_lag clock_epsilon timer_lag.
+
+  (**
+    A heartbeat is useful for a phase only if it fires after the local slot has
+    opened and its payload has caught up to the phase's local-time guard.  This
+    predicate is intentionally about timer events only; it does not assert that
+    the handler emits votes, certificates, or log entries.
+  *)
+  Definition mcp_heartbeat_at_or_after_between
+      (tr : list McpEventT) (v : Validator)
+      (phase_time start_time deadline : nat) : Prop :=
+    exists now ev,
+      phase_time <= now /\
+      In ev tr /\
+      @event_timer McpTimedParamsT v (MTimerHeartbeat now) ev /\
+      start_time <= te_time ev /\
+      te_time ev <= deadline.
+
   Definition mcp_liveness_observation_deadline
       (conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
       (s : SlotT) : nat :=
@@ -895,6 +916,53 @@ Section McpTheoremStatements.
       @local_timer_clock_environment McpTimedParamsT
         honest_node mcp_timer_deadline clock_epsilon timer_lag tr
         (tn_time net);
+    (**
+      The executable MCP model currently uses a unit-step heartbeat pacemaker:
+      heartbeat [now] schedules heartbeat [S now].  Generic local-timer fairness
+      alone does not imply that this chain has caught up to a much later slot
+      deadline, especially if startup occurs after global time 0.  Until the
+      model is refactored to schedule slot-specific one-shot timers when a slot
+      opens, liveness needs this explicit pacemaker contract: after a watched
+      slot is opened, each honest validator gets heartbeat events whose payloads
+      reach the slot-start, deadline, fallback, and MVBA-proposal guards within
+      the finite timing budget.  This is a scheduler/clock assumption, not a
+      protocol-progress assumption about votes or certificates.
+    *)
+    mcp_liveness_phase_heartbeats :
+      forall s v,
+        In s watched_slots ->
+        honest_node v ->
+        exists open_ev,
+          In open_ev tr /\
+          mcp_event_outputs v (MOutputOpened s) open_ev /\
+          mcp_heartbeat_at_or_after_between
+            tr v
+            (slot_start network_delta s)
+            (te_time open_ev)
+            (mcp_phase_heartbeat_deadline
+               conductor_open_lag clock_epsilon timer_lag
+               (slot_start network_delta s)) /\
+          mcp_heartbeat_at_or_after_between
+            tr v
+            (slot_deadline s)
+            (te_time open_ev)
+            (mcp_phase_heartbeat_deadline
+               conductor_open_lag clock_epsilon timer_lag
+               (slot_deadline s)) /\
+          mcp_heartbeat_at_or_after_between
+            tr v
+            (slot_deadline s + network_delta)
+            (te_time open_ev)
+            (mcp_phase_heartbeat_deadline
+               conductor_open_lag clock_epsilon timer_lag
+               (slot_deadline s + network_delta)) /\
+          mcp_heartbeat_at_or_after_between
+            tr v
+            (slot_deadline s + 2 * network_delta)
+            (te_time open_ev)
+            (mcp_phase_heartbeat_deadline
+               conductor_open_lag clock_epsilon timer_lag
+               (slot_deadline s + 2 * network_delta));
     (**
       The Conductor keeps each honest validator's number of active slot
       consensus instances bounded by [active_slot_bound].  This is the paper's
