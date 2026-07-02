@@ -323,8 +323,14 @@ the required deadline.
 The protocol treats fast commit certificates and MVBA certificates abstractly.
 If the verifier accepts two different entry lists for the same slot, safety is
 false.  The public safety environment therefore exposes agreement assumptions
-for those abstract verifiers.  Later proofs should replace as much of this as
-possible with concrete signature/quorum invariants.
+for those abstract verifiers.  These assumptions split into three cases:
+fast-vs-fast agreement, MVBA-vs-MVBA agreement, and fast-vs-MVBA agreement.
+The first is the paper's quorum-intersection argument for fast commit votes;
+the second is the MVBA module's agreement property; the third is the
+cross-path `pathVote` argument showing that a fast-commit quorum prevents a
+conflicting fallback/MVBA certificate.  Later proofs should replace as much of
+this as possible with concrete signature/quorum invariants and trace-level
+vote provenance.
 
 The executable handler also checks that a received or locally produced
 metablock is for the message's slot before using it.  Without this check, a

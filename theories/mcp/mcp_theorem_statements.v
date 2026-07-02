@@ -556,26 +556,60 @@ Section McpTheoremStatements.
         mcp_slot_number_opened_by_time tr t_open v_open slot_no ->
         mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
         False;
+    (**
+      Abstract fast-commit certificate agreement.  In the paper this follows
+      from quorum intersection and the fact that an honest validator sends at
+      most one fast commit vote for a slot.  Because this model leaves
+      signatures and certificate aggregation abstract, the public statement
+      exposes exactly the verifier contract needed by the safety theorem:
+      two valid fast certificates for the same slot cannot certify different
+      entry lists.
+    *)
     mcp_fast_commit_certificate_agreement :
       forall s entries entries' cert cert',
         valid_fast_commit_certificate s entries cert = true ->
         valid_fast_commit_certificate s entries' cert' = true ->
         entries = entries';
+    (**
+      Abstract MVBA certificate agreement.  This is the MVBA module's agreement
+      property specialized to the value that matters to MCP safety: for a fixed
+      slot, two valid MVBA certificates cannot certify meta-blocks with
+      different entries.
+    *)
     mcp_mvba_certificate_agreement :
       forall mb mb' cert cert',
         valid_mvba_certificate mb cert = true ->
         valid_mvba_certificate mb' cert' = true ->
         metablock_slot mb = metablock_slot mb' ->
         metablock_entries mb = metablock_entries mb';
+    (**
+      Cross-path agreement between the fast path and fallback/MVBA path.  The
+      paper proves this from the [pathVote] mutual-exclusion rule: a fast commit
+      quorum contains enough honest validators that no fallback certificate can
+      form for conflicting entries.  Since commitment proofs are still abstract
+      here, this field records that cross-path certificate contract directly.
+      A later proof with concrete vote provenance should derive it instead of
+      assuming it as a verifier property.
+    *)
     mcp_fast_mvba_certificate_agreement :
       forall s entries cert mb mvba_cert,
         valid_fast_commit_certificate s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
         metablock_slot mb = s ->
         entries = metablock_entries mb;
+    (**
+      DA recovery must produce a proposal vector for the slot being committed.
+      Otherwise a valid commitment proof for slot [s] could cause an honest
+      validator to log a vector for some other slot.
+    *)
     mcp_recover_proposals_slot :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
+    (**
+      DA recovery must return a well-formed paper proposal vector: one
+      extensional entry for each proposer of the slot, and no malformed
+      proposal under a proposer's identity.
+    *)
     mcp_recover_proposals_wf :
       forall s entries,
         proposal_vector_wf (recover_proposals s entries)
