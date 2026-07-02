@@ -276,6 +276,17 @@ the honest validator's actual deadline vote.  The executable slot state now has
 `mss_own_vote_sent` for that local guard; received votes remain deduplicated by
 their signed voter identity for the certificate-collection logic.
 
+The local own vote also has to be able to complete the fast-path quorum.  A
+validator's vote timer may fire after it has already received every other
+honest validator's first-round vote.  In that trace, recording the local own
+vote is the transition that makes the local vote set large enough for a
+FastQC, but no fresh non-duplicate network vote remains to trigger the old
+"try fast metablock after recording a received vote" path.  The handler now
+rechecks fast-metablock formation on every valid vote delivery, including
+duplicates and self-deliveries.  Deduplication still prevents the delivered
+vote from being stored twice, and `mss_fast_block_sent` prevents repeated
+valid replays from repeatedly broadcasting a fast block.
+
 ## MVBA is modeled as an external callback interface
 
 The fallback path does not perform MVBA internally.  Honest validators emit

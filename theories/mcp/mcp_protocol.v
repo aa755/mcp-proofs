@@ -1450,10 +1450,18 @@ Section McpProtocol.
         if bool_decide
              (validator_member (vote_message_voter vote) = true /\
               valid_vote_message (vote_message_voter vote) vote = true /\
-              active_participating s st = true /\
-              vote_seen vote (mss_votes slot_state0) = false)
+              active_participating s st = true)
         then
-          let slot_state := record_vote vote slot_state0 in
+          let slot_state :=
+            if vote_seen vote (mss_votes slot_state0)
+            then slot_state0
+            else record_vote vote slot_state0 in
+          (* A local deadline timer records this validator's own vote directly.
+             If the own vote completes a quorum after all other votes already
+             arrived, the next valid vote delivery may be a duplicate or a
+             self-delivery.  Rechecking the fast quorum here matches the
+             paper's "upon quorum" trigger, while [mss_fast_block_sent] keeps
+             duplicate deliveries from amplifying traffic. *)
           match try_fast_metablock s (mss_votes slot_state) with
           | Some mb =>
               if bool_decide
