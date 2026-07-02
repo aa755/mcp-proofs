@@ -3228,6 +3228,199 @@ Section McpLivenessProofs.
         slot_start network_delta s + conductor_open_lag + 3 * phase_gap
     end.
 
+  Definition mcp_phase_timer_guard_time
+      (s : SlotT) (tm : McpTimerT) : nat :=
+    match tm with
+    | MTimerSlotStart _ =>
+        slot_start network_delta s
+    | MTimerVote _ =>
+        slot_deadline s
+    | MTimerFallback _ =>
+        slot_deadline s + phase_gap
+    | MTimerMvba _ =>
+        slot_deadline s + 2 * phase_gap
+    end.
+
+  Lemma mcp_timer_fired_after_schedule_before_dec :
+    forall v tm due_time ev_sched tr,
+      { @timer_fired_after_schedule_before
+          McpTimedParamsT v tm due_time ev_sched tr } +
+      { ~ @timer_fired_after_schedule_before
+          McpTimedParamsT v tm due_time ev_sched tr }.
+  Proof.
+    intros v tm due_time ev_sched tr.
+    induction tr as [| ev tr IH].
+    {
+      right.
+      intros [ev_fire [Hin _]].
+      contradiction.
+    }
+    destruct IH as [Htail | Htail].
+    {
+      left.
+      destruct Htail as [ev_fire [Hin Hfire]].
+      exists ev_fire.
+      split.
+      {
+        right.
+        exact Hin.
+      }
+      {
+        exact Hfire.
+      }
+    }
+    destruct ev as [ev_time ev_kind].
+    destruct ev_kind as
+      [delivered outputs packets
+      | h inp outputs packets timer_commands
+      | h outputs packets timer_commands
+      | h tm' outputs packets timer_commands
+      | dropped
+      | ];
+      try
+        (right;
+         intros [ev_fire [[Heq | Hin] [Htimer_fire [Hge Hlt]]]];
+         [subst ev_fire; simpl in Htimer_fire; contradiction
+         | apply Htail; exists ev_fire; split; [exact Hin |];
+           repeat split; assumption]).
+    destruct (decide (h = v)) as [Heq_h | Hneq_h].
+    {
+      destruct (decide (tm' = tm)) as [Heq_tm | Hneq_tm].
+      {
+        destruct
+          (decide
+             (te_time ev_sched <= ev_time /\ ev_time < due_time))
+          as [Htime | Hnot_time].
+        {
+          left.
+          exists
+            {|
+              te_time := ev_time;
+              te_kind :=
+                TimedEventTimer h tm' outputs packets timer_commands;
+            |}.
+          split.
+          {
+            left.
+            reflexivity.
+          }
+          {
+            destruct Htime as [Hge Hlt].
+            subst h tm'.
+            simpl.
+            repeat split; assumption.
+          }
+        }
+        {
+          right.
+          intros [ev_fire [[Heq | Hin] [Htimer_fire [Hge Hlt]]]].
+          {
+            subst ev_fire.
+            apply Hnot_time.
+            simpl in *.
+            split; assumption.
+          }
+          {
+            apply Htail.
+            exists ev_fire.
+            split; [ exact Hin | ].
+            repeat split; assumption.
+          }
+        }
+      }
+      {
+        right.
+        intros [ev_fire [[Heq | Hin] [Htimer_fire [Hge Hlt]]]].
+        {
+          subst ev_fire.
+          simpl in Htimer_fire.
+          destruct Htimer_fire as [_ Htm].
+          contradiction.
+        }
+        {
+          apply Htail.
+          exists ev_fire.
+          split; [ exact Hin | ].
+          repeat split; assumption.
+        }
+      }
+    }
+    {
+      right.
+      intros [ev_fire [[Heq | Hin] [Htimer_fire [Hge Hlt]]]].
+      {
+        subst ev_fire.
+        simpl in Htimer_fire.
+        destruct Htimer_fire as [Hv _].
+        contradiction.
+      }
+      {
+        apply Htail.
+        exists ev_fire.
+        split; [ exact Hin | ].
+        repeat split; assumption.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_phase_timer_guard_before_due
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (tm : McpTimerT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_slot_phase_timer_for s tm ->
+    mcp_phase_timer_guard_time s tm <=
+      mcp_phase_timer_due_time conductor_open_lag s tm.
+  Proof.
+    intros Henv Hin Hphase_timer.
+    assert
+      (Hdeadline_start :
+        slot_deadline s <= slot_start network_delta s + network_delta).
+    {
+      pose proof (mcp_liveness_slot_schedule Henv) as Hschedule.
+      pose proof (mcp_liveness_watched_slots_scheduled Henv s Hin) as Hslot.
+      unfold mcp_slot_in_schedule, slot_in_schedule in Hslot.
+      destruct Hslot as [Hslot_number_pos Hslot_eq].
+      destruct Hschedule as [Hschedule_wf _ Hfirst_deadline].
+      unfold slot_schedule_wf in Hschedule_wf.
+      destruct Hschedule_wf as [_ [_ Hdeadlines_monotone]].
+      assert (Hnetwork_delta_deadline : network_delta <= slot_deadline s).
+      {
+        destruct (decide (slot_number s = 1)) as [Hfirst | Hlater].
+        {
+          rewrite <- Hslot_eq.
+          rewrite Hfirst.
+          exact Hfirst_deadline.
+        }
+        {
+          rewrite <- Hslot_eq.
+          transitivity (slot_deadline (slot_at 1)).
+          {
+            exact Hfirst_deadline.
+          }
+          {
+            apply Hdeadlines_monotone; lia.
+          }
+        }
+      }
+      unfold slot_start.
+      lia.
+    }
+    pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+    unfold mcp_timer_reaction_lag in Hphase_gap.
+    unfold mcp_slot_phase_timer_for in Hphase_timer.
+    unfold mcp_phase_timer_guard_time, mcp_phase_timer_due_time.
+    destruct Hphase_timer as
+      [Htimer | [Htimer | [Htimer | Htimer]]];
+      subst tm;
+    lia.
+  Qed.
+
   Theorem mcp_liveness_open_phase_timer_fires_if_pending
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
