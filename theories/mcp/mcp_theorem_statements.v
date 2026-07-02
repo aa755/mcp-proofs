@@ -1,0 +1,446 @@
+(**
+  Public theorem statements for the MCP/Cadence model.
+
+  This file is intentionally a statement surface, not a proof file.  It
+  instantiates the concrete timed event and network types from
+  [mcp_protocol.v], defines the externally visible log vocabulary, and states
+  the paper-level safety and liveness properties from
+  [p2_problem_definition.tex].
+
+  The key public guarantees are:
+
+  - [mcp_safety_statement]: every pair of honest validators' emitted local-log
+    snapshots are mutually consistent.
+  - [mcp_liveness_statement]: for every watched slot whose start time is at
+    least [ell] after GST, every honest validator eventually emits a log
+    containing a proposal vector for that slot.
+  - [mcp_correctness_statement]: the bundle of safety and finite-observation
+    liveness used by this formalization.
+
+  The current liveness statement is finite-observation rather than an infinite
+  trace theorem: it quantifies over a finite list of slots under observation and
+  a finite timed execution prefix that is assumed long enough to observe them.
+  This is the same engineering compromise used by the Streamlet development;
+  the paper's universal "every post-grace slot" claim is recovered only after
+  quantifying over arbitrary finite slot sets or after adding an infinite-trace
+  wrapper.
+*)
+
+From Stdlib Require Import Arith Bool List Lia.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpTheoremStatements.
+  (** * Parameters of the concrete MCP model *)
+
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+
+  (**
+    Boolean classifier for honest validators.  Honest protocol handlers do not
+    get to branch on this classifier; it is used by the wrapper to select the
+    honest or Byzantine handler and by theorem statements to quantify over the
+    correct validators.
+  *)
+  Variable node_is_honest : Validator -> bool.
+
+  (**
+    Post-GST message delay parameter used by the Chorus slot protocol.  A slot
+    starts at [slot_deadline s - network_delta], which is when proposers must
+    disseminate if their chunks are to reach honest validators by the deadline.
+  *)
+  Variable network_delta : nat.
+
+  Let SlotT : Type := Slot Validator.
+  Let ProposalT : Type := Proposal Validator Payload.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let McpLogT : Type := McpLog Validator Payload.
+
+  (** Abstract DA/crypto/MVBA hooks used by [mcp_protocol.v]. *)
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list (@Entry Validator Root) -> ProposalVectorT.
+
+  Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
+  Variable sign_entry : Validator -> @Entry Validator Root -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries :
+    Validator -> SlotT -> list (@Entry Validator Root) -> Sig.
+
+  Variable valid_chunk_message :
+    @ChunkMessage Validator Root Chunk MerkleProof Sig -> bool.
+  Variable valid_vote_message :
+    Validator ->
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig -> bool.
+  Variable valid_fast_metablock : @MetaBlock Validator Root Sig -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list (@Entry Validator Root) -> FastCommitCert -> bool.
+  Variable valid_fallback_vote :
+    Validator -> @FallbackVoteMessage Validator Root Sig -> bool.
+  Variable valid_mvba_certificate :
+    @MetaBlock Validator Root Sig -> MvbaCert -> bool.
+  (**
+    Black-box MVBA termination/validity contract used by the fallback path.
+    This statement file names the module assumption explicitly; the proof file
+    should later expand it into the exact trace-level MVBA guarantee needed for
+    MCP liveness.
+  *)
+  Variable mvba_module_contract : Prop.
+
+  Variable try_fast_metablock :
+    SlotT ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    option (@MetaBlock Validator Root Sig).
+  Variable try_fast_commit_certificate :
+    SlotT ->
+    list (@CommitVoteRecord Validator Root Sig) ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT ->
+    list (@FallbackVoteMessage Validator Root Sig) ->
+    option (@MetaBlock Validator Root Sig).
+
+  (**
+    Byzantine handlers are abstract pure functions plugged into the same timed
+    execution interface as honest handlers.  Later proofs must constrain these
+    functions using crypto/module assumptions rather than assuming protocol
+    progress.
+  *)
+  Variable byzantine_init : Validator -> ByzantineData.
+  Variable byzantine_net_handler :
+    Validator -> Validator ->
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ->
+    ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert).
+  Variable byzantine_input_handler :
+    Validator -> @McpInput Validator Payload -> ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert).
+  Variable byzantine_startup_handler :
+    Validator -> ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert) *
+    list (timer_command (@McpTimer Validator Payload)).
+  Variable byzantine_timer_handler :
+    Validator -> @McpTimer Validator Payload -> ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert) *
+    list (timer_command (@McpTimer Validator Payload)).
+
+  (**
+    [local_clock v t] is validator [v]'s local clock reading at global physical
+    time [t].  Timer assumptions use it to express bounded clock skew without
+    giving protocol handlers access to the clock as ordinary state.
+  *)
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  (**
+    Concrete timed-network parameter package obtained by plugging the MCP
+    protocol and Byzantine handlers into [timed_nw_semantics.v].
+  *)
+  Let McpTimedParamsT : TimedParams :=
+    @McpTimedParams
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+      MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest network_delta
+      proposal_root proposal_chunk proposal_merkle_proof decrypt_share
+      recover_proposals sign_proposal_root sign_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_certificate try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock byzantine_init byzantine_net_handler
+      byzantine_input_handler byzantine_startup_handler
+      byzantine_timer_handler local_clock.
+
+  (**
+    Concrete packet, event, and network-state types for this MCP instantiation.
+    These are the actual timed semantics artifacts: events include packet
+    delivery/drop, external input, startup, timer firing, and idle time advance.
+  *)
+  Let McpPacketT : Type := @timed_packet McpTimedParamsT.
+  Let McpEventT : Type := @timed_event McpTimedParamsT.
+  Let McpNetworkT : Type := @timed_network McpTimedParamsT.
+
+  Definition honest_node (v : Validator) : Prop :=
+    node_is_honest v = true.
+
+  (** * Trace vocabulary *)
+
+  (**
+    A packet is covered by the post-GST synchrony assumption only when both
+    endpoints are honest.  Byzantine senders and Byzantine destinations remain
+    unconstrained.
+  *)
+  Definition mcp_reliable_packet (p : McpPacketT) : Prop :=
+    honest_node (tp_sender p) /\ honest_node (tp_dst p).
+
+  (**
+    Extract the externally visible outputs of a timed event.  For delivery
+    events, the handler node is the packet destination; for input, startup, and
+    timer events, it is the node named directly in the event.
+  *)
+  Definition mcp_event_outputs
+      (h : Validator) (out : @McpOutput Validator Payload Root Sig)
+      (ev : McpEventT) : Prop :=
+    match te_kind ev with
+    | TimedEventDeliver p outputs _ =>
+        tp_dst p = h /\ In out outputs
+    | TimedEventInput h' _ outputs _ =>
+        h' = h /\ In out outputs
+    | TimedEventStartup h' outputs _ _ =>
+        h' = h /\ In out outputs
+    | TimedEventTimer h' _ outputs _ _ =>
+        h' = h /\ In out outputs
+    | TimedEventDrop _ => False
+    | TimedEventIdle => False
+    end.
+
+  (**
+    A validator emitted [log] as its current local log no later than physical
+    time [t].  The paper speaks about a local log at every time; this finite
+    trace model observes those logs through explicit [MOutputLog] snapshots.
+  *)
+  Definition mcp_log_output_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (log : McpLogT) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      mcp_event_outputs v (MOutputLog log) ev.
+
+  (**
+    A validator emitted a finalization output for proposal vector [pv] no later
+    than [t].  Finalization is useful for stating slot-consensus claims, while
+    MCP safety/liveness are phrased over log outputs.
+  *)
+  Definition mcp_finalized_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (pv : ProposalVectorT) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      mcp_event_outputs v (MOutputFinalized pv) ev.
+
+  Definition mcp_vector_in_log_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (pv : ProposalVectorT) : Prop :=
+    exists log,
+      mcp_log_output_by_time tr t v log /\
+      log_contains_vector pv log.
+
+  (**
+    Timer deadlines used by the executable MCP model.  The heartbeat timer is
+    the internal pacemaker currently used to avoid changing the generic timed
+    interface: startup schedules heartbeat 0 and each heartbeat schedules the
+    next one.
+  *)
+  Definition mcp_timer_deadline
+      (tm : @McpTimer Validator Payload) : LocalTime :=
+    match tm with
+    | MTimerDisseminate proposal =>
+        slot_start network_delta (proposal_slot proposal)
+    | MTimerVote s => slot_deadline s
+    | MTimerFallback s => slot_deadline s + network_delta
+    | MTimerFastMvbaDelay s => slot_deadline s + 2 * network_delta
+    | MTimerHeartbeat now => now
+    end.
+
+  (** * Safety *)
+
+  (**
+    Module-level safety assumptions for abstract certificate/recovery hooks.
+    These are not network-progress assumptions.  They say that the abstract
+    verifiers exposed to the protocol cannot validate two different committed
+    entry lists for the same slot, and that DA recovery returns a vector for the
+    slot whose entries were committed.
+  *)
+  Record McpSafetyEnvironment : Prop := {
+    mcp_fast_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_fast_commit_certificate s entries' cert' = true ->
+        entries = entries';
+    mcp_mvba_certificate_agreement :
+      forall mb mb' cert cert',
+        valid_mvba_certificate mb cert = true ->
+        valid_mvba_certificate mb' cert' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    mcp_fast_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
+    mcp_recover_proposals_slot :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s
+  }.
+
+  (**
+    Paper-level MCP safety: any two honest validators' observed local-log
+    snapshots are consistent, even if the snapshots are taken at different
+    physical times.
+  *)
+  Definition mcp_safety_property (tr : list McpEventT) : Prop :=
+    forall v1 v2 t1 t2 log1 log2,
+      honest_node v1 ->
+      honest_node v2 ->
+      mcp_log_output_by_time tr t1 v1 log1 ->
+      mcp_log_output_by_time tr t2 v2 log2 ->
+      logs_consistent log1 log2.
+
+  Definition mcp_safety_statement : Prop :=
+    forall (tr : list McpEventT) (net : McpNetworkT),
+      @initialized_timed_execution McpTimedParamsT tr net ->
+      McpSafetyEnvironment ->
+      mcp_safety_property tr.
+
+  (** * Liveness *)
+
+  (**
+    A finite-observation version of the paper's [ell]-liveness definition.
+    Every watched slot that starts at least [ell] after GST must eventually
+    appear in every honest validator's emitted local log.
+  *)
+  Definition mcp_liveness_property
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v,
+      In s watched_slots ->
+      honest_node v ->
+      GST + ell <= slot_start network_delta s ->
+      exists pv t,
+        pv_slot pv = s /\
+        mcp_vector_in_log_by_time tr t v pv.
+
+  (**
+    Environment assumptions for finite MCP liveness observations.  They cover
+    the generic network/timer facts and the paper's black-box components
+    (Conductor, DA, and MVBA).  They deliberately do not assert that votes,
+    certificates, finalizations, or log entries already occur.
+  *)
+  Record McpLivenessEnvironment
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) : Prop := {
+    (**
+      The finite execution prefix lasts long enough to observe the watched
+      slots' claimed liveness outcomes.  The paper's Chorus proof uses an MVBA
+      latency [ell_MVBA] with [ell_MVBA >= 2 * Delta] and a
+      deadline-to-finalization budget [5 * Delta + ell_MVBA].  The public grace
+      period [ell] must cover that budget, and the finite trace must extend
+      past the corresponding observation deadline for each watched slot.
+    *)
+    mcp_liveness_observation_timing :
+      exists mvba_latency,
+        2 * network_delta <= mvba_latency /\
+        5 * network_delta + mvba_latency <= ell /\
+        forall s,
+          In s watched_slots ->
+          slot_deadline s + 5 * network_delta + mvba_latency <= tn_time net;
+    (**
+      Honest nodes have started early enough for their pacemaker timers to
+      drive the slot handlers.
+    *)
+    mcp_liveness_honest_startup :
+      @startup_by McpTimedParamsT honest_node (fun _ => 0) tr;
+    (**
+      Honest local timers obey bounded clock skew, bounded scheduler lag, and
+      deadline order up to the observed horizon.
+    *)
+    mcp_liveness_timer_clock :
+      exists clock_epsilon timer_lag,
+        @local_timer_clock_environment McpTimedParamsT
+          honest_node mcp_timer_deadline clock_epsilon timer_lag tr
+          (tn_time net);
+    (**
+      Honest-to-honest packets sent after GST are delivered within the network
+      delay bound when retained by the per-sender bounded queue.
+    *)
+    mcp_liveness_bounded_queue_synchrony :
+      exists queue_capacity,
+        @bounded_queue_delivery_after McpTimedParamsT
+          GST network_delta queue_capacity
+          mcp_reliable_packet tr (tn_time net);
+    (**
+      Conductor opens every watched slot for every honest validator.  This is
+      the interface assumption that the current protocol model uses instead of
+      formalizing the full Conductor window-agreement algorithm in this file.
+    *)
+    mcp_liveness_conductor_opens_watched_slots :
+      forall s v,
+        In s watched_slots ->
+        honest_node v ->
+        exists t,
+          t <= slot_start network_delta s /\
+          exists ev,
+            In ev tr /\
+            te_time ev <= t /\
+            mcp_event_outputs v (MOutputOpened s) ev;
+    (**
+      DA recovery terminates consistently once a valid commitment fixes an
+      entry list.  This is a black-box module assumption from the paper's DA
+      section, not a network-progress assumption.
+    *)
+    mcp_liveness_da_recovery_available :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    (**
+      MVBA instances used by the fallback path satisfy the paper's termination
+      and validity contract.  The concrete latency budget is recorded in
+      [mcp_liveness_observation_timing]; later proof files should expand this
+      field into a real trace-level decision guarantee.
+    *)
+    mcp_liveness_mvba_module_contract : mvba_module_contract
+  }.
+
+  Definition mcp_liveness_statement : Prop :=
+    forall
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT)
+      (net : McpNetworkT),
+      @initialized_timed_execution McpTimedParamsT tr net ->
+      McpLivenessEnvironment GST ell watched_slots tr net ->
+      mcp_liveness_property GST ell watched_slots tr.
+
+  Definition mcp_correctness_statement : Prop :=
+    mcp_safety_statement /\ mcp_liveness_statement.
+End McpTheoremStatements.

@@ -247,6 +247,12 @@ Section McpProtocol.
   Variable try_fallback_metablock :
     SlotT -> list FallbackVoteMessage -> option MetaBlock.
 
+  Definition mcp_quorum_size : nat :=
+    (2 * length validators) / 3 + 1.
+
+  Definition quorum_reached {A : Type} (xs : list A) : bool :=
+    bool_decide (mcp_quorum_size <= length xs).
+
   Inductive McpMessage : Type :=
   | MMsgChunk
       (chunk_msg : ChunkMessage)
@@ -293,7 +299,9 @@ Section McpProtocol.
   | MTimerFallback
       (timer_fallback_slot : SlotT)
   | MTimerFastMvbaDelay
-      (timer_mvba_slot : SlotT).
+      (timer_mvba_slot : SlotT)
+  | MTimerHeartbeat
+      (heartbeat_time : nat).
 
   #[global] Instance mcp_timer_eq_decision : EqDecision McpTimer.
   Proof. mcp_decide_equality. Defined.
@@ -527,6 +535,17 @@ Section McpProtocol.
         (first_slot, deadline) :: mls_window_deadlines st;
     |}.
 
+  Definition set_pending_proposals
+      (pending : list ProposalT) (st : McpLocalState) : McpLocalState :=
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := pending;
+      mls_log := mls_log st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_window_deadlines := mls_window_deadlines st;
+    |}.
+
   Fixpoint root_for_proposer
       (me proposer : Validator) (chunks : list ChunkMessage) : option Root :=
     match chunks with
@@ -576,10 +595,9 @@ Section McpProtocol.
   Definition honest_input_handler
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list McpOutput * McpLocalState *
-        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+        list (Validator * McpMessage) :=
     match inp with
     | MInputProposal proposal =>
-        let deadline := slot_start network_delta (proposal_slot proposal) in
         ([],
          {|
            mls_slots := mls_slots st;
@@ -589,20 +607,15 @@ Section McpProtocol.
            mls_completed_slots := mls_completed_slots st;
            mls_window_deadlines := mls_window_deadlines st;
          |},
-         [],
-         [ScheduleTimerAt deadline (MTimerDisseminate proposal)])
+         [])
     | MInputOpenSlot s =>
         ([MOutputOpened s],
          add_open_slot s st,
-         [],
-         [ScheduleTimerAt (slot_deadline s) (MTimerVote s);
-          ScheduleTimerAt (slot_deadline s + network_delta) (MTimerFallback s);
-          ScheduleTimerAt (slot_deadline s + 2 * network_delta)
-            (MTimerFastMvbaDelay s)])
+         [])
     | MInputSlotCompleted slot_no =>
-        ([], mark_completed slot_no st, [], [])
+        ([], mark_completed slot_no st, [])
     | MInputDeadlineDecided first_slot deadline =>
-        ([], record_window_deadline first_slot deadline st, [], [])
+        ([], record_window_deadline first_slot deadline st, [])
     end.
 
   Definition dissemination_messages
@@ -638,6 +651,141 @@ Section McpProtocol.
       s me
       (sign_fallback_slot me s)
       (mss_evidence slot_state).
+
+  Fixpoint partition_due_proposals
+      (me : Validator) (now : nat) (pending : list ProposalT)
+      : list ProposalT * list (Validator * McpMessage) :=
+    match pending with
+    | [] => ([], [])
+    | proposal :: rest =>
+        let '(remaining, sent) :=
+          partition_due_proposals me now rest in
+        if bool_decide
+             (proposal_proposer proposal = me /\
+              slot_start network_delta (proposal_slot proposal) <= now)
+        then (remaining, dissemination_messages proposal ++ sent)
+        else (proposal :: remaining, sent)
+    end.
+
+  Definition own_vote_seen
+      (me : Validator) (votes : list VoteMessage) : bool :=
+    existsb
+      (fun vote => bool_decide (vote_message_voter vote = me))
+      votes.
+
+  Definition heartbeat_vote_step
+      (me : Validator) (now : nat) (s : SlotT)
+      (slot_state : McpSlotState)
+      : McpSlotState * list (Validator * McpMessage) :=
+    if bool_decide
+         (slot_deadline s <= now /\
+          own_vote_seen me (mss_votes slot_state) = false)
+    then
+      let vote := vote_message_for me s slot_state in
+      let slot_state' :=
+        {|
+          mss_slot := mss_slot slot_state;
+          mss_chunks := mss_chunks slot_state;
+          mss_votes := vote :: mss_votes slot_state;
+          mss_evidence := mss_evidence slot_state;
+          mss_fallback_votes := mss_fallback_votes slot_state;
+          mss_commit_votes := mss_commit_votes slot_state;
+          mss_path_vote := mss_path_vote slot_state;
+          mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_finalized := mss_finalized slot_state;
+        |} in
+      (slot_state', broadcast (MMsgVote vote))
+    else (slot_state, []).
+
+  Definition heartbeat_fallback_step
+      (me : Validator) (now : nat) (s : SlotT)
+      (slot_state : McpSlotState)
+      : McpSlotState * list (Validator * McpMessage) :=
+    if bool_decide
+         (slot_deadline s + network_delta <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          quorum_reached (mss_votes slot_state) = true)
+    then
+      let fallback_vote := fallback_vote_for me s slot_state in
+      let slot_state' :=
+        {|
+          mss_slot := mss_slot slot_state;
+          mss_chunks := mss_chunks slot_state;
+          mss_votes := mss_votes slot_state;
+          mss_evidence := mss_evidence slot_state;
+          mss_fallback_votes := fallback_vote :: mss_fallback_votes slot_state;
+          mss_commit_votes := mss_commit_votes slot_state;
+          mss_path_vote := PathVoteFallback;
+          mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_finalized := mss_finalized slot_state;
+        |} in
+      (slot_state', broadcast (MMsgFallbackVote fallback_vote))
+    else (slot_state, []).
+
+  Definition heartbeat_mvba_step
+      (now : nat) (s : SlotT)
+      (slot_state : McpSlotState)
+      : McpSlotState * list McpOutput :=
+    if bool_decide
+         (slot_deadline s + 2 * network_delta <= now /\
+          mss_mvba_invoked slot_state = false)
+    then
+      match try_fallback_metablock s (mss_fallback_votes slot_state) with
+      | Some mb =>
+          ({|
+             mss_slot := mss_slot slot_state;
+             mss_chunks := mss_chunks slot_state;
+             mss_votes := mss_votes slot_state;
+             mss_evidence := mss_evidence slot_state;
+             mss_fallback_votes := mss_fallback_votes slot_state;
+             mss_commit_votes := mss_commit_votes slot_state;
+             mss_path_vote := mss_path_vote slot_state;
+             mss_mvba_invoked := true;
+             mss_finalized := mss_finalized slot_state;
+           |},
+           [MOutputMvbaPropose s mb])
+      | None => (slot_state, [])
+      end
+    else (slot_state, []).
+
+  Definition heartbeat_slot_step
+      (me : Validator) (now : nat) (s : SlotT)
+      (st : McpLocalState)
+      : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
+    let slot_state := get_slot_state s st in
+    let '(slot_state1, sent_vote) :=
+      heartbeat_vote_step me now s slot_state in
+    let '(slot_state2, sent_fallback) :=
+      heartbeat_fallback_step me now s slot_state1 in
+    let '(slot_state3, outs_mvba) :=
+      heartbeat_mvba_step now s slot_state2 in
+    (outs_mvba, put_slot_state s slot_state3 st,
+     sent_vote ++ sent_fallback).
+
+  Fixpoint heartbeat_slots_step
+      (me : Validator) (now : nat) (slots : list SlotT)
+      (st : McpLocalState)
+      : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
+    match slots with
+    | [] => ([], st, [])
+    | s :: rest =>
+        let '(outs1, st1, sent1) := heartbeat_slot_step me now s st in
+        let '(outs2, st2, sent2) :=
+          heartbeat_slots_step me now rest st1 in
+        (outs1 ++ outs2, st2, sent1 ++ sent2)
+    end.
+
+  Definition heartbeat_step
+      (me : Validator) (now : nat) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    let '(remaining, sent_proposals) :=
+      partition_due_proposals me now (mls_pending_proposals st) in
+    let st1 := set_pending_proposals remaining st in
+    let '(outs, st2, sent_slots) :=
+      heartbeat_slots_step me now (mls_open_slots st1) st1 in
+    (outs, st2, sent_proposals ++ sent_slots,
+     [ScheduleTimerAt (S now) (MTimerHeartbeat (S now))]).
 
   Definition honest_timer_handler
       (me : Validator) (tm : McpTimer) (st : McpLocalState)
@@ -709,6 +857,8 @@ Section McpProtocol.
                put_slot_state s slot_state' st, [], [])
           | None => ([], st, [], [])
           end
+    | MTimerHeartbeat now =>
+        heartbeat_step me now st
     end.
 
   Definition record_chunk
@@ -901,7 +1051,7 @@ Section McpProtocol.
       (_me : Validator) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
-    ([], st, [], []).
+    ([], st, [], [ScheduleTimerAt 0 (MTimerHeartbeat 0)]).
 
   Definition mcp_net_handler
       (me src : Validator) (msg : McpMessage) (st : McpNodeState)
@@ -922,7 +1072,7 @@ Section McpProtocol.
       : list McpOutput * McpNodeState * list (Validator * McpMessage) :=
     match st with
     | McpHonestState honest_state =>
-        let '(outs, st', sent, _timer_commands) :=
+        let '(outs, st', sent) :=
           honest_input_handler me inp honest_state in
         (outs, McpHonestState st', sent)
     | McpByzantineState byz_state =>
