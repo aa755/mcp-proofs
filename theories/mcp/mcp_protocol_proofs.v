@@ -1263,6 +1263,133 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma opened_slots_source_weaken_outputs
+      (st st' : McpLocalStateT) (outs : list McpOutputT) :
+    opened_slots_source st [] st' ->
+    opened_slots_source st outs st'.
+  Proof.
+    unfold opened_slots_source.
+    intros Hsource slot_no Hopened.
+    pose proof (Hsource slot_no Hopened) as [Hold | [opened [_ Hin]]].
+    {
+      left.
+      exact Hold.
+    }
+    {
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma opened_slots_source_trans_nil_left
+      (st mid st' : McpLocalStateT) (outs : list McpOutputT) :
+    opened_slots_source st [] mid ->
+    opened_slots_source mid outs st' ->
+    opened_slots_source st outs st'.
+  Proof.
+    unfold opened_slots_source.
+    intros Hleft Hright slot_no Hopened.
+    pose proof (Hright slot_no Hopened)
+      as [Hmid | [opened [Hslot Hout]]].
+    {
+      pose proof (Hleft slot_no Hmid)
+        as [Hold | [opened [Hslot Hout]]].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        simpl in Hout.
+        contradiction.
+      }
+    }
+    {
+      right.
+      exists opened.
+      split.
+      {
+        exact Hslot.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma opened_slots_source_update_after
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st mid : McpLocalStateT) (outs : list McpOutputT) :
+    opened_slots_source st outs mid ->
+    opened_slots_source st outs (update_slot_state s f mid).
+  Proof.
+    intros Hsource.
+    unfold opened_slots_source in *.
+    intros slot_no Hopened.
+    pose proof
+      (update_slot_state_opened_slots_source
+         s f mid slot_no Hopened) as [Hmid | [opened [_ Hin]]].
+    {
+      exact (Hsource slot_no Hmid).
+    }
+    {
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma opened_slots_source_put_after
+      (s : SlotT) (slot_state : McpSlotStateT)
+      (st mid : McpLocalStateT) (outs : list McpOutputT) :
+    opened_slots_source st outs mid ->
+    opened_slots_source st outs (put_slot_state s slot_state mid).
+  Proof.
+    intros Hsource.
+    unfold opened_slots_source in *.
+    intros slot_no Hopened.
+    pose proof
+      (put_slot_state_opened_slots_source
+         s slot_state mid slot_no Hopened) as [Hmid | [opened [_ Hin]]].
+    {
+      exact (Hsource slot_no Hmid).
+    }
+    {
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma opened_slots_source_nil_update_after
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st mid : McpLocalStateT) :
+    opened_slots_source st [] mid ->
+    opened_slots_source st [] (update_slot_state s f mid).
+  Proof.
+    apply opened_slots_source_update_after.
+  Qed.
+
+  Lemma opened_slots_source_nil_put_after
+      (s : SlotT) (slot_state : McpSlotStateT)
+      (st mid : McpLocalStateT) :
+    opened_slots_source st [] mid ->
+    opened_slots_source st [] (put_slot_state s slot_state mid).
+  Proof.
+    apply opened_slots_source_put_after.
+  Qed.
+
+  Lemma opened_slots_source_nil_chain
+      (st mid st' : McpLocalStateT) :
+    opened_slots_source st [] mid ->
+    opened_slots_source mid [] st' ->
+    opened_slots_source st [] st'.
+  Proof.
+    intros Hleft Hright.
+    eapply opened_slots_source_trans_nil_left.
+    {
+      exact Hleft.
+    }
+    exact Hright.
+  Qed.
+
   Lemma slot_number_opened_add_open_slot
       (s : SlotT) (st : McpLocalStateT) :
     slot_number_opened
@@ -2372,6 +2499,22 @@ Section McpCommitOutputProofs.
     }
   Qed.
 
+  Lemma emit_commit_outputs_opened_slots_source
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    opened_slots_source st outs st'.
+  Proof.
+    unfold emit_commit_outputs, opened_slots_source.
+    intros Hemit slot_no Hopened.
+    inversion Hemit; subst; clear Hemit.
+    simpl in Hopened.
+    left.
+    exact Hopened.
+  Qed.
+
   Lemma emit_commit_outputs_log_output_matches_state
       (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (log : McpLogT) :
@@ -3128,6 +3271,46 @@ Section McpTimerHandlerProofs.
     exact Hcompleted.
   Qed.
 
+  Lemma slot_phase_step_opened_slots_source
+      (me : Validator) (now : nat) (s : SlotT)
+      (st : McpLocalStateT) :
+    let '(outs, st', _) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    opened_slots_source st outs st'.
+  Proof.
+    unfold slot_phase_step.
+    destruct (active_participating s st) eqn:Hactive; simpl.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry me now s
+           (get_slot_state s st)) as [slot_state1 sent_vote].
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback].
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba].
+      apply opened_slots_source_weaken_outputs.
+      apply put_slot_state_opened_slots_source.
+    }
+    intros slot_no Hopened.
+    left.
+    exact Hopened.
+  Qed.
+
   Lemma slot_start_timer_step_preserves_log
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st : McpLocalStateT) :
@@ -3318,6 +3501,27 @@ Section McpTimerHandlerProofs.
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_completed_slots_source.
+  Qed.
+
+  Lemma slot_start_timer_step_opened_slots_source
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    let '(outs, st', _, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    opened_slots_source st outs st'.
+  Proof.
+    unfold slot_start_timer_step.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root me now st
+         (mls_pending_proposals st)) as [remaining sent].
+    simpl.
+    apply set_pending_proposals_opened_slots_source.
   Qed.
 
   Lemma slot_phase_timer_step_preserves_log
@@ -3538,6 +3742,43 @@ Section McpTimerHandlerProofs.
       exact Hsource.
   Qed.
 
+  Lemma slot_phase_timer_step_opened_slots_source
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    let '(outs, st', _, _) :=
+      @slot_phase_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now tm st in
+    opened_slots_source st outs st'.
+  Proof.
+    destruct tm as [s|s|s|s]; simpl.
+    {
+      apply slot_start_timer_step_opened_slots_source.
+    }
+    all:
+      pose proof
+        (slot_phase_step_opened_slots_source me now s st)
+        as Hsource;
+      destruct
+        (@slot_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock me now s st)
+        as [[outs st'] sent];
+      simpl in Hsource |- *;
+      exact Hsource.
+  Qed.
+
   Lemma honest_timer_handler_preserves_log
       (me : Validator) (now : LocalTime) (tm : McpTimerT)
       (st : McpLocalStateT) :
@@ -3656,6 +3897,25 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold honest_timer_handler.
     apply slot_phase_timer_step_completed_slots_source.
+  Qed.
+
+  Lemma honest_timer_handler_opened_slots_source
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    let '(outs, st', _, _) :=
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now me tm st in
+    opened_slots_source st outs st'.
+  Proof.
+    unfold honest_timer_handler.
+    apply slot_phase_timer_step_opened_slots_source.
   Qed.
 End McpTimerHandlerProofs.
 
@@ -7140,6 +7400,366 @@ Section McpNetHandlerProofs.
     }
     intros slot_no Hcompleted; left; exact Hcompleted.
   Qed.
+
+  Lemma honest_net_handler_opened_slots_source
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st : McpLocalStateT) :
+    let '(outs, st', _) :=
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote
+        valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate try_fast_metablock
+        try_fast_commit_certificate try_fallback_metablock
+        now me src msg st in
+    opened_slots_source st outs st'.
+  Proof.
+    destruct msg as
+      [chunk|vote|s mb|vote|s entries cert|vote|s mb cert];
+      simpl.
+    {
+      destruct (valid_chunk_message chunk) eqn:Hvalid; simpl.
+      {
+        destruct
+          (bool_decide
+             (active_participating
+                (chunk_header_slot (chunk_message_header chunk)) st = true /\
+              chunk_seen chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk)) st)) =
+              false)) eqn:Hguard;
+          simpl.
+        {
+          apply put_slot_state_opened_slots_source.
+        }
+        intros slot_no Hopened; left; exact Hopened.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) st = true))
+        eqn:Hguard;
+        simpl.
+      {
+        set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+        set (slot_state :=
+          if vote_seen vote (mss_votes slot_state0)
+          then slot_state0
+          else record_vote vote slot_state0).
+        destruct (try_fast_metablock
+                    (vote_message_slot vote) (mss_votes slot_state))
+          as [mb|] eqn:Hfast;
+          simpl.
+        {
+          destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) mb = true /\
+                valid_fast_metablock mb = true)) eqn:Hfast_valid;
+            simpl.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input
+                 try_fallback_metablock me now
+                 (vote_message_slot vote) mb slot_state)
+              as [[slot_state' outs] sent].
+            simpl.
+            apply opened_slots_source_weaken_outputs.
+            apply put_slot_state_opened_slots_source.
+          }
+          pose proof
+            (@slot_phase_step_opened_slots_source
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st))
+            as Hphase_source.
+          destruct
+            (slot_phase_step
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock me now
+               (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+          simpl in Hphase_source |- *.
+          eapply opened_slots_source_trans_nil_left.
+          {
+            apply put_slot_state_opened_slots_source.
+          }
+          exact Hphase_source.
+        }
+        pose proof
+          (@slot_phase_step_opened_slots_source
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             me now (vote_message_slot vote)
+             (put_slot_state (vote_message_slot vote) slot_state st))
+          as Hphase_source.
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock me now
+             (vote_message_slot vote)
+             (put_slot_state (vote_message_slot vote) slot_state st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        simpl in Hphase_source |- *.
+        eapply opened_slots_source_trans_nil_left.
+        {
+          apply put_slot_state_opened_slots_source.
+        }
+        exact Hphase_source.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true)) eqn:Hguard;
+        simpl.
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input
+             try_fallback_metablock me now s mb (get_slot_state s st))
+          as [[slot_state' outs] sent].
+        simpl.
+        apply opened_slots_source_weaken_outputs.
+        apply put_slot_state_opened_slots_source.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (commit_vote_voter vote) = true /\
+            valid_commit_vote (commit_vote_voter vote) vote = true /\
+            active_participating (commit_vote_slot vote) st = true /\
+            commit_vote_seen vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot vote) st)) = false))
+        eqn:Hguard;
+        simpl.
+      {
+        set (slot_state :=
+          record_commit_vote vote
+            (get_slot_state (commit_vote_slot vote) st)).
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes slot_state)) as [commit_cert|] eqn:Hcert;
+          simpl.
+        {
+          destruct
+            (bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot vote) (commit_vote_entries vote)
+                  commit_cert = true)) eqn:Hcert_valid;
+            simpl.
+          {
+            destruct
+              (@emit_commit_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 recover_proposals
+                 (commit_vote_slot vote)
+                 (mkMetaBlock
+                    (commit_vote_slot vote)
+                    (List.map
+                       (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                       (commit_vote_entries vote))
+                    None)
+                 (put_slot_state
+                    (commit_vote_slot vote) slot_state st))
+              as [outs_commit st_commit] eqn:Hemit.
+            simpl.
+            pose proof
+              (@emit_commit_outputs_opened_slots_source
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 recover_proposals
+                 (commit_vote_slot vote)
+                 (mkMetaBlock
+                    (commit_vote_slot vote)
+                    (List.map
+                       (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                       (commit_vote_entries vote))
+                    None)
+                 (put_slot_state
+                    (commit_vote_slot vote) slot_state st)
+                 st_commit outs_commit Hemit) as Hemit_source.
+            eapply opened_slots_source_update_after.
+            eapply opened_slots_source_trans_nil_left.
+            {
+              exact
+                (@put_slot_state_opened_slots_source
+                   Validator Payload Root Chunk MerkleProof Share Sig _
+                   (commit_vote_slot vote) slot_state st).
+            }
+            unfold opened_slots_source.
+            intros slot_no Hopened.
+            simpl in Hopened |- *.
+            left.
+            exact Hopened.
+          }
+          apply put_slot_state_opened_slots_source.
+        }
+        apply put_slot_state_opened_slots_source.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false)) eqn:Hguard;
+        simpl.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                     (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None)
+             st) as [outs_commit st_commit] eqn:Hemit.
+        simpl.
+        pose proof
+          (@emit_commit_outputs_opened_slots_source
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                     (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None)
+             st st_commit outs_commit Hemit) as Hemit_source.
+        eapply opened_slots_source_update_after.
+        unfold opened_slots_source.
+        intros slot_no Hopened.
+        simpl in Hopened |- *.
+        left.
+        exact Hopened.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (fallback_vote_voter vote) = true /\
+            valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+            active_participating (fallback_vote_slot vote) st = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) st)) = false))
+        eqn:Hguard;
+        simpl.
+      {
+        pose proof
+          (@slot_phase_step_opened_slots_source
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             me now (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) st))
+                st))
+          as Hphase_source.
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock me now
+             (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) st))
+                st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        simpl in Hphase_source |- *.
+        eapply opened_slots_source_trans_nil_left.
+        {
+          apply put_slot_state_opened_slots_source.
+        }
+        exact Hphase_source.
+      }
+      intros slot_no Hopened; left; exact Hopened.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          slot_finalized s st = false /\
+          slot_skipped s st = false)) eqn:Hguard;
+      simpl.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit]
+        eqn:Hemit.
+      simpl.
+      pose proof
+        (@emit_commit_outputs_opened_slots_source
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st st_commit outs_commit Hemit)
+        as Hemit_source.
+      eapply opened_slots_source_update_after.
+      unfold opened_slots_source.
+      intros slot_no Hopened.
+      simpl in Hopened |- *.
+      left.
+      exact Hopened.
+    }
+    intros slot_no Hopened; left; exact Hopened.
+  Qed.
 End McpNetHandlerProofs.
 
 Section McpStartupHandlerProofs.
@@ -7223,5 +7843,18 @@ Section McpStartupHandlerProofs.
     intros slot_no Hcompleted.
     left.
     exact Hcompleted.
+  Qed.
+
+  Lemma honest_startup_handler_opened_slots_source
+      (me : Validator) (st : McpLocalStateT) :
+    let '(outs, st', _, _) :=
+      @honest_startup_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert me st in
+    opened_slots_source st outs st'.
+  Proof.
+    intros slot_no Hopened.
+    left.
+    exact Hopened.
   Qed.
 End McpStartupHandlerProofs.
