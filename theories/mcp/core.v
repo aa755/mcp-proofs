@@ -99,10 +99,25 @@ Section McpCore.
     proposal_proposer proposal = p /\
     In p (slot_proposers s).
 
+  Definition proposal_vector_entry_wf
+      (pv : ProposalVector) (entry : Validator * option Proposal) : Prop :=
+    let '(p, maybe_proposal) := entry in
+    In p (slot_proposers (pv_slot pv)) /\
+    match maybe_proposal with
+    | Some proposal =>
+        proposal_for_slot_and_proposer (pv_slot pv) p proposal
+    | None => True
+    end.
+
   Definition proposal_vector_wf (pv : ProposalVector) : Prop :=
-    forall p proposal,
-      In (p, Some proposal) (pv_entries pv) ->
-      proposal_for_slot_and_proposer (pv_slot pv) p proposal.
+    List.NoDup (List.map fst (pv_entries pv)) /\
+    (forall entry,
+      In entry (pv_entries pv) ->
+      proposal_vector_entry_wf pv entry) /\
+    (forall p,
+      In p (slot_proposers (pv_slot pv)) ->
+      exists maybe_proposal,
+        In (p, maybe_proposal) (pv_entries pv)).
 
   Fixpoint strictly_increasing_slot_numbers_from
       (previous : nat) (log : McpLog) : Prop :=
