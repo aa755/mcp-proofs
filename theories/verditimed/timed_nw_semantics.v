@@ -408,6 +408,23 @@ Section TimedNetwork.
       local_time h t <= t + clock_epsilon /\
       t <= local_time h t + clock_epsilon.
 
+  Definition timer_fired_before
+      (h : name) (tm : timer_payload) (due_time : GlobalTime)
+      (tr : list timed_event) : Prop :=
+    exists ev_fire,
+      In ev_fire tr /\
+      event_timer h tm ev_fire /\
+      te_time ev_fire < due_time.
+
+  (**
+    Local-clock timer fairness for one-shot timers.
+
+    A scheduled timer becomes due once the owner's local clock reaches the
+    scheduled local deadline, but the timer should only be forced while it is
+    still pending.  The [~ timer_fired_before ... due_time] premise is what
+    makes this compatible with one-shot timers and long traces: after the timer
+    has fired, later due times no longer demand another firing.
+  *)
   Definition bounded_local_timer_fairness
       (timer_lag : GlobalTime)
       (tr : list timed_event) (end_time : GlobalTime) : Prop :=
@@ -416,6 +433,7 @@ Section TimedNetwork.
       event_schedules_timer h deadline tm ev_sched ->
       te_time ev_sched <= due_time ->
       deadline <= local_time h due_time ->
+      ~ timer_fired_before h tm due_time tr ->
       due_time + timer_lag <= end_time ->
       exists ev_fire,
         In ev_fire tr /\
