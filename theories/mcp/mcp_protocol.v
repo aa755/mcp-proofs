@@ -1113,7 +1113,7 @@ Section McpProtocol.
       (slot_state : McpSlotState)
       : McpSlotState * list (Validator * McpMessage) :=
     if bool_decide
-         (slot_deadline s + network_delta <= now /\
+         (slot_deadline s + phase_gap <= now /\
           mss_path_vote slot_state = PathVoteNone /\
           quorum_reached (mss_votes slot_state) = true)
     then
@@ -1144,7 +1144,7 @@ Section McpProtocol.
       (slot_state : McpSlotState)
       : McpSlotState * list McpOutput :=
     if bool_decide
-         (slot_deadline s + 2 * network_delta <= now /\
+         (slot_deadline s + 2 * phase_gap <= now /\
           mss_mvba_invoked slot_state = false)
     then
       let invoke_mvba mb :=
