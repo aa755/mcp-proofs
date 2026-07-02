@@ -467,6 +467,140 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_partition_due_proposals_sends_due_proposal
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending : list ProposalT)
+      (remaining : list ProposalT) (sent : list (Validator * McpMessageT))
+      (proposal : ProposalT) (msg : Validator * McpMessageT) :
+    partition_due_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now st pending = (remaining, sent) ->
+    In proposal pending ->
+    slot_resolved (proposal_slot proposal) st = false ->
+    own_slot_proposal me proposal = true ->
+    active_participating (proposal_slot proposal) st = true ->
+    slot_start network_delta (proposal_slot proposal) <= now ->
+    In msg
+      (dissemination_messages
+         validators proposal_root proposal_chunk proposal_merkle_proof
+         sign_proposal_root proposal) ->
+    In msg sent.
+  Proof.
+    revert remaining sent proposal msg.
+    induction pending as [|head rest IH];
+      intros remaining sent proposal msg Hpartition Hin Hresolved
+        Hown Hactive Hstart Hmsg; simpl in Hin.
+    {
+      contradiction.
+    }
+    simpl in Hpartition.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now st rest) as [remaining_rest sent_rest] eqn:Hrest.
+    destruct Hin as [Heq | Hin].
+    {
+      subst head.
+      rewrite decidable.bool_decide_eq_false_2 in Hpartition by congruence.
+      rewrite decidable.bool_decide_eq_true_2 in Hpartition
+        by (repeat split; assumption).
+      inversion Hpartition; subst; clear Hpartition.
+      apply in_or_app.
+      left.
+      exact Hmsg.
+    }
+    destruct
+      (decidable.bool_decide
+         (slot_resolved (proposal_slot head) st = true)).
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      eapply IH; eauto.
+    }
+    destruct
+      (decidable.bool_decide
+         (own_slot_proposal me head = true /\
+          active_participating (proposal_slot head) st = true /\
+          slot_start network_delta (proposal_slot head) <= now)).
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      apply in_or_app.
+      right.
+      eapply IH; eauto.
+    }
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Theorem mcp_slot_start_timer_event_sends_due_pending_proposal
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerSlotStart s) ev ->
+    exists st_before outputs st_after sent timer_commands new_packets,
+      te_kind ev =
+        @TimedEventTimer McpTimedParamsT
+          v (MTimerSlotStart s) outputs new_packets timer_commands /\
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        _ validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input try_fallback_metablock
+        (local_clock v (te_time ev)) v (MTimerSlotStart s) st_before =
+        (outputs, st_after, sent, timer_commands) /\
+      forall proposal msg,
+        In proposal (mls_pending_proposals st_before) ->
+        slot_resolved (proposal_slot proposal) st_before = false ->
+        own_slot_proposal v proposal = true ->
+        active_participating (proposal_slot proposal) st_before = true ->
+        slot_start network_delta (proposal_slot proposal) <=
+          local_clock v (te_time ev) ->
+        In msg
+          (dissemination_messages
+             validators proposal_root proposal_chunk proposal_merkle_proof
+             sign_proposal_root proposal) ->
+        In msg sent.
+  Proof.
+    intros Hexec Hhonest Hin Htimer.
+    destruct
+      (@mcp_honest_timer_event_runs_honest_handler
+         tr net v (MTimerSlotStart s) ev
+         Hexec Hhonest Hin Htimer)
+      as [st_before [outputs [st_after [sent [timer_commands
+        [new_packets [Hkind Hhandler]]]]]]].
+    exists st_before, outputs, st_after, sent, timer_commands, new_packets.
+    split.
+    {
+      exact Hkind.
+    }
+    split.
+    {
+      exact Hhandler.
+    }
+    intros proposal msg Hpending Hresolved Hown Hactive Hstart Hmsg.
+    unfold honest_timer_handler in Hhandler.
+    unfold slot_phase_timer_step in Hhandler.
+    unfold slot_start_timer_step in Hhandler.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         v (local_clock v (te_time ev)) st_before
+         (mls_pending_proposals st_before))
+      as [remaining sent_proposals] eqn:Hpartition.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply mcp_liveness_partition_due_proposals_sends_due_proposal; eauto.
+  Qed.
+
   Variable slot_at : nat -> SlotT.
 
   Theorem mcp_liveness_conductor_open_schedules_phase_timers
