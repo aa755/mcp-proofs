@@ -43,6 +43,13 @@ paper says the slot begins.  The liveness environment now separates the two
 facts: watched slots are opened by their start time, and honest openings of
 watched slots are not before their start time.
 
+For safety, Conductor assumptions are not only about timing.  If one honest
+validator opens slot number `k` while another implicitly skips `k` and later
+logs a higher slot, their logs can disagree at the same position.  The public
+safety environment therefore includes the paper's open/skip agreement
+consequence: honest openings are canonical schedule slots, and no honest
+opening of slot number `k` can coexist with an honest skip of `k`.
+
 ## Slot records must come from one canonical schedule
 
 The paper does not allow arbitrary slot records: for every positive slot

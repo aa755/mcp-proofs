@@ -296,6 +296,13 @@ Section McpTheoremStatements.
       te_time ev <= t /\
       mcp_event_outputs v (MOutputOpened s) ev.
 
+  Definition mcp_slot_number_opened_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) : Prop :=
+    exists s,
+      slot_number s = slot_no /\
+      mcp_slot_opened_by_time tr t v s.
+
   (**
     Slot consensus reported completion for [slot_no] by time [t].  In the
     handler this is emitted when a slot finalizes and notifies the Conductor.
@@ -411,7 +418,7 @@ Section McpTheoremStatements.
     entry lists for the same slot, and that DA recovery returns a vector for the
     slot whose entries were committed.
   *)
-  Record McpSafetyEnvironment : Prop := {
+  Record McpSafetyEnvironment (tr : list McpEventT) : Prop := {
     (**
       The global slot schedule satisfies the paper's uniqueness, positivity,
       proposer-set, and deadline-ordering conditions.
@@ -434,6 +441,30 @@ Section McpTheoremStatements.
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
         mcp_slot_in_schedule (metablock_slot mb);
+    (**
+      Honest Conductor openings are for canonical paper slots.  This is the
+      safety side of the Conductor interface: the slot-consensus handler may
+      trust [MInputOpenSlot], but the composed theorem must assume those inputs
+      come from a Conductor that respects the global schedule.
+    *)
+    mcp_conductor_honest_openings_scheduled :
+      forall v t s,
+        honest_node v ->
+        mcp_slot_opened_by_time tr t v s ->
+        mcp_slot_in_schedule s;
+    (**
+      No honest validator may skip a slot number that any honest validator
+      opens.  This is the trace form of the paper's Conductor totality and
+      monotonicity consequence: up to any opened slot, correct validators agree
+      which slot numbers are opened and which are skipped.
+    *)
+    mcp_conductor_no_honest_open_skip_conflict :
+      forall v_open v_skip t_open t_skip slot_no,
+        honest_node v_open ->
+        honest_node v_skip ->
+        mcp_slot_number_opened_by_time tr t_open v_open slot_no ->
+        mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False;
     mcp_fast_commit_certificate_agreement :
       forall s entries entries' cert cert',
         valid_fast_commit_certificate s entries cert = true ->
@@ -490,7 +521,7 @@ Section McpTheoremStatements.
   Definition mcp_safety_statement : Prop :=
     forall (tr : list McpEventT) (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
-      McpSafetyEnvironment ->
+      McpSafetyEnvironment tr ->
       mcp_safety_property tr.
 
   (** * Liveness *)
