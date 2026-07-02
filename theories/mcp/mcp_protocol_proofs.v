@@ -2029,6 +2029,271 @@ Section McpCertifiedVectorProofs.
   Qed.
 End McpCertifiedVectorProofs.
 
+Section McpResolvedLogConsistencyProofs.
+  Context {Validator Payload Root Sig FastCommitCert MvbaCert : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+
+  Let SlotT : Type := Slot Validator.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpLogT : Type := McpLog Validator Payload.
+
+  Variable recover_proposals :
+    SlotT -> list EntryT -> ProposalVectorT.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_mvba_certificate :
+    MetaBlockT -> MvbaCert -> bool.
+
+  Definition completed_skipped_cross_conflict_free
+      (completed skipped : list nat) : Prop :=
+    forall slot_no,
+      slot_number_completed slot_no completed = true ->
+      slot_number_skipped slot_no skipped = true ->
+      False.
+
+  Lemma logs_consistent_from_resolved_certified_from
+      (slot_ok : SlotT -> Prop)
+      (slot_ok_same_number :
+        forall s s',
+          slot_ok s ->
+          slot_ok s' ->
+          slot_number s = slot_number s' ->
+          s = s')
+      (fast_certificate_agreement :
+        forall s entries entries' cert cert',
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_fast_commit_certificate s entries' cert' = true ->
+          entries = entries')
+      (mvba_certificate_agreement :
+        forall mb mb' cert cert',
+          valid_mvba_certificate mb cert = true ->
+          valid_mvba_certificate mb' cert' = true ->
+          metablock_slot mb = metablock_slot mb' ->
+          metablock_entries mb = metablock_entries mb')
+      (fast_mvba_certificate_agreement :
+        forall s entries cert mb mvba_cert,
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_mvba_certificate mb mvba_cert = true ->
+          metablock_slot mb = s ->
+          entries = metablock_entries mb)
+      (recover_proposals_slot :
+        forall s entries,
+          pv_slot (recover_proposals s entries) = s)
+      (previous : nat)
+      (left right : McpLogT)
+      (completed_left skipped_left completed_right skipped_right : list nat) :
+    log_slots_resolved_from previous left completed_left skipped_left ->
+    log_slots_resolved_from previous right completed_right skipped_right ->
+    strictly_increasing_slot_numbers_from previous left ->
+    strictly_increasing_slot_numbers_from previous right ->
+    log_uses_slots slot_ok left ->
+    log_uses_slots slot_ok right ->
+    log_vectors_satisfy
+      (recovered_vector_certified
+         recover_proposals valid_fast_commit_certificate
+         valid_mvba_certificate) left ->
+    log_vectors_satisfy
+      (recovered_vector_certified
+         recover_proposals valid_fast_commit_certificate
+         valid_mvba_certificate) right ->
+    completed_skipped_cross_conflict_free completed_left skipped_right ->
+    completed_skipped_cross_conflict_free completed_right skipped_left ->
+    logs_consistent left right.
+  Proof.
+    revert previous right.
+    induction left as [|pv_left left IH];
+      intros previous right Hresolved_left Hresolved_right
+        Hwf_left Hwf_right
+        Huses_left Huses_right Hcert_left Hcert_right
+        Hleft_completed_right_skipped Hright_completed_left_skipped.
+    {
+      simpl.
+      exact I.
+    }
+    destruct right as [|pv_right right].
+    {
+      simpl.
+      exact I.
+    }
+    simpl in Hresolved_left, Hresolved_right.
+    simpl in Hwf_left, Hwf_right.
+    destruct Hresolved_left as
+      [Hskipped_left
+        [Hcompleted_left [_ Hresolved_left]]].
+    destruct Hresolved_right as
+      [Hskipped_right
+        [Hcompleted_right [_ Hresolved_right]]].
+    destruct Hwf_left as [Hprevious_left [_ Hwf_left]].
+    destruct Hwf_right as [Hprevious_right [_ Hwf_right]].
+    assert
+      (Hsame_slot_number :
+        slot_number (pv_slot pv_left) =
+        slot_number (pv_slot pv_right)).
+    {
+      destruct
+        (Nat.ltb
+           (slot_number (pv_slot pv_left))
+           (slot_number (pv_slot pv_right))) eqn:Hlt.
+      {
+        apply Nat.ltb_lt in Hlt.
+        exfalso.
+        eapply Hleft_completed_right_skipped.
+        { exact Hcompleted_left. }
+        apply Hskipped_right; lia.
+      }
+      destruct
+        (Nat.ltb
+           (slot_number (pv_slot pv_right))
+           (slot_number (pv_slot pv_left))) eqn:Hgt.
+      {
+        apply Nat.ltb_lt in Hgt.
+        exfalso.
+        eapply Hright_completed_left_skipped.
+        { exact Hcompleted_right. }
+        apply Hskipped_left; lia.
+      }
+      apply Nat.ltb_ge in Hlt.
+      apply Nat.ltb_ge in Hgt.
+      lia.
+    }
+    assert (Hsame_slot : pv_slot pv_left = pv_slot pv_right).
+    {
+      apply slot_ok_same_number.
+      {
+        apply Huses_left.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        apply Huses_right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      exact Hsame_slot_number.
+    }
+    simpl.
+    split.
+    {
+      eapply recovered_vector_certified_same_slot_identical; eauto.
+      {
+        apply Hcert_left.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        apply Hcert_right.
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+    eapply IH.
+    {
+      exact Hresolved_left.
+    }
+    {
+      rewrite <- Hsame_slot_number in Hresolved_right.
+      exact Hresolved_right.
+    }
+    {
+      exact Hwf_left.
+    }
+    {
+      rewrite <- Hsame_slot_number in Hwf_right.
+      exact Hwf_right.
+    }
+    {
+      intros pv Hin.
+      apply Huses_left.
+      simpl.
+      right.
+      exact Hin.
+    }
+    {
+      intros pv Hin.
+      apply Huses_right.
+      simpl.
+      right.
+      exact Hin.
+    }
+    {
+      intros pv Hin.
+      apply Hcert_left.
+      simpl.
+      right.
+      exact Hin.
+    }
+    {
+      intros pv Hin.
+      apply Hcert_right.
+      simpl.
+      right.
+      exact Hin.
+    }
+    { exact Hleft_completed_right_skipped. }
+    { exact Hright_completed_left_skipped. }
+  Qed.
+
+  Lemma logs_consistent_from_resolved_certified
+      (slot_ok : SlotT -> Prop)
+      (slot_ok_same_number :
+        forall s s',
+          slot_ok s ->
+          slot_ok s' ->
+          slot_number s = slot_number s' ->
+          s = s')
+      (fast_certificate_agreement :
+        forall s entries entries' cert cert',
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_fast_commit_certificate s entries' cert' = true ->
+          entries = entries')
+      (mvba_certificate_agreement :
+        forall mb mb' cert cert',
+          valid_mvba_certificate mb cert = true ->
+          valid_mvba_certificate mb' cert' = true ->
+          metablock_slot mb = metablock_slot mb' ->
+          metablock_entries mb = metablock_entries mb')
+      (fast_mvba_certificate_agreement :
+        forall s entries cert mb mvba_cert,
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_mvba_certificate mb mvba_cert = true ->
+          metablock_slot mb = s ->
+          entries = metablock_entries mb)
+      (recover_proposals_slot :
+        forall s entries,
+          pv_slot (recover_proposals s entries) = s)
+      (left right : McpLogT)
+      (completed_left skipped_left completed_right skipped_right : list nat) :
+    log_slots_resolved left completed_left skipped_left ->
+    log_slots_resolved right completed_right skipped_right ->
+    log_wf left ->
+    log_wf right ->
+    log_uses_slots slot_ok left ->
+    log_uses_slots slot_ok right ->
+    log_vectors_satisfy
+      (recovered_vector_certified
+         recover_proposals valid_fast_commit_certificate
+         valid_mvba_certificate) left ->
+    log_vectors_satisfy
+      (recovered_vector_certified
+         recover_proposals valid_fast_commit_certificate
+         valid_mvba_certificate) right ->
+    completed_skipped_cross_conflict_free completed_left skipped_right ->
+    completed_skipped_cross_conflict_free completed_right skipped_left ->
+    logs_consistent left right.
+  Proof.
+    unfold log_slots_resolved.
+    intros.
+    eapply logs_consistent_from_resolved_certified_from; eauto.
+  Qed.
+End McpResolvedLogConsistencyProofs.
+
 Section McpTimerHandlerProofs.
   Context {Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            MvbaCert : Type}.
