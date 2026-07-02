@@ -68,6 +68,13 @@ Section McpProtocol.
 
   Variable network_delta : nat.
   (**
+    Public global-time spacing between post-deadline phases.  In the paper's
+    ideal timing model this is [network_delta].  In the executable timed model
+    it must also cover local timer reaction lag, because first-round votes are
+    sent by a timer event rather than exactly at the deadline.
+  *)
+  Variable phase_gap : nat.
+  (**
     Public bound on honest local-clock skew.  Timer deadlines are local-clock
     readings in [timed_nw_semantics.v], so honest nodes schedule a phase timer
     at [global_phase_time + clock_epsilon].  If the local clock is at most
@@ -772,10 +779,10 @@ Section McpProtocol.
         (slot_deadline s + clock_epsilon)
         (MTimerVote s);
       ScheduleTimerAt
-        (slot_deadline s + network_delta + clock_epsilon)
+        (slot_deadline s + phase_gap + clock_epsilon)
         (MTimerFallback s);
       ScheduleTimerAt
-        (slot_deadline s + 2 * network_delta + clock_epsilon)
+        (slot_deadline s + 2 * phase_gap + clock_epsilon)
         (MTimerMvba s) ].
 
   Definition honest_input_timer_commands
@@ -1098,11 +1105,11 @@ Section McpProtocol.
         (outs, st', sent, [])
     | MTimerFallback s =>
         let '(outs, st', sent) :=
-          slot_phase_step me (slot_deadline s + network_delta) s st in
+          slot_phase_step me (slot_deadline s + phase_gap) s st in
         (outs, st', sent, [])
     | MTimerMvba s =>
         let '(outs, st', sent) :=
-          slot_phase_step me (slot_deadline s + 2 * network_delta) s st in
+          slot_phase_step me (slot_deadline s + 2 * phase_gap) s st in
         (outs, st', sent, [])
     end.
 

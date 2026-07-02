@@ -79,6 +79,14 @@ Section McpTheoremStatements.
   *)
   Variable network_delta : nat.
   (**
+    Public global-time spacing between the post-deadline Chorus phases.  The
+    paper writes these phases as [deadline + Delta] and [deadline + 2Delta]
+    under ideal local timers.  In the timed executable model, [phase_gap] is
+    the configured spacing used by the protocol; liveness requires it to cover
+    both network delivery and local timer reaction lag.
+  *)
+  Variable phase_gap : nat.
+  (**
     Public local-clock skew bound used by the honest protocol when it schedules
     local timers.  The timed semantics interprets timer deadlines as local
     clock readings; scheduling a phase at [phase_time + clock_epsilon] prevents
@@ -250,7 +258,7 @@ Section McpTheoremStatements.
     McpTimedParams
       (validators:=validators)
       validators_all validators_nodup node_is_honest network_delta
-      clock_epsilon
+      phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -488,8 +496,8 @@ Section McpTheoremStatements.
     match tm with
     | MTimerSlotStart s => slot_start network_delta s + clock_epsilon
     | MTimerVote s => slot_deadline s + clock_epsilon
-    | MTimerFallback s => slot_deadline s + network_delta + clock_epsilon
-    | MTimerMvba s => slot_deadline s + 2 * network_delta + clock_epsilon
+    | MTimerFallback s => slot_deadline s + phase_gap + clock_epsilon
+    | MTimerMvba s => slot_deadline s + 2 * phase_gap + clock_epsilon
     end.
 
   (** * Safety *)
@@ -632,10 +640,10 @@ Section McpTheoremStatements.
     proposal vector.  Membership is extensional: association-list order in the
     executable representation is not part of the paper vector.  The finite
     version strengthens "eventually" to an explicit observation horizon.  The
-    paper-level Chorus part contributes [5 * network_delta] plus the MVBA
-    latency.  The executable model schedules one-shot timers at slot open, so
-    the finite deadline also pays for serialized Conductor openings and bounded
-    timer reaction lag from local-clock skew and scheduler lag.
+    paper-level Chorus part contributes five post-deadline phase gaps plus the
+    MVBA latency.  The executable model schedules one-shot timers at slot open,
+    so [phase_gap] must be large enough to cover both message delivery and
+    bounded timer reaction lag from local-clock skew and scheduler lag.
 
     Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
@@ -670,8 +678,7 @@ Section McpTheoremStatements.
       (conductor_open_lag timer_lag mvba_latency : nat)
       (s : SlotT) : nat :=
     slot_deadline s + conductor_open_lag +
-      mcp_timer_reaction_lag timer_lag +
-      5 * network_delta + mvba_latency.
+      5 * phase_gap + mvba_latency.
 
   Definition mcp_liveness_property
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
@@ -813,6 +820,14 @@ Section McpTheoremStatements.
     *)
     mcp_liveness_mvba_latency_lower :
       2 * network_delta <= mvba_latency;
+    (**
+      One post-deadline phase must be long enough for all honest nodes to run
+      the previous phase timer and for the resulting honest-to-honest packets
+      to arrive.  Without this, the one-shot fallback timer could fire before
+      first-round votes are delivered, see no quorum, and never retry.
+    *)
+    mcp_liveness_phase_gap_sufficient :
+      network_delta + mcp_timer_reaction_lag timer_lag <= phase_gap;
     (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim

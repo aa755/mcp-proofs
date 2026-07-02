@@ -163,9 +163,22 @@ votes are actually due to arrive; because these are one-shot timers, an early
 fallback event that sees too few votes would not automatically retry.  The MCP
 protocol therefore takes the public clock-skew bound as configuration and
 schedules each local phase timer at `global_phase_time + clock_epsilon`.  The
-liveness deadline pays `2 * clock_epsilon + timer_lag + 1`: one epsilon to
-avoid early global firing, one epsilon for a slow local clock to catch up, plus
-the scheduler lag and the strictly-increasing event-time convention.
+liveness model defines this timer reaction budget as
+`2 * clock_epsilon + timer_lag + 1`: one epsilon to avoid early global firing,
+one epsilon for a slow local clock to catch up, plus the scheduler lag and the
+strictly-increasing event-time convention.
+
+That timer-reaction budget also has to be included between protocol phases.
+The paper's pseudocode uses phase offsets `deadline`, `deadline + Delta`, and
+`deadline + 2Delta`, which is reasonable under ideal local timers that run
+exactly on time.  In the timed executable model, however, the vote timer may
+fire late by the timer-reaction budget, and only then are first-round vote
+packets sent.  If the fallback timer still fired at `deadline + Delta`, it
+could run before those votes are delivered, see no quorum, and never retry.
+The protocol model therefore has a public `phase_gap`; fallback and MVBA
+timers use `deadline + phase_gap` and `deadline + 2 * phase_gap`, and the
+liveness environment requires
+`network_delta + timer_reaction_budget <= phase_gap`.
 
 ## Proposal input must not bypass slot opening
 
@@ -257,10 +270,12 @@ about the unmodeled MVBA component, but it is no longer an arbitrary opaque
 
 The finite liveness conclusion is bounded: for each watched slot it requires
 the proposal vector to appear in the log by the slot deadline plus the
-serialized Conductor-open lag, the one-shot timer reaction allowance, the
-paper-level `5 * network_delta` Chorus horizon, and the MVBA latency.  This
-avoids a weak finite-trace statement that merely says the vector appears at
-some unspecified time if the trace happens to contain it.  The lower-slot
+serialized Conductor-open lag, five configured post-deadline phase gaps, and
+the MVBA latency.  The phase-gap assumption separately requires each phase to
+cover both timer reaction lag and network delivery, which is why the observation
+horizon no longer mentions the timer allowance as an extra addend.  This avoids
+a weak finite-trace statement that merely says the vector appears at some
+unspecified time if the trace happens to contain it.  The lower-slot
 prefix-resolution assumption is tied to that same observation deadline;
 resolving lower slots only by the end of a much longer finite trace would be
 too late to justify the bounded log output.
