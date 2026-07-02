@@ -940,6 +940,27 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma slot_number_opened_cons_inv
+      (slot_no : nat) (head : SlotT) (opened : list SlotT) :
+    slot_number_opened slot_no (head :: opened) = true ->
+    slot_number head = slot_no \/
+    slot_number_opened slot_no opened = true.
+  Proof.
+    unfold slot_number_opened.
+    simpl.
+    case_bool_decide.
+    {
+      intros _.
+      left.
+      assumption.
+    }
+    {
+      intros Hopened.
+      right.
+      exact Hopened.
+    }
+  Qed.
+
   Definition completed_slots_source
       (st : McpLocalStateT) (outs : list McpOutputT)
       (st' : McpLocalStateT) : Prop :=
@@ -947,6 +968,16 @@ Section McpLocalStateProofs.
       slot_number_completed slot_no (mls_completed_slots st') = true ->
       slot_number_completed slot_no (mls_completed_slots st) = true \/
       In (MOutputCompleted slot_no) outs.
+
+  Definition opened_slots_source
+      (st : McpLocalStateT) (outs : list McpOutputT)
+      (st' : McpLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_opened slot_no (mls_open_slots st') = true ->
+      slot_number_opened slot_no (mls_open_slots st) = true \/
+      exists opened,
+        slot_number opened = slot_no /\
+        In (MOutputOpened opened) outs.
 
   Lemma put_slot_state_completed_slots_source
       (s : SlotT) (slot_state : McpSlotStateT) (st : McpLocalStateT) :
@@ -1121,6 +1152,115 @@ Section McpLocalStateProofs.
       exact Hleft.
     }
     exact Hright.
+  Qed.
+
+  Lemma put_slot_state_opened_slots_source
+      (s : SlotT) (slot_state : McpSlotStateT) (st : McpLocalStateT) :
+    opened_slots_source st [] (put_slot_state s slot_state st).
+  Proof.
+    intros slot_no Hopened.
+    left.
+    exact Hopened.
+  Qed.
+
+  Lemma update_slot_state_opened_slots_source
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st : McpLocalStateT) :
+    opened_slots_source st [] (update_slot_state s f st).
+  Proof.
+    unfold update_slot_state.
+    apply put_slot_state_opened_slots_source.
+  Qed.
+
+  Lemma set_pending_proposals_opened_slots_source
+      (pending : list ProposalT) (st : McpLocalStateT) :
+    opened_slots_source st [] (set_pending_proposals pending st).
+  Proof.
+    intros slot_no Hopened.
+    left.
+    exact Hopened.
+  Qed.
+
+  Lemma add_pending_proposal_opened_slots_source
+      (proposal : ProposalT) (st : McpLocalStateT) :
+    opened_slots_source st [] (add_pending_proposal proposal st).
+  Proof.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
+    {
+      intros slot_no Hopened.
+      left.
+      exact Hopened.
+    }
+    apply set_pending_proposals_opened_slots_source.
+  Qed.
+
+  Lemma add_open_slot_opened_slots_source
+      (s : SlotT) (st : McpLocalStateT) :
+    opened_slots_source st [MOutputOpened s] (add_open_slot s st).
+  Proof.
+    unfold add_open_slot.
+    destruct (slot_opened s st) eqn:Hopened_exact.
+    {
+      intros slot_no Hopened.
+      left.
+      exact Hopened.
+    }
+    {
+      intros slot_no Hopened.
+      simpl in Hopened.
+      apply slot_number_opened_cons_inv in Hopened.
+      destruct Hopened as [Hslot | Hopened_old].
+      {
+        right.
+        exists s.
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+      }
+      {
+        left.
+        exact Hopened_old.
+      }
+    }
+  Qed.
+
+  Lemma mark_skipped_many_opened_slots_source
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    opened_slots_source st [] (mark_skipped_many slot_nos st).
+  Proof.
+    intros slot_no Hopened.
+    left.
+    exact Hopened.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_opened_slots_source
+      (s : SlotT) (st : McpLocalStateT) :
+    opened_slots_source
+      st [MOutputOpened s] (open_slot_and_skip_lower s st).
+  Proof.
+    unfold open_slot_and_skip_lower.
+    intros slot_no Hopened.
+    pose proof
+      (mark_skipped_many_opened_slots_source
+         (implicit_skipped_numbers
+            s (mls_open_slots (add_open_slot s st))
+            (mls_completed_slots (add_open_slot s st)))
+         (add_open_slot s st) slot_no Hopened) as Hsource.
+    destruct Hsource as [Hopened_open | [opened [_ Hin]]].
+    {
+      exact (add_open_slot_opened_slots_source s st slot_no Hopened_open).
+    }
+    {
+      simpl in Hin.
+      contradiction.
+    }
   Qed.
 
   Lemma slot_number_opened_add_open_slot
@@ -3681,6 +3821,92 @@ Section McpInputHandlerProofs.
       destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate.
     }
     inversion Hhandler; subst; simpl in Hin; contradiction.
+  Qed.
+
+  Lemma honest_input_handler_opened_slots_source
+      (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    opened_slots_source st outs st'.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        apply add_pending_proposal_opened_slots_source.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        intros slot_no Hopened.
+        left.
+        exact Hopened.
+      }
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st) eqn:Hguard.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        intros slot_no Hopened.
+        left.
+        exact Hopened.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        intros slot_no Hopened.
+        pose proof
+          (open_slot_and_skip_lower_opened_slots_source
+             s st slot_no Hopened) as [Hopened_old | [opened [Hslot Hin]]].
+        {
+          left.
+          exact Hopened_old.
+        }
+        {
+          right.
+          exists opened.
+          split.
+          {
+            exact Hslot.
+          }
+          {
+            simpl in Hin.
+            destruct Hin as [Hin | []].
+            simpl.
+            left.
+            exact Hin.
+          }
+        }
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true /\
+            mss_mvba_invoked (get_slot_state s st) = true /\
+            slot_finalized s st = false)) eqn:Hcommit_guard;
+        simpl in Hhandler.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        intros slot_no Hopened.
+        left.
+        exact Hopened.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        intros slot_no Hopened.
+        left.
+        exact Hopened.
+      }
+    }
   Qed.
 
   Lemma honest_input_handler_completed_output_matches_state
