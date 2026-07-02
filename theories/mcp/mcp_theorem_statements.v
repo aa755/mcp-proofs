@@ -968,6 +968,22 @@ Section McpTheoremStatements.
           try_fast_commit_certificate s entries votes = Some cert /\
           valid_fast_commit_certificate s entries cert = true;
     (**
+      Fast meta-block verification is deterministic at the paper-entry level:
+      two valid fast meta-blocks for the same slot cannot carry different
+      entries.  This is the FastQC uniqueness/quorum-intersection property
+      packaged as an abstract verifier contract.  It is needed for liveness
+      because a received valid [FastBlock] consumes the mutually exclusive
+      second-phase vote; if Byzantine nodes could send conflicting valid fast
+      meta-blocks, honest validators could split their fast commit votes and
+      also be unable to enter fallback.
+    *)
+    mcp_liveness_fast_metablock_agreement :
+      forall mb mb',
+        valid_fast_metablock mb = true ->
+        valid_fast_metablock mb' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    (**
       Any meta-block accepted as a fast meta-block is also externally valid for
       MVBA.  This is a consistency contract between the two abstract verifiers,
       not a claim that a fast meta-block has appeared.  The executable MVBA

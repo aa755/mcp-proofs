@@ -474,6 +474,20 @@ propose it and would not fall through to the fallback aggregation hook.  This is
 not a trace-progress assumption; it is the paper's expectation that a fast
 metablock is one kind of valid metablock for the validated MVBA module.
 
+The liveness statement also needs agreement for `valid_fast_metablock` itself.
+Receiving a valid `FastBlock` can make an honest validator cast its fast commit
+vote and set `pathVote = fast`, which prevents a later fallback vote.  If the
+abstract fast-block verifier accepted two different entry vectors for the same
+slot, a Byzantine sender could deliver one valid fast block to part of the
+honest validators and another valid fast block to the rest.  Honest fast
+commit votes would be split across two entry lists, so no fast commit
+certificate need form, and the same validators would be unable to contribute
+fallback votes.  The paper rules this out because a valid fast meta-block is a
+vector of FastQCs, and FastQCs for the same slot/proposer/root position are
+unique by quorum intersection.  The Coq liveness environment now exposes that
+as the abstract verifier contract: two valid fast meta-blocks for the same slot
+have the same entries.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an
