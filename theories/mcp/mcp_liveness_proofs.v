@@ -817,6 +817,79 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_vote_seen_implies_vote_from_voter_seen
+      (vote : VoteMessageT) (votes : list VoteMessageT) :
+    vote_seen vote votes = true ->
+    vote_from_voter_seen (vote_message_voter vote) votes = true.
+  Proof.
+    unfold vote_seen, vote_from_voter_seen.
+    intro Hseen.
+    apply List.existsb_exists in Hseen.
+    destruct Hseen as [old [Hin Hsame]].
+    apply List.existsb_exists.
+    exists old.
+    split.
+    {
+      exact Hin.
+    }
+    {
+      apply decidable.bool_decide_eq_true_1 in Hsame.
+      destruct Hsame as [_ Hvoter].
+      apply decidable.bool_decide_eq_true_2.
+      exact Hvoter.
+    }
+  Qed.
+
+  Lemma mcp_liveness_vote_quorum_reached_from_honest_voter_seen
+      (votes : list VoteMessageT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      vote_from_voter_seen v votes = true) ->
+    vote_quorum_reached validators votes = true.
+  Proof.
+    intros Hquorum Hseen.
+    unfold vote_quorum_reached.
+    apply decidable.bool_decide_eq_true_2.
+    transitivity (length (List.filter node_is_honest validators)).
+    {
+      exact Hquorum.
+    }
+    {
+      eapply filter_length_le_by_in_imp.
+      intros v Hin Hhonest.
+      exact (Hseen v Hin Hhonest).
+    }
+  Qed.
+
+  Lemma mcp_liveness_vote_quorum_reached_from_honest_votes
+      (s : SlotT) (votes : list VoteMessageT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists slot_state,
+        vote_seen (vote_message_for decrypt_share sign_entry v s slot_state)
+          votes = true) ->
+    vote_quorum_reached validators votes = true.
+  Proof.
+    intros Hquorum Hvotes.
+    apply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
+    {
+      exact Hquorum.
+    }
+    {
+      intros v Hin Hhonest.
+      destruct (Hvotes v Hin Hhonest) as [slot_state Hvote].
+      change v with
+        (vote_message_voter
+           (vote_message_for decrypt_share sign_entry v s slot_state)).
+      apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+      exact Hvote.
+    }
+  Qed.
+
   Lemma mcp_liveness_commit_vote_seen_cons_same
       (vote : CommitVoteRecordT) votes :
     commit_vote_seen vote (vote :: votes) = true.
