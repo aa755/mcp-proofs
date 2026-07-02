@@ -124,6 +124,13 @@ Section McpCore.
       0 < n ->
       List.NoDup (slot_proposers (slot_at n)).
 
+  Definition slot_schedule_proposers_subset
+      (validators : list Validator) (slot_at : nat -> Slot) : Prop :=
+    forall n p,
+      0 < n ->
+      In p (slot_proposers (slot_at n)) ->
+      In p validators.
+
   Definition slot_schedule_deadlines_monotone
       (slot_at : nat -> Slot) : Prop :=
     forall i j,

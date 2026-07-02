@@ -101,6 +101,13 @@ Section McpTheoremStatements.
   Record McpSlotScheduleEnvironment : Prop := {
     mcp_slot_schedule_wf :
       slot_schedule_wf slot_at;
+    (**
+      The paper's proposer set for each slot is a subset of the validator set.
+      This also justifies later finite-buffer accounting that bounds per-slot
+      proposer traffic by [length validators].
+    *)
+    mcp_slot_schedule_proposers_subset :
+      slot_schedule_proposers_subset validators slot_at;
     mcp_slot_schedule_first_deadline :
       network_delta <= slot_deadline (slot_at 1)
   }.

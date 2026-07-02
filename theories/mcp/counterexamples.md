@@ -67,6 +67,13 @@ fast/MVBA certificates, watched liveness slots, and emitted log slots to refer
 to that schedule.  This is a paper-level environment condition, not a protocol
 progress assumption.
 
+The schedule environment also requires every scheduled slot proposer to be an
+actual validator.  Without this, the Coq model would permit slots whose proposer
+set contains arbitrary identities outside the validator set.  That is not a
+paper slot, and it would also make finite-buffer accounting unsound: a slot
+could contain more proposers than validators, so a heartbeat's fallback
+redissemination traffic would no longer be bounded by the validator-set size.
+
 The executable handler must also avoid aliasing different slot records that
 share a slot number.  Local logs and completion frontiers are ordered by slot
 number, but the per-slot consensus instance is for a full slot record: number,
