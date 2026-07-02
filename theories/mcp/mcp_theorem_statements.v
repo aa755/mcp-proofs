@@ -342,6 +342,17 @@ Section McpTheoremStatements.
       mcp_event_outputs v (MOutputFinalized pv) ev.
 
   (**
+    The Conductor-to-protocol boundary is an actual open-slot input event.  The
+    accompanying [MOutputOpened] snapshot is useful for trace observations, but
+    liveness assumptions should still identify the event as the input that
+    causes the honest handler to start the slot instance and schedule its
+    timers.
+  *)
+  Definition mcp_open_slot_input_event
+      (v : Validator) (s : SlotT) (ev : McpEventT) : Prop :=
+    @event_input McpTimedParamsT v (MInputOpenSlot s) ev.
+
+  (**
     A validator opened slot [s] by time [t].  Opening is the observable event
     that starts the local slot-consensus instance and, by the framework
     algorithm, implicitly skips smaller slot numbers that were not already
@@ -1036,6 +1047,7 @@ Section McpTheoremStatements.
         honest_node v ->
         exists ev,
           In ev tr /\
+          mcp_open_slot_input_event v s ev /\
           mcp_event_outputs v (MOutputOpened s) ev /\
           mcp_slot_phase_timers_scheduled v s ev /\
           te_time ev <= slot_start network_delta s + conductor_open_lag;
