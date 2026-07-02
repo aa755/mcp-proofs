@@ -552,6 +552,10 @@ Section McpProtocol.
   Definition slot_skipped (s : SlotT) (st : McpLocalState) : bool :=
     slot_number_skipped (slot_number s) (mls_skipped_slots st).
 
+  Definition slot_resolved (s : SlotT) (st : McpLocalState) : bool :=
+    slot_number_resolved
+      (slot_number s) (mls_completed_slots st) (mls_skipped_slots st).
+
   Definition active_participating (s : SlotT) (st : McpLocalState) : bool :=
     slot_opened s st &&
     negb (slot_finalized s st) &&
@@ -810,11 +814,12 @@ Section McpProtocol.
         list (Validator * McpMessage) :=
     match inp with
     | MInputProposal proposal =>
-        if own_slot_proposal me proposal
+        if own_slot_proposal me proposal &&
+           negb (slot_resolved (proposal_slot proposal) st)
         then ([], add_pending_proposal proposal st, [])
         else ([], st, [])
     | MInputOpenSlot s =>
-        if slot_opened s st
+        if slot_opened s st || slot_resolved s st
         then ([], st, [])
         else
           let st' := open_slot_and_skip_lower s st in
@@ -858,7 +863,8 @@ Section McpProtocol.
       : list (timer_command McpTimer) :=
     match inp with
     | MInputProposal proposal =>
-        if own_slot_proposal me proposal
+        if own_slot_proposal me proposal &&
+           negb (slot_resolved (proposal_slot proposal) st)
         then
           [ScheduleTimerAt
              (slot_start network_delta (proposal_slot proposal) +
@@ -866,7 +872,7 @@ Section McpProtocol.
              (MTimerSlotStart (proposal_slot proposal))]
         else []
     | MInputOpenSlot s =>
-        if slot_opened s st
+        if slot_opened s st || slot_resolved s st
         then []
         else slot_phase_timer_commands s
     | MInputMvbaDecision _ _ _ => []
@@ -1100,7 +1106,7 @@ Section McpProtocol.
         let '(remaining, sent) :=
           partition_due_proposals me now st rest in
         if bool_decide
-             (slot_finalized (proposal_slot proposal) st = true)
+             (slot_resolved (proposal_slot proposal) st = true)
         then (remaining, sent)
         else if bool_decide
              (own_slot_proposal me proposal = true /\

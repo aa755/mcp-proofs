@@ -208,10 +208,11 @@ local validator and whose proposer is designated for the slot.  It also keeps
 at most one pending proposal per proposer/slot-number key and disseminates a
 pending proposal only after the slot is locally opened and the start time has
 arrived.  Dissemination is additionally gated by active participation, so a late
-local proposal input for an already-completed slot is dropped rather than being
+local proposal input for an already-resolved slot is dropped rather than being
 broadcast from a stale `opened` entry.  This matches the framework boundary:
 application proposal data may be known before opening, but the slot-consensus
-proposal action is gated by Conductor opening and stops after abandon.
+proposal action is gated by Conductor opening and stops after completion or
+implicit skip.
 
 ## Replay needs deduplication under bounded queues
 
@@ -633,3 +634,20 @@ completions can append a proposal vector.  Transferable commit proofs for a
 locally skipped slot are ignored.  The trace predicate
 `mcp_slot_skipped_by_time` also excludes slot numbers that had already completed
 before the higher-slot open; such slots are resolved by completion, not by skip.
+
+## Resolved slots must not be opened later
+
+After the completion/skip split, there was still a smaller boundary bug.  If a
+slot number had already been completed by a transferable commit proof, or had
+already been implicitly skipped by opening a higher slot, a later
+`MInputOpenSlot` for that same slot still emitted `MOutputOpened`, added the
+slot to `mls_open_slots`, and scheduled the slot timers.  Active participation
+guards prevented ordinary votes, but the external trace still claimed a fresh
+slot-consensus instance had opened after the slot was already resolved.
+
+That is not the framework behavior.  A completed slot has already produced its
+proposal vector, and a skipped slot spawns no slot-consensus instance and
+produces no proposal vector.  Late open inputs for either kind of resolved slot
+are now no-ops, and they schedule no timers.  Proposal inputs for resolved
+slots are also ignored, and pending proposals for a slot are discarded once the
+slot becomes resolved.
