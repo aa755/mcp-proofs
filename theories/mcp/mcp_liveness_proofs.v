@@ -2467,6 +2467,135 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_fallback_timer_event_sends_fallback_vote
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerFallback s) ev ->
+    exists st_before outputs st_after sent timer_commands new_packets
+           slot_state_after_vote sent_vote,
+      te_kind ev =
+        @TimedEventTimer McpTimedParamsT
+          v (MTimerFallback s) outputs new_packets timer_commands /\
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        _ validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input try_fallback_metablock
+        (local_clock v (te_time ev)) v (MTimerFallback s) st_before =
+        (outputs, st_after, sent, timer_commands) /\
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        v (local_clock v (te_time ev)) s
+        (get_slot_state s st_before) =
+        (slot_state_after_vote, sent_vote) /\
+      forall fallback_vote sent_chunks msg,
+        @fallback_vote_and_messages_for
+          Validator Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert _
+          validators fallback_reencoded_chunk
+          fallback_reencoded_merkle_proof fallback_decoded_root
+          sign_fallback_entry sign_fallback_slot
+          v s slot_state_after_vote =
+          (fallback_vote, sent_chunks) ->
+        active_participating s st_before = true ->
+        slot_deadline s + phase_gap <= local_clock v (te_time ev) ->
+        mss_path_vote slot_state_after_vote = PathVoteNone ->
+        vote_quorum_reached validators (mss_votes slot_state_after_vote) =
+          true ->
+        In msg
+          (broadcast validators
+             (MMsgFallbackVote fallback_vote)) ->
+        In msg sent.
+  Proof.
+    intros Hexec Hhonest Hin Htimer.
+    destruct
+      (@mcp_honest_timer_event_runs_honest_handler
+         tr net v (MTimerFallback s) ev
+         Hexec Hhonest Hin Htimer)
+      as [st_before [outputs [st_after [sent [timer_commands
+        [new_packets [Hkind Hhandler]]]]]]].
+    remember
+      (@slot_vote_phase_step
+         Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators decrypt_share sign_entry
+         v (local_clock v (te_time ev)) s
+         (get_slot_state s st_before))
+      as vote_step eqn:Hvote_step.
+    destruct vote_step as [slot_state_after_vote sent_vote].
+    symmetry in Hvote_step.
+    exists st_before, outputs, st_after, sent, timer_commands, new_packets.
+    exists slot_state_after_vote, sent_vote.
+    repeat split.
+    {
+      exact Hkind.
+    }
+    {
+      exact Hhandler.
+    }
+    {
+      exact Hvote_step.
+    }
+    {
+      intros fallback_vote sent_chunks msg Hfallback_vote
+        Hactive Hdeadline Hpath Hquorum Hmsg.
+      unfold honest_timer_handler in Hhandler.
+      unfold slot_phase_timer_step in Hhandler.
+      unfold slot_phase_step in Hhandler.
+      rewrite Hactive in Hhandler.
+      rewrite Hvote_step in Hhandler.
+      destruct
+        (@slot_fallback_phase_step
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           v (local_clock v (te_time ev)) s slot_state_after_vote)
+        as [slot_state_after_fallback sent_fallback] eqn:Hfallback_step.
+      destruct
+        (@slot_mvba_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig _
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
+           (local_clock v (te_time ev)) s slot_state_after_fallback)
+        as [slot_state_after_mvba outs_mvba] eqn:Hmvba_step.
+      unfold slot_fallback_phase_step in Hfallback_step.
+      rewrite decidable.bool_decide_eq_true_2 in Hfallback_step.
+      {
+        destruct
+          (@fallback_vote_and_messages_for
+             Validator Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof fallback_decoded_root
+             sign_fallback_entry sign_fallback_slot
+             v s slot_state_after_vote)
+          as [fallback_vote' sent_chunks'] eqn:Hfallback_vote'.
+        inversion Hfallback_vote; subst; clear Hfallback_vote.
+        inversion Hfallback_step; subst; clear Hfallback_step.
+        inversion Hhandler; subst; clear Hhandler.
+        apply in_or_app.
+        right.
+        apply in_or_app.
+        right.
+        exact Hmsg.
+      }
+      {
+        repeat split; assumption.
+      }
+    }
+  Qed.
+
   Variable slot_at : nat -> SlotT.
 
   Theorem mcp_vote_timer_event_vote_packet_delivered_if_retained
