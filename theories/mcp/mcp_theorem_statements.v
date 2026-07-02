@@ -198,6 +198,7 @@ Section McpTheoremStatements.
     option (@MetaBlock Validator Root Sig).
   Variable try_fast_commit_certificate :
     SlotT ->
+    list (@Entry Validator Root) ->
     list (@CommitVoteRecord Validator Root Sig) ->
     option FastCommitCert.
   Variable try_fallback_metablock :
@@ -924,14 +925,16 @@ Section McpTheoremStatements.
     (**
       The fast-commit aggregation hook is complete for any local vote list
       containing a quorum of valid commit votes for the same slot and entries.
-      The list may contain extra Byzantine or stale votes; the hook must still
-      be able to extract the quorum certificate.
+      The list may contain extra Byzantine or stale votes for other entries;
+      because the hook is indexed by [entries], it cannot return a certificate
+      for one entry list and have the handler accidentally broadcast it under a
+      different one.
     *)
     mcp_liveness_fast_commit_aggregation_complete :
       forall s entries votes,
         mcp_contains_commit_quorum_for_entries s entries votes ->
         exists cert,
-          try_fast_commit_certificate s votes = Some cert /\
+          try_fast_commit_certificate s entries votes = Some cert /\
           valid_fast_commit_certificate s entries cert = true;
     (**
       The fallback aggregation hook is complete for any local vote list

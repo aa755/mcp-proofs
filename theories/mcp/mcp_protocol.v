@@ -280,7 +280,7 @@ Section McpProtocol.
 
   Variable try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock.
   Variable try_fast_commit_certificate :
-    SlotT -> list CommitVoteRecord -> option FastCommitCert.
+    SlotT -> list Entry -> list CommitVoteRecord -> option FastCommitCert.
   Variable try_fallback_metablock :
     SlotT -> list FallbackVoteMessage -> option MetaBlock.
 
@@ -1287,10 +1287,13 @@ Section McpProtocol.
               commit_vote_seen vote (mss_commit_votes slot_state0) = false)
         then
           let slot_state := record_commit_vote vote slot_state0 in
-          match try_fast_commit_certificate s (mss_commit_votes slot_state) with
+          match
+            try_fast_commit_certificate
+              s (commit_vote_entries vote) (mss_commit_votes slot_state)
+          with
           | Some cert =>
-              let entries := commit_vote_entries vote in
-              ([],
+            let entries := commit_vote_entries vote in
+            ([],
                put_slot_state s slot_state st,
                broadcast (MMsgFastCommitQC s entries cert))
           | None =>
