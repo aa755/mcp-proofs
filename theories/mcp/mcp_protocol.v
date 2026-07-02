@@ -276,6 +276,12 @@ Section McpProtocol.
     SlotT -> list Entry -> FastCommitCert -> bool.
   (* Fallback votes are signed by [fallback_vote_voter]. *)
   Variable valid_fallback_vote : Validator -> FallbackVoteMessage -> bool.
+  (**
+    MVBA external-validity predicate for values proposed by honest handlers.
+    This is the [Valid] predicate from the paper's validated Byzantine
+    agreement module; it is distinct from checking a decided MVBA certificate.
+  *)
+  Variable valid_mvba_input : MetaBlock -> bool.
   Variable valid_mvba_certificate : MetaBlock -> MvbaCert -> bool.
 
   Variable try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock.
@@ -772,7 +778,8 @@ Section McpProtocol.
     | MInputMvbaDecision s mb cert =>
         let slot_state := get_slot_state s st in
         if bool_decide
-             (valid_mvba_certificate mb cert = true /\
+             (valid_mvba_input mb = true /\
+              valid_mvba_certificate mb cert = true /\
               metablock_slot mb = s /\
               active_participating s st = true /\
               mss_mvba_invoked slot_state = true /\
@@ -1174,13 +1181,17 @@ Section McpProtocol.
          [MOutputMvbaPropose s mb]) in
       match fast_metablock_from_evidence s (mss_evidence slot_state) with
       | Some mb =>
-          if bool_decide (valid_fast_metablock mb = true)
+          if bool_decide
+               (valid_fast_metablock mb = true /\
+                valid_mvba_input mb = true)
           then invoke_mvba mb
           else (slot_state, [])
       | None =>
           match try_fallback_metablock s (mss_fallback_votes slot_state) with
           | Some mb =>
-              if metablock_for_slot s mb
+              if bool_decide
+                   (metablock_for_slot s mb = true /\
+                    valid_mvba_input mb = true)
               then invoke_mvba mb
               else (slot_state, [])
           | None => (slot_state, [])
@@ -1536,7 +1547,8 @@ Section McpProtocol.
         else ([], st, [])
     | MMsgCommit s mb cert =>
         if bool_decide
-             (valid_mvba_certificate mb cert = true /\
+             (valid_mvba_input mb = true /\
+              valid_mvba_certificate mb cert = true /\
               metablock_slot mb = s /\
               slot_finalized s st = false)
         then

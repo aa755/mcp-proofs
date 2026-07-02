@@ -195,6 +195,13 @@ Section McpTheoremStatements.
   *)
   Variable valid_fallback_vote :
     Validator -> @FallbackVoteMessage Validator Root Sig -> bool.
+  (**
+    External-validity predicate for values proposed to the black-box MVBA
+    module.  The paper's MVBA accepts proposals only for valid meta-blocks; this
+    predicate models that precondition separately from certificate checking.
+  *)
+  Variable valid_mvba_input :
+    @MetaBlock Validator Root Sig -> bool.
   Variable valid_mvba_certificate :
     @MetaBlock Validator Root Sig -> MvbaCert -> bool.
 
@@ -273,7 +280,7 @@ Section McpTheoremStatements.
       sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
-      valid_mvba_certificate
+      valid_mvba_input valid_mvba_certificate
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock.
@@ -963,14 +970,16 @@ Section McpTheoremStatements.
     (**
       The fallback aggregation hook is complete for any local vote list
       containing a quorum of valid fallback votes for the slot.  It returns a
-      metablock for that slot, which the protocol can then pass to MVBA.
+      metablock for that slot that satisfies MVBA's external-validity predicate,
+      so the protocol can pass it to the validated agreement module.
     *)
     mcp_liveness_fallback_aggregation_complete :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot s votes ->
         exists mb,
           try_fallback_metablock s votes = Some mb /\
-          metablock_for_slot s mb = true;
+          metablock_for_slot s mb = true /\
+          valid_mvba_input mb = true;
     (**
       The finite execution prefix reaches the observation deadline for every
       watched slot.
@@ -1120,17 +1129,19 @@ Section McpTheoremStatements.
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
     (**
-      When an honest validator invokes MVBA for a watched slot, the black-box
-      MVBA module eventually calls back with a certificate accepted by the
-      protocol verifier.  This is still an assumption about an unmodeled module,
-      but it is a concrete trace-level interface assumption rather than an
-      arbitrary [Prop].
+      When an honest validator invokes MVBA for a watched slot with an
+      externally valid meta-block, the black-box MVBA module eventually calls
+      back with a certificate accepted by the protocol verifier.  This is still
+      an assumption about an unmodeled module, but it is a concrete trace-level
+      interface assumption rather than an arbitrary [Prop].  Invalid proposals
+      are intentionally outside this progress guarantee.
     *)
     mcp_liveness_mvba_decisions :
       forall s v mb t,
         In s watched_slots ->
         honest_node v ->
         mcp_mvba_proposed_by_time tr t v s mb ->
+        valid_mvba_input mb = true ->
         exists cert,
           valid_mvba_certificate mb cert = true /\
           mcp_mvba_decision_input_by_time

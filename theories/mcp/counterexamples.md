@@ -290,9 +290,12 @@ same certified decision through the network-level `MMsgCommit` message.
 
 The liveness statement therefore assumes a concrete trace-level MVBA callback
 guarantee for watched slots: every honest MVBA proposal output receives a valid
-decision input within the configured MVBA latency.  This is still an assumption
-about the unmodeled MVBA component, but it is no longer an arbitrary opaque
-`Prop` in the public statement.
+decision input within the configured MVBA latency, provided the proposed
+meta-block satisfies the MVBA external-validity predicate.  This matches the
+paper's validated-MVBA interface: progress is promised for valid proposed
+values, not for arbitrary records accidentally emitted by a buggy aggregation
+hook.  The executable handler checks `valid_mvba_input` before proposing a
+fallback metablock to MVBA or accepting an MVBA commit proof.
 
 The finite liveness conclusion is bounded: for each watched slot it requires
 the proposal vector to appear in the log by the slot start plus the serialized
@@ -466,8 +469,8 @@ fallback entry is negative.  A fallback QC should aggregate enough fallback
 signed entries, and an equivocation certificate should bind two distinct
 proposer-signed roots.  The current model delegates those checks to
 `valid_fallback_vote`, `try_fallback_metablock`, and
-`valid_mvba_certificate`.  A later proof must either refine these modules or
-state their agreement/validity contracts precisely.
+`valid_mvba_input`/`valid_mvba_certificate`.  A later proof must either refine
+these modules or state their agreement/validity contracts precisely.
 
 ## DA recovery is abstract
 
