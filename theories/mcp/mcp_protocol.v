@@ -67,6 +67,14 @@ Section McpProtocol.
   Variable node_is_honest : Validator -> bool.
 
   Variable network_delta : nat.
+  (**
+    Public bound on honest local-clock skew.  Timer deadlines are local-clock
+    readings in [timed_nw_semantics.v], so honest nodes schedule a phase timer
+    at [global_phase_time + clock_epsilon].  If the local clock is at most
+    [clock_epsilon] fast, firing that timer implies the global phase time has
+    really arrived.
+  *)
+  Variable clock_epsilon : nat.
 
   Record Entry : Type := mkEntry {
     (* Slot reported by this entry. *)
@@ -758,16 +766,16 @@ Section McpProtocol.
   Definition slot_phase_timer_commands
       (s : SlotT) : list (timer_command McpTimer) :=
     [ ScheduleTimerAt
-        (slot_start network_delta s)
+        (slot_start network_delta s + clock_epsilon)
         (MTimerSlotStart s);
       ScheduleTimerAt
-        (slot_deadline s)
+        (slot_deadline s + clock_epsilon)
         (MTimerVote s);
       ScheduleTimerAt
-        (slot_deadline s + network_delta)
+        (slot_deadline s + network_delta + clock_epsilon)
         (MTimerFallback s);
       ScheduleTimerAt
-        (slot_deadline s + 2 * network_delta)
+        (slot_deadline s + 2 * network_delta + clock_epsilon)
         (MTimerMvba s) ].
 
   Definition honest_input_timer_commands
@@ -778,7 +786,8 @@ Section McpProtocol.
         if own_slot_proposal me proposal
         then
           [ScheduleTimerAt
-             (slot_start network_delta (proposal_slot proposal))
+             (slot_start network_delta (proposal_slot proposal) +
+              clock_epsilon)
              (MTimerSlotStart (proposal_slot proposal))]
         else []
     | MInputOpenSlot s =>

@@ -154,6 +154,19 @@ deadline.  The public liveness environment therefore exposes the clock-skew
 and timer-lag bounds, and the observation deadline includes a one-shot timer
 reaction allowance.
 
+There is also an early-fire direction.  Timer deadlines in the generic timed
+semantics are local-clock readings, not global physical times.  If the protocol
+scheduled a vote timer at local deadline `slot_deadline s`, then a validator
+whose local clock is fast by `epsilon` could fire the vote phase before the
+global deadline.  Similarly, a fallback timer could fire before the first-round
+votes are actually due to arrive; because these are one-shot timers, an early
+fallback event that sees too few votes would not automatically retry.  The MCP
+protocol therefore takes the public clock-skew bound as configuration and
+schedules each local phase timer at `global_phase_time + clock_epsilon`.  The
+liveness deadline pays `2 * clock_epsilon + timer_lag + 1`: one epsilon to
+avoid early global firing, one epsilon for a slow local clock to catch up, plus
+the scheduler lag and the strictly-increasing event-time convention.
+
 ## Proposal input must not bypass slot opening
 
 The MCP problem statement says each proposer holds a single proposal for a

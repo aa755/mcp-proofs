@@ -78,6 +78,14 @@ Section McpTheoremStatements.
     disseminate if their chunks are to reach honest validators by the deadline.
   *)
   Variable network_delta : nat.
+  (**
+    Public local-clock skew bound used by the honest protocol when it schedules
+    local timers.  The timed semantics interprets timer deadlines as local
+    clock readings; scheduling a phase at [phase_time + clock_epsilon] prevents
+    a fast local clock from firing the phase before the corresponding global
+    physical time.
+  *)
+  Variable clock_epsilon : nat.
 
   Let SlotT : Type := Slot Validator.
   Let ProposalT : Type := Proposal Validator Payload.
@@ -242,6 +250,7 @@ Section McpTheoremStatements.
     McpTimedParams
       (validators:=validators)
       validators_all validators_nodup node_is_honest network_delta
+      clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -477,10 +486,10 @@ Section McpTheoremStatements.
   Definition mcp_timer_deadline
       (tm : McpTimerT) : LocalTime :=
     match tm with
-    | MTimerSlotStart s => slot_start network_delta s
-    | MTimerVote s => slot_deadline s
-    | MTimerFallback s => slot_deadline s + network_delta
-    | MTimerMvba s => slot_deadline s + 2 * network_delta
+    | MTimerSlotStart s => slot_start network_delta s + clock_epsilon
+    | MTimerVote s => slot_deadline s + clock_epsilon
+    | MTimerFallback s => slot_deadline s + network_delta + clock_epsilon
+    | MTimerMvba s => slot_deadline s + 2 * network_delta + clock_epsilon
     end.
 
   (** * Safety *)
@@ -635,44 +644,37 @@ Section McpTheoremStatements.
     even when inspected on its own.
   *)
   Definition mcp_timer_reaction_lag
-      (clock_epsilon timer_lag : nat) : nat :=
-    clock_epsilon + timer_lag + 1.
+      (timer_lag : nat) : nat :=
+    2 * clock_epsilon + timer_lag + 1.
 
   (**
-    Conservative upper bound for an honest local one-shot timer to fire after
-    the corresponding global phase time, accounting for local-clock skew,
-    scheduler lag, and the timed semantics' strictly increasing event times.
-  *)
-  Definition mcp_phase_timer_deadline
-      (conductor_open_lag clock_epsilon timer_lag phase_time : nat) : nat :=
-    phase_time + conductor_open_lag +
-      mcp_timer_reaction_lag clock_epsilon timer_lag.
-
-  (**
-    [ev] schedules the four one-shot timers needed for slot [s].  This is
-    intended to hold of the honest [MInputOpenSlot s] event; it says nothing
-    about votes, certificates, MVBA decisions, or log output.
+    [ev] schedules the four one-shot timers needed for slot [s], using the
+    local-clock deadlines from [mcp_timer_deadline].  This is intended to hold
+    of the honest [MInputOpenSlot s] event; it says nothing about votes,
+    certificates, MVBA decisions, or log output.
   *)
   Definition mcp_slot_phase_timers_scheduled
       (v : Validator) (s : SlotT) (ev : McpEventT) : Prop :=
     @event_schedules_timer McpTimedParamsT
-      v (slot_start network_delta s) (MTimerSlotStart s) ev /\
+      v (mcp_timer_deadline (MTimerSlotStart s)) (MTimerSlotStart s) ev /\
     @event_schedules_timer McpTimedParamsT
-      v (slot_deadline s) (MTimerVote s) ev /\
+      v (mcp_timer_deadline (MTimerVote s)) (MTimerVote s) ev /\
     @event_schedules_timer McpTimedParamsT
-      v (slot_deadline s + network_delta) (MTimerFallback s) ev /\
+      v (mcp_timer_deadline (MTimerFallback s))
+        (MTimerFallback s) ev /\
     @event_schedules_timer McpTimedParamsT
-      v (slot_deadline s + 2 * network_delta) (MTimerMvba s) ev.
+      v (mcp_timer_deadline (MTimerMvba s))
+        (MTimerMvba s) ev.
 
   Definition mcp_liveness_observation_deadline
-      (conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
+      (conductor_open_lag timer_lag mvba_latency : nat)
       (s : SlotT) : nat :=
     slot_deadline s + conductor_open_lag +
-      mcp_timer_reaction_lag clock_epsilon timer_lag +
+      mcp_timer_reaction_lag timer_lag +
       5 * network_delta + mvba_latency.
 
   Definition mcp_liveness_property
-      (GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
     forall s v,
@@ -685,7 +687,7 @@ Section McpTheoremStatements.
         mcp_vector_in_log_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag clock_epsilon timer_lag mvba_latency s)
+               conductor_open_lag timer_lag mvba_latency s)
             v pv.
 
   (**
@@ -787,7 +789,7 @@ Section McpTheoremStatements.
     entries already occur.
   *)
   Record McpLivenessEnvironment
-      (GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
+      (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
@@ -884,7 +886,7 @@ Section McpTheoremStatements.
       forall s,
         In s watched_slots ->
         mcp_liveness_observation_deadline
-          conductor_open_lag clock_epsilon timer_lag mvba_latency s <=
+          conductor_open_lag timer_lag mvba_latency s <=
         tn_time net;
     (**
       The startup deadline is after the timed network's initial time.  Startup
@@ -1002,7 +1004,7 @@ Section McpTheoremStatements.
         mcp_slot_resolved_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag clock_epsilon timer_lag mvba_latency s)
+               conductor_open_lag timer_lag mvba_latency s)
             v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
@@ -1041,19 +1043,18 @@ Section McpTheoremStatements.
 
   Definition mcp_liveness_statement : Prop :=
     forall
-      (GST ell conductor_open_lag clock_epsilon timer_lag
-       mvba_latency : nat)
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT)
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
       McpLivenessEnvironment
-        GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
+        GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity
         watched_slots tr net ->
       mcp_liveness_property
-        GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
+        GST ell conductor_open_lag timer_lag mvba_latency
         watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
