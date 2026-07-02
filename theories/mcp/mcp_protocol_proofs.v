@@ -811,6 +811,16 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma put_slot_state_log_resolution_wf
+      (s : SlotT) (slot_state : McpSlotStateT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf
+      (put_slot_state s slot_state st).
+  Proof.
+    exact (fun Hresolution => Hresolution).
+  Qed.
+
   Lemma update_slot_state_preserves_log
       (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
       (st : McpLocalStateT) :
@@ -882,6 +892,15 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma update_slot_state_log_resolution_wf
+      (s : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf (update_slot_state s f st).
+  Proof.
+    exact (fun Hresolution => Hresolution).
+  Qed.
+
   Lemma set_pending_proposals_preserves_log
       (pending : list ProposalT) (st : McpLocalStateT) :
     mls_log (set_pending_proposals pending st) = mls_log st.
@@ -931,6 +950,15 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma set_pending_proposals_log_resolution_wf
+      (pending : list ProposalT) (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf
+      (set_pending_proposals pending st).
+  Proof.
+    exact (fun Hresolution => Hresolution).
+  Qed.
+
   Lemma add_pending_proposal_preserves_log
       (proposal : ProposalT) (st : McpLocalStateT) :
     mls_log (add_pending_proposal proposal st) = mls_log st.
@@ -972,6 +1000,17 @@ Section McpLocalStateProofs.
     destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
     { exact (fun Hsatisfy => Hsatisfy). }
     apply set_pending_proposals_vectors_satisfy.
+  Qed.
+
+  Lemma add_pending_proposal_log_resolution_wf
+      (proposal : ProposalT) (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf (add_pending_proposal proposal st).
+  Proof.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
+    { exact (fun Hresolution => Hresolution). }
+    apply set_pending_proposals_log_resolution_wf.
   Qed.
 
   Lemma mark_completed_log_extends
@@ -2034,6 +2073,46 @@ Section McpTimerHandlerProofs.
     exact Hsatisfy.
   Qed.
 
+  Lemma slot_phase_step_log_resolution_wf
+      (me : Validator) (now : nat) (s : SlotT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    unfold slot_phase_step.
+    intros Hresolution.
+    destruct (active_participating s st) eqn:Hactive; simpl.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry me now s
+           (get_slot_state s st)) as [slot_state1 sent_vote].
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback].
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba].
+      apply put_slot_state_log_resolution_wf.
+      exact Hresolution.
+    }
+    exact Hresolution.
+  Qed.
+
   Lemma slot_start_timer_step_preserves_log
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st : McpLocalStateT) :
@@ -2183,6 +2262,28 @@ Section McpTimerHandlerProofs.
     apply set_pending_proposals_vectors_satisfy.
   Qed.
 
+  Lemma slot_start_timer_step_log_resolution_wf
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    unfold slot_start_timer_step.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root me now st
+         (mls_pending_proposals st)) as [remaining sent].
+    simpl.
+    apply set_pending_proposals_log_resolution_wf.
+  Qed.
+
   Lemma slot_phase_timer_step_preserves_log
       (me : Validator) (now : LocalTime) (tm : McpTimerT)
       (st : McpLocalStateT) :
@@ -2328,6 +2429,42 @@ Section McpTimerHandlerProofs.
       exact Hsatisfy.
   Qed.
 
+  Lemma slot_phase_timer_step_log_resolution_wf
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _, _) :=
+      @slot_phase_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now tm st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    destruct tm as [s|s|s|s]; simpl.
+    { apply slot_start_timer_step_log_resolution_wf. }
+    all:
+      pose proof
+        (slot_phase_step_log_resolution_wf me now s (st:=st))
+        as Hresolution;
+      destruct
+        (@slot_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock me now s st)
+        as [[outs st'] sent];
+      simpl in Hresolution |- *;
+      exact Hresolution.
+  Qed.
+
   Lemma honest_timer_handler_preserves_log
       (me : Validator) (now : LocalTime) (tm : McpTimerT)
       (st : McpLocalStateT) :
@@ -2407,6 +2544,26 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold honest_timer_handler.
     apply slot_phase_timer_step_vectors_satisfy.
+  Qed.
+
+  Lemma honest_timer_handler_log_resolution_wf
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _, _) :=
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now me tm st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    unfold honest_timer_handler.
+    apply slot_phase_timer_step_log_resolution_wf.
   Qed.
 End McpTimerHandlerProofs.
 
@@ -4446,5 +4603,17 @@ Section McpStartupHandlerProofs.
     mcp_local_state_vectors_satisfy P st'.
   Proof.
     exact (fun Hsatisfy => Hsatisfy).
+  Qed.
+
+  Lemma honest_startup_handler_log_resolution_wf
+      (me : Validator) (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _, _) :=
+      @honest_startup_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert me st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    exact (fun Hresolution => Hresolution).
   Qed.
 End McpStartupHandlerProofs.
