@@ -3594,6 +3594,9 @@ Section McpTimerHandlerProofs.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
@@ -3619,6 +3622,105 @@ Section McpTimerHandlerProofs.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable try_fallback_metablock :
     SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+
+  Lemma partition_due_proposals_sends_due_proposal
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending : list ProposalT)
+      (remaining : list ProposalT) (sent : list (Validator * McpMessageT))
+      (proposal : ProposalT) (msg : Validator * McpMessageT) :
+    partition_due_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now st pending = (remaining, sent) ->
+    In proposal pending ->
+    slot_resolved (proposal_slot proposal) st = false ->
+    own_slot_proposal me proposal = true ->
+    active_participating (proposal_slot proposal) st = true ->
+    slot_start network_delta (proposal_slot proposal) <= now ->
+    In msg
+      (dissemination_messages
+         validators proposal_root proposal_chunk proposal_merkle_proof
+         sign_proposal_root proposal) ->
+    In msg sent.
+  Proof.
+    revert remaining sent proposal msg.
+    induction pending as [|head rest IH];
+      intros remaining sent proposal msg Hpartition Hin Hresolved
+        Hown Hactive Hstart Hmsg; simpl in Hin.
+    {
+      contradiction.
+    }
+    simpl in Hpartition.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now st rest) as [remaining_rest sent_rest] eqn:Hrest.
+    destruct Hin as [Heq | Hin].
+    {
+      subst head.
+      rewrite bool_decide_eq_false_2 in Hpartition by congruence.
+      rewrite bool_decide_eq_true_2 in Hpartition
+        by (repeat split; assumption).
+      inversion Hpartition; subst; clear Hpartition.
+      apply in_or_app.
+      left.
+      exact Hmsg.
+    }
+    destruct (bool_decide (slot_resolved (proposal_slot head) st = true)).
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      eapply IH; eauto.
+    }
+    destruct
+      (bool_decide
+         (own_slot_proposal me head = true /\
+          active_participating (proposal_slot head) st = true /\
+          slot_start network_delta (proposal_slot head) <= now)).
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      apply in_or_app.
+      right.
+      eapply IH; eauto.
+    }
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma slot_start_timer_step_sends_due_pending_proposal
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT)
+      (proposal : ProposalT) (msg : Validator * McpMessageT) :
+    In proposal (mls_pending_proposals st) ->
+    slot_resolved (proposal_slot proposal) st = false ->
+    own_slot_proposal me proposal = true ->
+    active_participating (proposal_slot proposal) st = true ->
+    slot_start network_delta (proposal_slot proposal) <= now ->
+    In msg
+      (dissemination_messages
+         validators proposal_root proposal_chunk proposal_merkle_proof
+         sign_proposal_root proposal) ->
+    let '(_, _, sent, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    In msg sent.
+  Proof.
+    intros Hin Hresolved Hown Hactive Hstart Hmsg.
+    unfold slot_start_timer_step.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now st (mls_pending_proposals st))
+      as [remaining sent] eqn:Hpartition.
+    simpl.
+    eapply partition_due_proposals_sends_due_proposal; eauto.
+  Qed.
 
   Lemma slot_phase_step_preserves_log
       (me : Validator) (now : nat) (s : SlotT)
