@@ -1489,6 +1489,16 @@ Section McpProtocol.
       else (slot_state, speculative, sent_fast_block)
     else (slot_state, [], []).
 
+  Definition process_fast_metablock_and_due_mvba
+      (me : Validator) (now : nat) (s : SlotT) (mb : MetaBlock)
+      (slot_state : McpSlotState)
+      : McpSlotState * list McpOutput * list (Validator * McpMessage) :=
+    let '(slot_state1, outs_fast, sent_fast) :=
+      process_fast_metablock me s mb slot_state in
+    let '(slot_state2, outs_mvba) :=
+      slot_mvba_phase_step now s slot_state1 in
+    (slot_state2, outs_fast ++ outs_mvba, sent_fast).
+
   Definition honest_net_handler
       (now : LocalTime)
       (me src : Validator) (msg : McpMessage) (st : McpLocalState)
@@ -1540,10 +1550,15 @@ Section McpProtocol.
                     valid_fast_metablock mb = true)
               then
                 let '(slot_state', outs, sent) :=
-                  process_fast_metablock me s mb slot_state in
+                  process_fast_metablock_and_due_mvba
+                    me now s mb slot_state in
                 (outs, put_slot_state s slot_state' st, sent)
-              else ([], put_slot_state s slot_state st, [])
-          | None => ([], put_slot_state s slot_state st, [])
+              else
+                let st' := put_slot_state s slot_state st in
+                slot_phase_step me now s st'
+          | None =>
+              let st' := put_slot_state s slot_state st in
+              slot_phase_step me now s st'
           end
         else ([], st, [])
     | MMsgFastBlock s mb =>
@@ -1554,7 +1569,7 @@ Section McpProtocol.
         then
           let slot_state := get_slot_state s st in
           let '(slot_state', outs, sent) :=
-            process_fast_metablock me s mb slot_state in
+            process_fast_metablock_and_due_mvba me now s mb slot_state in
           (outs, put_slot_state s slot_state' st, sent)
         else ([], st, [])
     | MMsgCommitVote vote =>
@@ -1623,7 +1638,8 @@ Section McpProtocol.
                 vote (mss_fallback_votes slot_state0) = false)
         then
           let slot_state := record_fallback_vote vote slot_state0 in
-          ([], put_slot_state s slot_state st, [])
+          let st' := put_slot_state s slot_state st in
+          slot_phase_step me now s st'
         else ([], st, [])
     | MMsgCommit s mb cert =>
         if bool_decide

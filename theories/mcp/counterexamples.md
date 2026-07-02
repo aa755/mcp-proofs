@@ -220,6 +220,26 @@ proposal input delivered after the slot-start timer had already fired could
 schedule a fresh timer at the old absolute deadline and later disseminate the
 proposal as though it had been available at the paper's slot-start action.
 
+## Message-triggered phase guards must be rechecked
+
+The paper phrases several Chorus transitions as "upon first time" a conjunction
+of a time guard and a state guard holds.  Examples are entering fallback once
+the local time is past `s.deadline + Delta` and enough proposal votes have been
+received, and invoking MVBA once the local time is past
+`s.deadline + 2Delta` and the relevant fast or fallback evidence is present.
+
+A one-shot timer only observes the edge where the time guard becomes true.  If
+the timer fires before the state guard is true, and a later message delivery
+makes the state guard true, a handler that does not recheck due phase guards on
+message delivery can miss the transition forever.  That is not the paper's
+event-triggered algorithm.
+
+The executable model therefore re-runs due slot-phase checks after recording
+valid proposal votes and fallback votes, and after adopting a valid fast
+meta-block.  The timers remain the mechanism that guarantees progress when no
+message happens exactly at the phase boundary; message handlers cover the other
+edge of the same paper guard.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are
