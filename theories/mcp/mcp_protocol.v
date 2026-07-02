@@ -752,9 +752,12 @@ Section McpProtocol.
     | MInputDeadlineDecided first_slot deadline =>
         ([], record_window_deadline first_slot deadline st, [])
     | MInputMvbaDecision s mb cert =>
+        let slot_state := get_slot_state s st in
         if bool_decide
              (valid_mvba_certificate mb cert = true /\
               metablock_slot mb = s /\
+              active_participating s st = true /\
+              mss_mvba_invoked slot_state = true /\
               slot_finalized s st = false)
         then
           let '(outs, st') := emit_commit_outputs s mb st in

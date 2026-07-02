@@ -132,8 +132,11 @@ The fallback path does not perform MVBA internally.  Honest validators emit
 `MOutputMvbaPropose s mb` when the fallback evidence they have collected causes
 them to propose a metablock to the black-box MVBA module.  The modeled module
 returns a decision through `MInputMvbaDecision s mb cert`; the honest handler
-validates `cert`, finalizes the slot, emits the usual log/finalization outputs,
-and rebroadcasts the transferable commit certificate.
+accepts that callback only if the slot is active and the validator has already
+invoked MVBA for that slot.  It then validates `cert`, finalizes the slot,
+emits the usual log/finalization outputs, and rebroadcasts the transferable
+commit certificate.  A validator that did not invoke MVBA can still learn the
+same certified decision through the network-level `MMsgCommit` message.
 
 The liveness statement therefore assumes a concrete trace-level MVBA callback
 guarantee for watched slots: every honest MVBA proposal output receives a valid
