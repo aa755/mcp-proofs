@@ -3,24 +3,27 @@
 This note records issues that the current Coq statements are meant to catch
 rather than hide.
 
-## Out-of-order log append can violate liveness
+## Out-of-order slot finalization and log flushing
 
-The current protocol model emits `MOutputLog` by calling
-`append_vector_to_log`, which appends a proposal vector only when its slot
-number is greater than the current last log slot.
+The model used to append a finalized proposal vector immediately whenever its
+slot number was greater than the current last log slot.  That was unsafe for
+the MCP log abstraction: if slot 10 finalized before slot 9 at one validator
+and slot 9 finalized first at another, the two emitted logs could disagree at
+their first entry.  It could also hide a liveness failure for slot 9, because a
+later slot 9 vector could no longer be appended after slot 10.
 
-That is safe for increasing logs, but it can skip a live slot permanently.  For
-example, if slot 10 finalizes and is appended before slot 9 finalizes, then a
-later proposal vector for slot 9 is not appended because `last_log_slot_number`
-is already 10.  The paper permits skipped pre-GST slots, but its liveness
-definition says sufficiently post-grace slots must appear in every correct
-validator's local log.  Therefore the liveness statement is phrased over
-`MOutputLog`, not merely `MOutputFinalized`, so this bug is visible.
+The executable model now separates finalization from log emission:
+`mls_finalized_vectors` buffers finalized vectors, `mls_completed_slots`
+records the Conductor completion/skip frontier, and `flush_completed_log`
+extends the emitted log only across a contiguous completed prefix.  A later
+slot may be finalized early, but it is not externally logged until all earlier
+slots have been completed or skipped.
 
-A later protocol fix should either buffer finalized vectors until they can be
-emitted in log order, or formalize a Conductor/log rule that prevents
-post-grace slots from being completed out of the order needed by the external
-log.
+The remaining proof obligation is on the Conductor interface: if earlier slots
+are skipped rather than finalized, the environment must deliver the
+corresponding `MInputSlotCompleted` inputs so the local log frontier can
+advance.  The liveness statement is intentionally phrased over `MOutputLog`,
+not merely `MOutputFinalized`, so a missing frontier advance is still visible.
 
 ## Conductor is still an interface assumption
 

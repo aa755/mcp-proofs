@@ -378,6 +378,8 @@ Section McpProtocol.
     mls_pending_proposals : list ProposalT;
     (* Append-only external log as represented by this validator. *)
     mls_log : McpLogT;
+    (* Finalized vectors waiting for the Conductor completion frontier. *)
+    mls_finalized_vectors : list ProposalVectorT;
     (* Slots opened by the conductor layer. *)
     mls_open_slots : list SlotT;
     (* Slot numbers reported complete to the conductor. *)
@@ -418,6 +420,7 @@ Section McpProtocol.
       mls_slots := [];
       mls_pending_proposals := [];
       mls_log := [];
+      mls_finalized_vectors := [];
       mls_open_slots := [];
       mls_completed_slots := [];
       mls_window_deadlines := [];
@@ -468,6 +471,7 @@ Section McpProtocol.
         upsert_slot_state (slot_number s) slot_state (mls_slots st);
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := mls_log st;
+      mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_window_deadlines := mls_window_deadlines st;
@@ -497,6 +501,7 @@ Section McpProtocol.
         mls_slots := mls_slots (put_slot_state s (get_slot_state s st) st);
         mls_pending_proposals := mls_pending_proposals st;
         mls_log := mls_log st;
+        mls_finalized_vectors := mls_finalized_vectors st;
         mls_open_slots := s :: mls_open_slots st;
         mls_completed_slots := mls_completed_slots st;
         mls_window_deadlines := mls_window_deadlines st;
@@ -508,30 +513,60 @@ Section McpProtocol.
     | pv :: _ => slot_number (pv_slot pv)
     end.
 
-  Definition append_vector_to_log
-      (pv : ProposalVectorT) (log : McpLogT) : McpLogT :=
-    if bool_decide (last_log_slot_number log < slot_number (pv_slot pv))
-    then log ++ [pv]
-    else log.
+  Definition slot_number_completed
+      (slot_no : nat) (completed : list nat) : bool :=
+    existsb (fun n => bool_decide (n = slot_no)) completed.
 
-  Definition set_log (log : McpLogT) (st : McpLocalState) : McpLocalState :=
-    {|
-      mls_slots := mls_slots st;
-      mls_pending_proposals := mls_pending_proposals st;
-      mls_log := log;
-      mls_open_slots := mls_open_slots st;
-      mls_completed_slots := mls_completed_slots st;
-      mls_window_deadlines := mls_window_deadlines st;
-    |}.
+  Fixpoint finalized_vector_for_slot
+      (slot_no : nat) (finalized : list ProposalVectorT)
+      : option ProposalVectorT :=
+    match finalized with
+    | [] => None
+    | pv :: rest =>
+        if bool_decide (slot_number (pv_slot pv) = slot_no)
+        then Some pv
+        else finalized_vector_for_slot slot_no rest
+    end.
+
+  Fixpoint flush_completed_log_from
+      (fuel next_slot : nat)
+      (completed : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) : McpLogT :=
+    match fuel with
+    | 0 => log
+    | S fuel' =>
+        if slot_number_completed next_slot completed
+        then
+          let log' :=
+            match finalized_vector_for_slot next_slot finalized with
+            | Some pv => log ++ [pv]
+            | None => log
+            end in
+          flush_completed_log_from fuel' (S next_slot) completed finalized log'
+        else log
+    end.
+
+  Definition flush_completed_log
+      (completed : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) : McpLogT :=
+    flush_completed_log_from
+      (length completed) (S (last_log_slot_number log))
+      completed finalized log.
 
   Definition mark_completed
       (slot_no : nat) (st : McpLocalState) : McpLocalState :=
+    let completed := slot_no :: mls_completed_slots st in
+    let new_log :=
+      flush_completed_log completed (mls_finalized_vectors st) (mls_log st) in
     {|
       mls_slots := mls_slots st;
       mls_pending_proposals := mls_pending_proposals st;
-      mls_log := mls_log st;
+      mls_log := new_log;
+      mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
-      mls_completed_slots := slot_no :: mls_completed_slots st;
+      mls_completed_slots := completed;
       mls_window_deadlines := mls_window_deadlines st;
     |}.
 
@@ -541,6 +576,7 @@ Section McpProtocol.
       mls_slots := mls_slots st;
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := mls_log st;
+      mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_window_deadlines :=
@@ -553,6 +589,7 @@ Section McpProtocol.
       mls_slots := mls_slots st;
       mls_pending_proposals := pending;
       mls_log := mls_log st;
+      mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_window_deadlines := mls_window_deadlines st;
@@ -599,8 +636,19 @@ Section McpProtocol.
       (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
       : list McpOutput * McpLocalState :=
     let pv := recover_proposals s (metablock_entries mb) in
-    let new_log := append_vector_to_log pv (mls_log st) in
-    let st' := set_log new_log (mark_completed (slot_number s) st) in
+    let completed := slot_number s :: mls_completed_slots st in
+    let finalized := pv :: mls_finalized_vectors st in
+    let new_log := flush_completed_log completed finalized (mls_log st) in
+    let st' :=
+      {|
+        mls_slots := mls_slots st;
+        mls_pending_proposals := mls_pending_proposals st;
+        mls_log := new_log;
+        mls_finalized_vectors := finalized;
+        mls_open_slots := mls_open_slots st;
+        mls_completed_slots := completed;
+        mls_window_deadlines := mls_window_deadlines st;
+      |} in
     ([MOutputFinalized pv; MOutputLog new_log; MOutputCompleted (slot_number s)],
      st').
 
@@ -615,6 +663,7 @@ Section McpProtocol.
            mls_slots := mls_slots st;
            mls_pending_proposals := proposal :: mls_pending_proposals st;
            mls_log := mls_log st;
+           mls_finalized_vectors := mls_finalized_vectors st;
            mls_open_slots := mls_open_slots st;
            mls_completed_slots := mls_completed_slots st;
            mls_window_deadlines := mls_window_deadlines st;
@@ -625,7 +674,8 @@ Section McpProtocol.
          add_open_slot s st,
          [])
     | MInputSlotCompleted slot_no =>
-        ([], mark_completed slot_no st, [])
+        let st' := mark_completed slot_no st in
+        ([MOutputLog (mls_log st')], st', [])
     | MInputDeadlineDecided first_slot deadline =>
         ([], record_window_deadline first_slot deadline st, [])
     end.

@@ -262,6 +262,25 @@ Section McpTheoremStatements.
       te_time ev <= t /\
       mcp_event_outputs v (MOutputFinalized pv) ev.
 
+  (**
+    The local Conductor/log frontier has learned that [slot_no] is resolved by
+    time [t].  This can happen because the slot-consensus handler finalized the
+    slot and emitted [MOutputCompleted], or because the Conductor supplied an
+    [MInputSlotCompleted] input for a skipped/externally resolved slot.
+  *)
+  Definition mcp_slot_completed_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      (mcp_event_outputs v (MOutputCompleted slot_no) ev \/
+       match te_kind ev with
+       | TimedEventInput h (MInputSlotCompleted slot_no') _ _ =>
+           h = v /\ slot_no' = slot_no
+       | _ => False
+       end).
+
   Definition mcp_vector_in_log_by_time
       (tr : list McpEventT) (t : nat)
       (v : Validator) (pv : ProposalVectorT) : Prop :=
@@ -438,6 +457,19 @@ Section McpTheoremStatements.
             In ev tr /\
             te_time ev <= t /\
             mcp_event_outputs v (MOutputOpened s) ev;
+    (**
+      The Conductor/log layer resolves the earlier slot-number prefix needed to
+      emit watched slots in log order.  This does not assume the watched slot
+      itself finalizes; it only says lower slot numbers have either completed
+      or been skipped/resolved by the time this finite observation ends.
+    *)
+    mcp_liveness_conductor_resolves_prefix :
+      forall s v slot_no,
+        In s watched_slots ->
+        honest_node v ->
+        0 < slot_no ->
+        slot_no < slot_number s ->
+        mcp_slot_completed_by_time tr (tn_time net) v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
       entry list.  This is a black-box module assumption from the paper's DA
