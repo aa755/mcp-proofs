@@ -137,6 +137,55 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Theorem mcp_honest_input_handler_mvba_decision_outputs_commit
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate
+      v (MInputMvbaDecision s mb cert) st =
+      (outs, st', sent) ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    mss_mvba_invoked (get_slot_state s st) = true ->
+    slot_finalized s st = false ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      In (MOutputCompleted (slot_number s)) outs.
+  Proof.
+    intros Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked Hnot_finalized.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      exists (recover_proposals (metablock_slot mb) (metablock_entries mb)).
+      exists
+        (flush_completed_log
+           (slot_number (metablock_slot mb) :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           (recover_proposals (metablock_slot mb) (metablock_entries mb) ::
+            mls_finalized_vectors st)
+           (mls_log st)).
+      repeat split; simpl; auto.
+    }
+    {
+      repeat split; assumption.
+    }
+  Qed.
+
   Theorem mcp_open_slot_input_event_schedules_phase_timers
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (ev : McpEventT) :
