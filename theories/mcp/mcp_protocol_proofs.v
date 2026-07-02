@@ -5811,6 +5811,59 @@ Section McpInputHandlerProofs.
   Qed.
 End McpInputHandlerProofs.
 
+Section McpInputTimerCommandProofs.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           MvbaCert : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+
+  Let SlotT : Type := Slot Validator.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpInputT : Type :=
+    @McpInput Validator Payload Root Sig MvbaCert.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpTimerT : Type := @McpTimer Validator.
+
+  Variable validators : list Validator.
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> ProposalVectorT.
+  Variable valid_mvba_input : MetaBlockT -> bool.
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Lemma honest_open_slot_output_timer_commands
+      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me (MInputOpenSlot s) st =
+      (outs, st', sent) ->
+    In (MOutputOpened s) outs ->
+    honest_input_timer_commands (MvbaCert:=MvbaCert)
+      network_delta phase_gap clock_epsilon
+      me (MInputOpenSlot s) st =
+    slot_phase_timer_commands network_delta phase_gap clock_epsilon s.
+  Proof.
+    simpl.
+    destruct (slot_opened s st || slot_resolved s st);
+      intros Hhandler Hopened.
+    {
+      inversion Hhandler; subst; simpl in Hopened.
+      contradiction.
+    }
+    reflexivity.
+  Qed.
+End McpInputTimerCommandProofs.
+
 Section McpNetHandlerProofs.
   Context {Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            MvbaCert : Type}.
