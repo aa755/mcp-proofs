@@ -344,4 +344,44 @@ Section McpLivenessProofs.
       }
     }
   Qed.
+
+  Variable slot_at : nat -> SlotT.
+
+  Theorem mcp_liveness_conductor_open_schedules_phase_timers
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    exists ev,
+      In ev tr /\
+      mcp_open_slot_input_event v s ev /\
+      mcp_event_outputs v (MOutputOpened s) ev /\
+      mcp_slot_phase_timers_scheduled v s ev /\
+      te_time ev <= slot_start network_delta s + conductor_open_lag.
+  Proof.
+    intros Hexec Henv Hin Helig Hhonest.
+    destruct
+      (mcp_liveness_conductor_opens_watched_slots
+         Henv Hin Helig Hhonest)
+      as [ev [Hev_in [Hinput [Hopened Htime]]]].
+    exists ev.
+    split; [ exact Hev_in | ].
+    split; [ exact Hinput | ].
+    split; [ exact Hopened | ].
+    split.
+    {
+      eapply mcp_open_slot_input_event_schedules_phase_timers; eauto.
+    }
+    {
+      exact Htime.
+    }
+  Qed.
 End McpLivenessProofs.
