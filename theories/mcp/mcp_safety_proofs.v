@@ -3711,6 +3711,118 @@ Section McpTimedStepSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_timed_step_star_skipped_slots_source_for_node
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st st' : McpLocalStateT) :
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    forall slot_no,
+      slot_number_skipped slot_no (mls_skipped_slots st') = true ->
+      slot_number_skipped slot_no (mls_skipped_slots st) = true \/
+      exists pre post ev_open net_before net_after st_before opened,
+        tr = pre ++ ev_open :: post /\
+        @timed_step_star McpTimedParamsT net net_before pre /\
+        @timed_step McpTimedParamsT net_before net_after ev_open /\
+        tn_state net_before v = McpHonestState st_before /\
+        slot_no < slot_number opened /\
+        slot_number_opened slot_no (mls_open_slots st_before) = false /\
+        slot_number_completed slot_no
+          (mls_completed_slots st_before) = false /\
+        @event_outputs McpTimedParamsT v (MOutputOpened opened) ev_open.
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstate0 Hstate3 slot_no Hskipped.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hskipped.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      destruct (IH st2 st3 Hstate2 Hstate3 slot_no Hskipped)
+        as [Hskipped_mid | Hskipped_event].
+      {
+        destruct
+          (mcp_timed_step_skipped_slots_source_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) (st':=st2)
+             v Hstep Hstate0 Hstate2 slot_no Hskipped_mid)
+          as [Hskipped_initial
+             | [opened_step [Hlt_step [Hnot_opened_step
+                [Hnot_completed_step Hout_step]]]]].
+        {
+          left.
+          exact Hskipped_initial.
+        }
+        {
+          right.
+          exists [], tr', ev, net1, net2, st0, opened_step.
+          split.
+          {
+            reflexivity.
+          }
+          split.
+          {
+            constructor.
+          }
+          split.
+          {
+            exact Hstep.
+          }
+          split.
+          {
+            exact Hstate0.
+          }
+          repeat split; assumption.
+        }
+      }
+      {
+        destruct Hskipped_event as [pre Hskipped_event].
+        destruct Hskipped_event as [post Hskipped_event].
+        destruct Hskipped_event as [ev_open Hskipped_event].
+        destruct Hskipped_event as [net_before Hskipped_event].
+        destruct Hskipped_event as [net_after Hskipped_event].
+        destruct Hskipped_event as [st_before Hskipped_event].
+        destruct Hskipped_event as [opened Hskipped_event].
+        destruct Hskipped_event as [Htr [Hprefix [Hopen_step Hrest]]].
+        destruct Hrest as [Hstate_before [Hlt Hrest]].
+        destruct Hrest as [Hnot_opened [Hnot_completed Hout_open]].
+        right.
+        exists (ev :: pre), post, ev_open.
+        exists net_before, net_after, st_before, opened.
+        split.
+        {
+          simpl.
+          rewrite Htr.
+          reflexivity.
+        }
+        split.
+        {
+          econstructor; eauto.
+        }
+        split.
+        {
+          exact Hopen_step.
+        }
+        split.
+        {
+          exact Hstate_before.
+        }
+        repeat split; assumption.
+      }
+    }
+  Qed.
+
   Lemma mcp_timed_step_star_snoc
       (net1 net2 net3 : McpNetworkT)
       (tr : list McpEventT) (ev : McpEventT) :
@@ -5438,13 +5550,21 @@ Section McpTimedStepSafetyProofs.
     exists (completed skipped : list nat) (finalized : list ProposalVectorT),
       log_slots_resolved log completed skipped /\
       completed_slots_have_finalized_vectors completed skipped finalized /\
-      forall slot_no,
+      (forall slot_no,
         slot_number_completed slot_no completed = true ->
         exists ev_completed,
           In ev_completed tr /\
           te_time ev_completed <= te_time ev /\
           @event_outputs McpTimedParamsT
-            v (MOutputCompleted slot_no) ev_completed.
+            v (MOutputCompleted slot_no) ev_completed) /\
+      forall slot_no,
+        slot_number_skipped slot_no skipped = true ->
+        exists ev_opened opened,
+          In ev_opened tr /\
+          te_time ev_opened <= te_time ev /\
+          slot_no < slot_number opened /\
+          @event_outputs McpTimedParamsT
+            v (MOutputOpened opened) ev_opened.
   Proof.
     intros Hexec Hhonest Hrecover_slot Hin Hout.
     unfold initialized_timed_execution in Hexec.
@@ -5508,11 +5628,12 @@ Section McpTimedStepSafetyProofs.
     {
       exact (proj2 Hresolution_after).
     }
+    pose proof
+      (mcp_timed_step_star_snoc Hprefix Hstep)
+      as Hprefix_step.
+    split.
     {
       intros slot_no Hcompleted.
-      pose proof
-        (mcp_timed_step_star_snoc Hprefix Hstep)
-        as Hprefix_step.
       destruct
         (mcp_timed_step_star_completed_slots_source_for_node
            (net:=@timed_init_network McpTimedParamsT)
@@ -5559,6 +5680,80 @@ Section McpTimedStepSafetyProofs.
         }
         {
           exact Hout_completed.
+        }
+      }
+    }
+    {
+      intros slot_no Hskipped.
+      destruct
+        (mcp_timed_step_star_skipped_slots_source_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_after) (tr:=pre ++ [ev])
+           (st:=initial_mcp_local_state) (st':=st_after)
+           v Hprefix_step Hinit_state Hstate_after slot_no Hskipped)
+        as [Hinitial_skipped | Hskipped_source].
+      {
+        cbn in Hinitial_skipped.
+        discriminate.
+      }
+      {
+        destruct Hskipped_source as [pre_open Hskipped_source].
+        destruct Hskipped_source as [post_open Hskipped_source].
+        destruct Hskipped_source as [ev_opened Hskipped_source].
+        destruct Hskipped_source as [net_before_open Hskipped_source].
+        destruct Hskipped_source as [net_after_open Hskipped_source].
+        destruct Hskipped_source as [st_before_open Hskipped_source].
+        destruct Hskipped_source as [opened Hskipped_source].
+        destruct Hskipped_source
+          as [Hprefix_decomp [_ [_ [_ [Hlt [_ [_ Hout_opened]]]]]]].
+        exists ev_opened.
+        exists opened.
+        assert (Hin_opened_prefix : In ev_opened (pre ++ [ev])).
+        {
+          rewrite Hprefix_decomp.
+          apply in_app_iff.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        split.
+        {
+          apply in_app_iff in Hin_opened_prefix.
+          destruct Hin_opened_prefix as [Hin_pre | Hin_last].
+          {
+            apply in_app_iff.
+            left.
+            exact Hin_pre.
+          }
+          {
+            apply in_app_iff.
+            right.
+            simpl in Hin_last.
+            destruct Hin_last as [Heq | []].
+            left.
+            exact Heq.
+          }
+        }
+        split.
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT) net_after
+               (pre ++ [ev]) ev_opened Hprefix_step
+               Hin_opened_prefix)
+            as [_ Hopened_time].
+          destruct (timed_step_time Hstep) as [_ Hev_time].
+          rewrite Hev_time.
+          exact Hopened_time.
+        }
+        split.
+        {
+          exact Hlt.
+        }
+        {
+          exact Hout_opened.
         }
       }
     }
