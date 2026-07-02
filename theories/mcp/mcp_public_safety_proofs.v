@@ -4,9 +4,9 @@
   The low-level file [mcp_safety_proofs.v] proves facts directly over timed
   events and executable handlers.  This file packages those facts using the
   statement vocabulary from [mcp_theorem_statements.v].  At this stage it
-  proves the append-only conjunct of [mcp_safety_property]; the well-formedness
-  and cross-validator consistency conjuncts still require the scheduled-slot
-  and abstract-certificate agreement arguments.
+  proves the well-formedness and append-only conjuncts of
+  [mcp_safety_property]; the cross-validator consistency conjunct still
+  requires the abstract-certificate agreement argument.
 *)
 
 From Stdlib Require Import List.
@@ -54,6 +54,7 @@ Section McpPublicSafetyProofs.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
 
+  Variable slot_at : nat -> SlotT.
   Variable validators : list Validator.
   Hypothesis validators_all : forall v : Validator, In v validators.
   Hypothesis validators_nodup : List.NoDup validators.
@@ -130,6 +131,108 @@ Section McpPublicSafetyProofs.
 
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
+
+  Theorem mcp_log_wf_property_holds
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @McpSafetyEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock tr ->
+    @mcp_log_wf_property
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock tr.
+  Proof.
+    intros Hexec Henv.
+    destruct Henv as
+      [_ Hfast_scheduled Hmvba_scheduled _ _ _ _ _
+       Hrecover_slot Hrecover_wf].
+    unfold mcp_log_wf_property.
+    intros v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [Htime Hout]]].
+    change
+      (@event_outputs McpTimedParamsT v (MOutputLog log) ev)
+      in Hout.
+    unfold honest_node in Hhonest.
+    split.
+    {
+      exact
+        (@mcp_timed_trace_log_outputs_wf
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ _ _ _ _ _ _ _
+           validators validators_all validators_nodup node_is_honest
+           network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           byzantine_init byzantine_net_handler byzantine_input_handler
+           byzantine_startup_handler byzantine_timer_handler local_clock
+           tr net v ev log Hexec Hhonest
+           Hrecover_wf
+           Hin Hout).
+    }
+    {
+      exact
+        (@mcp_timed_trace_log_outputs_use_slots
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData
+           _ _ _ _ _ _ _ _
+           validators validators_all validators_nodup node_is_honest
+           network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           byzantine_init byzantine_net_handler byzantine_input_handler
+           byzantine_startup_handler byzantine_timer_handler local_clock
+           (mcp_slot_in_schedule slot_at) tr net v ev log Hexec Hhonest
+           Hrecover_slot Hfast_scheduled Hmvba_scheduled
+           Hin Hout).
+    }
+  Qed.
 
   Theorem mcp_log_append_only_property_holds
       (tr : list McpEventT) (net : McpNetworkT) :
