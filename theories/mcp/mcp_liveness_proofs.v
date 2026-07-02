@@ -385,12 +385,34 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Theorem mcp_liveness_open_slot_start_timer_fires_if_pending
+  Definition mcp_slot_phase_timer_for
+      (s : SlotT) (tm : McpTimerT) : Prop :=
+    tm = MTimerSlotStart s \/
+    tm = MTimerVote s \/
+    tm = MTimerFallback s \/
+    tm = MTimerMvba s.
+
+  Definition mcp_phase_timer_due_time
+      (conductor_open_lag : nat) (s : SlotT) (tm : McpTimerT) : nat :=
+    match tm with
+    | MTimerSlotStart _ =>
+        slot_start network_delta s + conductor_open_lag +
+          2 * clock_epsilon
+    | MTimerVote _ =>
+        slot_start network_delta s + conductor_open_lag + phase_gap
+    | MTimerFallback _ =>
+        slot_start network_delta s + conductor_open_lag + 2 * phase_gap
+    | MTimerMvba _ =>
+        slot_start network_delta s + conductor_open_lag + 3 * phase_gap
+    end.
+
+  Theorem mcp_liveness_open_phase_timer_fires_if_pending
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
-      (s : SlotT) (v : Validator) (ev_open : McpEventT) :
+      (s : SlotT) (v : Validator) (tm : McpTimerT)
+      (ev_open : McpEventT) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
@@ -402,32 +424,75 @@ Section McpLivenessProofs.
     mcp_open_slot_input_event v s ev_open ->
     mcp_event_outputs v (MOutputOpened s) ev_open ->
     te_time ev_open <= slot_start network_delta s + conductor_open_lag ->
+    mcp_slot_phase_timer_for s tm ->
     ~ @timer_fired_after_schedule_before McpTimedParamsT
-        v (MTimerSlotStart s)
-        (slot_start network_delta s + conductor_open_lag +
-           2 * clock_epsilon)
-        ev_open tr ->
+        v tm (mcp_phase_timer_due_time conductor_open_lag s tm) ev_open tr ->
     exists ev_fire,
       In ev_fire tr /\
-      @event_timer McpTimedParamsT v (MTimerSlotStart s) ev_fire /\
-      slot_start network_delta s + conductor_open_lag +
-        2 * clock_epsilon <= te_time ev_fire /\
+      @event_timer McpTimedParamsT v tm ev_fire /\
+      mcp_phase_timer_due_time conductor_open_lag s tm <=
+        te_time ev_fire /\
       te_time ev_fire <=
-        slot_start network_delta s + conductor_open_lag +
-          2 * clock_epsilon + timer_lag.
+        mcp_phase_timer_due_time conductor_open_lag s tm + timer_lag.
   Proof.
     intros Hexec Henv Hin Helig Hhonest Hev_in Hinput Hopened Hopen_time
-      Hpending.
+      Hphase_timer Hpending.
     set
       (due_time :=
-        slot_start network_delta s + conductor_open_lag +
-          2 * clock_epsilon).
+        mcp_phase_timer_due_time conductor_open_lag s tm).
     assert (Hscheduled : mcp_slot_phase_timers_scheduled v s ev_open).
     {
       eapply mcp_open_slot_input_event_schedules_phase_timers; eauto.
     }
     unfold mcp_slot_phase_timers_scheduled in Hscheduled.
-    destruct Hscheduled as [Hslot_start_timer _].
+    destruct Hscheduled as
+      [Hslot_start_timer
+        [Hvote_timer [Hfallback_timer Hmvba_timer]]].
+    assert
+      (Htimer_scheduled :
+        @event_schedules_timer McpTimedParamsT
+          v
+          (mcp_timer_deadline network_delta phase_gap clock_epsilon tm)
+          tm ev_open).
+    {
+      unfold mcp_slot_phase_timer_for in Hphase_timer.
+      destruct Hphase_timer as
+        [Htimer | [Htimer | [Htimer | Htimer]]];
+        subst tm; assumption.
+    }
+    assert
+      (Hdeadline_start :
+        slot_deadline s <= slot_start network_delta s + network_delta).
+    {
+      pose proof (mcp_liveness_slot_schedule Henv) as Hschedule.
+      pose proof (mcp_liveness_watched_slots_scheduled Henv s Hin) as Hslot.
+      unfold mcp_slot_in_schedule, slot_in_schedule in Hslot.
+      destruct Hslot as [Hslot_number_pos Hslot_eq].
+      destruct Hschedule as [Hschedule_wf _ Hfirst_deadline].
+      unfold slot_schedule_wf in Hschedule_wf.
+      destruct Hschedule_wf as [_ [_ Hdeadlines_monotone]].
+      assert (Hnetwork_delta_deadline : network_delta <= slot_deadline s).
+      {
+        destruct (decide (slot_number s = 1)) as [Hfirst | Hlater].
+        {
+          rewrite <- Hslot_eq.
+          rewrite Hfirst.
+          exact Hfirst_deadline.
+        }
+        {
+          rewrite <- Hslot_eq.
+          transitivity (slot_deadline (slot_at 1)).
+          {
+            exact Hfirst_deadline.
+          }
+          {
+            apply Hdeadlines_monotone; lia.
+          }
+        }
+      }
+      unfold slot_start.
+      lia.
+    }
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
     pose proof
       (local_clock_skew Hclock v due_time Hhonest)
@@ -438,9 +503,9 @@ Section McpLivenessProofs.
       (Hfairness
          v
          (mcp_timer_deadline
-            network_delta phase_gap clock_epsilon (MTimerSlotStart s))
-         (MTimerSlotStart s)
-         ev_open due_time Hev_in Hslot_start_timer).
+            network_delta phase_gap clock_epsilon tm)
+         tm
+         ev_open due_time Hev_in Htimer_scheduled).
     apply Hfairness.
     {
       unfold due_time.
@@ -449,12 +514,21 @@ Section McpLivenessProofs.
         exact Hopen_time.
       }
       {
+        unfold mcp_phase_timer_due_time.
+        destruct Hphase_timer as
+          [Htimer | [Htimer | [Htimer | Htimer]]];
+          subst tm;
         lia.
       }
     }
     {
       unfold mcp_timer_deadline.
-      unfold due_time in *.
+      unfold due_time, mcp_phase_timer_due_time in *.
+      pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+      unfold mcp_timer_reaction_lag in Hphase_gap.
+      destruct Hphase_timer as
+        [Htimer | [Htimer | [Htimer | Htimer]]];
+        subst tm;
       lia.
     }
     {
@@ -466,8 +540,12 @@ Section McpLivenessProofs.
         as Htrace_end.
       pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
       unfold due_time.
+      unfold mcp_phase_timer_due_time.
       unfold mcp_liveness_observation_deadline in Htrace_end.
       unfold mcp_timer_reaction_lag in Hphase_gap.
+      destruct Hphase_timer as
+        [Htimer | [Htimer | [Htimer | Htimer]]];
+        subst tm;
       lia.
     }
   Qed.
