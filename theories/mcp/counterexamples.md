@@ -454,6 +454,15 @@ The same rule applies to fast commit certificates.  Even if
 `valid_fast_commit_certificate` before finalizing or broadcasting the
 certificate, just as it does for a received `MMsgFastCommitQC`.
 
+After separating MVBA external validity from MVBA certificate verification, the
+liveness statement also needs the module consistency condition that every
+`valid_fast_metablock` is a `valid_mvba_input`.  The MVBA timer considers the
+all-FastQC branch before fallback aggregation.  If the fast verifier accepted a
+metablock that MVBA external validity rejected, the handler would not safely
+propose it and would not fall through to the fallback aggregation hook.  This is
+not a trace-progress assumption; it is the paper's expectation that a fast
+metablock is one kind of valid metablock for the validated MVBA module.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an

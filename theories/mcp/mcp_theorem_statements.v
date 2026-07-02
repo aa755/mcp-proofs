@@ -968,6 +968,18 @@ Section McpTheoremStatements.
           try_fast_commit_certificate s entries votes = Some cert /\
           valid_fast_commit_certificate s entries cert = true;
     (**
+      Any meta-block accepted as a fast meta-block is also externally valid for
+      MVBA.  This is a consistency contract between the two abstract verifiers,
+      not a claim that a fast meta-block has appeared.  The executable MVBA
+      timer checks for an all-FastQC meta-block before trying fallback
+      aggregation; without this contract, a degenerate [valid_mvba_input] could
+      reject every fast meta-block and make that branch silently block progress.
+    *)
+    mcp_liveness_fast_metablock_mvba_valid :
+      forall mb,
+        valid_fast_metablock mb = true ->
+        valid_mvba_input mb = true;
+    (**
       The fallback aggregation hook is complete for any local vote list
       containing a quorum of valid fallback votes for the slot.  It returns a
       metablock for that slot that satisfies MVBA's external-validity predicate,
