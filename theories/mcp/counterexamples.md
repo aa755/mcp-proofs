@@ -34,6 +34,21 @@ environment therefore assumes that watched slots are opened for honest
 validators early enough.  This is an assumption about the unmodeled Conductor
 component, not a Chorus progress fact.
 
+## Slot records must come from one canonical schedule
+
+The paper does not allow arbitrary slot records: for every positive slot
+number there is exactly one slot, and deadlines are monotone in slot number.
+Without a canonical schedule in the theorem statement, the executable model can
+be tricked into mixing two distinct records with the same `slot_number` but
+different deadlines or proposer sets.  This is especially dangerous because
+the handler indexes local per-slot state by slot number, while certificates and
+messages carry the full slot record.
+
+The statement surface now has a `slot_at` schedule and requires accepted
+fast/MVBA certificates, watched liveness slots, and emitted log slots to refer
+to that schedule.  This is a paper-level environment condition, not a protocol
+progress assumption.
+
 ## Heartbeat timers are an idealized pacemaker
 
 To avoid changing the generic timed-network interface, the MCP model currently

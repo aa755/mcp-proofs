@@ -77,6 +77,32 @@ Section McpTheoremStatements.
   Let ProposalVectorT : Type := ProposalVector Validator Payload.
   Let McpLogT : Type := McpLog Validator Payload.
 
+  (**
+    The paper treats slots as a global read-only schedule: for every positive
+    slot number there is exactly one slot record, and deadlines are monotone in
+    slot number.  [slot_at n] is that canonical slot for number [n].  Protocol
+    handlers do not compute from [slot_at]; it is statement-level environment
+    data used to rule out impossible traces that mix two different slot records
+    with the same slot number.
+  *)
+  Variable slot_at : nat -> SlotT.
+
+  Definition mcp_slot_in_schedule (s : SlotT) : Prop :=
+    slot_in_schedule slot_at s.
+
+  (**
+    Finite theorem statements use this record as the paper's slot-schedule
+    assumption.  The first-deadline condition is the paper's requirement that
+    the first slot starts at nonnegative time, i.e. its deadline is at least
+    the network-delay parameter used in [slot_start].
+  *)
+  Record McpSlotScheduleEnvironment : Prop := {
+    mcp_slot_schedule_wf :
+      slot_schedule_wf slot_at;
+    mcp_slot_schedule_first_deadline :
+      network_delta <= slot_deadline (slot_at 1)
+  }.
+
   (** Abstract DA/crypto/MVBA hooks used by [mcp_protocol.v]. *)
   Variable proposal_root : ProposalT -> Root.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
@@ -315,6 +341,16 @@ Section McpTheoremStatements.
       log_contains_vector pv log.
 
   (**
+    Paper logs contain proposal vectors for slots from the global schedule.
+    This is separate from [log_wf], which only checks increasing slot numbers
+    and per-vector proposal shape.
+  *)
+  Definition mcp_log_uses_scheduled_slots (log : McpLogT) : Prop :=
+    forall pv,
+      In pv log ->
+      mcp_slot_in_schedule (pv_slot pv).
+
+  (**
     Timer deadlines used by the executable MCP model.  The heartbeat timer is
     the internal pacemaker currently used to avoid changing the generic timed
     interface: startup schedules heartbeat 0 and each heartbeat schedules the
@@ -341,6 +377,28 @@ Section McpTheoremStatements.
     slot whose entries were committed.
   *)
   Record McpSafetyEnvironment : Prop := {
+    (**
+      The global slot schedule satisfies the paper's uniqueness, positivity,
+      proposer-set, and deadline-ordering conditions.
+    *)
+    mcp_safety_slot_schedule :
+      McpSlotScheduleEnvironment;
+    (**
+      Fast commit certificates can only validate canonical paper slots.  This
+      prevents an abstract verifier from certifying impossible slot records,
+      such as slot 0 or two different slots with the same number.
+    *)
+    mcp_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule s;
+    (**
+      MVBA certificates likewise identify only canonical paper slots.
+    *)
+    mcp_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        mcp_slot_in_schedule (metablock_slot mb);
     mcp_fast_commit_certificate_agreement :
       forall s entries entries' cert cert',
         valid_fast_commit_certificate s entries cert = true ->
@@ -376,7 +434,7 @@ Section McpTheoremStatements.
     forall v t log,
       honest_node v ->
       mcp_log_output_by_time tr t v log ->
-      log_wf log.
+      log_wf log /\ mcp_log_uses_scheduled_slots log.
 
   (**
     Paper-level MCP consistency: any two honest validators' observed local-log
@@ -429,6 +487,20 @@ Section McpTheoremStatements.
       (GST ell mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
+    (**
+      The watched slots are interpreted against the same global paper schedule
+      used by safety.
+    *)
+    mcp_liveness_slot_schedule :
+      McpSlotScheduleEnvironment;
+    (**
+      Liveness is only a claim about actual paper slots, not arbitrary slot
+      records supplied by the environment.
+    *)
+    mcp_liveness_watched_slots_scheduled :
+      forall s,
+        In s watched_slots ->
+        mcp_slot_in_schedule s;
     (**
       The finite execution prefix lasts long enough to observe the watched
       slots' claimed liveness outcomes.  The paper's Chorus proof uses an MVBA

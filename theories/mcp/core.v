@@ -93,6 +93,49 @@ Section McpCore.
   Definition slot_start (Delta : nat) (s : Slot) : nat :=
     slot_deadline s - Delta.
 
+  (**
+    A single slot record is well formed when it has the positive slot number
+    required by the paper and its proposer list really behaves like a set.
+    Deadline spacing is a property of the whole slot schedule, not of one slot
+    in isolation.
+  *)
+  Definition slot_wf (s : Slot) : Prop :=
+    0 < slot_number s /\ List.NoDup (slot_proposers s).
+
+  (**
+    [slot_at n] is the canonical paper slot with number [n].  The paper has
+    exactly one slot for each positive number; in Coq we represent that global
+    read-only schedule by such a function, plus the well-formedness facts
+    below.
+  *)
+  Definition slot_in_schedule
+      (slot_at : nat -> Slot) (s : Slot) : Prop :=
+    0 < slot_number s /\ slot_at (slot_number s) = s.
+
+  Definition slot_schedule_numbers_match
+      (slot_at : nat -> Slot) : Prop :=
+    forall n,
+      0 < n ->
+      slot_number (slot_at n) = n.
+
+  Definition slot_schedule_proposers_nodup
+      (slot_at : nat -> Slot) : Prop :=
+    forall n,
+      0 < n ->
+      List.NoDup (slot_proposers (slot_at n)).
+
+  Definition slot_schedule_deadlines_monotone
+      (slot_at : nat -> Slot) : Prop :=
+    forall i j,
+      0 < i ->
+      i < j ->
+      slot_deadline (slot_at i) <= slot_deadline (slot_at j).
+
+  Definition slot_schedule_wf (slot_at : nat -> Slot) : Prop :=
+    slot_schedule_numbers_match slot_at /\
+    slot_schedule_proposers_nodup slot_at /\
+    slot_schedule_deadlines_monotone slot_at.
+
   Definition proposal_for_slot_and_proposer
       (s : Slot) (p : Validator) (proposal : Proposal) : Prop :=
     proposal_slot proposal = s /\
