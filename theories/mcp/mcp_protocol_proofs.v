@@ -40,6 +40,19 @@ Section McpProtocolProofs.
       In pv vectors ->
       slot_ok (pv_slot pv).
 
+  Definition log_vectors_satisfy
+      (P : ProposalVectorT -> Prop) (log : McpLogT) : Prop :=
+    forall pv,
+      In pv log ->
+      P pv.
+
+  Definition vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (vectors : list ProposalVectorT) : Prop :=
+    forall pv,
+      In pv vectors ->
+      P pv.
+
   Definition skipped_between
       (lower upper : nat) (skipped : list nat) : Prop :=
     forall slot_no,
@@ -236,6 +249,24 @@ Section McpProtocolProofs.
     }
   Qed.
 
+  Lemma log_vectors_satisfy_app_one
+      (P : ProposalVectorT -> Prop)
+      (log : McpLogT) (pv : ProposalVectorT) :
+    log_vectors_satisfy P log ->
+    P pv ->
+    log_vectors_satisfy P (log ++ [pv]).
+  Proof.
+    unfold log_vectors_satisfy.
+    intros Hlog Hpv pv' Hin.
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hin | Hin].
+    { exact (Hlog pv' Hin). }
+    simpl in Hin.
+    destruct Hin as [Heq | []].
+    subst pv'.
+    exact Hpv.
+  Qed.
+
   Lemma log_wf_app_one
       (log : McpLogT) (pv : ProposalVectorT) :
     log_wf log ->
@@ -295,6 +326,19 @@ Section McpProtocolProofs.
       destruct (IH Hsome) as [Hin Hslot].
       split; [right; exact Hin|exact Hslot].
     }
+  Qed.
+
+  Lemma finalized_vector_for_slot_satisfy
+      (P : ProposalVectorT -> Prop)
+      (slot_no : nat) (finalized : list ProposalVectorT)
+      (pv : ProposalVectorT) :
+    vectors_satisfy P finalized ->
+    finalized_vector_for_slot slot_no finalized = Some pv ->
+    P pv.
+  Proof.
+    intros Hfinalized Hfound.
+    apply Hfinalized.
+    apply (proj1 (finalized_vector_for_slot_some _ _ Hfound)).
   Qed.
 
   Lemma resolved_not_skipped_completed
@@ -386,6 +430,56 @@ Section McpProtocolProofs.
     eapply flush_completed_log_from_slots_resolved; eauto.
     rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
     apply skipped_between_empty.
+  Qed.
+
+  Lemma flush_completed_log_from_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_vectors_satisfy P log ->
+    vectors_satisfy P finalized ->
+    log_vectors_satisfy P
+      (flush_completed_log_from
+         fuel next_slot completed skipped finalized log).
+  Proof.
+    revert next_slot log.
+    induction fuel as [|fuel IH]; intros next_slot log Hlog Hfinalized.
+    { exact Hlog. }
+    simpl.
+    destruct (slot_number_resolved next_slot completed skipped).
+    {
+      destruct (slot_number_skipped next_slot skipped).
+      { apply IH; assumption. }
+      destruct (finalized_vector_for_slot next_slot finalized) as [pv|]
+        eqn:Hfound.
+      {
+        apply IH.
+        {
+          apply log_vectors_satisfy_app_one.
+          { exact Hlog. }
+          eapply finalized_vector_for_slot_satisfy; eauto.
+        }
+        { exact Hfinalized. }
+      }
+      apply IH; assumption.
+    }
+    exact Hlog.
+  Qed.
+
+  Lemma flush_completed_log_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_vectors_satisfy P log ->
+    vectors_satisfy P finalized ->
+    log_vectors_satisfy P
+      (flush_completed_log completed skipped finalized log).
+  Proof.
+    unfold flush_completed_log.
+    apply flush_completed_log_from_vectors_satisfy.
   Qed.
 
   Lemma flush_completed_log_from_uses_slots
@@ -543,6 +637,11 @@ Section McpLocalStateProofs.
       (slot_ok : SlotT -> Prop) (st : McpLocalStateT) : Prop :=
     log_uses_slots slot_ok (mls_log st) /\
     finalized_vectors_use_slots slot_ok st.
+
+  Definition mcp_local_state_vectors_satisfy
+      (P : ProposalVectorT -> Prop) (st : McpLocalStateT) : Prop :=
+    log_vectors_satisfy P (mls_log st) /\
+    vectors_satisfy P (mls_finalized_vectors st).
 
   Definition finalized_vectors_cover_completed
       (st : McpLocalStateT) : Prop :=
@@ -1269,6 +1368,79 @@ Section McpCommitOutputProofs.
     }
   Qed.
 
+  Lemma emit_commit_outputs_log_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    log_vectors_satisfy P (mls_log st) ->
+    vectors_satisfy P (mls_finalized_vectors st) ->
+    P (recover_proposals s (metablock_entries mb)) ->
+    log_vectors_satisfy P (mls_log st').
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit Hlog Hfinalized Hpv.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    apply flush_completed_log_vectors_satisfy.
+    {
+      exact Hlog.
+    }
+    {
+      intros pv Hin.
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      { subst pv.
+        exact Hpv. }
+      exact (Hfinalized pv Hin).
+    }
+  Qed.
+
+  Lemma emit_commit_outputs_finalized_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    vectors_satisfy P (mls_finalized_vectors st) ->
+    P (recover_proposals s (metablock_entries mb)) ->
+    vectors_satisfy P (mls_finalized_vectors st').
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit Hfinalized Hpv.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    intros pv Hin.
+    destruct Hin as [Hin | Hin].
+    { subst pv.
+      exact Hpv. }
+    exact (Hfinalized pv Hin).
+  Qed.
+
+  Lemma emit_commit_outputs_local_state_vectors_satisfy
+      (P : ProposalVectorT -> Prop)
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    mcp_local_state_vectors_satisfy P st ->
+    P (recover_proposals s (metablock_entries mb)) ->
+    mcp_local_state_vectors_satisfy P st'.
+  Proof.
+    intros Hemit [Hlog Hfinalized] Hpv.
+    split.
+    {
+      eapply emit_commit_outputs_log_vectors_satisfy; eauto.
+    }
+    {
+      eapply emit_commit_outputs_finalized_vectors_satisfy; eauto.
+    }
+  Qed.
+
   Lemma emit_commit_outputs_log_resolution_wf
       (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) :
@@ -1326,6 +1498,114 @@ Section McpCommitOutputProofs.
     { discriminate. }
   Qed.
 End McpCommitOutputProofs.
+
+Section McpCertifiedVectorProofs.
+  Context {Validator Payload Root Sig FastCommitCert MvbaCert : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+
+  Let SlotT : Type := Slot Validator.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+
+  Variable recover_proposals :
+    SlotT -> list EntryT -> ProposalVectorT.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_mvba_certificate :
+    MetaBlockT -> MvbaCert -> bool.
+
+  Inductive recovered_vector_certified : ProposalVectorT -> Prop :=
+  | RecoveredVectorFast
+      (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
+      (certificate_valid :
+        valid_fast_commit_certificate s entries cert = true) :
+      recovered_vector_certified (recover_proposals s entries)
+  | RecoveredVectorMvba
+      (mb : MetaBlockT) (cert : MvbaCert)
+      (certificate_valid : valid_mvba_certificate mb cert = true) :
+      recovered_vector_certified
+        (recover_proposals
+           (metablock_slot mb) (metablock_entries mb)).
+
+  Lemma recovered_vector_certified_same_slot_identical
+      (fast_certificate_agreement :
+        forall s entries entries' cert cert',
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_fast_commit_certificate s entries' cert' = true ->
+          entries = entries')
+      (mvba_certificate_agreement :
+        forall mb mb' cert cert',
+          valid_mvba_certificate mb cert = true ->
+          valid_mvba_certificate mb' cert' = true ->
+          metablock_slot mb = metablock_slot mb' ->
+          metablock_entries mb = metablock_entries mb')
+      (fast_mvba_certificate_agreement :
+        forall s entries cert mb mvba_cert,
+          valid_fast_commit_certificate s entries cert = true ->
+          valid_mvba_certificate mb mvba_cert = true ->
+          metablock_slot mb = s ->
+          entries = metablock_entries mb)
+      (recover_proposals_slot :
+        forall s entries,
+          pv_slot (recover_proposals s entries) = s)
+      (left right : ProposalVectorT) :
+    recovered_vector_certified left ->
+    recovered_vector_certified right ->
+    pv_slot left = pv_slot right ->
+    proposal_vectors_identical left right.
+  Proof.
+    intros Hleft Hright Hsame_slot.
+    destruct Hleft as
+      [s_left entries_left cert_left Hfast_left
+      |mb_left cert_left Hmvba_left];
+      destruct Hright as
+      [s_right entries_right cert_right Hfast_right
+      |mb_right cert_right Hmvba_right];
+      simpl in Hsame_slot;
+      repeat rewrite recover_proposals_slot in Hsame_slot;
+      try subst s_right.
+    {
+      pose proof
+        (fast_certificate_agreement
+           s_left entries_left entries_right
+           cert_left cert_right Hfast_left Hfast_right)
+        as Hentries.
+      subst entries_right.
+      apply proposal_vectors_identical_refl.
+    }
+    {
+      pose proof
+        (fast_mvba_certificate_agreement
+           s_left entries_left cert_left mb_right cert_right
+           Hfast_left Hmvba_right (eq_sym Hsame_slot))
+        as Hentries.
+      rewrite <- Hsame_slot.
+      rewrite Hentries.
+      apply proposal_vectors_identical_refl.
+    }
+    {
+      pose proof
+        (fast_mvba_certificate_agreement
+           (metablock_slot mb_left) entries_right cert_right mb_left cert_left
+           Hfast_right Hmvba_left eq_refl)
+        as Hentries.
+      rewrite Hentries.
+      apply proposal_vectors_identical_refl.
+    }
+    {
+      pose proof
+        (mvba_certificate_agreement
+           mb_left mb_right cert_left cert_right
+           Hmvba_left Hmvba_right Hsame_slot)
+        as Hentries.
+      rewrite Hentries.
+      rewrite Hsame_slot.
+      apply proposal_vectors_identical_refl.
+    }
+  Qed.
+End McpCertifiedVectorProofs.
 
 Section McpTimerHandlerProofs.
   Context {Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
