@@ -283,10 +283,22 @@ Section McpTheoremStatements.
       mcp_event_outputs v (MOutputFinalized pv) ev.
 
   (**
-    The local Conductor/log frontier has learned that [slot_no] is resolved by
-    time [t].  This can happen because the slot-consensus handler finalized the
-    slot and emitted [MOutputCompleted], or because the Conductor supplied an
-    [MInputSlotCompleted] input for a skipped/externally resolved slot.
+    A validator opened slot [s] by time [t].  Opening is the observable event
+    that starts the local slot-consensus instance and, by the framework
+    algorithm, implicitly skips smaller slot numbers that were not already
+    opened.
+  *)
+  Definition mcp_slot_opened_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      mcp_event_outputs v (MOutputOpened s) ev.
+
+  (**
+    Slot consensus reported completion for [slot_no] by time [t].  In the
+    handler this is emitted when a slot finalizes and notifies the Conductor.
   *)
   Definition mcp_slot_completed_by_time
       (tr : list McpEventT) (t : nat)
@@ -294,12 +306,35 @@ Section McpTheoremStatements.
     exists ev,
       In ev tr /\
       te_time ev <= t /\
-      (mcp_event_outputs v (MOutputCompleted slot_no) ev \/
-       match te_kind ev with
-       | TimedEventInput h (MInputSlotCompleted slot_no') _ _ =>
-           h = v /\ slot_no' = slot_no
-       | _ => False
-       end).
+      mcp_event_outputs v (MOutputCompleted slot_no) ev.
+
+  (**
+    Slot [slot_no] was implicitly skipped by time [t].  This follows the
+    framework line that, when a validator opens a higher slot, it marks every
+    lower-numbered slot it has not opened as skipped.  The negative condition
+    ranges over any opened slot with the same number, not just the canonical
+    schedule slot, so it matches the executable handler's number-based skip
+    frontier.
+  *)
+  Definition mcp_slot_skipped_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) : Prop :=
+    exists higher ev,
+      slot_no < slot_number higher /\
+      In ev tr /\
+      te_time ev <= t /\
+      mcp_event_outputs v (MOutputOpened higher) ev /\
+      ~ exists lower ev_lower,
+        slot_number lower = slot_no /\
+        In ev_lower tr /\
+        te_time ev_lower <= te_time ev /\
+        mcp_event_outputs v (MOutputOpened lower) ev_lower.
+
+  Definition mcp_slot_resolved_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) : Prop :=
+    mcp_slot_completed_by_time tr t v slot_no \/
+    mcp_slot_skipped_by_time tr t v slot_no.
 
   (**
     An honest validator proposed [mb] to the black-box MVBA module for slot [s]
@@ -585,9 +620,9 @@ Section McpTheoremStatements.
         slot_start network_delta s <= te_time ev;
     (**
       The Conductor/log layer resolves the earlier slot-number prefix needed to
-      emit watched slots in log order.  This does not assume the watched slot
-      itself finalizes; it only says lower slot numbers have either completed
-      or been skipped/resolved by the time this finite observation ends.
+      emit watched slots in log order.  Lower slot numbers are resolved either
+      by slot-consensus completion output or by the paper's implicit skip rule
+      when a higher slot is opened.
     *)
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
@@ -595,7 +630,7 @@ Section McpTheoremStatements.
         honest_node v ->
         0 < slot_no ->
         slot_no < slot_number s ->
-        mcp_slot_completed_by_time tr (tn_time net) v slot_no;
+        mcp_slot_resolved_by_time tr (tn_time net) v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
       entry list.  This is a black-box module assumption from the paper's DA

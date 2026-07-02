@@ -288,8 +288,6 @@ Section McpProtocol.
       (input_proposal : ProposalT)
   | MInputOpenSlot
       (input_slot : SlotT)
-  | MInputSlotCompleted
-      (completed_slot_number : nat)
   | MInputDeadlineDecided
       (first_slot_number : nat)
       (first_slot_deadline : nat)
@@ -511,6 +509,12 @@ Section McpProtocol.
         mls_window_deadlines := mls_window_deadlines st;
       |}.
 
+  Definition slot_number_opened
+      (slot_no : nat) (opened : list SlotT) : bool :=
+    existsb
+      (fun s => bool_decide (slot_number s = slot_no))
+      opened.
+
   Definition last_log_slot_number (log : McpLogT) : nat :=
     match List.rev log with
     | [] => 0
@@ -573,6 +577,39 @@ Section McpProtocol.
       mls_completed_slots := completed;
       mls_window_deadlines := mls_window_deadlines st;
     |}.
+
+  Fixpoint implicit_skipped_numbers_from
+      (fuel next_slot upper_slot : nat) (opened : list SlotT)
+      : list nat :=
+    match fuel with
+    | 0 => []
+    | S fuel' =>
+        if bool_decide (next_slot < upper_slot)
+        then
+          let rest :=
+            implicit_skipped_numbers_from
+              fuel' (S next_slot) upper_slot opened in
+          if slot_number_opened next_slot opened
+          then rest
+          else next_slot :: rest
+        else []
+    end.
+
+  Definition implicit_skipped_numbers
+      (opened_slot : SlotT) (opened : list SlotT) : list nat :=
+    implicit_skipped_numbers_from
+      (slot_number opened_slot) 1 (slot_number opened_slot) opened.
+
+  Definition mark_completed_many
+      (slot_nos : list nat) (st : McpLocalState) : McpLocalState :=
+    List.fold_left (fun acc slot_no => mark_completed slot_no acc) slot_nos st.
+
+  Definition open_slot_and_skip_lower
+      (s : SlotT) (st : McpLocalState) : McpLocalState :=
+    let st_open := add_open_slot s st in
+    mark_completed_many
+      (implicit_skipped_numbers s (mls_open_slots st_open))
+      st_open.
 
   Definition record_window_deadline
       (first_slot deadline : nat) (st : McpLocalState) : McpLocalState :=
@@ -705,12 +742,13 @@ Section McpProtocol.
         then ([], add_pending_proposal proposal st, [])
         else ([], st, [])
     | MInputOpenSlot s =>
-        ([MOutputOpened s],
-         add_open_slot s st,
-         [])
-    | MInputSlotCompleted slot_no =>
-        let st' := mark_completed slot_no st in
-        ([MOutputLog (mls_log st')], st', [])
+        if slot_opened s st
+        then ([], st, [])
+        else
+          let st' := open_slot_and_skip_lower s st in
+          ([MOutputOpened s; MOutputLog (mls_log st')],
+           st',
+           [])
     | MInputDeadlineDecided first_slot deadline =>
         ([], record_window_deadline first_slot deadline st, [])
     | MInputMvbaDecision s mb cert =>

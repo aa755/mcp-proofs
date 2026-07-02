@@ -20,19 +20,20 @@ slot may be finalized early, but it is not externally logged until all earlier
 slots have been completed or skipped.
 
 The remaining proof obligation is on the Conductor interface: if earlier slots
-are skipped rather than finalized, the environment must deliver the
-corresponding `MInputSlotCompleted` inputs so the local log frontier can
-advance.  The liveness statement is intentionally phrased over `MOutputLog`,
-not merely `MOutputFinalized`, so a missing frontier advance is still visible.
+are skipped rather than finalized, that skip must follow from the paper's
+implicit-skip rule when a higher slot opens.  The executable model now updates
+the local completion frontier during `MInputOpenSlot`; the environment no
+longer gets a direct completed-slot input that can advance the frontier by
+fiat.  The liveness statement is intentionally phrased over `MOutputLog`, not
+merely `MOutputFinalized`, so a missing frontier advance is still visible.
 
 ## Conductor is still an interface assumption
 
-The protocol model has Conductor-facing inputs such as `MInputOpenSlot`,
-`MInputSlotCompleted`, and `MInputDeadlineDecided`, but it does not yet
-formalize the full Conductor window-agreement algorithm.  The liveness
-environment therefore assumes that watched slots are opened for honest
-validators early enough.  This is an assumption about the unmodeled Conductor
-component, not a Chorus progress fact.
+The protocol model has Conductor-facing inputs such as `MInputOpenSlot` and
+`MInputDeadlineDecided`, but it does not yet formalize the full Conductor
+window-agreement algorithm.  The liveness environment therefore assumes that
+watched slots are opened for honest validators early enough.  This is an
+assumption about the unmodeled Conductor component, not a Chorus progress fact.
 
 The paper also uses Conductor integrity: correct validators do not open a slot
 before its official start time `slot_deadline - Delta`.  Allowing early opens
