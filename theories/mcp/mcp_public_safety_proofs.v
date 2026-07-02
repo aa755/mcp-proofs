@@ -5,8 +5,10 @@
   events and executable handlers.  This file packages those facts using the
   statement vocabulary from [mcp_theorem_statements.v].  At this stage it
   proves the well-formedness and append-only conjuncts of
-  [mcp_safety_property]; the cross-validator consistency conjunct still
-  requires the abstract-certificate agreement argument.
+  [mcp_safety_property], plus the certificate-provenance fact that every vector
+  in an honest emitted log came from a valid fast or MVBA certificate.  The
+  cross-validator consistency conjunct still requires the log-resolution bridge
+  from local completed/skipped slots to trace-level Conductor observations.
 *)
 
 From Stdlib Require Import List.
@@ -14,6 +16,7 @@ From stdpp Require Import base.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -232,6 +235,61 @@ Section McpPublicSafetyProofs.
            Hrecover_slot Hfast_scheduled Hmvba_scheduled
            Hin Hout).
     }
+  Qed.
+
+  Theorem mcp_log_vectors_certified_property_holds
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_vectors_satisfy
+        (recovered_vector_certified
+           recover_proposals valid_fast_commit_certificate
+           valid_mvba_certificate)
+        log.
+  Proof.
+    intros Hexec v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [_ Hout]]].
+    change
+      (@event_outputs McpTimedParamsT v (MOutputLog log) ev)
+      in Hout.
+    unfold honest_node in Hhonest.
+    eapply
+      (@mcp_timed_trace_log_outputs_vectors_satisfy
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData
+         _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (recovered_vector_certified
+            recover_proposals valid_fast_commit_certificate
+            valid_mvba_certificate)
+         tr net v ev log Hexec Hhonest).
+    {
+      intros s entries cert Hcert.
+      econstructor 1.
+      exact Hcert.
+    }
+    {
+      intros mb cert Hcert.
+      econstructor 2.
+      exact Hcert.
+    }
+    { exact Hin. }
+    { exact Hout. }
   Qed.
 
   Theorem mcp_log_append_only_property_holds
