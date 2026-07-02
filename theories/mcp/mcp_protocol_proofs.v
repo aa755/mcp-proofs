@@ -304,6 +304,19 @@ Section McpLocalStateProofs.
     apply flush_completed_log_extends.
   Qed.
 
+  Lemma mark_completed_log_wf
+      (slot_no : nat) (st : McpLocalStateT) :
+    log_wf (mls_log st) ->
+    (forall pv,
+      In pv (mls_finalized_vectors st) ->
+      proposal_vector_wf pv) ->
+    log_wf (mls_log (mark_completed slot_no st)).
+  Proof.
+    unfold mark_completed.
+    simpl.
+    apply flush_completed_log_wf.
+  Qed.
+
   Lemma mark_skipped_many_log_extends
       (slot_nos : list nat) (st : McpLocalStateT) :
     log_extends (mls_log st) (mls_log (mark_skipped_many slot_nos st)).
@@ -311,6 +324,19 @@ Section McpLocalStateProofs.
     unfold mark_skipped_many.
     simpl.
     apply flush_completed_log_extends.
+  Qed.
+
+  Lemma mark_skipped_many_log_wf
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    log_wf (mls_log st) ->
+    (forall pv,
+      In pv (mls_finalized_vectors st) ->
+      proposal_vector_wf pv) ->
+    log_wf (mls_log (mark_skipped_many slot_nos st)).
+  Proof.
+    unfold mark_skipped_many.
+    simpl.
+    apply flush_completed_log_wf.
   Qed.
 
   Lemma add_open_slot_preserves_log
@@ -337,6 +363,25 @@ Section McpLocalStateProofs.
          (add_open_slot s st)) as Hextends.
     rewrite add_open_slot_preserves_log in Hextends.
     exact Hextends.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_log_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    log_wf (mls_log st) ->
+    (forall pv,
+      In pv (mls_finalized_vectors st) ->
+      proposal_vector_wf pv) ->
+    log_wf (mls_log (open_slot_and_skip_lower s st)).
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    intros Hlog Hfinalized.
+    simpl.
+    rewrite add_open_slot_preserves_log.
+    apply flush_completed_log_wf.
+    { exact Hlog. }
+    intros pv Hin.
+    unfold add_open_slot in Hin.
+    destruct (slot_opened s st); simpl in Hin; eauto.
   Qed.
 End McpLocalStateProofs.
 
@@ -370,6 +415,39 @@ Section McpCommitOutputProofs.
     unfold emit_commit_outputs.
     simpl.
     apply flush_completed_log_extends.
+  Qed.
+
+  Lemma emit_commit_outputs_log_wf
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    log_wf (mls_log st) ->
+    proposal_vector_wf
+      (recover_proposals s (metablock_entries mb)) ->
+    (forall pv,
+      In pv (mls_finalized_vectors st) ->
+      proposal_vector_wf pv) ->
+    log_wf (mls_log st').
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit Hlog Hpv_wf Hfinalized.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    apply flush_completed_log_wf.
+    { exact Hlog. }
+    intros pv Hin.
+    simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      subst pv.
+      exact Hpv_wf.
+    }
+    {
+      apply Hfinalized.
+      exact Hin.
+    }
   Qed.
 
   Lemma emit_commit_outputs_log_output_matches_state
