@@ -862,15 +862,13 @@ Section McpProtocol.
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list (timer_command McpTimer) :=
     match inp with
-    | MInputProposal proposal =>
-        if own_slot_proposal me proposal &&
-           negb (slot_resolved (proposal_slot proposal) st)
-        then
-          [ScheduleTimerAt
-             (slot_start network_delta (proposal_slot proposal) +
-              clock_epsilon)
-             (MTimerSlotStart (proposal_slot proposal))]
-        else []
+    | MInputProposal _ =>
+        (* Proposal inputs only queue application data.  Slot-start
+           dissemination is driven by the timer scheduled when the Conductor
+           opens the slot; otherwise a late proposal input could create a fresh
+           overdue start timer and be disseminated as if it had been available
+           at the paper's slot-start action. *)
+        []
     | MInputOpenSlot s =>
         if slot_opened s st || slot_resolved s st
         then []

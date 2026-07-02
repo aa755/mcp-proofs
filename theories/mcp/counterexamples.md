@@ -214,6 +214,12 @@ application proposal data may be known before opening, but the slot-consensus
 proposal action is gated by Conductor opening and stops after completion or
 implicit skip.
 
+Proposal inputs also do not schedule slot-start timers.  The unique honest
+source of the four phase timers is the `MInputOpenSlot` event.  Otherwise, a
+proposal input delivered after the slot-start timer had already fired could
+schedule a fresh timer at the old absolute deadline and later disseminate the
+proposal as though it had been available at the paper's slot-start action.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are
