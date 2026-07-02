@@ -587,6 +587,23 @@ Section McpTheoremStatements.
         mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
         False;
     (**
+      No honest validator may skip a slot number that any honest validator
+      completes.  This is distinct from the open/skip rule because transferable
+      commit proofs are intentionally accepted even by validators that never
+      opened the completed slot locally.  Without this interface property, one
+      honest validator could log a later completed slot after locally skipping
+      an earlier number, while another honest validator logs the earlier slot
+      from a transferable proof; those logs would disagree at their first list
+      position.
+    *)
+    mcp_conductor_no_honest_complete_skip_conflict :
+      forall v_complete v_skip t_complete t_skip slot_no,
+        honest_node v_complete ->
+        honest_node v_skip ->
+        mcp_slot_completed_by_time tr t_complete v_complete slot_no ->
+        mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False;
+    (**
       Abstract fast-commit certificate agreement.  In the paper this follows
       from quorum intersection and the fact that an honest validator sends at
       most one fast commit vote for a slot.  Because this model leaves

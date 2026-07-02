@@ -174,7 +174,7 @@ Section McpPublicSafetyProofs.
   Proof.
     intros Hexec Henv.
     destruct Henv as
-      [_ Hfast_scheduled Hmvba_scheduled _ _ _ _ _
+      [_ Hfast_scheduled Hmvba_scheduled _ _ _ _ _ _
        Hrecover_slot Hrecover_wf].
     unfold mcp_log_wf_property.
     intros v t log Hhonest Hlog_by_time.
