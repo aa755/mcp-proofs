@@ -393,14 +393,6 @@ Section TimedNetwork.
         In ev tr ->
         event_timer h tm ev ->
         timer_deadline tm <= te_time ev;
-    clock_timer_fires_once :
-      forall h tm ev1 ev2,
-        Eligible h ->
-        In ev1 tr ->
-        In ev2 tr ->
-        event_timer h tm ev1 ->
-        event_timer h tm ev2 ->
-        ev1 = ev2;
     clock_timer_fairness :
       bounded_timer_fairness timer_slack tr end_time;
     clock_timers_ordered_by_deadline :
@@ -414,12 +406,13 @@ Section TimedNetwork.
       local_time h t <= t + clock_epsilon /\
       t <= local_time h t + clock_epsilon.
 
-  Definition timer_fired_before
+  Definition timer_fired_after_schedule_before
       (h : name) (tm : timer_payload) (due_time : GlobalTime)
-      (tr : list timed_event) : Prop :=
+      (ev_sched : timed_event) (tr : list timed_event) : Prop :=
     exists ev_fire,
       In ev_fire tr /\
       event_timer h tm ev_fire /\
+      te_time ev_sched <= te_time ev_fire /\
       te_time ev_fire < due_time.
 
   (**
@@ -427,9 +420,12 @@ Section TimedNetwork.
 
     A scheduled timer becomes due once the owner's local clock reaches the
     scheduled local deadline, but the timer should only be forced while it is
-    still pending.  The [~ timer_fired_before ... due_time] premise is what
-    makes this compatible with one-shot timers and long traces: after the timer
-    has fired, later due times no longer demand another firing.
+    still pending.  The
+    [~ timer_fired_after_schedule_before ... ev_sched ...] premise is what
+    makes this compatible with one-shot timers and long traces: after this
+    scheduled instance has fired, later due times no longer demand another
+    firing.  The premise is relative to [ev_sched], so an earlier firing of the
+    same timer payload does not excuse a later re-scheduling.
   *)
   Definition bounded_local_timer_fairness
       (timer_lag : GlobalTime)
@@ -439,7 +435,7 @@ Section TimedNetwork.
       event_schedules_timer h deadline tm ev_sched ->
       te_time ev_sched <= due_time ->
       deadline <= local_time h due_time ->
-      ~ timer_fired_before h tm due_time tr ->
+      ~ timer_fired_after_schedule_before h tm due_time ev_sched tr ->
       due_time + timer_lag <= end_time ->
       exists ev_fire,
         In ev_fire tr /\
@@ -460,14 +456,6 @@ Section TimedNetwork.
         In ev tr ->
         event_timer h tm ev ->
         timer_deadline tm <= local_time h (te_time ev);
-    local_clock_timer_fires_once :
-      forall h tm ev1 ev2,
-        Eligible h ->
-        In ev1 tr ->
-        In ev2 tr ->
-        event_timer h tm ev1 ->
-        event_timer h tm ev2 ->
-        ev1 = ev2;
     local_clock_timer_fairness :
       bounded_local_timer_fairness timer_lag tr end_time;
     local_clock_timers_ordered_by_deadline :
