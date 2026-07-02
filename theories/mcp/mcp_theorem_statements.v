@@ -20,6 +20,12 @@
   - [mcp_correctness_statement]: the bundle of safety and finite-observation
     liveness used by this formalization.
 
+  The MCP paper also states censorship-resistance and hiding guarantees.  They
+  are deliberately not part of [mcp_correctness_statement] yet.  The current
+  surface covers only the safety/liveness milestone requested here; proposal
+  inclusion and hiding need additional DA/crypto/adversary interfaces beyond
+  the log-safety and log-liveness statements below.
+
   The current liveness statement is finite-observation rather than an infinite
   trace theorem: it quantifies over a finite list of slots under observation and
   a finite timed execution prefix that is assumed long enough to observe them.
