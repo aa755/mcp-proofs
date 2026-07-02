@@ -155,6 +155,13 @@ decision input within the configured MVBA latency.  This is still an assumption
 about the unmodeled MVBA component, but it is no longer an arbitrary opaque
 `Prop` in the public statement.
 
+The finite liveness conclusion is bounded: for each watched slot it requires
+the proposal vector to appear in the log by
+`slot_deadline + 5 * network_delta + mvba_latency`, matching the conservative
+Chorus termination horizon used in the paper discussion.  This avoids a weak
+finite-trace statement that merely says the vector appears at some unspecified
+time if the trace happens to contain it.
+
 ## Abstract certificates must be constrained
 
 The protocol treats fast commit certificates and MVBA certificates abstractly.

@@ -543,19 +543,27 @@ Section McpTheoremStatements.
   (**
     A finite-observation version of the paper's [ell]-liveness definition.
     Every watched slot that starts at least [ell] after GST must eventually
-    appear in every honest validator's emitted local log.
+    appear in every honest validator's emitted local log.  The finite version
+    strengthens "eventually" to the explicit Chorus observation horizon used by
+    the proof sketch: slot deadline plus [5 * network_delta] plus the MVBA
+    latency.
   *)
+  Definition mcp_liveness_observation_deadline
+      (mvba_latency : nat) (s : SlotT) : nat :=
+    slot_deadline s + 5 * network_delta + mvba_latency.
+
   Definition mcp_liveness_property
-      (GST ell : nat)
+      (GST ell mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
     forall s v,
       In s watched_slots ->
       honest_node v ->
       GST + ell <= slot_start network_delta s ->
-      exists pv t,
+      exists pv,
         pv_slot pv = s /\
-        mcp_vector_in_log_by_time tr t v pv.
+        mcp_vector_in_log_by_time
+          tr (mcp_liveness_observation_deadline mvba_latency s) v pv.
 
   (**
     Environment assumptions for finite MCP liveness observations.  They cover
@@ -607,7 +615,7 @@ Section McpTheoremStatements.
     mcp_liveness_trace_reaches_deadline :
       forall s,
         In s watched_slots ->
-        slot_deadline s + 5 * network_delta + mvba_latency <= tn_time net;
+        mcp_liveness_observation_deadline mvba_latency s <= tn_time net;
     (**
       Honest nodes have started early enough for their pacemaker timers to
       drive the slot handlers.
@@ -710,7 +718,7 @@ Section McpTheoremStatements.
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
       McpLivenessEnvironment GST ell mvba_latency watched_slots tr net ->
-      mcp_liveness_property GST ell watched_slots tr.
+      mcp_liveness_property GST ell mvba_latency watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
     mcp_safety_statement /\ mcp_liveness_statement.
