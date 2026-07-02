@@ -145,15 +145,16 @@ fairness then forces the timer events.  This is still a clock/scheduler
 assumption, but it no longer assumes that votes, certificates, MVBA decisions,
 or log entries occur.
 
-The finite liveness deadline must still pay for local timing uncertainty.  The
-generic timer model allows local clocks to be skewed and scheduled timers to
-fire with bounded lag.  If the public liveness deadline ignored those bounds, a
-trace could satisfy timer fairness only vacuously: choose a large clock skew or
-timer lag, stop the finite prefix before a scheduled phase timer is forced to
-fire, and the statement would still demand log output by the paper-only Chorus
+The finite liveness deadline must still account for local timing uncertainty.
+The generic timer model allows local clocks to be skewed and scheduled timers
+to fire with bounded lag.  If the environment ignored those bounds, a trace
+could satisfy timer fairness only vacuously: choose a large clock skew or timer
+lag, stop the finite prefix before a scheduled phase timer is forced to fire,
+and the statement would still demand log output by the paper-only Chorus
 deadline.  The public liveness environment therefore exposes the clock-skew
-and timer-lag bounds, and the observation deadline includes a one-shot timer
-reaction allowance.
+and timer-lag bounds.  The observation deadline itself does not add a separate
+timer-lag term; instead, the phase-gap assumptions require each configured
+post-deadline gap to absorb the timer reaction budget.
 
 There is also an early-fire direction.  Timer deadlines in the generic timed
 semantics are local-clock readings, not global physical times.  If the protocol
@@ -306,6 +307,31 @@ the same slot.  The liveness environment uses a bounded
 `conductor_open_lag` window instead: openings are still forbidden before the
 official start time, but they may be represented by nearby serialized events,
 and the finite observation deadline pays for that lag.
+
+## Chunk receipt is time-sensitive
+
+The paper's voting algorithm records a positive entry for proposer `p` only
+when the assigned chunk from `p` is validated before the slot deadline.  The
+current timed execution interface gives packet handlers the packet source,
+destination, payload, and local state, but not the event time or local-clock
+reading at which the packet was delivered.  As a result, the current MCP
+handler records a valid chunk whenever the slot is active, even if the chunk is
+delivered after the paper deadline but before the delayed vote timer fires.
+
+That makes the executable protocol slightly stronger than the paper protocol:
+late chunks can be counted as positive entries instead of `bottom`.  This does
+not by itself falsify the current safety statement, and liveness only asks for
+some well-formed proposal vector for the slot, not for inclusion of every timely
+proposal.  It is still a real faithfulness gap in the protocol model and would
+matter for censorship-resistance or hiding statements.
+
+The clean repair is generic: packet handlers should receive the handler's
+current local-clock reading, or at least enough timed metadata to decide
+whether a chunk arrived before the slot deadline.  Then the MCP handler can
+store only deadline-eligible chunks in `mss_chunks`, matching
+`alg_voting.tex`.  Making that change in `timed_nw_semantics.v` is deliberately
+left as a separate interface change because it affects the previously completed
+Streamlet instantiation too.
 
 The lower-prefix resolution premise is the main place where the current finite
 statement depends on the not-yet-modeled Conductor proof.  Without it, a

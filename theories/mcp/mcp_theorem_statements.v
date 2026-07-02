@@ -714,13 +714,13 @@ Section McpTheoremStatements.
         (MTimerMvba s) ev.
 
   Definition mcp_liveness_observation_deadline
-      (conductor_open_lag timer_lag mvba_latency : nat)
+      (conductor_open_lag mvba_latency : nat)
       (s : SlotT) : nat :=
     slot_start network_delta s + conductor_open_lag +
       5 * phase_gap + mvba_latency.
 
   Definition mcp_liveness_property
-      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (GST ell conductor_open_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
     forall s v,
@@ -733,7 +733,7 @@ Section McpTheoremStatements.
         mcp_vector_in_log_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag timer_lag mvba_latency s)
+               conductor_open_lag mvba_latency s)
             v pv.
 
   (**
@@ -952,7 +952,7 @@ Section McpTheoremStatements.
       forall s,
         In s watched_slots ->
         mcp_liveness_observation_deadline
-          conductor_open_lag timer_lag mvba_latency s <=
+          conductor_open_lag mvba_latency s <=
         tn_time net;
     (**
       The startup deadline is after the timed network's initial time.  Startup
@@ -975,8 +975,10 @@ Section McpTheoremStatements.
     (**
       Honest local timers obey bounded clock skew, bounded scheduler lag, and
       deadline order up to the observed horizon.  The [clock_epsilon] and
-      [timer_lag] parameters are public because the liveness deadline above pays
-      for them through [mcp_timer_reaction_lag].
+      [timer_lag] parameters are public because the phase-spacing assumptions
+      require each configured [phase_gap] to absorb [mcp_timer_reaction_lag].
+      The observation horizon pays for those configured phase gaps rather than
+      adding a separate timer-lag term.
     *)
     mcp_liveness_timer_clock :
       @local_timer_clock_environment McpTimedParamsT
@@ -1070,7 +1072,7 @@ Section McpTheoremStatements.
         mcp_slot_resolved_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag timer_lag mvba_latency s)
+               conductor_open_lag mvba_latency s)
             v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
@@ -1120,7 +1122,7 @@ Section McpTheoremStatements.
         active_slot_bound queue_capacity
         watched_slots tr net ->
       mcp_liveness_property
-        GST ell conductor_open_lag timer_lag mvba_latency
+        GST ell conductor_open_lag mvba_latency
         watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
