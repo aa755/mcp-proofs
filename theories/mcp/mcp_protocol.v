@@ -1,0 +1,1002 @@
+(**
+  Functional model of the Cadence MCP slot protocol.
+
+  The model follows the paper's Chorus/Conductor decomposition at the level
+  relevant for safety and liveness statements.  The handlers are ordinary pure
+  functions plugged into [timed_nw_semantics.v].  Cryptographic operations,
+  data-availability recovery, and MVBA certificates are abstract parameters:
+  this file records where the protocol calls them, while the public theorem
+  statement file records the assumptions those modules must satisfy.
+
+  The model includes the protocol phases from the paper:
+
+  - proposer dissemination sends one chunk per validator at the slot start;
+  - deadline voting broadcasts one signed entry per proposer plus chunks and a
+    decryption share;
+  - the fast path forms fast meta-blocks and fast commit certificates;
+  - the fallback path broadcasts fallback votes and accepts MVBA commit
+    certificates;
+  - successful commitment emits an externally visible finalization output and,
+    when append-order permits, a log output.
+
+  This is not yet a proof file.  Its purpose is to provide a concrete
+  executable surface for theorem statements and later invariants.
+*)
+
+From Stdlib Require Import Arith Bool List Lia.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpProtocol.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision ByzantineData}.
+
+  Let SlotT : Type := Slot Validator.
+  Let ProposalT : Type := Proposal Validator Payload.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let McpLogT : Type := McpLog Validator Payload.
+
+  Ltac mcp_decide_equality :=
+    intros x y;
+    unfold Decision;
+    decide equality;
+    try apply list_eq_dec_of_decision;
+    try apply eq_dec_of_decision.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta : nat.
+
+  Record Entry : Type := mkEntry {
+    (* Slot reported by this entry. *)
+    entry_slot : SlotT;
+    (* Proposer whose chunk/root is being reported. *)
+    entry_proposer : Validator;
+    (* [Some root] is a positive entry; [None] is the paper's bottom value. *)
+    entry_root : option Root;
+  }.
+
+  #[global] Instance entry_eq_decision : EqDecision Entry.
+  Proof. mcp_decide_equality. Defined.
+
+  Record SignedEntry : Type := mkSignedEntry {
+    (* Entry being signed. *)
+    signed_entry_entry : Entry;
+    (* Validator that signed the entry. *)
+    signed_entry_voter : Validator;
+    (* Signature on the vote-tagged entry. *)
+    signed_entry_signature : Sig;
+  }.
+
+  #[global] Instance signed_entry_eq_decision : EqDecision SignedEntry.
+  Proof. mcp_decide_equality. Defined.
+
+  Record ChunkHeader : Type := mkChunkHeader {
+    (* Slot for which this chunk was produced. *)
+    chunk_header_slot : SlotT;
+    (* Proposer that signed the Merkle root. *)
+    chunk_header_proposer : Validator;
+    (* Merkle root of the erasure-coded encrypted proposal. *)
+    chunk_header_root : Root;
+    (* Proposer signature over the slot/proposer/root tuple. *)
+    chunk_header_signature : Sig;
+  }.
+
+  #[global] Instance chunk_header_eq_decision : EqDecision ChunkHeader.
+  Proof. mcp_decide_equality. Defined.
+
+  Record ChunkMessage : Type := mkChunkMessage {
+    (* Signed header shared by all chunks of this proposal. *)
+    chunk_message_header : ChunkHeader;
+    (* Validator to whom this particular chunk is assigned. *)
+    chunk_message_recipient : Validator;
+    (* Erasure-code fragment. *)
+    chunk_message_chunk : Chunk;
+    (* Merkle authentication path for the fragment. *)
+    chunk_message_proof : MerkleProof;
+  }.
+
+  #[global] Instance chunk_message_eq_decision : EqDecision ChunkMessage.
+  Proof. mcp_decide_equality. Defined.
+
+  Record VoteMessage : Type := mkVoteMessage {
+    (* Slot being voted on. *)
+    vote_message_slot : SlotT;
+    (* Validator that sent the proposal vote. *)
+    vote_message_voter : Validator;
+    (* One signed positive/negative entry for each proposer. *)
+    vote_message_entries : list SignedEntry;
+    (* Chunks backing the positive entries. *)
+    vote_message_chunks : list ChunkMessage;
+    (* Slot-key extraction share released at the deadline. *)
+    vote_message_share : Share;
+  }.
+
+  #[global] Instance vote_message_eq_decision : EqDecision VoteMessage.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive PathVote : Type :=
+  | PathVoteNone
+  | PathVoteFast
+  | PathVoteFallback.
+
+  #[global] Instance path_vote_eq_decision : EqDecision PathVote.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive Evidence : Type :=
+  | EvidenceFastQC
+      (fast_entry : Entry)
+      (fast_votes : list SignedEntry)
+  | EvidenceFallbackSigned
+      (fallback_entry : Entry)
+      (fallback_voter : Validator)
+      (fallback_signature : Sig)
+      (fallback_proposer_signature : option Sig)
+  | EvidenceFallbackQC
+      (fallback_qc_entry : Entry)
+      (fallback_qc_votes : list SignedEntry)
+  | EvidenceEquivCert
+      (equiv_slot : SlotT)
+      (equiv_proposer : Validator)
+      (equiv_root1 : Root)
+      (equiv_signature1 : Sig)
+      (equiv_root2 : Root)
+      (equiv_signature2 : Sig).
+
+  #[global] Instance evidence_eq_decision : EqDecision Evidence.
+  Proof. mcp_decide_equality. Defined.
+
+  Definition evidence_entry (ev : Evidence) : Entry :=
+    match ev with
+    | EvidenceFastQC entry _ => entry
+    | EvidenceFallbackSigned entry _ _ _ => entry
+    | EvidenceFallbackQC entry _ => entry
+    | EvidenceEquivCert slot proposer _ _ _ _ =>
+        mkEntry slot proposer None
+    end.
+
+  Record MetaBlock : Type := mkMetaBlock {
+    (* Slot decided by this meta-block. *)
+    metablock_slot : SlotT;
+    (* Certified evidence, intended to contain one item per proposer. *)
+    metablock_evidence : list (Validator * Evidence);
+    (* Present only on the fallback path. *)
+    metablock_fallback_certificate : option Sig;
+  }.
+
+  #[global] Instance metablock_eq_decision : EqDecision MetaBlock.
+  Proof. mcp_decide_equality. Defined.
+
+  Definition metablock_entries (mb : MetaBlock) : list Entry :=
+    List.map (fun item => evidence_entry (snd item)) (metablock_evidence mb).
+
+  Record CommitVoteRecord : Type := mkCommitVoteRecord {
+    (* Slot for the fast-path commit vote. *)
+    commit_vote_slot : SlotT;
+    (* Validator that cast the commit vote. *)
+    commit_vote_voter : Validator;
+    (* Entries being committed. *)
+    commit_vote_entries : list Entry;
+    (* Signature over the commit-tagged entries. *)
+    commit_vote_signature : Sig;
+  }.
+
+  #[global] Instance commit_vote_record_eq_decision :
+    EqDecision CommitVoteRecord.
+  Proof. mcp_decide_equality. Defined.
+
+  Record FallbackVoteMessage : Type := mkFallbackVoteMessage {
+    (* Slot for which the fallback path is entered. *)
+    fallback_vote_slot : SlotT;
+    (* Validator that cast the fallback vote. *)
+    fallback_vote_voter : Validator;
+    (* Signature committing to the fallback path for the slot. *)
+    fallback_vote_signature : Sig;
+    (* Strongest evidence known for each proposer. *)
+    fallback_vote_evidence : list (Validator * Evidence);
+  }.
+
+  #[global] Instance fallback_vote_message_eq_decision :
+    EqDecision FallbackVoteMessage.
+  Proof. mcp_decide_equality. Defined.
+
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals : SlotT -> list Entry -> ProposalVectorT.
+
+  Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
+  Variable sign_entry : Validator -> Entry -> Sig.
+  Variable sign_fallback_entry : Validator -> Entry -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries : Validator -> SlotT -> list Entry -> Sig.
+
+  Variable valid_chunk_message : ChunkMessage -> bool.
+  Variable valid_vote_message : Validator -> VoteMessage -> bool.
+  Variable valid_fast_metablock : MetaBlock -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list Entry -> FastCommitCert -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessage -> bool.
+  Variable valid_mvba_certificate : MetaBlock -> MvbaCert -> bool.
+
+  Variable try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock.
+  Variable try_fast_commit_certificate :
+    SlotT -> list CommitVoteRecord -> option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT -> list FallbackVoteMessage -> option MetaBlock.
+
+  Inductive McpMessage : Type :=
+  | MMsgChunk
+      (chunk_msg : ChunkMessage)
+  | MMsgVote
+      (vote_msg : VoteMessage)
+  | MMsgFastBlock
+      (fast_block_slot : SlotT)
+      (fast_block : MetaBlock)
+  | MMsgCommitVote
+      (commit_vote : CommitVoteRecord)
+  | MMsgFastCommitQC
+      (fast_commit_slot : SlotT)
+      (fast_commit_entries : list Entry)
+      (fast_commit_certificate : FastCommitCert)
+  | MMsgFallbackVote
+      (fallback_vote : FallbackVoteMessage)
+  | MMsgCommit
+      (commit_slot : SlotT)
+      (commit_block : MetaBlock)
+      (commit_certificate : MvbaCert).
+
+  #[global] Instance mcp_message_eq_decision : EqDecision McpMessage.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive McpInput : Type :=
+  | MInputProposal
+      (input_proposal : ProposalT)
+  | MInputOpenSlot
+      (input_slot : SlotT)
+  | MInputSlotCompleted
+      (completed_slot_number : nat)
+  | MInputDeadlineDecided
+      (first_slot_number : nat)
+      (first_slot_deadline : nat).
+
+  #[global] Instance mcp_input_eq_decision : EqDecision McpInput.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive McpTimer : Type :=
+  | MTimerDisseminate
+      (timer_proposal : ProposalT)
+  | MTimerVote
+      (timer_vote_slot : SlotT)
+  | MTimerFallback
+      (timer_fallback_slot : SlotT)
+  | MTimerFastMvbaDelay
+      (timer_mvba_slot : SlotT).
+
+  #[global] Instance mcp_timer_eq_decision : EqDecision McpTimer.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive McpOutput : Type :=
+  | MOutputFinalized
+      (finalized_vector : ProposalVectorT)
+  | MOutputLog
+      (current_log : McpLogT)
+  | MOutputSpeculative
+      (speculative_vector : ProposalVectorT)
+  | MOutputOpened
+      (opened_slot : SlotT)
+  | MOutputCompleted
+      (completed_vector_slot : nat)
+  | MOutputMvbaPropose
+      (mvba_slot : SlotT)
+      (mvba_block : MetaBlock).
+
+  #[global] Instance mcp_output_eq_decision : EqDecision McpOutput.
+  Proof. mcp_decide_equality. Defined.
+
+  Variable byzantine_init : Validator -> ByzantineData.
+  Variable byzantine_net_handler :
+    Validator -> Validator -> McpMessage -> ByzantineData ->
+    list McpOutput * ByzantineData * list (Validator * McpMessage).
+  Variable byzantine_input_handler :
+    Validator -> McpInput -> ByzantineData ->
+    list McpOutput * ByzantineData * list (Validator * McpMessage).
+  Variable byzantine_startup_handler :
+    Validator -> ByzantineData ->
+    list McpOutput * ByzantineData * list (Validator * McpMessage) *
+      list (timer_command McpTimer).
+  Variable byzantine_timer_handler :
+    Validator -> McpTimer -> ByzantineData ->
+    list McpOutput * ByzantineData * list (Validator * McpMessage) *
+      list (timer_command McpTimer).
+
+  Record McpSlotState : Type := mkMcpSlotState {
+    (* Slot whose per-slot protocol state this record stores. *)
+    mss_slot : SlotT;
+    (* Validated chunks known locally. *)
+    mss_chunks : list ChunkMessage;
+    (* Proposal votes accepted by the fast/fallback logic. *)
+    mss_votes : list VoteMessage;
+    (* Strongest per-proposer evidence known locally. *)
+    mss_evidence : list (Validator * Evidence);
+    (* Fallback votes accepted locally. *)
+    mss_fallback_votes : list FallbackVoteMessage;
+    (* Fast-path commit votes accepted locally. *)
+    mss_commit_votes : list CommitVoteRecord;
+    (* Whether this validator already used its second-phase vote. *)
+    mss_path_vote : PathVote;
+    (* Whether this validator already proposed a value to MVBA. *)
+    mss_mvba_invoked : bool;
+    (* Whether a finalization output has already been emitted for this slot. *)
+    mss_finalized : bool;
+  }.
+
+  #[global] Instance mcp_slot_state_eq_decision :
+    EqDecision McpSlotState.
+  Proof. mcp_decide_equality. Defined.
+
+  Record McpLocalState : Type := mkMcpLocalState {
+    (* Per-slot state indexed by slot number. *)
+    mls_slots : list (nat * McpSlotState);
+    (* Proposals supplied locally but not yet disseminated. *)
+    mls_pending_proposals : list ProposalT;
+    (* Append-only external log as represented by this validator. *)
+    mls_log : McpLogT;
+    (* Slots opened by the conductor layer. *)
+    mls_open_slots : list SlotT;
+    (* Slot numbers reported complete to the conductor. *)
+    mls_completed_slots : list nat;
+    (* First-slot deadlines decided by the conductor's deadline agreement. *)
+    mls_window_deadlines : list (nat * nat);
+  }.
+
+  #[global] Instance mcp_local_state_eq_decision :
+    EqDecision McpLocalState.
+  Proof. mcp_decide_equality. Defined.
+
+  Inductive McpNodeState : Type :=
+  | McpHonestState
+      (honest_state : McpLocalState)
+  | McpByzantineState
+      (byzantine_state : ByzantineData).
+
+  #[global] Instance mcp_node_state_eq_decision :
+    EqDecision McpNodeState.
+  Proof. mcp_decide_equality. Defined.
+
+  Definition initial_slot_state (s : SlotT) : McpSlotState :=
+    {|
+      mss_slot := s;
+      mss_chunks := [];
+      mss_votes := [];
+      mss_evidence := [];
+      mss_fallback_votes := [];
+      mss_commit_votes := [];
+      mss_path_vote := PathVoteNone;
+      mss_mvba_invoked := false;
+      mss_finalized := false;
+    |}.
+
+  Definition initial_mcp_local_state : McpLocalState :=
+    {|
+      mls_slots := [];
+      mls_pending_proposals := [];
+      mls_log := [];
+      mls_open_slots := [];
+      mls_completed_slots := [];
+      mls_window_deadlines := [];
+    |}.
+
+  Definition initial_node_state (v : Validator) : McpNodeState :=
+    if node_is_honest v
+    then McpHonestState initial_mcp_local_state
+    else McpByzantineState (byzantine_init v).
+
+  Definition broadcast (msg : McpMessage) : list (Validator * McpMessage) :=
+    List.map (fun dst => (dst, msg)) validators.
+
+  Fixpoint lookup_slot_state
+      (slot_no : nat) (states : list (nat * McpSlotState))
+      : option McpSlotState :=
+    match states with
+    | [] => None
+    | (n, st) :: rest =>
+        if bool_decide (n = slot_no)
+        then Some st
+        else lookup_slot_state slot_no rest
+    end.
+
+  Fixpoint upsert_slot_state
+      (slot_no : nat) (slot_state : McpSlotState)
+      (states : list (nat * McpSlotState)) : list (nat * McpSlotState) :=
+    match states with
+    | [] => [(slot_no, slot_state)]
+    | (n, st) :: rest =>
+        if bool_decide (n = slot_no)
+        then (slot_no, slot_state) :: rest
+        else (n, st) :: upsert_slot_state slot_no slot_state rest
+    end.
+
+  Definition get_slot_state
+      (s : SlotT) (st : McpLocalState) : McpSlotState :=
+    match lookup_slot_state (slot_number s) (mls_slots st) with
+    | Some slot_state => slot_state
+    | None => initial_slot_state s
+    end.
+
+  Definition put_slot_state
+      (s : SlotT) (slot_state : McpSlotState)
+      (st : McpLocalState) : McpLocalState :=
+    {|
+      mls_slots :=
+        upsert_slot_state (slot_number s) slot_state (mls_slots st);
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := mls_log st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_window_deadlines := mls_window_deadlines st;
+    |}.
+
+  Definition update_slot_state
+      (s : SlotT) (f : McpSlotState -> McpSlotState)
+      (st : McpLocalState) : McpLocalState :=
+    put_slot_state s (f (get_slot_state s st)) st.
+
+  Definition slot_opened (s : SlotT) (st : McpLocalState) : bool :=
+    existsb
+      (fun s' => bool_decide (slot_number s' = slot_number s))
+      (mls_open_slots st).
+
+  Definition add_open_slot (s : SlotT) (st : McpLocalState) : McpLocalState :=
+    if slot_opened s st
+    then st
+    else
+      {|
+        mls_slots := mls_slots (put_slot_state s (get_slot_state s st) st);
+        mls_pending_proposals := mls_pending_proposals st;
+        mls_log := mls_log st;
+        mls_open_slots := s :: mls_open_slots st;
+        mls_completed_slots := mls_completed_slots st;
+        mls_window_deadlines := mls_window_deadlines st;
+      |}.
+
+  Definition last_log_slot_number (log : McpLogT) : nat :=
+    match List.rev log with
+    | [] => 0
+    | pv :: _ => slot_number (pv_slot pv)
+    end.
+
+  Definition append_vector_to_log
+      (pv : ProposalVectorT) (log : McpLogT) : McpLogT :=
+    if bool_decide (last_log_slot_number log < slot_number (pv_slot pv))
+    then log ++ [pv]
+    else log.
+
+  Definition set_log (log : McpLogT) (st : McpLocalState) : McpLocalState :=
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := log;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_window_deadlines := mls_window_deadlines st;
+    |}.
+
+  Definition mark_completed
+      (slot_no : nat) (st : McpLocalState) : McpLocalState :=
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := mls_log st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := slot_no :: mls_completed_slots st;
+      mls_window_deadlines := mls_window_deadlines st;
+    |}.
+
+  Definition record_window_deadline
+      (first_slot deadline : nat) (st : McpLocalState) : McpLocalState :=
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := mls_log st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_window_deadlines :=
+        (first_slot, deadline) :: mls_window_deadlines st;
+    |}.
+
+  Fixpoint root_for_proposer
+      (me proposer : Validator) (chunks : list ChunkMessage) : option Root :=
+    match chunks with
+    | [] => None
+    | chunk :: rest =>
+        let header := chunk_message_header chunk in
+        if bool_decide
+             (chunk_message_recipient chunk = me /\
+              chunk_header_proposer header = proposer)
+        then Some (chunk_header_root header)
+        else root_for_proposer me proposer rest
+    end.
+
+  Definition entry_for_proposer
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
+      (proposer : Validator) : Entry :=
+    mkEntry s proposer (root_for_proposer me proposer chunks).
+
+  Definition signed_entries_for_vote
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
+      : list SignedEntry :=
+    List.map
+      (fun proposer =>
+         let entry := entry_for_proposer me s chunks proposer in
+         mkSignedEntry entry me (sign_entry me entry))
+      (slot_proposers s).
+
+  Definition chunks_for_vote
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessage)
+      : list ChunkMessage :=
+    List.filter
+      (fun chunk =>
+         bool_decide
+           (chunk_message_recipient chunk = me /\
+            chunk_header_slot (chunk_message_header chunk) = s))
+      chunks.
+
+  Definition emit_commit_outputs
+      (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
+      : list McpOutput * McpLocalState :=
+    let pv := recover_proposals s (metablock_entries mb) in
+    let new_log := append_vector_to_log pv (mls_log st) in
+    let st' := set_log new_log (mark_completed (slot_number s) st) in
+    ([MOutputFinalized pv; MOutputLog new_log; MOutputCompleted (slot_number s)],
+     st').
+
+  Definition honest_input_handler
+      (me : Validator) (inp : McpInput) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    match inp with
+    | MInputProposal proposal =>
+        let deadline := slot_start network_delta (proposal_slot proposal) in
+        ([],
+         {|
+           mls_slots := mls_slots st;
+           mls_pending_proposals := proposal :: mls_pending_proposals st;
+           mls_log := mls_log st;
+           mls_open_slots := mls_open_slots st;
+           mls_completed_slots := mls_completed_slots st;
+           mls_window_deadlines := mls_window_deadlines st;
+         |},
+         [],
+         [ScheduleTimerAt deadline (MTimerDisseminate proposal)])
+    | MInputOpenSlot s =>
+        ([MOutputOpened s],
+         add_open_slot s st,
+         [],
+         [ScheduleTimerAt (slot_deadline s) (MTimerVote s);
+          ScheduleTimerAt (slot_deadline s + network_delta) (MTimerFallback s);
+          ScheduleTimerAt (slot_deadline s + 2 * network_delta)
+            (MTimerFastMvbaDelay s)])
+    | MInputSlotCompleted slot_no =>
+        ([], mark_completed slot_no st, [], [])
+    | MInputDeadlineDecided first_slot deadline =>
+        ([], record_window_deadline first_slot deadline st, [], [])
+    end.
+
+  Definition dissemination_messages
+      (proposal : ProposalT) : list (Validator * McpMessage) :=
+    let s := proposal_slot proposal in
+    let proposer := proposal_proposer proposal in
+    let root := proposal_root proposal in
+    let header :=
+      mkChunkHeader s proposer root
+        (sign_proposal_root proposer s root) in
+    List.map
+      (fun dst =>
+         (dst,
+          MMsgChunk
+            (mkChunkMessage
+               header dst (proposal_chunk proposal dst)
+               (proposal_merkle_proof proposal dst))))
+      validators.
+
+  Definition vote_message_for
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : VoteMessage :=
+    mkVoteMessage
+      s me
+      (signed_entries_for_vote me s (mss_chunks slot_state))
+      (chunks_for_vote me s (mss_chunks slot_state))
+      (decrypt_share me s).
+
+  Definition fallback_vote_for
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : FallbackVoteMessage :=
+    mkFallbackVoteMessage
+      s me
+      (sign_fallback_slot me s)
+      (mss_evidence slot_state).
+
+  Definition honest_timer_handler
+      (me : Validator) (tm : McpTimer) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    match tm with
+    | MTimerDisseminate proposal =>
+        if bool_decide (proposal_proposer proposal = me)
+        then ([], st, dissemination_messages proposal, [])
+        else ([], st, [], [])
+    | MTimerVote s =>
+        let slot_state := get_slot_state s st in
+        let vote := vote_message_for me s slot_state in
+        let slot_state' :=
+          {|
+            mss_slot := mss_slot slot_state;
+            mss_chunks := mss_chunks slot_state;
+            mss_votes := vote :: mss_votes slot_state;
+            mss_evidence := mss_evidence slot_state;
+            mss_fallback_votes := mss_fallback_votes slot_state;
+            mss_commit_votes := mss_commit_votes slot_state;
+            mss_path_vote := mss_path_vote slot_state;
+            mss_mvba_invoked := mss_mvba_invoked slot_state;
+            mss_finalized := mss_finalized slot_state;
+          |} in
+        ([], put_slot_state s slot_state' st,
+         broadcast (MMsgVote vote), [])
+    | MTimerFallback s =>
+        let slot_state := get_slot_state s st in
+        if bool_decide (mss_path_vote slot_state = PathVoteNone)
+        then
+          let fallback_vote := fallback_vote_for me s slot_state in
+          let slot_state' :=
+            {|
+              mss_slot := mss_slot slot_state;
+              mss_chunks := mss_chunks slot_state;
+              mss_votes := mss_votes slot_state;
+              mss_evidence := mss_evidence slot_state;
+              mss_fallback_votes :=
+                fallback_vote :: mss_fallback_votes slot_state;
+              mss_commit_votes := mss_commit_votes slot_state;
+              mss_path_vote := PathVoteFallback;
+              mss_mvba_invoked := mss_mvba_invoked slot_state;
+              mss_finalized := mss_finalized slot_state;
+            |} in
+          ([], put_slot_state s slot_state' st,
+           broadcast (MMsgFallbackVote fallback_vote), [])
+        else ([], st, [], [])
+    | MTimerFastMvbaDelay s =>
+        let slot_state := get_slot_state s st in
+        if mss_mvba_invoked slot_state
+        then ([], st, [], [])
+        else
+          match try_fallback_metablock s (mss_fallback_votes slot_state) with
+          | Some mb =>
+              let slot_state' :=
+                {|
+                  mss_slot := mss_slot slot_state;
+                  mss_chunks := mss_chunks slot_state;
+                  mss_votes := mss_votes slot_state;
+                  mss_evidence := mss_evidence slot_state;
+                  mss_fallback_votes := mss_fallback_votes slot_state;
+                  mss_commit_votes := mss_commit_votes slot_state;
+                  mss_path_vote := mss_path_vote slot_state;
+                  mss_mvba_invoked := true;
+                  mss_finalized := mss_finalized slot_state;
+                |} in
+              ([MOutputMvbaPropose s mb],
+               put_slot_state s slot_state' st, [], [])
+          | None => ([], st, [], [])
+          end
+    end.
+
+  Definition record_chunk
+      (chunk : ChunkMessage) (slot_state : McpSlotState)
+      : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := chunk :: mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition record_vote
+      (vote : VoteMessage) (slot_state : McpSlotState)
+      : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := vote :: mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition record_commit_vote
+      (vote : CommitVoteRecord) (slot_state : McpSlotState)
+      : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := vote :: mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition record_fallback_vote
+      (vote : FallbackVoteMessage) (slot_state : McpSlotState)
+      : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := fallback_vote_evidence vote ++ mss_evidence slot_state;
+      mss_fallback_votes := vote :: mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition set_path_vote_fast
+      (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := PathVoteFast;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition mark_slot_finalized
+      (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_finalized := true;
+    |}.
+
+  Definition process_fast_metablock
+      (me : Validator) (s : SlotT) (mb : MetaBlock)
+      (slot_state : McpSlotState)
+      : McpSlotState * list (Validator * McpMessage) :=
+    if bool_decide (mss_path_vote slot_state = PathVoteNone)
+    then
+      let entries := metablock_entries mb in
+      let vote :=
+        mkCommitVoteRecord
+          s me entries (sign_commit_entries me s entries) in
+      (set_path_vote_fast (record_commit_vote vote slot_state),
+       broadcast (MMsgCommitVote vote))
+    else (slot_state, []).
+
+  Definition honest_net_handler
+      (me src : Validator) (msg : McpMessage) (st : McpLocalState)
+      : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
+    match msg with
+    | MMsgChunk chunk =>
+        if valid_chunk_message chunk
+        then
+          let s := chunk_header_slot (chunk_message_header chunk) in
+          let st' := update_slot_state s (record_chunk chunk) st in
+          let sent :=
+            if bool_decide (chunk_message_recipient chunk = me)
+            then broadcast (MMsgChunk chunk)
+            else [] in
+          ([], st', sent)
+        else ([], st, [])
+    | MMsgVote vote =>
+        if valid_vote_message src vote
+        then
+          let s := vote_message_slot vote in
+          let slot_state := record_vote vote (get_slot_state s st) in
+          match try_fast_metablock s (mss_votes slot_state) with
+          | Some mb =>
+              let '(slot_state', sent_commit) :=
+                process_fast_metablock me s mb slot_state in
+              ([],
+               put_slot_state s slot_state' st,
+               broadcast (MMsgFastBlock s mb) ++ sent_commit)
+          | None => ([], put_slot_state s slot_state st, [])
+          end
+        else ([], st, [])
+    | MMsgFastBlock s mb =>
+        if valid_fast_metablock mb
+        then
+          let slot_state := get_slot_state s st in
+          let '(slot_state', sent) :=
+            process_fast_metablock me s mb slot_state in
+          ([MOutputSpeculative (recover_proposals s (metablock_entries mb))],
+           put_slot_state s slot_state' st,
+           sent)
+        else ([], st, [])
+    | MMsgCommitVote vote =>
+        let s := commit_vote_slot vote in
+        let slot_state := record_commit_vote vote (get_slot_state s st) in
+        match try_fast_commit_certificate s (mss_commit_votes slot_state) with
+        | Some cert =>
+            let entries := commit_vote_entries vote in
+            ([],
+             put_slot_state s slot_state st,
+             broadcast (MMsgFastCommitQC s entries cert))
+        | None =>
+            ([], put_slot_state s slot_state st, [])
+        end
+    | MMsgFastCommitQC s entries cert =>
+        if valid_fast_commit_certificate s entries cert
+        then
+          let mb :=
+            mkMetaBlock
+              s
+              (List.map
+                 (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
+                 entries)
+              None in
+          let '(outs, st') := emit_commit_outputs s mb st in
+          (outs,
+           update_slot_state s mark_slot_finalized st',
+           broadcast (MMsgFastCommitQC s entries cert))
+        else ([], st, [])
+    | MMsgFallbackVote vote =>
+        if valid_fallback_vote src vote
+        then
+          let s := fallback_vote_slot vote in
+          let slot_state := record_fallback_vote vote (get_slot_state s st) in
+          ([], put_slot_state s slot_state st, [])
+        else ([], st, [])
+    | MMsgCommit s mb cert =>
+        if valid_mvba_certificate mb cert
+        then
+          let '(outs, st') := emit_commit_outputs s mb st in
+          (outs,
+           update_slot_state s mark_slot_finalized st',
+           broadcast (MMsgCommit s mb cert))
+        else ([], st, [])
+    end.
+
+  Definition honest_startup_handler
+      (_me : Validator) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    ([], st, [], []).
+
+  Definition mcp_net_handler
+      (me src : Validator) (msg : McpMessage) (st : McpNodeState)
+      : list McpOutput * McpNodeState * list (Validator * McpMessage) :=
+    match st with
+    | McpHonestState honest_state =>
+        let '(outs, st', sent) :=
+          honest_net_handler me src msg honest_state in
+        (outs, McpHonestState st', sent)
+    | McpByzantineState byz_state =>
+        let '(outs, st', sent) :=
+          byzantine_net_handler me src msg byz_state in
+        (outs, McpByzantineState st', sent)
+    end.
+
+  Definition mcp_input_handler
+      (me : Validator) (inp : McpInput) (st : McpNodeState)
+      : list McpOutput * McpNodeState * list (Validator * McpMessage) :=
+    match st with
+    | McpHonestState honest_state =>
+        let '(outs, st', sent, _timer_commands) :=
+          honest_input_handler me inp honest_state in
+        (outs, McpHonestState st', sent)
+    | McpByzantineState byz_state =>
+        let '(outs, st', sent) :=
+          byzantine_input_handler me inp byz_state in
+        (outs, McpByzantineState st', sent)
+    end.
+
+  Definition mcp_startup_handler
+      (me : Validator) (st : McpNodeState)
+      : list McpOutput * McpNodeState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    match st with
+    | McpHonestState honest_state =>
+        let '(outs, st', sent, timer_commands) :=
+          honest_startup_handler me honest_state in
+        (outs, McpHonestState st', sent, timer_commands)
+    | McpByzantineState byz_state =>
+        let '(outs, st', sent, timer_commands) :=
+          byzantine_startup_handler me byz_state in
+        (outs, McpByzantineState st', sent, timer_commands)
+    end.
+
+  Definition mcp_timer_handler
+      (me : Validator) (tm : McpTimer) (st : McpNodeState)
+      : list McpOutput * McpNodeState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    match st with
+    | McpHonestState honest_state =>
+        let '(outs, st', sent, timer_commands) :=
+          honest_timer_handler me tm honest_state in
+        (outs, McpHonestState st', sent, timer_commands)
+    | McpByzantineState byz_state =>
+        let '(outs, st', sent, timer_commands) :=
+          byzantine_timer_handler me tm byz_state in
+        (outs, McpByzantineState st', sent, timer_commands)
+    end.
+
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  #[global] Instance McpTimedProtocolParams : TimedProtocolParams := {
+    name := Validator;
+    msg := McpMessage;
+    NodeState := McpNodeState;
+    input := McpInput;
+    output := McpOutput;
+    name_eq_dec := _;
+    msg_eq_dec := _;
+    nodes := validators;
+    all_names_nodes := validators_all;
+    no_dup_nodes := validators_nodup;
+    init_handlers := initial_node_state;
+    net_handlers := mcp_net_handler;
+    input_handlers := mcp_input_handler;
+    timer_payload := McpTimer;
+    timer_payload_eq_dec := _;
+    startup_handler := mcp_startup_handler;
+    handle_timer := mcp_timer_handler;
+  }.
+
+  #[global] Instance McpTimedEnvironmentParams :
+      TimedEnvironmentParams := {
+    environment_local_time := local_clock;
+  }.
+
+  #[global] Instance McpTimedParams : TimedParams := {
+    timed_protocol_params := McpTimedProtocolParams;
+    timed_environment_params := McpTimedEnvironmentParams;
+  }.
+
+  Definition McpPacket : Type := @timed_packet McpTimedParams.
+  Definition McpEvent : Type := @timed_event McpTimedParams.
+  Definition McpNetwork : Type := @timed_network McpTimedParams.
+  Definition mcp_execution :
+      list McpEvent -> McpNetwork -> Prop :=
+    @initialized_timed_execution McpTimedParams.
+End McpProtocol.
