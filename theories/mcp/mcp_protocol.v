@@ -1483,19 +1483,23 @@ Section McpProtocol.
           with
           | Some cert =>
             let entries := commit_vote_entries vote in
-            let mb :=
-              mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None in
-            let '(outs, st') :=
-              emit_commit_outputs s mb (put_slot_state s slot_state st) in
-            (outs,
-             update_slot_state s mark_slot_finalized st',
-             broadcast (MMsgFastCommitQC s entries cert))
+            let st' := put_slot_state s slot_state st in
+            if bool_decide
+                 (valid_fast_commit_certificate s entries cert = true)
+            then
+              let mb :=
+                mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None in
+              let '(outs, st'') := emit_commit_outputs s mb st' in
+              (outs,
+               update_slot_state s mark_slot_finalized st'',
+               broadcast (MMsgFastCommitQC s entries cert))
+            else ([], st', [])
           | None =>
               ([], put_slot_state s slot_state st, [])
           end

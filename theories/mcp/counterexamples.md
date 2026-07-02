@@ -446,6 +446,11 @@ the fast path that receivers use for incoming fastblock messages; invalid
 abstract output falls through to fallback instead of consuming the second-phase
 vote.
 
+The same rule applies to fast commit certificates.  Even if
+`try_fast_commit_certificate` returns `Some cert`, the local handler checks
+`valid_fast_commit_certificate` before finalizing or broadcasting the
+certificate, just as it does for a received `MMsgFastCommitQC`.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an
