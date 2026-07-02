@@ -268,6 +268,17 @@ the same slot.  The liveness environment uses a bounded
 official start time, but they may be represented by nearby serialized events,
 and the finite observation deadline pays for that lag.
 
+The lower-prefix resolution premise is the main place where the current finite
+statement depends on the not-yet-modeled Conductor proof.  Without it, a
+single watched slot can finalize internally but never appear in the external
+log: the handler correctly buffers out-of-order finalizations until every lower
+slot number is completed or implicitly skipped.  The premise is not a Chorus
+progress assumption for the watched slot itself, but it is still a real proof
+obligation.  A later full Cadence proof should replace it by a concrete
+Conductor theorem showing that, for every post-recovery slot under
+consideration, all lower slots have already been opened/completed or skipped by
+the required deadline.
+
 ## Abstract certificates must be constrained
 
 The protocol treats fast commit certificates and MVBA certificates abstractly.

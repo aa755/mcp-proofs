@@ -23,10 +23,14 @@
   The current liveness statement is finite-observation rather than an infinite
   trace theorem: it quantifies over a finite list of slots under observation and
   a finite timed execution prefix that is assumed long enough to observe them.
-  This is the same engineering compromise used by the Streamlet development;
-  the paper's universal "every post-grace slot" claim is recovered only after
-  quantifying over arbitrary finite slot sets or after adding an infinite-trace
-  wrapper.
+  It also exposes the Conductor/log-layer premise that lower slot numbers have
+  been completed or implicitly skipped by the same observation deadline.  That
+  premise is the finite-prefix form of the induction in the paper's Cadence
+  liveness proof; it must eventually be derived from a concrete Conductor model,
+  not treated as a Chorus progress fact.  The paper's universal "every
+  post-grace slot" claim is recovered only after quantifying over arbitrary
+  finite slot sets with their resolved prefixes, or after adding an infinite
+  trace wrapper plus a Conductor proof.
 *)
 
 From Stdlib Require Import Arith Bool List Lia.
@@ -982,6 +986,12 @@ Section McpTheoremStatements.
       when a higher slot is opened.  Resolution is required by the same
       observation deadline used in the liveness conclusion, not merely by the
       end of the finite trace.
+
+      This field is deliberately phrased as a Conductor/log-layer obligation.
+      It does not say that the watched slot itself finalizes or appears in the
+      log.  It does, however, stand in for the paper proof's induction over all
+      lower slot numbers; a full Cadence proof should derive it from the
+      Conductor totality, monotonicity, boundedness, and recovery properties.
     *)
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
