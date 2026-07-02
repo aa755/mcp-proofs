@@ -1452,6 +1452,83 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_deliver_commit_vote_packet_seen_if_active
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (vote : CommitVoteRecordT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgCommitVote vote ->
+    validator_member validators (commit_vote_voter vote) = true ->
+    valid_commit_vote (commit_vote_voter vote) vote = true ->
+    exists st_before st_after sent next_id next_id',
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (local_clock (tp_dst p) (te_time ev))
+        (tp_dst p) (tp_src p) (tp_body p) st_before =
+      (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id (tp_dst p) sent =
+      (new_packets, next_id') /\
+      (active_participating (commit_vote_slot vote) st_before = true ->
+       commit_vote_seen vote
+         (mss_commit_votes
+            (get_slot_state (commit_vote_slot vote) st_before)) = false ->
+       commit_vote_seen vote
+         (mss_commit_votes
+            (get_slot_state (commit_vote_slot vote) st_after)) = true).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [st_before [st_after [sent [next_id [next_id'
+        [Hhandler Htag]]]]]].
+    exists st_before, st_after, sent, next_id, next_id'.
+    repeat split.
+    {
+      exact Hhandler.
+    }
+    {
+      exact Htag.
+    }
+    {
+      intros Hactive Hnot_seen.
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_commit_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+      {
+        exact Hnot_seen.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_partition_due_proposals_sends_due_proposal
       (me : Validator) (now : LocalTime) (st : McpLocalStateT)
       (pending : list ProposalT)
