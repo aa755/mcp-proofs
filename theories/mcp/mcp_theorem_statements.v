@@ -12,10 +12,11 @@
   - [mcp_safety_statement]: honest validators' emitted local-log snapshots are
     well-formed, append-only over time, and mutually consistent.
   - [mcp_liveness_statement]: for every watched slot whose start time is at
-    least [ell] after GST, every honest validator eventually emits a log
-    containing a well-formed proposal vector for that slot, assuming the
-    Conductor keeps only a bounded number of slots active and the post-GST
-    network delivers retained honest-to-honest packets.
+    least [ell] after GST, every honest validator emits a log containing a
+    well-formed proposal vector for that slot by an explicit finite deadline,
+    assuming bounded local-clock skew, bounded heartbeat-timer lag, bounded
+    Conductor-open serialization, bounded active slots, and post-GST delivery of
+    retained honest-to-honest packets.
   - [mcp_correctness_statement]: the bundle of safety and finite-observation
     liveness used by this formalization.
 
@@ -617,9 +618,11 @@ Section McpTheoremStatements.
     appear in every honest validator's emitted local log as a well-formed
     proposal vector.  Membership is extensional: association-list order in the
     executable representation is not part of the paper vector.  The finite
-    version strengthens "eventually" to the explicit Chorus observation horizon
-    used by the proof sketch: slot deadline plus the serialized Conductor-open
-    lag, plus [5 * network_delta], plus the MVBA latency.
+    version strengthens "eventually" to an explicit observation horizon.  The
+    paper-level Chorus part contributes [5 * network_delta] plus the MVBA
+    latency.  The executable model additionally uses a heartbeat pacemaker, so
+    the finite deadline also pays for serialized Conductor openings and bounded
+    heartbeat reaction lag from local-clock skew and scheduler lag.
 
     Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
@@ -627,12 +630,30 @@ Section McpTheoremStatements.
     to be well-formed, so liveness cannot be witnessed by malformed log output
     even when inspected on its own.
   *)
+  Definition mcp_heartbeat_reaction_lag
+      (clock_epsilon timer_lag : nat) : nat :=
+    clock_epsilon + timer_lag + 1.
+
+  (**
+    Conservative implementation overhead for heartbeat-polled MCP phase
+    changes.  The paper describes actions at slot start, deadline,
+    deadline-plus-Delta, and deadline-plus-two-Delta.  In this executable model
+    those guards are polled by the heartbeat timer rather than being immediate
+    interrupts, so the finite theorem pays for four heartbeat reactions.
+  *)
+  Definition mcp_pacemaker_lag
+      (clock_epsilon timer_lag : nat) : nat :=
+    4 * mcp_heartbeat_reaction_lag clock_epsilon timer_lag.
+
   Definition mcp_liveness_observation_deadline
-      (conductor_open_lag mvba_latency : nat) (s : SlotT) : nat :=
-    slot_deadline s + conductor_open_lag + 5 * network_delta + mvba_latency.
+      (conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
+      (s : SlotT) : nat :=
+    slot_deadline s + conductor_open_lag +
+      mcp_pacemaker_lag clock_epsilon timer_lag +
+      5 * network_delta + mvba_latency.
 
   Definition mcp_liveness_property
-      (GST ell conductor_open_lag mvba_latency : nat)
+      (GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
     forall s v,
@@ -645,7 +666,7 @@ Section McpTheoremStatements.
         mcp_vector_in_log_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag mvba_latency s)
+               conductor_open_lag clock_epsilon timer_lag mvba_latency s)
             v pv.
 
   (**
@@ -747,7 +768,7 @@ Section McpTheoremStatements.
     entries already occur.
   *)
   Record McpLivenessEnvironment
-      (GST ell conductor_open_lag mvba_latency
+      (GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
@@ -844,7 +865,8 @@ Section McpTheoremStatements.
       forall s,
         In s watched_slots ->
         mcp_liveness_observation_deadline
-          conductor_open_lag mvba_latency s <= tn_time net;
+          conductor_open_lag clock_epsilon timer_lag mvba_latency s <=
+        tn_time net;
     (**
       The startup deadline is after the timed network's initial time.  Startup
       is represented by a real event, and every real event has timestamp
@@ -865,13 +887,14 @@ Section McpTheoremStatements.
       @startup_by McpTimedParamsT honest_node (fun _ => GST + ell) tr;
     (**
       Honest local timers obey bounded clock skew, bounded scheduler lag, and
-      deadline order up to the observed horizon.
+      deadline order up to the observed horizon.  The [clock_epsilon] and
+      [timer_lag] parameters are public because the liveness deadline above pays
+      for them through [mcp_pacemaker_lag].
     *)
     mcp_liveness_timer_clock :
-      exists clock_epsilon timer_lag,
-        @local_timer_clock_environment McpTimedParamsT
-          honest_node mcp_timer_deadline clock_epsilon timer_lag tr
-          (tn_time net);
+      @local_timer_clock_environment McpTimedParamsT
+        honest_node mcp_timer_deadline clock_epsilon timer_lag tr
+        (tn_time net);
     (**
       The Conductor keeps each honest validator's number of active slot
       consensus instances bounded by [active_slot_bound].  This is the paper's
@@ -952,7 +975,7 @@ Section McpTheoremStatements.
         mcp_slot_resolved_by_time
           tr
             (mcp_liveness_observation_deadline
-               conductor_open_lag mvba_latency s)
+               conductor_open_lag clock_epsilon timer_lag mvba_latency s)
             v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
@@ -991,19 +1014,20 @@ Section McpTheoremStatements.
 
   Definition mcp_liveness_statement : Prop :=
     forall
-      (GST ell mvba_latency : nat)
-      (conductor_open_lag : nat)
+      (GST ell conductor_open_lag clock_epsilon timer_lag
+       mvba_latency : nat)
       (active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT)
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
       McpLivenessEnvironment
-        GST ell conductor_open_lag mvba_latency
+        GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
         active_slot_bound queue_capacity
         watched_slots tr net ->
       mcp_liveness_property
-        GST ell conductor_open_lag mvba_latency watched_slots tr.
+        GST ell conductor_open_lag clock_epsilon timer_lag mvba_latency
+        watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
     mcp_safety_statement /\ mcp_liveness_statement.

@@ -139,6 +139,16 @@ proposals, votes, fallback votes, and MVBA proposals can stop even in a
 synchronous network.  A future model could instead extend the generic interface
 so input handlers may schedule one-shot timers when a slot opens.
 
+The finite liveness deadline must also pay for this heartbeat implementation
+choice.  The generic timer model allows local clocks to be skewed and scheduled
+timers to fire with bounded lag.  If the public liveness deadline ignored those
+timer bounds, a trace could satisfy timer fairness only vacuously: choose a
+large clock skew or timer lag, stop the finite prefix before the next heartbeat
+is forced to fire, and the statement would still demand log output by the
+paper-only Chorus deadline.  The public liveness environment therefore exposes
+the clock-skew and timer-lag bounds, and the observation deadline includes a
+conservative pacemaker allowance for the heartbeat-polled phase changes.
+
 ## Proposal input must not bypass slot opening
 
 The MCP problem statement says each proposer holds a single proposal for a
@@ -227,14 +237,14 @@ about the unmodeled MVBA component, but it is no longer an arbitrary opaque
 `Prop` in the public statement.
 
 The finite liveness conclusion is bounded: for each watched slot it requires
-the proposal vector to appear in the log by
-`slot_deadline + 5 * network_delta + mvba_latency`, matching the conservative
-Chorus termination horizon used in the paper discussion.  This avoids a weak
-finite-trace statement that merely says the vector appears at some unspecified
-time if the trace happens to contain it.  The lower-slot prefix-resolution
-assumption is tied to that same observation deadline; resolving lower slots
-only by the end of a much longer finite trace would be too late to justify the
-bounded log output.
+the proposal vector to appear in the log by the slot deadline plus the
+serialized Conductor-open lag, the heartbeat pacemaker allowance, the
+paper-level `5 * network_delta` Chorus horizon, and the MVBA latency.  This
+avoids a weak finite-trace statement that merely says the vector appears at
+some unspecified time if the trace happens to contain it.  The lower-slot
+prefix-resolution assumption is tied to that same observation deadline;
+resolving lower slots only by the end of a much longer finite trace would be
+too late to justify the bounded log output.
 
 The paper's `ell` parameter is the post-GST grace period before a slot's start
 time is covered by the liveness theorem.  It is not itself the slot
