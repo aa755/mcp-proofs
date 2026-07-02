@@ -84,9 +84,15 @@ Section McpTheoremStatements.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list (@Entry Validator Root) -> ProposalVectorT.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
+    option (Root * Sig).
 
   Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
   Variable sign_entry : Validator -> @Entry Validator Root -> Sig.
+  Variable sign_fallback_entry : Validator -> @Entry Validator Root -> Sig.
   Variable sign_fallback_slot : Validator -> SlotT -> Sig.
   Variable sign_commit_entries :
     Validator -> SlotT -> list (@Entry Validator Root) -> Sig.
@@ -179,13 +185,13 @@ Section McpTheoremStatements.
       _ _ _ _ _ _ _ _ _
       validators validators_all validators_nodup node_is_honest network_delta
       proposal_root proposal_chunk proposal_merkle_proof decrypt_share
-      recover_proposals sign_proposal_root sign_entry sign_fallback_slot
-      sign_commit_entries valid_chunk_message valid_vote_message
-      valid_fast_metablock valid_fast_commit_certificate valid_fallback_vote
-      valid_mvba_certificate try_fast_metablock try_fast_commit_certificate
-      try_fallback_metablock byzantine_init byzantine_net_handler
-      byzantine_input_handler byzantine_startup_handler
-      byzantine_timer_handler local_clock.
+      recover_proposals fallback_decoded_root sign_proposal_root sign_entry
+      sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_fast_commit_certificate valid_fallback_vote valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
 
   (**
     Concrete packet, event, and network-state types for this MCP instantiation.
@@ -309,21 +315,39 @@ Section McpTheoremStatements.
         entries = metablock_entries mb;
     mcp_recover_proposals_slot :
       forall s entries,
-        pv_slot (recover_proposals s entries) = s
+        pv_slot (recover_proposals s entries) = s;
+    mcp_recover_proposals_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries)
   }.
 
   (**
-    Paper-level MCP safety: any two honest validators' observed local-log
+    Every observed honest local-log snapshot is a well-formed paper log.
+    In the LaTeX problem definition, this is part of what it means to be a
+    log; in Coq, [McpLogT] is represented as a plain list, so we state the
+    well-formedness obligation explicitly.
+  *)
+  Definition mcp_log_wf_property (tr : list McpEventT) : Prop :=
+    forall v t log,
+      honest_node v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log.
+
+  (**
+    Paper-level MCP consistency: any two honest validators' observed local-log
     snapshots are consistent, even if the snapshots are taken at different
     physical times.
   *)
-  Definition mcp_safety_property (tr : list McpEventT) : Prop :=
+  Definition mcp_log_consistency_property (tr : list McpEventT) : Prop :=
     forall v1 v2 t1 t2 log1 log2,
       honest_node v1 ->
       honest_node v2 ->
       mcp_log_output_by_time tr t1 v1 log1 ->
       mcp_log_output_by_time tr t2 v2 log2 ->
       logs_consistent log1 log2.
+
+  Definition mcp_safety_property (tr : list McpEventT) : Prop :=
+    mcp_log_wf_property tr /\ mcp_log_consistency_property tr.
 
   Definition mcp_safety_statement : Prop :=
     forall (tr : list McpEventT) (net : McpNetworkT),

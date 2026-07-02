@@ -191,6 +191,9 @@ Section McpProtocol.
   Definition metablock_entries (mb : MetaBlock) : list Entry :=
     List.map (fun item => evidence_entry (snd item)) (metablock_evidence mb).
 
+  Definition metablock_for_slot (s : SlotT) (mb : MetaBlock) : bool :=
+    bool_decide (metablock_slot mb = s).
+
   Record CommitVoteRecord : Type := mkCommitVoteRecord {
     (* Slot for the fast-path commit vote. *)
     commit_vote_slot : SlotT;
@@ -226,6 +229,9 @@ Section McpProtocol.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals : SlotT -> list Entry -> ProposalVectorT.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator -> list VoteMessage ->
+    list ChunkMessage -> option (Root * Sig).
 
   Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
   Variable sign_entry : Validator -> Entry -> Sig.
@@ -644,13 +650,61 @@ Section McpProtocol.
       (chunks_for_vote me s (mss_chunks slot_state))
       (decrypt_share me s).
 
+  Fixpoint lookup_evidence
+      (proposer : Validator) (evidence : list (Validator * Evidence))
+      : option Evidence :=
+    match evidence with
+    | [] => None
+    | (p, ev) :: rest =>
+        if bool_decide (p = proposer)
+        then Some ev
+        else lookup_evidence proposer rest
+    end.
+
+  Definition fallback_entry_and_proposer_signature
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      (proposer : Validator) : Entry * option Sig :=
+    match fallback_decoded_root
+            me s proposer (mss_votes slot_state) (mss_chunks slot_state) with
+    | Some (root, proposer_sig) =>
+        (mkEntry s proposer (Some root), Some proposer_sig)
+    | None =>
+        (mkEntry s proposer None, None)
+    end.
+
+  Definition fallback_signed_evidence_for_proposer
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      (proposer : Validator) : Validator * Evidence :=
+    let '(entry, proposer_sig) :=
+      fallback_entry_and_proposer_signature me s slot_state proposer in
+    (proposer,
+     EvidenceFallbackSigned
+       entry me (sign_fallback_entry me entry)
+       proposer_sig).
+
+  Definition fallback_evidence_for_proposer
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      (proposer : Validator) : Validator * Evidence :=
+    match lookup_evidence proposer (mss_evidence slot_state) with
+    | Some ev => (proposer, ev)
+    | None =>
+        fallback_signed_evidence_for_proposer me s slot_state proposer
+    end.
+
+  Definition fallback_evidence_for_vote
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : list (Validator * Evidence) :=
+    List.map
+      (fallback_evidence_for_proposer me s slot_state)
+      (slot_proposers s).
+
   Definition fallback_vote_for
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : FallbackVoteMessage :=
     mkFallbackVoteMessage
       s me
       (sign_fallback_slot me s)
-      (mss_evidence slot_state).
+      (fallback_evidence_for_vote me s slot_state).
 
   Fixpoint partition_due_proposals
       (me : Validator) (now : nat) (pending : list ProposalT)
@@ -732,18 +786,21 @@ Section McpProtocol.
     then
       match try_fallback_metablock s (mss_fallback_votes slot_state) with
       | Some mb =>
-          ({|
-             mss_slot := mss_slot slot_state;
-             mss_chunks := mss_chunks slot_state;
-             mss_votes := mss_votes slot_state;
-             mss_evidence := mss_evidence slot_state;
-             mss_fallback_votes := mss_fallback_votes slot_state;
-             mss_commit_votes := mss_commit_votes slot_state;
-             mss_path_vote := mss_path_vote slot_state;
-             mss_mvba_invoked := true;
-             mss_finalized := mss_finalized slot_state;
-           |},
-           [MOutputMvbaPropose s mb])
+          if metablock_for_slot s mb
+          then
+            ({|
+               mss_slot := mss_slot slot_state;
+               mss_chunks := mss_chunks slot_state;
+               mss_votes := mss_votes slot_state;
+               mss_evidence := mss_evidence slot_state;
+               mss_fallback_votes := mss_fallback_votes slot_state;
+               mss_commit_votes := mss_commit_votes slot_state;
+               mss_path_vote := mss_path_vote slot_state;
+               mss_mvba_invoked := true;
+               mss_finalized := mss_finalized slot_state;
+             |},
+             [MOutputMvbaPropose s mb])
+          else (slot_state, [])
       | None => (slot_state, [])
       end
     else (slot_state, []).
@@ -841,20 +898,23 @@ Section McpProtocol.
         else
           match try_fallback_metablock s (mss_fallback_votes slot_state) with
           | Some mb =>
-              let slot_state' :=
-                {|
-                  mss_slot := mss_slot slot_state;
-                  mss_chunks := mss_chunks slot_state;
-                  mss_votes := mss_votes slot_state;
-                  mss_evidence := mss_evidence slot_state;
-                  mss_fallback_votes := mss_fallback_votes slot_state;
-                  mss_commit_votes := mss_commit_votes slot_state;
-                  mss_path_vote := mss_path_vote slot_state;
-                  mss_mvba_invoked := true;
-                  mss_finalized := mss_finalized slot_state;
-                |} in
-              ([MOutputMvbaPropose s mb],
-               put_slot_state s slot_state' st, [], [])
+              if metablock_for_slot s mb
+              then
+                let slot_state' :=
+                  {|
+                    mss_slot := mss_slot slot_state;
+                    mss_chunks := mss_chunks slot_state;
+                    mss_votes := mss_votes slot_state;
+                    mss_evidence := mss_evidence slot_state;
+                    mss_fallback_votes := mss_fallback_votes slot_state;
+                    mss_commit_votes := mss_commit_votes slot_state;
+                    mss_path_vote := mss_path_vote slot_state;
+                    mss_mvba_invoked := true;
+                    mss_finalized := mss_finalized slot_state;
+                  |} in
+                ([MOutputMvbaPropose s mb],
+                 put_slot_state s slot_state' st, [], [])
+              else ([], st, [], [])
           | None => ([], st, [], [])
           end
     | MTimerHeartbeat now =>
@@ -985,16 +1045,20 @@ Section McpProtocol.
           let slot_state := record_vote vote (get_slot_state s st) in
           match try_fast_metablock s (mss_votes slot_state) with
           | Some mb =>
-              let '(slot_state', sent_commit) :=
-                process_fast_metablock me s mb slot_state in
-              ([],
-               put_slot_state s slot_state' st,
-               broadcast (MMsgFastBlock s mb) ++ sent_commit)
+              if metablock_for_slot s mb
+              then
+                let '(slot_state', sent_commit) :=
+                  process_fast_metablock me s mb slot_state in
+                ([],
+                 put_slot_state s slot_state' st,
+                 broadcast (MMsgFastBlock s mb) ++ sent_commit)
+              else ([], put_slot_state s slot_state st, [])
           | None => ([], put_slot_state s slot_state st, [])
           end
         else ([], st, [])
     | MMsgFastBlock s mb =>
-        if valid_fast_metablock mb
+        if bool_decide
+             (valid_fast_metablock mb = true /\ metablock_slot mb = s)
         then
           let slot_state := get_slot_state s st in
           let '(slot_state', sent) :=
@@ -1038,7 +1102,8 @@ Section McpProtocol.
           ([], put_slot_state s slot_state st, [])
         else ([], st, [])
     | MMsgCommit s mb cert =>
-        if valid_mvba_certificate mb cert
+        if bool_decide
+             (valid_mvba_certificate mb cert = true /\ metablock_slot mb = s)
         then
           let '(outs, st') := emit_commit_outputs s mb st in
           (outs,

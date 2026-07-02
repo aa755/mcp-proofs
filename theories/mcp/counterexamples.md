@@ -48,10 +48,35 @@ false.  The public safety environment therefore exposes agreement assumptions
 for those abstract verifiers.  Later proofs should replace as much of this as
 possible with concrete signature/quorum invariants.
 
+The executable handler also checks that a received or locally produced
+metablock is for the message's slot before using it.  Without this check, a
+Byzantine node could send a valid certificate for one slot inside a commit
+message labelled with another slot, and the receiver would recover proposals
+under the wrong slot label.
+
+## Fallback evidence still has abstract validity
+
+The Coq protocol now constructs one fallback evidence item per proposer when an
+honest validator enters fallback: it reuses already-known stronger evidence
+when available and otherwise casts a fallback signed entry.  This fixes the
+obvious dead model where honest fallback votes could carry an empty evidence
+list forever.
+
+What remains abstract is the paper's evidence-validity logic:
+`fallback_decoded_root` represents the DA-side check that there is enough
+decoded evidence to cast a positive fallback entry; otherwise the honest
+fallback entry is negative.  A fallback QC should aggregate enough fallback
+signed entries, and an equivocation certificate should bind two distinct
+proposer-signed roots.  The current model delegates those checks to
+`valid_fallback_vote`, `try_fallback_metablock`, and
+`valid_mvba_certificate`.  A later proof must either refine these modules or
+state their agreement/validity contracts precisely.
+
 ## DA recovery is abstract
 
 `recover_proposals` is a pure function, so it is deterministic in Coq, but the
 model still assumes that recovering from entries for slot `s` returns a proposal
-vector whose `pv_slot` is `s`.  Stronger DA assumptions will be needed for
-proposal inclusion/censorship resistance, which is outside the current
-safety/liveness milestone.
+vector whose `pv_slot` is `s` and whose non-empty entries are well-formed
+proposals for that slot.  Stronger DA assumptions will be needed for proposal
+inclusion/censorship resistance, which is outside the current safety/liveness
+milestone.
