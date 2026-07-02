@@ -84,6 +84,171 @@ Section McpProtocolProofs.
     unfold flush_completed_log.
     apply flush_completed_log_from_extends.
   Qed.
+
+  Fixpoint log_last_slot_number_from
+      (previous : nat) (log : McpLogT) : nat :=
+    match log with
+    | [] => previous
+    | pv :: rest =>
+        log_last_slot_number_from
+          (slot_number (pv_slot pv)) rest
+    end.
+
+  Lemma log_last_slot_number_from_app_one
+      (previous : nat) (log : McpLogT) (pv : ProposalVectorT) :
+    log_last_slot_number_from previous (log ++ [pv]) =
+    slot_number (pv_slot pv).
+  Proof.
+    revert previous.
+    induction log as [|pv_head log IH]; intros previous; simpl.
+    { reflexivity. }
+    apply IH.
+  Qed.
+
+  Lemma log_last_slot_number_from_0_eq_last_log_slot_number
+      (log : McpLogT) :
+    log_last_slot_number_from 0 log = last_log_slot_number log.
+  Proof.
+    apply List.rev_ind with (l := log).
+    { reflexivity. }
+    intros prefix pv IH.
+    rewrite log_last_slot_number_from_app_one.
+    unfold last_log_slot_number.
+    rewrite List.rev_app_distr.
+    simpl.
+    reflexivity.
+  Qed.
+
+  Lemma strictly_increasing_slot_numbers_from_app_one
+      (previous : nat) (log : McpLogT) (pv : ProposalVectorT) :
+    strictly_increasing_slot_numbers_from previous log ->
+    log_last_slot_number_from previous log <
+      slot_number (pv_slot pv) ->
+    proposal_vector_wf pv ->
+    strictly_increasing_slot_numbers_from previous (log ++ [pv]).
+  Proof.
+    revert previous.
+    induction log as [|pv_head log IH]; intros previous Hwf Hlast Hpv_wf;
+      simpl in *.
+    {
+      split; [exact Hlast|].
+      split; [exact Hpv_wf|exact I].
+    }
+    {
+      destruct Hwf as [Hprev [Hhead_wf Htail_wf]].
+      split; [exact Hprev|].
+      split; [exact Hhead_wf|].
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma log_wf_app_one
+      (log : McpLogT) (pv : ProposalVectorT) :
+    log_wf log ->
+    last_log_slot_number log < slot_number (pv_slot pv) ->
+    proposal_vector_wf pv ->
+    log_wf (log ++ [pv]).
+  Proof.
+    unfold log_wf.
+    intros Hwf Hlast Hpv_wf.
+    eapply strictly_increasing_slot_numbers_from_app_one; eauto.
+    rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
+    exact Hlast.
+  Qed.
+
+  Lemma finalized_vector_for_slot_some
+      (slot_no : nat) (finalized : list ProposalVectorT)
+      (pv : ProposalVectorT) :
+    finalized_vector_for_slot slot_no finalized = Some pv ->
+    In pv finalized /\ slot_number (pv_slot pv) = slot_no.
+  Proof.
+    induction finalized as [|pv_head finalized IH]; simpl.
+    { discriminate. }
+    case_bool_decide; subst.
+    {
+      intros Hsome.
+      inversion Hsome; subst; clear Hsome.
+      split; [left; reflexivity|reflexivity].
+    }
+    {
+      intros Hsome.
+      destruct (IH Hsome) as [Hin Hslot].
+      split; [right; exact Hin|exact Hslot].
+    }
+  Qed.
+
+  Lemma flush_completed_log_from_wf
+      (fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_wf log ->
+    log_last_slot_number_from 0 log < next_slot ->
+    (forall pv,
+      In pv finalized ->
+      proposal_vector_wf pv) ->
+    log_wf
+      (flush_completed_log_from
+         fuel next_slot completed skipped finalized log).
+  Proof.
+    revert next_slot log.
+    induction fuel as [|fuel IH]; intros next_slot log Hlog Hlast Hfinalized.
+    { exact Hlog. }
+    simpl.
+    destruct (slot_number_resolved next_slot completed skipped).
+    {
+      destruct (slot_number_skipped next_slot skipped).
+      {
+        eapply IH; eauto; lia.
+      }
+      destruct (finalized_vector_for_slot next_slot finalized) as [pv|]
+        eqn:Hfound.
+      {
+        destruct
+          (finalized_vector_for_slot_some
+             next_slot finalized (pv:=pv) Hfound)
+          as [Hin Hslot].
+        eapply IH.
+        {
+          apply log_wf_app_one.
+          { exact Hlog. }
+          {
+            rewrite Hslot.
+            rewrite <- log_last_slot_number_from_0_eq_last_log_slot_number.
+            exact Hlast.
+          }
+          { apply Hfinalized. exact Hin. }
+        }
+        {
+          rewrite log_last_slot_number_from_app_one.
+          rewrite Hslot.
+          lia.
+        }
+        {
+          exact Hfinalized.
+        }
+      }
+      eapply IH; eauto; lia.
+    }
+    exact Hlog.
+  Qed.
+
+  Lemma flush_completed_log_wf
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    log_wf log ->
+    (forall pv,
+      In pv finalized ->
+      proposal_vector_wf pv) ->
+    log_wf (flush_completed_log completed skipped finalized log).
+  Proof.
+    intros Hlog Hfinalized.
+    unfold flush_completed_log.
+    eapply flush_completed_log_from_wf; eauto.
+    rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
+    lia.
+  Qed.
 End McpProtocolProofs.
 
 Section McpLocalStateProofs.
