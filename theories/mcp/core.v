@@ -222,6 +222,15 @@ Section McpCore.
         logs_consistent left' right'
     end.
 
+  (**
+    [later] extends [earlier] when it is consistent with [earlier] and has at
+    least as many entries.  This is the paper's append-only local-log notion:
+    a validator may append proposal vectors, but it may not later erase or
+    rewrite an already observed prefix.
+  *)
+  Definition log_extends (earlier later : McpLog) : Prop :=
+    logs_consistent earlier later /\ length earlier <= length later.
+
   Fixpoint log_contains_slot
       (slot_no : nat) (log : McpLog) : Prop :=
     match log with

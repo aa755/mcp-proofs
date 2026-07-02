@@ -106,6 +106,19 @@ rather than raw record equality.  The liveness observation predicate still
 requires the emitted log snapshot to satisfy `log_wf`; extensional membership
 is not allowed to turn a malformed association-list artifact into progress.
 
+## Consistency alone does not imply append-only logs
+
+The paper's interface says every correct validator maintains an append-only
+local log.  Cross-validator consistency does not enforce that by itself: a
+validator could output `[V]` at time `t1` and later output `[]` at time `t2`.
+Those two snapshots are still consistent under the paper's prefix-style
+consistency definition because the empty log is consistent with every log, but
+the validator clearly erased an already observed entry.
+
+The public safety statement therefore includes `mcp_log_append_only_property`:
+for one honest validator, every later observed log snapshot must extend every
+earlier observed log snapshot.
+
 ## Heartbeat timers are an idealized pacemaker
 
 The generic timed-network interface lets startup and timer handlers schedule
