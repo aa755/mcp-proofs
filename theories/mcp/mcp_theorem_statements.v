@@ -489,7 +489,7 @@ Section McpTheoremStatements.
   (**
     Timer deadlines used by the executable MCP model.  Slot openings schedule
     one-shot timers for the paper's four local phase guards: slot start,
-    deadline, deadline-plus-Delta, and deadline-plus-two-Delta.
+    deadline, [deadline + phase_gap], and [deadline + 2 * phase_gap].
   *)
   Definition mcp_timer_deadline
       (tm : McpTimerT) : LocalTime :=
@@ -640,10 +640,15 @@ Section McpTheoremStatements.
     proposal vector.  Membership is extensional: association-list order in the
     executable representation is not part of the paper vector.  The finite
     version strengthens "eventually" to an explicit observation horizon.  The
-    paper-level Chorus part contributes five post-deadline phase gaps plus the
-    MVBA latency.  The executable model schedules one-shot timers at slot open,
-    so [phase_gap] must be large enough to cover both message delivery and
-    bounded timer reaction lag from local-clock skew and scheduler lag.
+    horizon is anchored at the latest time when the Conductor may open the slot
+    for honest validators, namely [slot_start network_delta s +
+    conductor_open_lag], and then adds the Chorus phase budget and MVBA
+    latency.
+
+    The paper-level Chorus part contributes five post-deadline phase gaps plus
+    the MVBA latency.  The executable model schedules one-shot timers at slot
+    open, so [phase_gap] must be large enough to cover both message delivery
+    and bounded timer reaction lag from local-clock skew and scheduler lag.
 
     Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
@@ -677,7 +682,7 @@ Section McpTheoremStatements.
   Definition mcp_liveness_observation_deadline
       (conductor_open_lag timer_lag mvba_latency : nat)
       (s : SlotT) : nat :=
-    slot_deadline s + conductor_open_lag +
+    slot_start network_delta s + conductor_open_lag +
       5 * phase_gap + mvba_latency.
 
   Definition mcp_liveness_property

@@ -137,12 +137,13 @@ constant pacemaker lag is therefore false for large slot deadlines.
 
 The current generic timed-network interface lets input handlers schedule
 timers, and the MCP model uses that directly: an honest `MInputOpenSlot s`
-event schedules one-shot timers for slot start, deadline, deadline-plus-Delta,
-and deadline-plus-two-Delta.  The public liveness environment assumes the
-Conductor opens watched slots by a bounded time and that the same open event
-schedules those four timers; generic local-timer fairness then forces the
-timer events.  This is still a clock/scheduler assumption, but it no longer
-assumes that votes, certificates, MVBA decisions, or log entries occur.
+event schedules one-shot timers for slot start, deadline,
+`deadline + phase_gap`, and `deadline + 2 * phase_gap`.  The public liveness
+environment assumes the Conductor opens watched slots by a bounded time and
+that the same open event schedules those four timers; generic local-timer
+fairness then forces the timer events.  This is still a clock/scheduler
+assumption, but it no longer assumes that votes, certificates, MVBA decisions,
+or log entries occur.
 
 The finite liveness deadline must still pay for local timing uncertainty.  The
 generic timer model allows local clocks to be skewed and scheduled timers to
@@ -269,13 +270,13 @@ about the unmodeled MVBA component, but it is no longer an arbitrary opaque
 `Prop` in the public statement.
 
 The finite liveness conclusion is bounded: for each watched slot it requires
-the proposal vector to appear in the log by the slot deadline plus the
-serialized Conductor-open lag, five configured post-deadline phase gaps, and
-the MVBA latency.  The phase-gap assumption separately requires each phase to
-cover both timer reaction lag and network delivery, which is why the observation
-horizon no longer mentions the timer allowance as an extra addend.  This avoids
-a weak finite-trace statement that merely says the vector appears at some
-unspecified time if the trace happens to contain it.  The lower-slot
+the proposal vector to appear in the log by the slot start plus the serialized
+Conductor-open lag, five configured post-deadline phase gaps, and the MVBA
+latency.  The phase-gap assumption separately requires each phase to cover both
+timer reaction lag and network delivery, which is why the observation horizon
+no longer mentions the timer allowance as an extra addend.  This avoids a weak
+finite-trace statement that merely says the vector appears at some unspecified
+time if the trace happens to contain it.  The lower-slot
 prefix-resolution assumption is tied to that same observation deadline;
 resolving lower slots only by the end of a much longer finite trace would be
 too late to justify the bounded log output.
