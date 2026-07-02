@@ -267,6 +267,15 @@ to that identity.  The executable handler now verifies proposal votes using
 votes using `fallback_vote_voter`; it does not use the network packet source as
 the signing identity.
 
+The same distinction matters for a validator's own deadline vote.  A local
+"first time at the deadline" action should be guarded by local state saying
+that the validator already executed that action, not by whether the local vote
+set contains any message whose payload voter is `me`.  Otherwise a
+Byzantine-delivered message that looks like a valid vote by `me` could suppress
+the honest validator's actual deadline vote.  The executable slot state now has
+`mss_own_vote_sent` for that local guard; received votes remain deduplicated by
+their signed voter identity for the certificate-collection logic.
+
 ## MVBA is modeled as an external callback interface
 
 The fallback path does not perform MVBA internally.  Honest validators emit

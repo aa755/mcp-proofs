@@ -383,6 +383,8 @@ Section McpProtocol.
     mss_vote_chunks : list ChunkMessage;
     (* Proposal votes accepted by the fast/fallback logic. *)
     mss_votes : list VoteMessage;
+    (* Whether this validator already executed its own deadline vote action. *)
+    mss_own_vote_sent : bool;
     (* Strongest per-proposer evidence known locally. *)
     mss_evidence : list (Validator * Evidence);
     (* Fallback votes accepted locally. *)
@@ -436,6 +438,7 @@ Section McpProtocol.
       mss_chunks := [];
       mss_vote_chunks := [];
       mss_votes := [];
+      mss_own_vote_sent := false;
       mss_evidence := [];
       mss_fallback_votes := [];
       mss_commit_votes := [];
@@ -717,6 +720,7 @@ Section McpProtocol.
       mss_chunks := mss_chunks slot_state;
       mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
+      mss_own_vote_sent := mss_own_vote_sent slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
@@ -1049,12 +1053,6 @@ Section McpProtocol.
         else (proposal :: remaining, sent)
     end.
 
-  Definition own_vote_seen
-      (me : Validator) (votes : list VoteMessage) : bool :=
-    existsb
-      (fun vote => bool_decide (vote_message_voter vote = me))
-      votes.
-
   Definition chunk_seen
       (chunk : ChunkMessage) (chunks : list ChunkMessage) : bool :=
     existsb (fun old => bool_decide (old = chunk)) chunks.
@@ -1092,7 +1090,7 @@ Section McpProtocol.
       : McpSlotState * list (Validator * McpMessage) :=
     if bool_decide
          (slot_deadline s <= now /\
-          own_vote_seen me (mss_votes slot_state) = false)
+          mss_own_vote_sent slot_state = false)
     then
       let vote := vote_message_for me s slot_state in
       let slot_state' :=
@@ -1101,6 +1099,7 @@ Section McpProtocol.
           mss_chunks := mss_chunks slot_state;
           mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := vote :: mss_votes slot_state;
+          mss_own_vote_sent := true;
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
@@ -1128,6 +1127,7 @@ Section McpProtocol.
           mss_chunks := mss_chunks slot_state;
           mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := mss_votes slot_state;
+          mss_own_vote_sent := mss_own_vote_sent slot_state;
           mss_evidence :=
             merge_evidence
               s (fallback_vote_evidence fallback_vote)
@@ -1156,6 +1156,7 @@ Section McpProtocol.
            mss_chunks := mss_chunks slot_state;
            mss_vote_chunks := mss_vote_chunks slot_state;
            mss_votes := mss_votes slot_state;
+           mss_own_vote_sent := mss_own_vote_sent slot_state;
            mss_evidence := mss_evidence slot_state;
            mss_fallback_votes := mss_fallback_votes slot_state;
            mss_commit_votes := mss_commit_votes slot_state;
@@ -1253,6 +1254,7 @@ Section McpProtocol.
         mss_chunks := chunk :: mss_chunks slot_state;
         mss_vote_chunks := vote_chunks;
         mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
@@ -1272,6 +1274,7 @@ Section McpProtocol.
         mss_chunks := mss_chunks slot_state;
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := vote :: mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
@@ -1291,6 +1294,7 @@ Section McpProtocol.
         mss_chunks := mss_chunks slot_state;
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := vote :: mss_commit_votes slot_state;
@@ -1310,6 +1314,7 @@ Section McpProtocol.
         mss_chunks := mss_chunks slot_state;
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_evidence :=
           merge_fallback_harvested_evidence
             (fallback_vote_slot vote)
@@ -1329,6 +1334,7 @@ Section McpProtocol.
       mss_chunks := mss_chunks slot_state;
       mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
+      mss_own_vote_sent := mss_own_vote_sent slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
@@ -1347,6 +1353,7 @@ Section McpProtocol.
         mss_chunks := mss_chunks slot_state;
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_evidence :=
           merge_evidence s (metablock_evidence mb) (mss_evidence slot_state);
         mss_fallback_votes := mss_fallback_votes slot_state;
