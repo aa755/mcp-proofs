@@ -566,10 +566,85 @@ Section McpTheoremStatements.
           tr (mcp_liveness_observation_deadline mvba_latency s) v pv.
 
   (**
+    Validator-set condition needed for progress: honest validators alone can
+    reach the protocol quorum size.  This is the liveness form of the usual
+    Byzantine-fault threshold; it does not say that honest votes have already
+    been sent.
+  *)
+  Definition mcp_honest_quorum : Prop :=
+    mcp_quorum_size validators <=
+      length (List.filter node_is_honest validators).
+
+  (**
+    A first-round vote is usable for slot [s] when the payload names [s] and
+    the vote verifier accepts it under the voter named inside the payload.
+  *)
+  Definition mcp_valid_vote_for_slot
+      (s : SlotT)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      : Prop :=
+    vote_message_slot vote = s /\
+    valid_vote_message (vote_message_voter vote) vote = true.
+
+  (**
+    A fast commit vote is usable for committing [entries] in slot [s] when the
+    payload names exactly that slot and entry list, and verifies under its
+    payload voter.
+  *)
+  Definition mcp_valid_commit_vote_for_entries
+      (s : SlotT) (entries : list (@Entry Validator Root))
+      (vote : @CommitVoteRecord Validator Root Sig) : Prop :=
+    commit_vote_slot vote = s /\
+    commit_vote_entries vote = entries /\
+    valid_commit_vote (commit_vote_voter vote) vote = true.
+
+  (**
+    A fallback vote is usable for slot [s] when the payload names [s] and
+    verifies under its payload voter.
+  *)
+  Definition mcp_valid_fallback_vote_for_slot
+      (s : SlotT)
+      (vote : @FallbackVoteMessage Validator Root Sig) : Prop :=
+    fallback_vote_slot vote = s /\
+    valid_fallback_vote (fallback_vote_voter vote) vote = true.
+
+  (**
+    A local commit-vote list contains a quorum for [entries] when some sublist
+    of that local list has quorum size and every element is a valid commit vote
+    for the same slot and entries.  This permits extra Byzantine, stale, or
+    otherwise irrelevant votes in the local list.
+  *)
+  Definition mcp_contains_commit_quorum_for_entries
+      (s : SlotT) (entries : list (@Entry Validator Root))
+      (votes : list (@CommitVoteRecord Validator Root Sig)) : Prop :=
+    exists quorum_votes,
+      mcp_quorum_size validators <= length quorum_votes /\
+      forall vote,
+        In vote quorum_votes ->
+        In vote votes /\
+        mcp_valid_commit_vote_for_entries s entries vote.
+
+  (**
+    A local fallback-vote list contains a quorum for [s] when some sublist of
+    that local list has quorum size and every element is a valid fallback vote
+    for [s].
+  *)
+  Definition mcp_contains_fallback_quorum_for_slot
+      (s : SlotT)
+      (votes : list (@FallbackVoteMessage Validator Root Sig)) : Prop :=
+    exists quorum_votes,
+      mcp_quorum_size validators <= length quorum_votes /\
+      forall vote,
+        In vote quorum_votes ->
+        In vote votes /\
+        mcp_valid_fallback_vote_for_slot s vote.
+
+  (**
     Environment assumptions for finite MCP liveness observations.  They cover
     the generic network/timer facts and the paper's black-box components
-    (Conductor, DA, and MVBA).  They deliberately do not assert that votes,
-    certificates, finalizations, or log entries already occur.
+    (Conductor, DA, crypto verification, aggregation, and MVBA).  They
+    deliberately do not assert that votes, certificates, finalizations, or log
+    entries already occur.
   *)
   Record McpLivenessEnvironment
       (GST ell mvba_latency : nat)
@@ -608,6 +683,68 @@ Section McpTheoremStatements.
     *)
     mcp_liveness_budget_covers_pipeline :
       5 * network_delta + mvba_latency <= ell;
+    (**
+      Honest validators are numerous enough to form a quorum without Byzantine
+      help.  This is a validator-set/fault-threshold assumption, not a claim
+      that any particular vote is present in the trace.
+    *)
+    mcp_liveness_honest_quorum :
+      mcp_honest_quorum;
+    (**
+      First-round votes produced by honest handlers pass the abstract vote
+      verifier.  This rules out a degenerate verifier that rejects every honest
+      vote while still keeping vote creation as protocol behavior to be
+      derived from timers, openings, and packet delivery.
+    *)
+    mcp_liveness_honest_votes_verify :
+      forall v s slot_state,
+        honest_node v ->
+        valid_vote_message v
+          (vote_message_for decrypt_share sign_entry v s slot_state) = true;
+    (**
+      Fast-path commit votes produced by honest handlers pass the abstract
+      commit-vote verifier.
+    *)
+    mcp_liveness_honest_commit_votes_verify :
+      forall v s entries,
+        honest_node v ->
+        valid_commit_vote v
+          (mkCommitVoteRecord
+             s v entries (sign_commit_entries v s entries)) = true;
+    (**
+      Fallback votes produced by honest handlers pass the abstract fallback
+      verifier.
+    *)
+    mcp_liveness_honest_fallback_votes_verify :
+      forall v s slot_state,
+        honest_node v ->
+        valid_fallback_vote v
+          (fallback_vote_for
+             fallback_decoded_root sign_fallback_entry sign_fallback_slot
+             v s slot_state) = true;
+    (**
+      The fast-commit aggregation hook is complete for any local vote list
+      containing a quorum of valid commit votes for the same slot and entries.
+      The list may contain extra Byzantine or stale votes; the hook must still
+      be able to extract the quorum certificate.
+    *)
+    mcp_liveness_fast_commit_aggregation_complete :
+      forall s entries votes,
+        mcp_contains_commit_quorum_for_entries s entries votes ->
+        exists cert,
+          try_fast_commit_certificate s votes = Some cert /\
+          valid_fast_commit_certificate s entries cert = true;
+    (**
+      The fallback aggregation hook is complete for any local vote list
+      containing a quorum of valid fallback votes for the slot.  It returns a
+      metablock for that slot, which the protocol can then pass to MVBA.
+    *)
+    mcp_liveness_fallback_aggregation_complete :
+      forall s votes,
+        mcp_contains_fallback_quorum_for_slot s votes ->
+        exists mb,
+          try_fallback_metablock s votes = Some mb /\
+          metablock_for_slot s mb = true;
     (**
       The finite execution prefix reaches the observation deadline for every
       watched slot.

@@ -185,6 +185,27 @@ votes, and local vote/fallback/MVBA timers are ignored unless the slot has been
 opened locally and has not already finalized.  Transferable commit proofs remain
 accepted without this guard, matching the fast/fallback pseudocode.
 
+## Abstract hook completeness is needed for liveness
+
+Even with a perfect post-GST network, liveness can fail if the abstract crypto
+and aggregation hooks are degenerate.  For example:
+
+- if `valid_vote_message` rejects the vote record constructed by an honest
+  handler, no honest node can collect a quorum of first-round votes;
+- if `try_fast_commit_certificate` always returns `None`, a valid fast
+  metablock can make honest validators cast fast-path commit votes but never
+  produce the transferable fast commit certificate;
+- if `try_fallback_metablock` always returns `None`, honest fallback votes can
+  accumulate forever without any honest MVBA proposal output.
+
+The public liveness environment therefore includes functional module contracts:
+honest-generated vote records verify, honest validators alone can form a
+quorum, and the aggregation hooks can extract a certificate or fallback
+metablock from any local list containing a quorum of valid evidence.  These are
+not trace-progress assumptions: they do not say the votes or certificates have
+already appeared.  The protocol and network proof still have to derive those
+lists from openings, timers, broadcasts, and bounded delivery.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an
