@@ -187,6 +187,53 @@ Section McpWrapperSafetyProofs.
     eapply honest_input_handler_log_output_matches_state; eauto.
   Qed.
 
+  Lemma mcp_input_handler_honest_opened_output_matches_state
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (opened : SlotT) :
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me inp (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputOpened opened) outs ->
+    slot_number_opened
+      (slot_number opened) (mls_open_slots st') = true.
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_input_handler_opened_output_matches_state; eauto.
+  Qed.
+
+  Lemma mcp_input_handler_honest_completed_output_matches_state
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me inp (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_number_completed slot_no (mls_completed_slots st') = true.
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_input_handler_completed_output_matches_state; eauto.
+  Qed.
+
   Lemma mcp_net_handler_honest_state_shape
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (st : McpLocalStateT)
@@ -309,6 +356,43 @@ Section McpWrapperSafetyProofs.
     intros Hhandler Hin.
     inversion Hhandler; subst; clear Hhandler.
     eapply honest_net_handler_log_output_matches_state; eauto.
+  Qed.
+
+  Lemma mcp_net_handler_honest_completed_output_matches_state
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    mcp_net_handler
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share recover_proposals
+      fallback_decoded_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries valid_chunk_message
+      valid_vote_message valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+      valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      byzantine_net_handler now me src msg (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_number_completed slot_no (mls_completed_slots st') = true.
+  Proof.
+    unfold mcp_net_handler.
+    destruct
+      (honest_net_handler
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share recover_proposals
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote valid_mvba_input
+         valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         now me src msg st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hin.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply honest_net_handler_completed_output_matches_state; eauto.
   Qed.
 
   Lemma mcp_timer_handler_honest_log_extends
