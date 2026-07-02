@@ -646,6 +646,112 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_mvba_decision_input_by_time_outputs_commit_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_mvba_decision_input_by_time tr t v s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      exists pv log,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_finalized_by_time tr t v pv /\
+        mcp_log_output_by_time tr t v log /\
+        mcp_slot_completed_by_time tr t v (slot_number s).
+  Proof.
+    intros Hexec Hhonest Hdecision Hvalid Hcert Hslot.
+    destruct Hdecision as [ev [Hin [Htime Hdecision]]].
+    assert
+      (Hinput :
+        @event_input
+          McpTimedParamsT v (MInputMvbaDecision s mb cert) ev).
+    {
+      unfold event_input.
+      destruct ev as [ev_time ev_kind].
+      simpl in Hdecision |- *.
+      destruct ev_kind
+        as [p outputs new_packets
+           | h inp outputs new_packets timer_commands
+           | h outputs new_packets timer_commands
+           | h timer outputs new_packets timer_commands
+           | p_drop
+           |];
+        simpl in Hdecision; try contradiction.
+      destruct inp as [proposal | opened_slot | s' mb' cert'];
+        try contradiction.
+      destruct Hdecision as [Hh [Hs [Hmb Hcert_eq]]].
+      subst h s' mb' cert'.
+      split; reflexivity.
+    }
+    destruct
+      (@mcp_mvba_decision_input_event_outputs_commit
+         tr net v s mb cert ev
+         Hexec Hhonest Hin Hinput Hvalid Hcert Hslot)
+      as [st_before Hcommit].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized.
+    destruct
+      (Hcommit Hactive Hmvba_invoked Hnot_finalized)
+      as [pv [log [Hpv [Hfinalized [Hlog Hcompleted]]]]].
+    exists pv, log.
+    repeat split.
+    {
+      exact Hpv.
+    }
+    {
+      unfold mcp_finalized_by_time.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      {
+        exact Hfinalized.
+      }
+    }
+    {
+      unfold mcp_log_output_by_time.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      {
+        exact Hlog.
+      }
+    }
+    {
+      unfold mcp_slot_completed_by_time.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+  Qed.
+
   Theorem mcp_honest_timer_event_runs_honest_handler
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (tm : McpTimerT) (ev : McpEventT) :
