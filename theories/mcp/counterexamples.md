@@ -126,6 +126,17 @@ paper says the local slot-consensus instance has started.  These restrictions
 are needed before a later liveness proof can derive useful bounded honest
 traffic from the protocol rather than assuming infinite network buffers.
 
+## Vote identity is the signed voter, not the packet source
+
+Protocol messages may be forwarded.  A packet's immediate source is therefore
+not the same thing as the validator whose signature is being verified.  The
+paper's first-round votes, fast commit votes, and fallback votes all carry a
+voter identity in the message payload, and the verifier must bind the signature
+to that identity.  The executable handler now verifies proposal votes using
+`vote_message_voter`, fast commit votes using `commit_vote_voter`, and fallback
+votes using `fallback_vote_voter`; it does not use the network packet source as
+the signing identity.
+
 ## MVBA is modeled as an external callback interface
 
 The fallback path does not perform MVBA internally.  Honest validators emit

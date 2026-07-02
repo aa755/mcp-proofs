@@ -240,10 +240,15 @@ Section McpProtocol.
   Variable sign_commit_entries : Validator -> SlotT -> list Entry -> Sig.
 
   Variable valid_chunk_message : ChunkMessage -> bool.
+  (* The validator parameter is the signer named by the message payload, not
+     the immediate packet sender that forwarded the message. *)
   Variable valid_vote_message : Validator -> VoteMessage -> bool.
   Variable valid_fast_metablock : MetaBlock -> bool.
+  (* Fast commit votes are signed by [commit_vote_voter]. *)
+  Variable valid_commit_vote : Validator -> CommitVoteRecord -> bool.
   Variable valid_fast_commit_certificate :
     SlotT -> list Entry -> FastCommitCert -> bool.
+  (* Fallback votes are signed by [fallback_vote_voter]. *)
   Variable valid_fallback_vote : Validator -> FallbackVoteMessage -> bool.
   Variable valid_mvba_certificate : MetaBlock -> MvbaCert -> bool.
 
@@ -1239,7 +1244,7 @@ Section McpProtocol.
         let s := vote_message_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_vote_message src vote = true /\
+             (valid_vote_message (vote_message_voter vote) vote = true /\
               active_participating s st = true /\
               vote_seen vote (mss_votes slot_state0) = false)
         then
@@ -1274,7 +1279,8 @@ Section McpProtocol.
         let s := commit_vote_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (active_participating s st = true /\
+             (valid_commit_vote (commit_vote_voter vote) vote = true /\
+              active_participating s st = true /\
               commit_vote_seen vote (mss_commit_votes slot_state0) = false)
         then
           let slot_state := record_commit_vote vote slot_state0 in
@@ -1309,7 +1315,7 @@ Section McpProtocol.
         let s := fallback_vote_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_fallback_vote src vote = true /\
+             (valid_fallback_vote (fallback_vote_voter vote) vote = true /\
               active_participating s st = true /\
               fallback_vote_seen
                 vote (mss_fallback_votes slot_state0) = false)

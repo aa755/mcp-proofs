@@ -125,12 +125,25 @@ Section McpTheoremStatements.
 
   Variable valid_chunk_message :
     @ChunkMessage Validator Root Chunk MerkleProof Sig -> bool.
+  (**
+    Verify a first-round proposal vote under the validator identity carried in
+    [vote_message_voter].  Forwarded votes are allowed; packet source is not
+    the signer identity.
+  *)
   Variable valid_vote_message :
     Validator ->
     @VoteMessage Validator Root Chunk MerkleProof Share Sig -> bool.
   Variable valid_fast_metablock : @MetaBlock Validator Root Sig -> bool.
+  (**
+    Verify a fast commit vote under [commit_vote_voter].
+  *)
+  Variable valid_commit_vote :
+    Validator -> @CommitVoteRecord Validator Root Sig -> bool.
   Variable valid_fast_commit_certificate :
     SlotT -> list (@Entry Validator Root) -> FastCommitCert -> bool.
+  (**
+    Verify a fallback vote under [fallback_vote_voter].
+  *)
   Variable valid_fallback_vote :
     Validator -> @FallbackVoteMessage Validator Root Sig -> bool.
   Variable valid_mvba_certificate :
@@ -208,7 +221,8 @@ Section McpTheoremStatements.
       recover_proposals fallback_decoded_root sign_proposal_root sign_entry
       sign_fallback_entry sign_fallback_slot sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
-      valid_fast_commit_certificate valid_fallback_vote valid_mvba_certificate
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_certificate
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock.
