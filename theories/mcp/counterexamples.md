@@ -43,6 +43,24 @@ fairness assumption strong enough to keep this heartbeat chain running.  If
 heartbeats stop, proposals, votes, fallback votes, and MVBA proposals can stop
 even in a synchronous network.
 
+## Proposal input must not bypass slot opening
+
+The MCP problem statement says each proposer holds a single proposal for a
+slot, and the framework invokes the slot-consensus `propose(P_s)` action only
+after the Conductor opens slot `s`.  A too-permissive executable model can
+accidentally be stronger than the paper: if it accepts arbitrary early
+`MInputProposal` values and disseminates them before the slot is opened, then
+late-opened slots may appear live even though the paper explicitly treats late
+opening as too late for proposal inclusion.
+
+The honest handler now records only proposals whose embedded proposer is the
+local validator and whose proposer is designated for the slot.  It also keeps
+at most one pending proposal per proposer/slot-number key and disseminates a
+pending proposal only after the slot is locally opened and the start time has
+arrived.  This matches the framework boundary: application proposal data may be
+known before opening, but the slot-consensus proposal action is gated by
+Conductor opening.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are

@@ -599,6 +599,32 @@ Section McpProtocol.
       mls_window_deadlines := mls_window_deadlines st;
     |}.
 
+  Definition slot_proposer_member (me : Validator) (s : SlotT) : bool :=
+    existsb (fun proposer => bool_decide (proposer = me)) (slot_proposers s).
+
+  Definition own_slot_proposal
+      (me : Validator) (proposal : ProposalT) : bool :=
+    bool_decide
+      (proposal_proposer proposal = me /\
+       slot_proposer_member me (proposal_slot proposal) = true).
+
+  Definition same_pending_proposal_key
+      (left right : ProposalT) : bool :=
+    bool_decide
+      (slot_number (proposal_slot left) =
+       slot_number (proposal_slot right) /\
+       proposal_proposer left = proposal_proposer right).
+
+  Definition pending_proposal_seen
+      (proposal : ProposalT) (pending : list ProposalT) : bool :=
+    existsb (same_pending_proposal_key proposal) pending.
+
+  Definition add_pending_proposal
+      (proposal : ProposalT) (st : McpLocalState) : McpLocalState :=
+    if pending_proposal_seen proposal (mls_pending_proposals st)
+    then st
+    else set_pending_proposals (proposal :: mls_pending_proposals st) st.
+
   Fixpoint root_for_proposer
       (me proposer : Validator) (chunks : list ChunkMessage) : option Root :=
     match chunks with
@@ -676,17 +702,9 @@ Section McpProtocol.
         list (Validator * McpMessage) :=
     match inp with
     | MInputProposal proposal =>
-        ([],
-         {|
-           mls_slots := mls_slots st;
-           mls_pending_proposals := proposal :: mls_pending_proposals st;
-           mls_log := mls_log st;
-           mls_finalized_vectors := mls_finalized_vectors st;
-           mls_open_slots := mls_open_slots st;
-           mls_completed_slots := mls_completed_slots st;
-           mls_window_deadlines := mls_window_deadlines st;
-         |},
-         [])
+        if own_slot_proposal me proposal
+        then ([], add_pending_proposal proposal st, [])
+        else ([], st, [])
     | MInputOpenSlot s =>
         ([MOutputOpened s],
          add_open_slot s st,
@@ -792,15 +810,21 @@ Section McpProtocol.
       (fallback_evidence_for_vote me s slot_state).
 
   Fixpoint partition_due_proposals
-      (me : Validator) (now : nat) (pending : list ProposalT)
+      (me : Validator) (now : nat) (opened : list SlotT)
+      (pending : list ProposalT)
       : list ProposalT * list (Validator * McpMessage) :=
     match pending with
     | [] => ([], [])
     | proposal :: rest =>
         let '(remaining, sent) :=
-          partition_due_proposals me now rest in
+          partition_due_proposals me now opened rest in
         if bool_decide
-             (proposal_proposer proposal = me /\
+             (own_slot_proposal me proposal = true /\
+              existsb
+                (fun s =>
+                   bool_decide
+                     (slot_number s = slot_number (proposal_slot proposal)))
+                opened = true /\
               slot_start network_delta (proposal_slot proposal) <= now)
         then (remaining, dissemination_messages proposal ++ sent)
         else (proposal :: remaining, sent)
@@ -956,7 +980,8 @@ Section McpProtocol.
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     let '(remaining, sent_proposals) :=
-      partition_due_proposals me now (mls_pending_proposals st) in
+      partition_due_proposals
+        me now (mls_open_slots st) (mls_pending_proposals st) in
     let st1 := set_pending_proposals remaining st in
     let '(outs, st2, sent_slots) :=
       heartbeat_slots_step me now (mls_open_slots st1) st1 in
@@ -969,7 +994,9 @@ Section McpProtocol.
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     match tm with
     | MTimerDisseminate proposal =>
-        if bool_decide (proposal_proposer proposal = me)
+        if bool_decide
+             (own_slot_proposal me proposal = true /\
+              active_participating (proposal_slot proposal) st = true)
         then ([], st, dissemination_messages proposal, [])
         else ([], st, [], [])
     | MTimerVote s =>
