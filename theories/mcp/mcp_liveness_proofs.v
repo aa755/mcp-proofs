@@ -848,6 +848,24 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_broadcast_in
+      (msg : McpMessageT) (dst : Validator) :
+    In dst validators ->
+    In (dst, msg) (broadcast validators msg).
+  Proof.
+    intro Hdst.
+    unfold broadcast.
+    apply in_map_iff.
+    exists dst.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      exact Hdst.
+    }
+  Qed.
+
   Lemma mcp_liveness_update_slot_state_mark_finalized_preserves_commit_vote_seen
       (s : SlotT) (vote : CommitVoteRecordT) (st : McpLocalStateT) :
     commit_vote_seen vote
@@ -1006,6 +1024,74 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_mvba_phase_step_preserves_commit_vote_seen
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT)
+      (vote : CommitVoteRecordT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outs) ->
+    commit_vote_seen vote (mss_commit_votes slot_state) = true ->
+    commit_vote_seen vote (mss_commit_votes slot_state') = true.
+  Proof.
+    intros Hstep Hseen.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    {
+      destruct
+        (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [mb|].
+      {
+        destruct
+          (decidable.bool_decide
+             (valid_fast_metablock mb = true /\
+              valid_mvba_input mb = true)).
+        {
+          inversion Hstep; subst; clear Hstep.
+          simpl.
+          exact Hseen.
+        }
+        {
+          inversion Hstep; subst; clear Hstep.
+          exact Hseen.
+        }
+      }
+      {
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [mb|].
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s mb = true /\
+                valid_mvba_input mb = true)).
+          {
+            inversion Hstep; subst; clear Hstep.
+            simpl.
+            exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
+        }
+        {
+          inversion Hstep; subst; clear Hstep.
+          exact Hseen.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hseen.
+    }
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_preserves_vote_seen
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
@@ -1073,6 +1159,44 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_process_fast_metablock_records_own_commit_vote
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mss_fast_block_sent slot_state = false ->
+    mss_path_vote slot_state = PathVoteNone ->
+    let vote :=
+      mkCommitVoteRecord
+        s me (metablock_entries mb)
+        (sign_commit_entries me s (metablock_entries mb)) in
+    commit_vote_seen vote (mss_commit_votes slot_state') = true /\
+    forall dst,
+      In dst validators ->
+      In (dst, MMsgCommitVote vote) sent.
+  Proof.
+    intros Hstep Hnot_sent Hpath.
+    unfold process_fast_metablock in Hstep.
+    simpl in Hstep.
+    rewrite decidable.bool_decide_eq_true_2 in Hstep by exact Hnot_sent.
+    rewrite decidable.bool_decide_eq_true_2 in Hstep by exact Hpath.
+    inversion Hstep; subst; clear Hstep.
+    split.
+    {
+      simpl.
+      apply mcp_liveness_record_commit_vote_seen.
+    }
+    {
+      intros dst Hdst.
+      apply in_or_app.
+      right.
+      apply mcp_liveness_broadcast_in.
+      exact Hdst.
+    }
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_and_due_mvba_preserves_vote_seen
       (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
@@ -1110,6 +1234,76 @@ Section McpLivenessProofs.
       {
         exact Hseen.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_and_due_mvba_records_own_commit_vote
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    mss_fast_block_sent slot_state = false ->
+    mss_path_vote slot_state = PathVoteNone ->
+    let vote :=
+      mkCommitVoteRecord
+        s me (metablock_entries mb)
+        (sign_commit_entries me s (metablock_entries mb)) in
+    commit_vote_seen vote (mss_commit_votes slot_state') = true /\
+    forall dst,
+      In dst validators ->
+      In (dst, MMsgCommitVote vote) sent.
+  Proof.
+    intros Hstep Hnot_sent Hpath.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    inversion Hstep; subst; clear Hstep.
+    assert
+      (Hfast_commit :
+        let vote :=
+          mkCommitVoteRecord
+            s me (metablock_entries mb)
+            (sign_commit_entries me s (metablock_entries mb)) in
+        commit_vote_seen vote (mss_commit_votes slot_state1) = true /\
+        forall dst,
+          In dst validators ->
+          In (dst, MMsgCommitVote vote) sent).
+    {
+      eapply mcp_liveness_process_fast_metablock_records_own_commit_vote.
+      {
+        exact Hfast.
+      }
+      {
+        exact Hnot_sent.
+      }
+      {
+        exact Hpath.
+      }
+    }
+    destruct Hfast_commit as [Hseen Hsent].
+    split.
+    {
+      eapply mcp_liveness_slot_mvba_phase_step_preserves_commit_vote_seen.
+      {
+        exact Hmvba.
+      }
+      {
+        exact Hseen.
+      }
+    }
+    {
+      exact Hsent.
     }
   Qed.
 
@@ -1359,6 +1553,84 @@ Section McpLivenessProofs.
       {
         exact Hactive.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_fast_block_commit_vote
+      (now : LocalTime) (me src : Validator) (s : SlotT)
+      (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastBlock s mb) st = (outputs, st', sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    mss_fast_block_sent (get_slot_state s st) = false ->
+    mss_path_vote (get_slot_state s st) = PathVoteNone ->
+    let vote :=
+      mkCommitVoteRecord
+        s me (metablock_entries mb)
+        (sign_commit_entries me s (metablock_entries mb)) in
+    commit_vote_seen vote
+      (mss_commit_votes (get_slot_state s st')) = true /\
+    forall dst,
+      In dst validators ->
+      In (dst, MMsgCommitVote vote) sent.
+  Proof.
+    intros Hhandler Hvalid Hslot Hactive Hnot_sent Hpath.
+    unfold honest_net_handler in Hhandler.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    destruct
+      (process_fast_metablock_and_due_mvba
+         validators phase_gap recover_proposals sign_commit_entries
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         me now s mb (get_slot_state s st))
+      as [[slot_state_after outs] sent_fast] eqn:Hprocess.
+    assert
+      (Hprocess_commit :
+        let vote :=
+          mkCommitVoteRecord
+            s me (metablock_entries mb)
+            (sign_commit_entries me s (metablock_entries mb)) in
+        commit_vote_seen vote
+          (mss_commit_votes slot_state_after) = true /\
+        forall dst,
+          In dst validators ->
+          In (dst, MMsgCommitVote vote) sent_fast).
+    {
+      eapply
+        mcp_liveness_process_fast_metablock_and_due_mvba_records_own_commit_vote.
+      {
+        exact Hprocess.
+      }
+      {
+        exact Hnot_sent.
+      }
+      {
+        exact Hpath.
+      }
+    }
+    inversion Hhandler; subst; clear Hhandler.
+    destruct Hprocess_commit as [Hseen Hsent].
+    split.
+    {
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      exact Hseen.
+    }
+    {
+      exact Hsent.
     }
   Qed.
 
