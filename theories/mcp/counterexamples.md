@@ -531,3 +531,13 @@ the paper can still use all-FastQC evidence at the MVBA phase, whereas the old
 model forgot that evidence.  The MVBA timer now first checks whether local
 `Ev` contains FastQC evidence for every proposer and proposes that fast
 metablock to MVBA before falling back to the fallback-vote aggregation hook.
+
+The all-FastQC transition is also a local "first time" action in the paper.
+When it first holds, the validator broadcasts the FastBlock, casts a fast
+commit vote if `pathVote = none`, and speculatively commits the recovered
+proposal vector.  The executable model tracks this with `mss_fast_block_sent`.
+Without that flag, every later accepted vote for the slot could retrigger a
+FastBlock broadcast, and receiving a copied FastBlock could emit repeated
+speculative outputs.  The current helper still lets a received FastBlock cause
+the first local all-FastQC transition after it harvests evidence, but that
+transition runs at most once per slot.

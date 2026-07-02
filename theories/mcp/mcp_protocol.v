@@ -385,6 +385,8 @@ Section McpProtocol.
     mss_votes : list VoteMessage;
     (* Whether this validator already executed its own deadline vote action. *)
     mss_own_vote_sent : bool;
+    (* Whether the local all-FastQC transition has already emitted FastBlock. *)
+    mss_fast_block_sent : bool;
     (* Strongest per-proposer evidence known locally. *)
     mss_evidence : list (Validator * Evidence);
     (* Fallback votes accepted locally. *)
@@ -439,6 +441,7 @@ Section McpProtocol.
       mss_vote_chunks := [];
       mss_votes := [];
       mss_own_vote_sent := false;
+      mss_fast_block_sent := false;
       mss_evidence := [];
       mss_fallback_votes := [];
       mss_commit_votes := [];
@@ -721,6 +724,7 @@ Section McpProtocol.
       mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
       mss_own_vote_sent := mss_own_vote_sent slot_state;
+      mss_fast_block_sent := mss_fast_block_sent slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
@@ -1100,6 +1104,7 @@ Section McpProtocol.
           mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := vote :: mss_votes slot_state;
           mss_own_vote_sent := true;
+          mss_fast_block_sent := mss_fast_block_sent slot_state;
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
@@ -1128,6 +1133,7 @@ Section McpProtocol.
           mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := mss_votes slot_state;
           mss_own_vote_sent := mss_own_vote_sent slot_state;
+          mss_fast_block_sent := mss_fast_block_sent slot_state;
           mss_evidence :=
             merge_evidence
               s (fallback_vote_evidence fallback_vote)
@@ -1157,6 +1163,7 @@ Section McpProtocol.
            mss_vote_chunks := mss_vote_chunks slot_state;
            mss_votes := mss_votes slot_state;
            mss_own_vote_sent := mss_own_vote_sent slot_state;
+           mss_fast_block_sent := mss_fast_block_sent slot_state;
            mss_evidence := mss_evidence slot_state;
            mss_fallback_votes := mss_fallback_votes slot_state;
            mss_commit_votes := mss_commit_votes slot_state;
@@ -1255,6 +1262,7 @@ Section McpProtocol.
         mss_vote_chunks := vote_chunks;
         mss_votes := mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
@@ -1275,6 +1283,7 @@ Section McpProtocol.
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := vote :: mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
@@ -1295,6 +1304,7 @@ Section McpProtocol.
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := vote :: mss_commit_votes slot_state;
@@ -1315,6 +1325,7 @@ Section McpProtocol.
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
         mss_evidence :=
           merge_fallback_harvested_evidence
             (fallback_vote_slot vote)
@@ -1335,6 +1346,7 @@ Section McpProtocol.
       mss_vote_chunks := mss_vote_chunks slot_state;
       mss_votes := mss_votes slot_state;
       mss_own_vote_sent := mss_own_vote_sent slot_state;
+      mss_fast_block_sent := mss_fast_block_sent slot_state;
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
@@ -1346,7 +1358,7 @@ Section McpProtocol.
   Definition process_fast_metablock
       (me : Validator) (s : SlotT) (mb : MetaBlock)
       (slot_state : McpSlotState)
-      : McpSlotState * list (Validator * McpMessage) :=
+      : McpSlotState * list McpOutput * list (Validator * McpMessage) :=
     let slot_state :=
       {|
         mss_slot := mss_slot slot_state;
@@ -1354,6 +1366,7 @@ Section McpProtocol.
         mss_vote_chunks := mss_vote_chunks slot_state;
         mss_votes := mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
         mss_evidence :=
           merge_evidence s (metablock_evidence mb) (mss_evidence slot_state);
         mss_fallback_votes := mss_fallback_votes slot_state;
@@ -1362,15 +1375,37 @@ Section McpProtocol.
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
       |} in
-    if bool_decide (mss_path_vote slot_state = PathVoteNone)
+    if bool_decide (mss_fast_block_sent slot_state = false)
     then
-      let entries := metablock_entries mb in
-      let vote :=
-        mkCommitVoteRecord
-          s me entries (sign_commit_entries me s entries) in
-      (set_path_vote_fast (record_commit_vote vote slot_state),
-       broadcast (MMsgCommitVote vote))
-    else (slot_state, []).
+      let slot_state :=
+        {|
+          mss_slot := mss_slot slot_state;
+          mss_chunks := mss_chunks slot_state;
+          mss_vote_chunks := mss_vote_chunks slot_state;
+          mss_votes := mss_votes slot_state;
+          mss_own_vote_sent := mss_own_vote_sent slot_state;
+          mss_fast_block_sent := true;
+          mss_evidence := mss_evidence slot_state;
+          mss_fallback_votes := mss_fallback_votes slot_state;
+          mss_commit_votes := mss_commit_votes slot_state;
+          mss_path_vote := mss_path_vote slot_state;
+          mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_finalized := mss_finalized slot_state;
+        |} in
+      let sent_fast_block := broadcast (MMsgFastBlock s mb) in
+      let speculative :=
+        [MOutputSpeculative (recover_proposals s (metablock_entries mb))] in
+      if bool_decide (mss_path_vote slot_state = PathVoteNone)
+      then
+        let entries := metablock_entries mb in
+        let vote :=
+          mkCommitVoteRecord
+            s me entries (sign_commit_entries me s entries) in
+        (set_path_vote_fast (record_commit_vote vote slot_state),
+         speculative,
+         sent_fast_block ++ broadcast (MMsgCommitVote vote))
+      else (slot_state, speculative, sent_fast_block)
+    else (slot_state, [], []).
 
   Definition honest_net_handler
       (now : LocalTime)
@@ -1414,11 +1449,9 @@ Section McpProtocol.
                    (metablock_for_slot s mb = true /\
                     valid_fast_metablock mb = true)
               then
-                let '(slot_state', sent_commit) :=
+                let '(slot_state', outs, sent) :=
                   process_fast_metablock me s mb slot_state in
-                ([],
-                 put_slot_state s slot_state' st,
-                 broadcast (MMsgFastBlock s mb) ++ sent_commit)
+                (outs, put_slot_state s slot_state' st, sent)
               else ([], put_slot_state s slot_state st, [])
           | None => ([], put_slot_state s slot_state st, [])
           end
@@ -1430,11 +1463,9 @@ Section McpProtocol.
               active_participating s st = true)
         then
           let slot_state := get_slot_state s st in
-          let '(slot_state', sent) :=
+          let '(slot_state', outs, sent) :=
             process_fast_metablock me s mb slot_state in
-          ([MOutputSpeculative (recover_proposals s (metablock_entries mb))],
-           put_slot_state s slot_state' st,
-           sent)
+          (outs, put_slot_state s slot_state' st, sent)
         else ([], st, [])
     | MMsgCommitVote vote =>
         let s := commit_vote_slot vote in
