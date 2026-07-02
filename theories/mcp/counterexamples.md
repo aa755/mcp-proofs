@@ -72,7 +72,7 @@ The schedule environment also requires every scheduled slot proposer to be an
 actual validator.  Without this, the Coq model would permit slots whose proposer
 set contains arbitrary identities outside the validator set.  That is not a
 paper slot, and it would also make finite-buffer accounting unsound: a slot
-could contain more proposers than validators, so a heartbeat's fallback
+could contain more proposers than validators, so a fallback phase timer's
 redissemination traffic would no longer be bounded by the validator-set size.
 
 The executable handler must also avoid aliasing different slot records that
@@ -120,52 +120,39 @@ The public safety statement therefore includes `mcp_log_append_only_property`:
 for one honest validator, every later observed log snapshot must extend every
 earlier observed log snapshot.
 
-## Heartbeat timers are an idealized pacemaker
+## Unit-step heartbeat timers are too weak for bounded liveness
 
-The generic timed-network interface lets startup and timer handlers schedule
-future timers, but external input handlers do not return timer commands.  MCP
-slot openings and proposal availability arrive as external inputs, while the
-paper describes several local actions that occur when the local time reaches a
-slot start or deadline.  The current executable model therefore uses one
-internal `MTimerHeartbeat now` pacemaker per node: startup schedules heartbeat
-0, and each heartbeat schedules the next one.
+An earlier executable model used one internal `MTimerHeartbeat now` pacemaker
+per node: startup scheduled heartbeat 0, and heartbeat `now` scheduled
+heartbeat `S now`.  The handler polled all open slots and pending proposals and
+ran the paper's local actions when `now` reached the slot start, deadline,
+fallback, or MVBA-proposal guard.
 
-The heartbeat handler polls all open slots and pending local proposals.  It
-runs proposal dissemination after the slot start, vote emission at the slot
-deadline, fallback voting after one network delay, and MVBA proposal emission
-after the fallback delay.  Liveness therefore needs a timer fairness assumption
-strong enough to keep this heartbeat chain running.  If heartbeats stop,
-proposals, votes, fallback votes, and MVBA proposals can stop even in a
-synchronous network.  A future model could instead extend the generic interface
-so input handlers may schedule one-shot timers when a slot opens.
+That design is too weak for a constant bounded-liveness statement.  If a
+node's startup event occurs at global time 1000, startup still schedules
+heartbeat 0.  Even with zero clock skew and zero timer lag, the timed semantics
+serializes real events at strictly increasing timestamps, so reaching heartbeat
+1000 requires roughly 1000 timer events.  A liveness statement that pays only a
+constant pacemaker lag is therefore false for large slot deadlines.
 
-There is a sharper catch-up issue.  The current heartbeat is not a reusable
-"call me at the current local time" timer; it carries a natural number `now`,
-and heartbeat `now` schedules heartbeat `S now`.  If a node's startup event
-occurs at global time 1000, startup still schedules heartbeat 0.  Even with
-zero clock skew and zero timer lag, the timed semantics serializes real events
-at strictly increasing timestamps, so reaching heartbeat 1000 requires roughly
-1000 timer events.  A liveness statement that pays only a constant pacemaker
-lag would therefore be false for large slot deadlines.
+The current generic timed-network interface lets input handlers schedule
+timers, and the MCP model uses that directly: an honest `MInputOpenSlot s`
+event schedules one-shot timers for slot start, deadline, deadline-plus-Delta,
+and deadline-plus-two-Delta.  The public liveness environment assumes the
+Conductor opens watched slots by a bounded time and that the same open event
+schedules those four timers; generic local-timer fairness then forces the
+timer events.  This is still a clock/scheduler assumption, but it no longer
+assumes that votes, certificates, MVBA decisions, or log entries occur.
 
-The public liveness environment consequently contains an explicit phase
-heartbeat contract: after a watched slot opens, each honest validator must get
-heartbeat events whose payloads have caught up to the slot-start, deadline,
-fallback, and MVBA-proposal guards within the finite timing budget.  This is a
-pacemaker/scheduler assumption and does not assert that the handler emits any
-vote, certificate, or log entry.  It is still less satisfying than a real
-protocol model with slot-specific one-shot timers scheduled when the slot is
-opened; that should replace the unit-step heartbeat in a later refinement.
-
-The finite liveness deadline must also pay for this heartbeat implementation
-choice.  The generic timer model allows local clocks to be skewed and scheduled
-timers to fire with bounded lag.  If the public liveness deadline ignored those
-timer bounds, a trace could satisfy timer fairness only vacuously: choose a
-large clock skew or timer lag, stop the finite prefix before the next heartbeat
-is forced to fire, and the statement would still demand log output by the
-paper-only Chorus deadline.  The public liveness environment therefore exposes
-the clock-skew and timer-lag bounds, and the observation deadline includes a
-conservative pacemaker allowance for the heartbeat-polled phase changes.
+The finite liveness deadline must still pay for local timing uncertainty.  The
+generic timer model allows local clocks to be skewed and scheduled timers to
+fire with bounded lag.  If the public liveness deadline ignored those bounds, a
+trace could satisfy timer fairness only vacuously: choose a large clock skew or
+timer lag, stop the finite prefix before a scheduled phase timer is forced to
+fire, and the statement would still demand log output by the paper-only Chorus
+deadline.  The public liveness environment therefore exposes the clock-skew
+and timer-lag bounds, and the observation deadline includes a one-shot timer
+reaction allowance.
 
 ## Proposal input must not bypass slot opening
 
@@ -214,10 +201,11 @@ traffic from the protocol rather than assuming infinite network buffers.
 
 The liveness statement now also exposes the Conductor bounded-concurrency
 parameter.  This is separate from deduplication: even with perfect duplicate
-filtering, an honest heartbeat polls every locally open slot.  If the Conductor
-could leave an unbounded number of slots open, one honest timer event could emit
-an unbounded number of broadcasts, and any finite per-sender queue could evict
-the packets needed for a watched slot.  The paper's Conductor prevents this by
+filtering, an honest fallback phase may re-disseminate evidence for locally
+open slots.  If the Conductor could leave an unbounded number of slots open,
+one honest timer event could emit an unbounded number of broadcasts, and any
+finite per-sender queue could evict the packets needed for a watched slot.  The
+paper's Conductor prevents this by
 bounding the number of opened-but-not-completed slots.  The Coq statement records
 that trace-level fact as `mcp_honest_active_slot_bound` and requires the
 sender-fair queue capacity to exceed the resulting per-event send budget over a
@@ -256,7 +244,7 @@ about the unmodeled MVBA component, but it is no longer an arbitrary opaque
 
 The finite liveness conclusion is bounded: for each watched slot it requires
 the proposal vector to appear in the log by the slot deadline plus the
-serialized Conductor-open lag, the heartbeat pacemaker allowance, the
+serialized Conductor-open lag, the one-shot timer reaction allowance, the
 paper-level `5 * network_delta` Chorus horizon, and the MVBA latency.  This
 avoids a weak finite-trace statement that merely says the vector appears at
 some unspecified time if the trace happens to contain it.  The lower-slot
@@ -352,7 +340,7 @@ The fallback algorithm has one concrete DA-related network action that is not
 safe to hide: when a validator casts a positive fallback signed entry after
 decoding a root, the paper re-encodes that proposal and sends each validator its
 assigned chunk.  The executable model now emits those `MMsgChunk` packets from
-the fallback heartbeat transition through the abstract
+the fallback phase transition through the abstract
 `fallback_reencoded_chunk` and `fallback_reencoded_merkle_proof` hooks.  This
 matters for bounded-buffer liveness because the fallback path can add one
 validator-wide chunk dissemination per positive fallback entry; the public

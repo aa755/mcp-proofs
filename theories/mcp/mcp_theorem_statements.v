@@ -14,7 +14,7 @@
   - [mcp_liveness_statement]: for every watched slot whose start time is at
     least [ell] after GST, every honest validator emits a log containing a
     well-formed proposal vector for that slot by an explicit finite deadline,
-    assuming bounded local-clock skew, bounded heartbeat-timer lag, bounded
+    assuming bounded local-clock skew, bounded local-timer lag, bounded
     Conductor-open serialization, bounded active slots, and post-GST delivery of
     retained honest-to-honest packets.
   - [mcp_correctness_statement]: the bundle of safety and finite-observation
@@ -79,6 +79,7 @@ Section McpTheoremStatements.
   Let ProposalT : Type := Proposal Validator Payload.
   Let ProposalVectorT : Type := ProposalVector Validator Payload.
   Let McpLogT : Type := McpLog Validator Payload.
+  Let McpTimerT : Type := @McpTimer Validator.
 
   (**
     The paper treats slots as a global read-only schedule: for every positive
@@ -213,14 +214,14 @@ Section McpTheoremStatements.
     list (Validator *
       @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert) *
-    list (timer_command McpTimer).
+    list (timer_command McpTimerT).
   Variable byzantine_timer_handler :
-    Validator -> McpTimer -> ByzantineData ->
+    Validator -> McpTimerT -> ByzantineData ->
     list (@McpOutput Validator Payload Root Sig) * ByzantineData *
     list (Validator *
       @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert) *
-    list (timer_command McpTimer).
+    list (timer_command McpTimerT).
 
   (**
     [local_clock v t] is validator [v]'s local clock reading at global physical
@@ -282,7 +283,7 @@ Section McpTheoremStatements.
     match te_kind ev with
     | TimedEventDeliver p outputs _ =>
         tp_dst p = h /\ In out outputs
-    | TimedEventInput h' _ outputs _ =>
+    | TimedEventInput h' _ outputs _ _ =>
         h' = h /\ In out outputs
     | TimedEventStartup h' outputs _ _ =>
         h' = h /\ In out outputs
@@ -435,7 +436,7 @@ Section McpTheoremStatements.
       In ev tr /\
       te_time ev <= t /\
       match te_kind ev with
-      | TimedEventInput h (MInputMvbaDecision s' mb' cert') _ _ =>
+      | TimedEventInput h (MInputMvbaDecision s' mb' cert') _ _ _ =>
           h = v /\ s' = s /\ mb' = mb /\ cert' = cert
       | _ => False
       end.
@@ -465,18 +466,17 @@ Section McpTheoremStatements.
       mcp_slot_in_schedule (pv_slot pv).
 
   (**
-    Timer deadlines used by the executable MCP model.  The current timed
-    interface does not let external input handlers schedule timers, so slot
-    openings and proposal inputs are driven by an internal heartbeat pacemaker:
-    startup schedules heartbeat 0 and each heartbeat schedules the next one.
-    The heartbeat handler polls the slot schedule and runs the dissemination,
-    deadline-vote, fallback, and MVBA-proposal transitions when their local
-    time guards become true.
+    Timer deadlines used by the executable MCP model.  Slot openings schedule
+    one-shot timers for the paper's four local phase guards: slot start,
+    deadline, deadline-plus-Delta, and deadline-plus-two-Delta.
   *)
   Definition mcp_timer_deadline
-      (tm : McpTimer) : LocalTime :=
+      (tm : McpTimerT) : LocalTime :=
     match tm with
-    | MTimerHeartbeat now => now
+    | MTimerSlotStart s => slot_start network_delta s
+    | MTimerVote s => slot_deadline s
+    | MTimerFallback s => slot_deadline s + network_delta
+    | MTimerMvba s => slot_deadline s + 2 * network_delta
     end.
 
   (** * Safety *)
@@ -620,9 +620,9 @@ Section McpTheoremStatements.
     executable representation is not part of the paper vector.  The finite
     version strengthens "eventually" to an explicit observation horizon.  The
     paper-level Chorus part contributes [5 * network_delta] plus the MVBA
-    latency.  The executable model additionally uses a heartbeat pacemaker, so
+    latency.  The executable model schedules one-shot timers at slot open, so
     the finite deadline also pays for serialized Conductor openings and bounded
-    heartbeat reaction lag from local-clock skew and scheduler lag.
+    timer reaction lag from local-clock skew and scheduler lag.
 
     Full well-formedness of every emitted local log is stated separately in
     [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
@@ -630,47 +630,41 @@ Section McpTheoremStatements.
     to be well-formed, so liveness cannot be witnessed by malformed log output
     even when inspected on its own.
   *)
-  Definition mcp_heartbeat_reaction_lag
+  Definition mcp_timer_reaction_lag
       (clock_epsilon timer_lag : nat) : nat :=
     clock_epsilon + timer_lag + 1.
 
   (**
-    Conservative implementation overhead for heartbeat-polled MCP phase
-    changes.  The paper describes actions at slot start, deadline,
-    deadline-plus-Delta, and deadline-plus-two-Delta.  In this executable model
-    those guards are polled by the heartbeat timer rather than being immediate
-    interrupts, so the finite theorem pays for four heartbeat reactions.
+    Conservative upper bound for an honest local one-shot timer to fire after
+    the corresponding global phase time, accounting for local-clock skew,
+    scheduler lag, and the timed semantics' strictly increasing event times.
   *)
-  Definition mcp_pacemaker_lag
-      (clock_epsilon timer_lag : nat) : nat :=
-    4 * mcp_heartbeat_reaction_lag clock_epsilon timer_lag.
-
-  Definition mcp_phase_heartbeat_deadline
+  Definition mcp_phase_timer_deadline
       (conductor_open_lag clock_epsilon timer_lag phase_time : nat) : nat :=
     phase_time + conductor_open_lag +
-      mcp_pacemaker_lag clock_epsilon timer_lag.
+      mcp_timer_reaction_lag clock_epsilon timer_lag.
 
   (**
-    A heartbeat is useful for a phase only if it fires after the local slot has
-    opened and its payload has caught up to the phase's local-time guard.  This
-    predicate is intentionally about timer events only; it does not assert that
-    the handler emits votes, certificates, or log entries.
+    [ev] schedules the four one-shot timers needed for slot [s].  This is
+    intended to hold of the honest [MInputOpenSlot s] event; it says nothing
+    about votes, certificates, MVBA decisions, or log output.
   *)
-  Definition mcp_heartbeat_at_or_after_between
-      (tr : list McpEventT) (v : Validator)
-      (phase_time start_time deadline : nat) : Prop :=
-    exists now ev,
-      phase_time <= now /\
-      In ev tr /\
-      @event_timer McpTimedParamsT v (MTimerHeartbeat now) ev /\
-      start_time <= te_time ev /\
-      te_time ev <= deadline.
+  Definition mcp_slot_phase_timers_scheduled
+      (v : Validator) (s : SlotT) (ev : McpEventT) : Prop :=
+    @event_schedules_timer McpTimedParamsT
+      v (slot_start network_delta s) (MTimerSlotStart s) ev /\
+    @event_schedules_timer McpTimedParamsT
+      v (slot_deadline s) (MTimerVote s) ev /\
+    @event_schedules_timer McpTimedParamsT
+      v (slot_deadline s + network_delta) (MTimerFallback s) ev /\
+    @event_schedules_timer McpTimedParamsT
+      v (slot_deadline s + 2 * network_delta) (MTimerMvba s) ev.
 
   Definition mcp_liveness_observation_deadline
       (conductor_open_lag clock_epsilon timer_lag mvba_latency : nat)
       (s : SlotT) : nat :=
     slot_deadline s + conductor_open_lag +
-      mcp_pacemaker_lag clock_epsilon timer_lag +
+      mcp_timer_reaction_lag clock_epsilon timer_lag +
       5 * network_delta + mvba_latency.
 
   Definition mcp_liveness_property
@@ -702,10 +696,10 @@ Section McpTheoremStatements.
 
   (**
     Conservative per-event send budget used to size the per-sender queue.  With
-    [active_slot_bound] active slots, one heartbeat can emit at most a constant
-    number of broadcasts per active slot: proposal dissemination, the first
-    vote, a fallback vote, and the fallback path's DA re-dissemination of one
-    assigned chunk per proposer per validator.  The bound uses
+    [active_slot_bound] active slots, one phase-timer event can emit at most a
+    constant number of broadcasts per active slot: proposal dissemination, the
+    first vote, a fallback vote, and the fallback path's DA re-dissemination of
+    one assigned chunk per proposer per validator.  The bound uses
     [length validators] as a conservative bound on the number of proposers in a
     scheduled slot.  Network/input handlers are smaller than the extra "+1" slot
     allowance.  Later proofs should derive the generic
@@ -910,65 +904,18 @@ Section McpTheoremStatements.
       Honest local timers obey bounded clock skew, bounded scheduler lag, and
       deadline order up to the observed horizon.  The [clock_epsilon] and
       [timer_lag] parameters are public because the liveness deadline above pays
-      for them through [mcp_pacemaker_lag].
+      for them through [mcp_timer_reaction_lag].
     *)
     mcp_liveness_timer_clock :
       @local_timer_clock_environment McpTimedParamsT
         honest_node mcp_timer_deadline clock_epsilon timer_lag tr
         (tn_time net);
     (**
-      The executable MCP model currently uses a unit-step heartbeat pacemaker:
-      heartbeat [now] schedules heartbeat [S now].  Generic local-timer fairness
-      alone does not imply that this chain has caught up to a much later slot
-      deadline, especially if startup occurs after global time 0.  Until the
-      model is refactored to schedule slot-specific one-shot timers when a slot
-      opens, liveness needs this explicit pacemaker contract: after a watched
-      slot is opened, each honest validator gets heartbeat events whose payloads
-      reach the slot-start, deadline, fallback, and MVBA-proposal guards within
-      the finite timing budget.  This is a scheduler/clock assumption, not a
-      protocol-progress assumption about votes or certificates.
-    *)
-    mcp_liveness_phase_heartbeats :
-      forall s v,
-        In s watched_slots ->
-        honest_node v ->
-        exists open_ev,
-          In open_ev tr /\
-          mcp_event_outputs v (MOutputOpened s) open_ev /\
-          mcp_heartbeat_at_or_after_between
-            tr v
-            (slot_start network_delta s)
-            (te_time open_ev)
-            (mcp_phase_heartbeat_deadline
-               conductor_open_lag clock_epsilon timer_lag
-               (slot_start network_delta s)) /\
-          mcp_heartbeat_at_or_after_between
-            tr v
-            (slot_deadline s)
-            (te_time open_ev)
-            (mcp_phase_heartbeat_deadline
-               conductor_open_lag clock_epsilon timer_lag
-               (slot_deadline s)) /\
-          mcp_heartbeat_at_or_after_between
-            tr v
-            (slot_deadline s + network_delta)
-            (te_time open_ev)
-            (mcp_phase_heartbeat_deadline
-               conductor_open_lag clock_epsilon timer_lag
-               (slot_deadline s + network_delta)) /\
-          mcp_heartbeat_at_or_after_between
-            tr v
-            (slot_deadline s + 2 * network_delta)
-            (te_time open_ev)
-            (mcp_phase_heartbeat_deadline
-               conductor_open_lag clock_epsilon timer_lag
-               (slot_deadline s + 2 * network_delta));
-    (**
       The Conductor keeps each honest validator's number of active slot
       consensus instances bounded by [active_slot_bound].  This is the paper's
-      bounded-concurrency property; without it, a heartbeat could process an
-      unbounded open-slot list and overflow any finite per-sender queue even
-      after GST.
+      bounded-concurrency property; without it, a phase-timer handler could
+      process an unbounded open-slot list and overflow any finite per-sender
+      queue even after GST.
     *)
     mcp_liveness_conductor_bounded_active_slots :
       mcp_honest_active_slot_bound tr active_slot_bound;
@@ -997,7 +944,8 @@ Section McpTheoremStatements.
         mcp_reliable_packet tr (tn_time net);
     (**
       Conductor opens every watched slot for every honest validator within a
-      bounded physical-time serialization window after the slot's start.  The
+      bounded physical-time serialization window after the slot's start, and
+      the open-slot input event schedules the four one-shot phase timers.  The
       paper says these openings happen exactly at the start time; the Coq
       network semantics serializes events with strictly increasing timestamps,
       so simultaneous opens by several honest validators are represented by a
@@ -1012,6 +960,7 @@ Section McpTheoremStatements.
         exists ev,
           In ev tr /\
           mcp_event_outputs v (MOutputOpened s) ev /\
+          mcp_slot_phase_timers_scheduled v s ev /\
           te_time ev <= slot_start network_delta s + conductor_open_lag;
     (**
       Conductor integrity for watched slots: honest validators do not open

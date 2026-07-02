@@ -113,6 +113,9 @@ Section TimedNetwork.
       list output * NodeState * list (name * msg);
     timer_payload : Type;
     timer_payload_eq_dec : EqDecision timer_payload;
+    input_timer_commands :
+      name -> input -> NodeState ->
+      list (timer_command timer_payload);
     startup_handler :
       name -> NodeState ->
       list output * NodeState * list (name * msg) *
@@ -261,6 +264,7 @@ Section TimedNetwork.
       (inp : input)
       (outputs : list output)
       (new_packets : list timed_packet)
+      (timer_commands : list (timer_command timer_payload))
   | TimedEventStartup
       (node : name)
       (outputs : list output)
@@ -286,7 +290,7 @@ Section TimedNetwork.
   Definition event_sent_packets (ev : timed_event) : list timed_packet :=
     match te_kind ev with
     | TimedEventDeliver _ _ packets => packets
-    | TimedEventInput _ _ _ packets => packets
+    | TimedEventInput _ _ _ packets _ => packets
     | TimedEventStartup _ _ packets _ => packets
     | TimedEventTimer _ _ _ packets _ => packets
     | TimedEventDrop _ => []
@@ -298,7 +302,7 @@ Section TimedNetwork.
     match te_kind ev with
     | TimedEventDeliver p outputs _ =>
         tp_dst p = h /\ In out outputs
-    | TimedEventInput h' _ outputs _ =>
+    | TimedEventInput h' _ outputs _ _ =>
         h' = h /\ In out outputs
     | TimedEventStartup h' outputs _ _ =>
         h' = h /\ In out outputs
@@ -311,7 +315,7 @@ Section TimedNetwork.
   Definition event_input
       (h : name) (inp : input) (ev : timed_event) : Prop :=
     match te_kind ev with
-    | TimedEventInput h' inp' _ _ => h' = h /\ inp' = inp
+    | TimedEventInput h' inp' _ _ _ => h' = h /\ inp' = inp
     | _ => False
     end.
 
@@ -326,6 +330,8 @@ Section TimedNetwork.
       (h : name) (commands : list (timer_command timer_payload))
       (ev : timed_event) : Prop :=
     match te_kind ev with
+    | TimedEventInput h' _ _ _ commands' =>
+        h' = h /\ commands' = commands
     | TimedEventStartup h' _ _ commands' =>
         h' = h /\ commands' = commands
     | TimedEventTimer h' _ _ _ commands' =>
@@ -525,7 +531,29 @@ Section TimedNetwork.
              &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
-            te_kind := TimedEventInput h inp outputs new_packets;
+            te_kind := TimedEventInput h inp outputs new_packets [];
+          |}
+  | TimedStepInputTimers :
+      forall net event_time h inp outputs d sent timer_commands
+        new_packets next_id',
+        tn_time net < event_time ->
+        input_handlers h inp (tn_state net h) =
+          (outputs, d, sent) ->
+        input_timer_commands h inp (tn_state net h) = timer_commands ->
+        tag_packets_from event_time (tn_next_id net) h sent =
+          (new_packets, next_id') ->
+        timed_step net
+          (net
+             &: _tn_time .= event_time
+             &: _tn_state .= (update_node_state (tn_state net) h d)
+             &: _tn_packets .= (new_packets ++ tn_packets net)
+             &: _tn_timers .=
+                  apply_timer_commands h timer_commands (tn_timers net)
+             &: _tn_next_id .= next_id')
+          {|
+            te_time := event_time;
+            te_kind :=
+              TimedEventInput h inp outputs new_packets timer_commands;
           |}
   | TimedStepStartup :
       forall net event_time h outputs d sent timer_commands
@@ -1167,12 +1195,17 @@ Section TimedNetwork.
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net event_time h inp outputs d sent new_packets next_id'
         Htime Hhandler Htag
+      | net event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net event_time pre post scheduled outputs d sent timer_commands
         new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
       | net event_time pre post dropped Htime Hpackets
       | net event_time Htime ]; simpl in *.
+    {
+      eapply tag_packets_from_sent_at; eauto.
+    }
     {
       eapply tag_packets_from_sent_at; eauto.
     }
@@ -2009,6 +2042,8 @@ Section TimedNetworkPacketTime.
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
         Htime Hhandler Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
@@ -2050,6 +2085,17 @@ Section TimedNetworkPacketTime.
           specialize (Hsent_by_time Hin_queue).
           lia.
         }
+      }
+    }
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        eapply tag_packets_from_sent_by_time; eauto.
+      }
+      {
+        specialize (Hsent_by_time p Hin_old).
+        lia.
       }
     }
     {
@@ -2134,6 +2180,8 @@ Section TimedNetworkPacketTime.
         new_packets next_id' Htime Hpackets Hhandler Htag
       | net0 event_time h inp outputs0 d sent new_packets next_id'
         Htime Hhandler Htag
+      | net0 event_time h inp outputs0 d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h outputs0 d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time h tm outputs0 d sent timer_commands

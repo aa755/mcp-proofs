@@ -313,8 +313,14 @@ Section McpProtocol.
   Proof. mcp_decide_equality. Defined.
 
   Inductive McpTimer : Type :=
-  | MTimerHeartbeat
-      (heartbeat_time : nat).
+  | MTimerSlotStart
+      (timer_slot : SlotT)
+  | MTimerVote
+      (timer_slot : SlotT)
+  | MTimerFallback
+      (timer_slot : SlotT)
+  | MTimerMvba
+      (timer_slot : SlotT).
 
   #[global] Instance mcp_timer_eq_decision : EqDecision McpTimer.
   Proof. mcp_decide_equality. Defined.
@@ -749,6 +755,39 @@ Section McpProtocol.
         else ([], st, [])
     end.
 
+  Definition slot_phase_timer_commands
+      (s : SlotT) : list (timer_command McpTimer) :=
+    [ ScheduleTimerAt
+        (slot_start network_delta s)
+        (MTimerSlotStart s);
+      ScheduleTimerAt
+        (slot_deadline s)
+        (MTimerVote s);
+      ScheduleTimerAt
+        (slot_deadline s + network_delta)
+        (MTimerFallback s);
+      ScheduleTimerAt
+        (slot_deadline s + 2 * network_delta)
+        (MTimerMvba s) ].
+
+  Definition honest_input_timer_commands
+      (me : Validator) (inp : McpInput) (st : McpLocalState)
+      : list (timer_command McpTimer) :=
+    match inp with
+    | MInputProposal proposal =>
+        if own_slot_proposal me proposal
+        then
+          [ScheduleTimerAt
+             (slot_start network_delta (proposal_slot proposal))
+             (MTimerSlotStart (proposal_slot proposal))]
+        else []
+    | MInputOpenSlot s =>
+        if slot_opened s st
+        then []
+        else slot_phase_timer_commands s
+    | MInputMvbaDecision _ _ _ => []
+    end.
+
   Definition dissemination_messages
       (proposal : ProposalT) : list (Validator * McpMessage) :=
     let s := proposal_slot proposal in
@@ -930,7 +969,7 @@ Section McpProtocol.
             fallback_vote_voter old = fallback_vote_voter vote))
       votes.
 
-  Definition heartbeat_vote_step
+  Definition slot_vote_phase_step
       (me : Validator) (now : nat) (s : SlotT)
       (slot_state : McpSlotState)
       : McpSlotState * list (Validator * McpMessage) :=
@@ -954,7 +993,7 @@ Section McpProtocol.
       (slot_state', broadcast (MMsgVote vote))
     else (slot_state, []).
 
-  Definition heartbeat_fallback_step
+  Definition slot_fallback_phase_step
       (me : Validator) (now : nat) (s : SlotT)
       (slot_state : McpSlotState)
       : McpSlotState * list (Validator * McpMessage) :=
@@ -981,7 +1020,7 @@ Section McpProtocol.
        sent_chunks ++ broadcast (MMsgFallbackVote fallback_vote))
     else (slot_state, []).
 
-  Definition heartbeat_mvba_step
+  Definition slot_mvba_phase_step
       (now : nat) (s : SlotT)
       (slot_state : McpSlotState)
       : McpSlotState * list McpOutput :=
@@ -1010,7 +1049,7 @@ Section McpProtocol.
       end
     else (slot_state, []).
 
-  Definition heartbeat_slot_step
+  Definition slot_phase_step
       (me : Validator) (now : nat) (s : SlotT)
       (st : McpLocalState)
       : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
@@ -1018,49 +1057,51 @@ Section McpProtocol.
     then
       let slot_state := get_slot_state s st in
       let '(slot_state1, sent_vote) :=
-        heartbeat_vote_step me now s slot_state in
+        slot_vote_phase_step me now s slot_state in
       let '(slot_state2, sent_fallback) :=
-        heartbeat_fallback_step me now s slot_state1 in
+        slot_fallback_phase_step me now s slot_state1 in
       let '(slot_state3, outs_mvba) :=
-        heartbeat_mvba_step now s slot_state2 in
+        slot_mvba_phase_step now s slot_state2 in
       (outs_mvba, put_slot_state s slot_state3 st,
        sent_vote ++ sent_fallback)
     else ([], st, []).
 
-  Fixpoint heartbeat_slots_step
-      (me : Validator) (now : nat) (slots : list SlotT)
-      (st : McpLocalState)
-      : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
-    match slots with
-    | [] => ([], st, [])
-    | s :: rest =>
-        let '(outs1, st1, sent1) := heartbeat_slot_step me now s st in
-        let '(outs2, st2, sent2) :=
-          heartbeat_slots_step me now rest st1 in
-        (outs1 ++ outs2, st2, sent1 ++ sent2)
-    end.
-
-  Definition heartbeat_step
-      (me : Validator) (now : nat) (st : McpLocalState)
+  Definition slot_start_timer_step
+      (me : Validator) (s : SlotT) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     let '(remaining, sent_proposals) :=
       partition_due_proposals
-        me now st (mls_pending_proposals st) in
+        me (slot_start network_delta s) st (mls_pending_proposals st) in
     let st1 := set_pending_proposals remaining st in
-    let '(outs, st2, sent_slots) :=
-      heartbeat_slots_step me now (mls_open_slots st1) st1 in
-    (outs, st2, sent_proposals ++ sent_slots,
-     [ScheduleTimerAt (S now) (MTimerHeartbeat (S now))]).
+    ([], st1, sent_proposals, []).
+
+  Definition slot_phase_timer_step
+      (me : Validator) (tm : McpTimer) (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) * list (timer_command McpTimer) :=
+    match tm with
+    | MTimerSlotStart s =>
+        slot_start_timer_step me s st
+    | MTimerVote s =>
+        let '(outs, st', sent) :=
+          slot_phase_step me (slot_deadline s) s st in
+        (outs, st', sent, [])
+    | MTimerFallback s =>
+        let '(outs, st', sent) :=
+          slot_phase_step me (slot_deadline s + network_delta) s st in
+        (outs, st', sent, [])
+    | MTimerMvba s =>
+        let '(outs, st', sent) :=
+          slot_phase_step me (slot_deadline s + 2 * network_delta) s st in
+        (outs, st', sent, [])
+    end.
 
   Definition honest_timer_handler
       (me : Validator) (tm : McpTimer) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
-    match tm with
-    | MTimerHeartbeat now =>
-        heartbeat_step me now st
-    end.
+    slot_phase_timer_step me tm st.
 
   Definition record_chunk
       (chunk : ChunkMessage) (slot_state : McpSlotState)
@@ -1284,7 +1325,7 @@ Section McpProtocol.
       (_me : Validator) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
-    ([], st, [], [ScheduleTimerAt 0 (MTimerHeartbeat 0)]).
+    ([], st, [], []).
 
   Definition mcp_net_handler
       (me src : Validator) (msg : McpMessage) (st : McpNodeState)
@@ -1312,6 +1353,15 @@ Section McpProtocol.
         let '(outs, st', sent) :=
           byzantine_input_handler me inp byz_state in
         (outs, McpByzantineState st', sent)
+    end.
+
+  Definition mcp_input_timer_commands
+      (me : Validator) (inp : McpInput) (st : McpNodeState)
+      : list (timer_command McpTimer) :=
+    match st with
+    | McpHonestState honest_state =>
+        honest_input_timer_commands me inp honest_state
+    | McpByzantineState _ => []
     end.
 
   Definition mcp_startup_handler
@@ -1362,6 +1412,7 @@ Section McpProtocol.
     input_handlers := mcp_input_handler;
     timer_payload := McpTimer;
     timer_payload_eq_dec := _;
+    input_timer_commands := mcp_input_timer_commands;
     startup_handler := mcp_startup_handler;
     handle_timer := mcp_timer_handler;
   }.
