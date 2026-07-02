@@ -176,12 +176,43 @@ Section McpCore.
   Definition log_wf (log : McpLog) : Prop :=
     strictly_increasing_slot_numbers_from 0 log.
 
+  Fixpoint proposal_vector_lookup_entries
+      (p : Validator) (entries : list (Validator * option Proposal))
+      : option (option Proposal) :=
+    match entries with
+    | [] => None
+    | (p', maybe_proposal) :: rest =>
+        if bool_decide (p = p')
+        then Some maybe_proposal
+        else proposal_vector_lookup_entries p rest
+    end.
+
+  Definition proposal_vector_lookup
+      (pv : ProposalVector) (p : Validator)
+      : option (option Proposal) :=
+    proposal_vector_lookup_entries p (pv_entries pv).
+
+  (**
+    Paper proposal vectors are mappings from slot proposers to proposals or
+    bottom.  The Coq representation is an association list, so raw record
+    equality would incorrectly make list order observable.  This predicate is
+    the paper's equality notion: same slot, and the same value for every
+    proposer of that slot.
+  *)
+  Definition proposal_vectors_identical
+      (left right : ProposalVector) : Prop :=
+    pv_slot left = pv_slot right /\
+    forall p,
+      In p (slot_proposers (pv_slot left)) ->
+      proposal_vector_lookup left p = proposal_vector_lookup right p.
+
   Fixpoint logs_consistent (left right : McpLog) : Prop :=
     match left, right with
     | [], _ => True
     | _, [] => True
     | pv_left :: left', pv_right :: right' =>
-        pv_left = pv_right /\ logs_consistent left' right'
+        proposal_vectors_identical pv_left pv_right /\
+        logs_consistent left' right'
     end.
 
   Fixpoint log_contains_slot

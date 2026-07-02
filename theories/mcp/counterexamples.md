@@ -76,6 +76,21 @@ message processing for the canonical slot `k`.  The protocol state and open-set
 membership are now keyed by full slot identity; only the log frontier remains
 number-based.
 
+## Proposal-vector equality is extensional
+
+The paper defines a proposal vector as a mapping from each slot proposer to a
+proposal or `bottom`.  The Coq representation uses an association list, which
+is convenient for executable handlers but would make list order observable if
+we used raw record equality in log consistency.
+
+That would be the wrong safety statement.  Two honest validators that recover
+the same proposer-to-proposal mapping in different association-list orders have
+the same paper proposal vector.  The core model therefore defines
+`proposal_vectors_identical` extensionally and uses it inside `logs_consistent`.
+The well-formedness predicate still rules out duplicate proposers and missing
+entries, so the extensional comparison is the paper's mapping equality rather
+than a permission to hide malformed vectors.
+
 ## Heartbeat timers are an idealized pacemaker
 
 The generic timed-network interface lets startup and timer handlers schedule
