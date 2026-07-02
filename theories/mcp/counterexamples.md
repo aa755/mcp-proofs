@@ -242,6 +242,15 @@ deadline-to-finalization latency.  The Coq statement therefore does not require
 slots, while the explicit deadline says when the finite trace must show their
 log inclusion.
 
+The timed semantics serializes events: every real event has a timestamp
+strictly greater than the previous network time.  Therefore a literal
+trace-level assumption that every honest validator opens a watched slot at
+exactly `slot_start` is impossible as soon as two honest validators must open
+the same slot.  The liveness environment uses a bounded
+`conductor_open_lag` window instead: openings are still forbidden before the
+official start time, but they may be represented by nearby serialized events,
+and the finite observation deadline pays for that lag.
+
 ## Abstract certificates must be constrained
 
 The protocol treats fast commit certificates and MVBA certificates abstractly.

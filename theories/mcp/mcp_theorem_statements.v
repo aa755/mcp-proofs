@@ -628,11 +628,11 @@ Section McpTheoremStatements.
     even when inspected on its own.
   *)
   Definition mcp_liveness_observation_deadline
-      (mvba_latency : nat) (s : SlotT) : nat :=
-    slot_deadline s + 5 * network_delta + mvba_latency.
+      (conductor_open_lag mvba_latency : nat) (s : SlotT) : nat :=
+    slot_deadline s + conductor_open_lag + 5 * network_delta + mvba_latency.
 
   Definition mcp_liveness_property
-      (GST ell mvba_latency : nat)
+      (GST ell conductor_open_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
     forall s v,
@@ -643,7 +643,10 @@ Section McpTheoremStatements.
         pv_slot pv = s /\
         proposal_vector_wf pv /\
         mcp_vector_in_log_by_time
-          tr (mcp_liveness_observation_deadline mvba_latency s) v pv.
+          tr
+            (mcp_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v pv.
 
   (**
     Validator-set condition needed for progress: honest validators alone can
@@ -744,7 +747,8 @@ Section McpTheoremStatements.
     entries already occur.
   *)
   Record McpLivenessEnvironment
-      (GST ell mvba_latency active_slot_bound queue_capacity : nat)
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT) : Prop := {
     (**
@@ -839,13 +843,17 @@ Section McpTheoremStatements.
     mcp_liveness_trace_reaches_deadline :
       forall s,
         In s watched_slots ->
-        mcp_liveness_observation_deadline mvba_latency s <= tn_time net;
+        mcp_liveness_observation_deadline
+          conductor_open_lag mvba_latency s <= tn_time net;
     (**
-      Honest nodes have started early enough for their pacemaker timers to
-      drive the slot handlers.
+      Honest nodes have started by the beginning of the post-GST eligibility
+      boundary.  This is intentionally not "by time 0": the timed semantics
+      starts at physical time 0 and every real event has a strictly later
+      timestamp, so requiring an event at or before 0 would make the
+      environment unsatisfiable.
     *)
     mcp_liveness_honest_startup :
-      @startup_by McpTimedParamsT honest_node (fun _ => 0) tr;
+      @startup_by McpTimedParamsT honest_node (fun _ => GST + ell) tr;
     (**
       Honest local timers obey bounded clock skew, bounded scheduler lag, and
       deadline order up to the observed horizon.
@@ -888,23 +896,23 @@ Section McpTheoremStatements.
         GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**
-      Conductor opens every watched slot for every honest validator.  This is
-      the interface assumption that the current protocol model uses instead of
-      formalizing the full Conductor window-agreement algorithm in this file.
-      The separate no-early-open field below prevents this from becoming a
-      stronger-than-paper shortcut where the slot consensus starts before the
+      Conductor opens every watched slot for every honest validator within a
+      bounded physical-time serialization window after the slot's start.  The
+      paper says these openings happen exactly at the start time; the Coq
+      network semantics serializes events with strictly increasing timestamps,
+      so simultaneous opens by several honest validators are represented by a
+      small bounded window.  The separate no-early-open field below prevents
+      this from becoming a shortcut where slot consensus starts before the
       slot's official start time.
     *)
     mcp_liveness_conductor_opens_watched_slots :
       forall s v,
         In s watched_slots ->
         honest_node v ->
-        exists t,
-          t <= slot_start network_delta s /\
-          exists ev,
-            In ev tr /\
-            te_time ev <= t /\
-            mcp_event_outputs v (MOutputOpened s) ev;
+        exists ev,
+          In ev tr /\
+          mcp_event_outputs v (MOutputOpened s) ev /\
+          te_time ev <= slot_start network_delta s + conductor_open_lag;
     (**
       Conductor integrity for watched slots: honest validators do not open
       those slots before [slot_start].  Combined with the previous field, this
@@ -933,7 +941,10 @@ Section McpTheoremStatements.
         0 < slot_no ->
         slot_no < slot_number s ->
         mcp_slot_resolved_by_time
-          tr (mcp_liveness_observation_deadline mvba_latency s) v slot_no;
+          tr
+            (mcp_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v slot_no;
     (**
       DA recovery terminates consistently once a valid commitment fixes an
       entry list.  This is a black-box module assumption from the paper's DA
@@ -972,15 +983,18 @@ Section McpTheoremStatements.
   Definition mcp_liveness_statement : Prop :=
     forall
       (GST ell mvba_latency : nat)
+      (conductor_open_lag : nat)
       (active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT)
       (net : McpNetworkT),
       @initialized_timed_execution McpTimedParamsT tr net ->
       McpLivenessEnvironment
-        GST ell mvba_latency active_slot_bound queue_capacity
+        GST ell conductor_open_lag mvba_latency
+        active_slot_bound queue_capacity
         watched_slots tr net ->
-      mcp_liveness_property GST ell mvba_latency watched_slots tr.
+      mcp_liveness_property
+        GST ell conductor_open_lag mvba_latency watched_slots tr.
 
   Definition mcp_correctness_statement : Prop :=
     mcp_safety_statement /\ mcp_liveness_statement.
