@@ -699,7 +699,8 @@ Section McpProtocol.
     | MInputMvbaDecision s mb cert =>
         if bool_decide
              (valid_mvba_certificate mb cert = true /\
-              metablock_slot mb = s)
+              metablock_slot mb = s /\
+              slot_finalized s st = false)
         then
           let '(outs, st') := emit_commit_outputs s mb st in
           (outs,
@@ -809,6 +810,37 @@ Section McpProtocol.
       (me : Validator) (votes : list VoteMessage) : bool :=
     existsb
       (fun vote => bool_decide (vote_message_voter vote = me))
+      votes.
+
+  Definition chunk_seen
+      (chunk : ChunkMessage) (chunks : list ChunkMessage) : bool :=
+    existsb (fun old => bool_decide (old = chunk)) chunks.
+
+  Definition vote_seen
+      (vote : VoteMessage) (votes : list VoteMessage) : bool :=
+    existsb
+      (fun old =>
+         bool_decide
+           (vote_message_slot old = vote_message_slot vote /\
+            vote_message_voter old = vote_message_voter vote))
+      votes.
+
+  Definition commit_vote_seen
+      (vote : CommitVoteRecord) (votes : list CommitVoteRecord) : bool :=
+    existsb
+      (fun old =>
+         bool_decide
+           (commit_vote_slot old = commit_vote_slot vote /\
+            commit_vote_voter old = commit_vote_voter vote))
+      votes.
+
+  Definition fallback_vote_seen
+      (vote : FallbackVoteMessage) (votes : list FallbackVoteMessage) : bool :=
+    existsb
+      (fun old =>
+         bool_decide
+           (fallback_vote_slot old = fallback_vote_slot vote /\
+            fallback_vote_voter old = fallback_vote_voter vote))
       votes.
 
   Definition heartbeat_vote_step
@@ -1018,62 +1050,75 @@ Section McpProtocol.
   Definition record_chunk
       (chunk : ChunkMessage) (slot_state : McpSlotState)
       : McpSlotState :=
-    {|
-      mss_slot := mss_slot slot_state;
-      mss_chunks := chunk :: mss_chunks slot_state;
-      mss_votes := mss_votes slot_state;
-      mss_evidence := mss_evidence slot_state;
-      mss_fallback_votes := mss_fallback_votes slot_state;
-      mss_commit_votes := mss_commit_votes slot_state;
-      mss_path_vote := mss_path_vote slot_state;
-      mss_mvba_invoked := mss_mvba_invoked slot_state;
-      mss_finalized := mss_finalized slot_state;
-    |}.
+    if chunk_seen chunk (mss_chunks slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := chunk :: mss_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_evidence := mss_evidence slot_state;
+        mss_fallback_votes := mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
 
   Definition record_vote
       (vote : VoteMessage) (slot_state : McpSlotState)
       : McpSlotState :=
-    {|
-      mss_slot := mss_slot slot_state;
-      mss_chunks := mss_chunks slot_state;
-      mss_votes := vote :: mss_votes slot_state;
-      mss_evidence := mss_evidence slot_state;
-      mss_fallback_votes := mss_fallback_votes slot_state;
-      mss_commit_votes := mss_commit_votes slot_state;
-      mss_path_vote := mss_path_vote slot_state;
-      mss_mvba_invoked := mss_mvba_invoked slot_state;
-      mss_finalized := mss_finalized slot_state;
-    |}.
+    if vote_seen vote (mss_votes slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_votes := vote :: mss_votes slot_state;
+        mss_evidence := mss_evidence slot_state;
+        mss_fallback_votes := mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
 
   Definition record_commit_vote
       (vote : CommitVoteRecord) (slot_state : McpSlotState)
       : McpSlotState :=
-    {|
-      mss_slot := mss_slot slot_state;
-      mss_chunks := mss_chunks slot_state;
-      mss_votes := mss_votes slot_state;
-      mss_evidence := mss_evidence slot_state;
-      mss_fallback_votes := mss_fallback_votes slot_state;
-      mss_commit_votes := vote :: mss_commit_votes slot_state;
-      mss_path_vote := mss_path_vote slot_state;
-      mss_mvba_invoked := mss_mvba_invoked slot_state;
-      mss_finalized := mss_finalized slot_state;
-    |}.
+    if commit_vote_seen vote (mss_commit_votes slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_evidence := mss_evidence slot_state;
+        mss_fallback_votes := mss_fallback_votes slot_state;
+        mss_commit_votes := vote :: mss_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
 
   Definition record_fallback_vote
       (vote : FallbackVoteMessage) (slot_state : McpSlotState)
       : McpSlotState :=
-    {|
-      mss_slot := mss_slot slot_state;
-      mss_chunks := mss_chunks slot_state;
-      mss_votes := mss_votes slot_state;
-      mss_evidence := fallback_vote_evidence vote ++ mss_evidence slot_state;
-      mss_fallback_votes := vote :: mss_fallback_votes slot_state;
-      mss_commit_votes := mss_commit_votes slot_state;
-      mss_path_vote := mss_path_vote slot_state;
-      mss_mvba_invoked := mss_mvba_invoked slot_state;
-      mss_finalized := mss_finalized slot_state;
-    |}.
+    if fallback_vote_seen vote (mss_fallback_votes slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_evidence :=
+          fallback_vote_evidence vote ++ mss_evidence slot_state;
+        mss_fallback_votes := vote :: mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
 
   Definition set_path_vote_fast
       (slot_state : McpSlotState) : McpSlotState :=
@@ -1111,20 +1156,26 @@ Section McpProtocol.
         if valid_chunk_message chunk
         then
           let s := chunk_header_slot (chunk_message_header chunk) in
-          let st' := update_slot_state s (record_chunk chunk) st in
-          let sent :=
-            if bool_decide (chunk_message_recipient chunk = me)
-            then broadcast (MMsgChunk chunk)
-            else [] in
-          ([], st', sent)
+          let slot_state := get_slot_state s st in
+          if chunk_seen chunk (mss_chunks slot_state)
+          then ([], st, [])
+          else
+            let st' := put_slot_state s (record_chunk chunk slot_state) st in
+            let sent :=
+              if bool_decide (chunk_message_recipient chunk = me)
+              then broadcast (MMsgChunk chunk)
+              else [] in
+            ([], st', sent)
         else ([], st, [])
     | MMsgVote vote =>
         let s := vote_message_slot vote in
+        let slot_state0 := get_slot_state s st in
         if bool_decide
              (valid_vote_message src vote = true /\
-              active_participating s st = true)
+              active_participating s st = true /\
+              vote_seen vote (mss_votes slot_state0) = false)
         then
-          let slot_state := record_vote vote (get_slot_state s st) in
+          let slot_state := record_vote vote slot_state0 in
           match try_fast_metablock s (mss_votes slot_state) with
           | Some mb =>
               if metablock_for_slot s mb
@@ -1153,9 +1204,12 @@ Section McpProtocol.
         else ([], st, [])
     | MMsgCommitVote vote =>
         let s := commit_vote_slot vote in
-        if active_participating s st
+        let slot_state0 := get_slot_state s st in
+        if bool_decide
+             (active_participating s st = true /\
+              commit_vote_seen vote (mss_commit_votes slot_state0) = false)
         then
-          let slot_state := record_commit_vote vote (get_slot_state s st) in
+          let slot_state := record_commit_vote vote slot_state0 in
           match try_fast_commit_certificate s (mss_commit_votes slot_state) with
           | Some cert =>
               let entries := commit_vote_entries vote in
@@ -1167,7 +1221,9 @@ Section McpProtocol.
           end
         else ([], st, [])
     | MMsgFastCommitQC s entries cert =>
-        if valid_fast_commit_certificate s entries cert
+        if bool_decide
+             (valid_fast_commit_certificate s entries cert = true /\
+              slot_finalized s st = false)
         then
           let mb :=
             mkMetaBlock
@@ -1183,16 +1239,21 @@ Section McpProtocol.
         else ([], st, [])
     | MMsgFallbackVote vote =>
         let s := fallback_vote_slot vote in
+        let slot_state0 := get_slot_state s st in
         if bool_decide
              (valid_fallback_vote src vote = true /\
-              active_participating s st = true)
+              active_participating s st = true /\
+              fallback_vote_seen
+                vote (mss_fallback_votes slot_state0) = false)
         then
-          let slot_state := record_fallback_vote vote (get_slot_state s st) in
+          let slot_state := record_fallback_vote vote slot_state0 in
           ([], put_slot_state s slot_state st, [])
         else ([], st, [])
     | MMsgCommit s mb cert =>
         if bool_decide
-             (valid_mvba_certificate mb cert = true /\ metablock_slot mb = s)
+             (valid_mvba_certificate mb cert = true /\
+              metablock_slot mb = s /\
+              slot_finalized s st = false)
         then
           let '(outs, st') := emit_commit_outputs s mb st in
           (outs,

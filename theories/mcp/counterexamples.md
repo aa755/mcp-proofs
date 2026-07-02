@@ -43,6 +43,27 @@ fairness assumption strong enough to keep this heartbeat chain running.  If
 heartbeats stop, proposals, votes, fallback votes, and MVBA proposals can stop
 even in a synchronous network.
 
+## Replay needs deduplication under bounded queues
+
+The bounded-queue network model only promises delivery for packets that are
+still retained by the sender's finite queue.  Without deduplication, a
+Byzantine validator could replay a copied, valid message to an honest node and
+use the honest handler itself as an amplifier:
+
+- replaying a valid chunk addressed to the honest node could make it rebroadcast
+  the same chunk every time;
+- replaying votes could inflate local vote lists or repeatedly retrigger
+  certificate construction;
+- replaying commit certificates could make already-finalized honest nodes emit
+  and broadcast the same commit result again.
+
+The executable handler now filters exact duplicate chunks, one vote per
+validator per slot, one commit vote per validator per slot, and one fallback
+vote per validator per slot.  It also ignores repeated commit proofs once the
+slot is locally finalized.  This is needed before a later liveness proof can
+derive useful bounded honest traffic from the protocol rather than assuming
+infinite network buffers.
+
 ## MVBA is modeled as an external callback interface
 
 The fallback path does not perform MVBA internally.  Honest validators emit
