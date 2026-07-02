@@ -364,6 +364,16 @@ deadline-to-finalization latency.  The Coq statement therefore does not require
 slots, while the explicit deadline says when the finite trace must show their
 log inclusion.
 
+The same eligibility guard must apply to the environment fields that describe
+Conductor openings, prefix resolution, finite trace length, and MVBA callbacks.
+A finite watched set is just the finite slice of slots we inspect in Coq; it
+may contain slots whose starts are still before `GST + ell`.  If the statement
+forced those ineligible slots to open, resolve their lower prefixes, and receive
+MVBA callbacks anyway, the environment would be stronger than the paper's
+liveness claim.  The public liveness environment now guards those
+progress-shaped obligations with the same `GST + ell <= slot_start s` condition
+used by the conclusion.
+
 The timed semantics serializes events: every real event has a timestamp
 strictly greater than the previous network time.  Therefore a literal
 trace-level assumption that every honest validator opens a watched slot at

@@ -743,6 +743,10 @@ Section McpTheoremStatements.
       v (mcp_timer_deadline (MTimerMvba s))
         (MTimerMvba s) ev.
 
+  Definition mcp_liveness_slot_eligible
+      (GST ell : nat) (s : SlotT) : Prop :=
+    GST + ell <= slot_start network_delta s.
+
   Definition mcp_liveness_observation_deadline
       (conductor_open_lag mvba_latency : nat)
       (s : SlotT) : nat :=
@@ -756,7 +760,7 @@ Section McpTheoremStatements.
     forall s v,
       In s watched_slots ->
       honest_node v ->
-      GST + ell <= slot_start network_delta s ->
+      mcp_liveness_slot_eligible GST ell s ->
       exists pv,
         pv_slot pv = s /\
         proposal_vector_wf pv /\
@@ -1018,11 +1022,14 @@ Section McpTheoremStatements.
           valid_mvba_input mb = true;
     (**
       The finite execution prefix reaches the observation deadline for every
-      watched slot.
+      watched slot covered by the post-GST liveness claim.  Watched slots whose
+      starts are still inside the paper's grace period may be present in the
+      finite set, but they do not create progress obligations.
     *)
     mcp_liveness_trace_reaches_deadline :
       forall s,
         In s watched_slots ->
+        mcp_liveness_slot_eligible GST ell s ->
         mcp_liveness_observation_deadline
           conductor_open_lag mvba_latency s <=
         tn_time net;
@@ -1089,19 +1096,20 @@ Section McpTheoremStatements.
         GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**
-      Conductor opens every watched slot for every honest validator within a
-      bounded physical-time serialization window after the slot's start, and
-      the open-slot input event schedules the four one-shot phase timers.  The
-      paper says these openings happen exactly at the start time; the Coq
-      network semantics serializes events with strictly increasing timestamps,
-      so simultaneous opens by several honest validators are represented by a
-      small bounded window.  The separate no-early-open field below prevents
-      this from becoming a shortcut where slot consensus starts before the
-      slot's official start time.
+      Conductor opens every eligible watched slot for every honest validator
+      within a bounded physical-time serialization window after the slot's
+      start, and the open-slot input event schedules the four one-shot phase
+      timers.  The paper says these openings happen exactly at the start time;
+      the Coq network semantics serializes events with strictly increasing
+      timestamps, so simultaneous opens by several honest validators are
+      represented by a small bounded window.  The separate no-early-open field
+      below prevents this from becoming a shortcut where slot consensus starts
+      before the slot's official start time.
     *)
     mcp_liveness_conductor_opens_watched_slots :
       forall s v,
         In s watched_slots ->
+        mcp_liveness_slot_eligible GST ell s ->
         honest_node v ->
         exists ev,
           In ev tr /\
@@ -1110,14 +1118,15 @@ Section McpTheoremStatements.
           mcp_slot_phase_timers_scheduled v s ev /\
           te_time ev <= slot_start network_delta s + conductor_open_lag;
     (**
-      Conductor integrity for watched slots: honest validators do not open
-      those slots before [slot_start].  Combined with the previous field, this
-      matches the paper's post-recovery behavior that slots are opened at their
-      start time rather than earlier.
+      Conductor integrity for eligible watched slots: honest validators do not
+      open those slots before [slot_start].  Combined with the previous field,
+      this matches the paper's post-recovery behavior that slots are opened at
+      their start time rather than earlier.
     *)
     mcp_liveness_conductor_no_early_open :
       forall s v ev,
         In s watched_slots ->
+        mcp_liveness_slot_eligible GST ell s ->
         honest_node v ->
         In ev tr ->
         mcp_event_outputs v (MOutputOpened s) ev ->
@@ -1139,6 +1148,7 @@ Section McpTheoremStatements.
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
         In s watched_slots ->
+        mcp_liveness_slot_eligible GST ell s ->
         honest_node v ->
         0 < slot_no ->
         slot_no < slot_number s ->
@@ -1175,6 +1185,7 @@ Section McpTheoremStatements.
     mcp_liveness_mvba_decisions :
       forall s v mb t,
         In s watched_slots ->
+        mcp_liveness_slot_eligible GST ell s ->
         honest_node v ->
         mcp_mvba_proposed_by_time tr t v s mb ->
         valid_mvba_input mb = true ->
