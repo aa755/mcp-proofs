@@ -34,6 +34,14 @@ environment therefore assumes that watched slots are opened for honest
 validators early enough.  This is an assumption about the unmodeled Conductor
 component, not a Chorus progress fact.
 
+The paper also uses Conductor integrity: correct validators do not open a slot
+before its official start time `slot_deadline - Delta`.  Allowing early opens
+would make the slot-consensus liveness statement too strong, because the
+protocol could collect chunks and prepare votes before the time at which the
+paper says the slot begins.  The liveness environment now separates the two
+facts: watched slots are opened by their start time, and honest openings of
+watched slots are not before their start time.
+
 ## Slot records must come from one canonical schedule
 
 The paper does not allow arbitrary slot records: for every positive slot

@@ -556,6 +556,9 @@ Section McpTheoremStatements.
       Conductor opens every watched slot for every honest validator.  This is
       the interface assumption that the current protocol model uses instead of
       formalizing the full Conductor window-agreement algorithm in this file.
+      The separate no-early-open field below prevents this from becoming a
+      stronger-than-paper shortcut where the slot consensus starts before the
+      slot's official start time.
     *)
     mcp_liveness_conductor_opens_watched_slots :
       forall s v,
@@ -567,6 +570,19 @@ Section McpTheoremStatements.
             In ev tr /\
             te_time ev <= t /\
             mcp_event_outputs v (MOutputOpened s) ev;
+    (**
+      Conductor integrity for watched slots: honest validators do not open
+      those slots before [slot_start].  Combined with the previous field, this
+      matches the paper's post-recovery behavior that slots are opened at their
+      start time rather than earlier.
+    *)
+    mcp_liveness_conductor_no_early_open :
+      forall s v ev,
+        In s watched_slots ->
+        honest_node v ->
+        In ev tr ->
+        mcp_event_outputs v (MOutputOpened s) ev ->
+        slot_start network_delta s <= te_time ev;
     (**
       The Conductor/log layer resolves the earlier slot-number prefix needed to
       emit watched slots in log order.  This does not assume the watched slot
