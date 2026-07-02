@@ -1288,41 +1288,41 @@ Section McpProtocol.
     else ([], st, []).
 
   Definition slot_start_timer_step
-      (me : Validator) (s : SlotT) (st : McpLocalState)
+      (me : Validator) (now : LocalTime) (s : SlotT) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     let '(remaining, sent_proposals) :=
       partition_due_proposals
-        me (slot_start network_delta s) st (mls_pending_proposals st) in
+        me now st (mls_pending_proposals st) in
     let st1 := set_pending_proposals remaining st in
     ([], st1, sent_proposals, []).
 
   Definition slot_phase_timer_step
-      (me : Validator) (tm : McpTimer) (st : McpLocalState)
+      (me : Validator) (now : LocalTime) (tm : McpTimer) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     match tm with
     | MTimerSlotStart s =>
-        slot_start_timer_step me s st
+        slot_start_timer_step me now s st
     | MTimerVote s =>
         let '(outs, st', sent) :=
-          slot_phase_step me (slot_deadline s) s st in
+          slot_phase_step me now s st in
         (outs, st', sent, [])
     | MTimerFallback s =>
         let '(outs, st', sent) :=
-          slot_phase_step me (slot_deadline s + phase_gap) s st in
+          slot_phase_step me now s st in
         (outs, st', sent, [])
     | MTimerMvba s =>
         let '(outs, st', sent) :=
-          slot_phase_step me (slot_deadline s + 2 * phase_gap) s st in
+          slot_phase_step me now s st in
         (outs, st', sent, [])
     end.
 
   Definition honest_timer_handler
-      (me : Validator) (tm : McpTimer) (st : McpLocalState)
+      (now : LocalTime) (me : Validator) (tm : McpTimer) (st : McpLocalState)
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
-    slot_phase_timer_step me tm st.
+    slot_phase_timer_step me now tm st.
 
   Definition record_chunk
       (eligible_for_vote : bool)
@@ -1716,13 +1716,13 @@ Section McpProtocol.
     end.
 
   Definition mcp_timer_handler
-      (me : Validator) (tm : McpTimer) (st : McpNodeState)
+      (now : LocalTime) (me : Validator) (tm : McpTimer) (st : McpNodeState)
       : list McpOutput * McpNodeState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     match st with
     | McpHonestState honest_state =>
         let '(outs, st', sent, timer_commands) :=
-          honest_timer_handler me tm honest_state in
+          honest_timer_handler now me tm honest_state in
         (outs, McpHonestState st', sent, timer_commands)
     | McpByzantineState byz_state =>
         let '(outs, st', sent, timer_commands) :=

@@ -158,6 +158,15 @@ and timer-lag bounds.  The observation deadline itself does not add a separate
 timer-lag term; instead, the phase-gap assumptions require each configured
 post-deadline gap to absorb the timer reaction budget.
 
+Timer handlers must also receive the actual current local-clock reading, not
+only the deadline carried by the timer payload.  A vote timer that fires late
+may already be past the fallback or MVBA local-time guard from the paper.  If
+the handler were run at the scheduled vote deadline, it could emit only the
+vote and miss the already-due later phase transition; liveness would then
+silently depend on exact timer delivery.  The generic timed semantics therefore
+passes the owner's current local time to `handle_timer`, and the MCP timer
+handler runs all slot phase guards against that value.
+
 There is also an early-fire direction.  Timer deadlines in the generic timed
 semantics are local-clock readings, not global physical times.  If the protocol
 scheduled a vote timer at local deadline `slot_deadline s`, then a validator

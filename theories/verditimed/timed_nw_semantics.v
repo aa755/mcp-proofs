@@ -7,7 +7,7 @@
   startup handlers, packet handlers, input handlers, and timer handlers.
   Separately, [TimedEnvironmentParams] supplies the local-clock function used to
   reason about timer delivery and to compute the current local time passed to
-  packet handlers.
+  packet and timer handlers.
 
   The central state is [timed_network].  A [timed_step] either delivers a
   packet, injects an external input, starts a node, fires a scheduled timer,
@@ -125,8 +125,11 @@ Section TimedNetwork.
       name -> NodeState ->
       list output * NodeState * list (name * msg) *
         list (timer_command timer_payload);
+    (* The first argument is the receiver's current local-clock reading when
+       the timer fires.  It is not the scheduled deadline: timer handlers must
+       be able to notice that a late timer has crossed later local-time guards. *)
     handle_timer :
-      name -> timer_payload -> NodeState ->
+      LocalTime -> name -> timer_payload -> NodeState ->
       list output * NodeState * list (name * msg) *
         list (timer_command timer_payload);
   }.
@@ -609,6 +612,7 @@ Section TimedNetwork.
         st_deadline scheduled <=
         local_time (st_owner scheduled) event_time ->
         handle_timer
+          (local_time (st_owner scheduled) event_time)
           (st_owner scheduled) (st_timer scheduled)
           (tn_state net (st_owner scheduled)) =
           (outputs, d, sent, timer_commands) ->
