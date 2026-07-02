@@ -727,6 +727,88 @@ Section McpTimerHandlerProofs.
     reflexivity.
   Qed.
 
+  Lemma slot_phase_step_finalized_vectors_wf
+      (me : Validator) (now : nat) (s : SlotT)
+      (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    let '(_, st', _) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    finalized_vectors_wf st'.
+  Proof.
+    unfold slot_phase_step.
+    intros Hfinalized.
+    destruct (active_participating s st) eqn:Hactive; simpl.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry me now s
+           (get_slot_state s st)) as [slot_state1 sent_vote].
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback].
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba].
+      apply put_slot_state_finalized_vectors_wf.
+      exact Hfinalized.
+    }
+    exact Hfinalized.
+  Qed.
+
+  Lemma slot_phase_step_local_state_wf
+      (me : Validator) (now : nat) (s : SlotT)
+      (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    let '(_, st', _) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    mcp_local_state_wf st'.
+  Proof.
+    pose proof (slot_phase_step_preserves_log me now s st) as Hlog.
+    pose proof
+      (slot_phase_step_finalized_vectors_wf
+         me now s (st:=st)) as Hfinalized.
+    destruct
+      (@slot_phase_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root sign_entry
+         sign_fallback_entry sign_fallback_slot valid_fast_metablock
+         valid_mvba_input try_fallback_metablock me now s st)
+      as [[outs st'] sent].
+    simpl in Hlog, Hfinalized.
+    intros [Hlog_wf Hfinalized_wf].
+    split.
+    {
+      rewrite Hlog.
+      exact Hlog_wf.
+    }
+    {
+      apply Hfinalized.
+      exact Hfinalized_wf.
+    }
+  Qed.
+
   Lemma slot_start_timer_step_preserves_log
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st : McpLocalStateT) :
@@ -746,6 +828,65 @@ Section McpTimerHandlerProofs.
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     reflexivity.
+  Qed.
+
+  Lemma slot_start_timer_step_finalized_vectors_wf
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    finalized_vectors_wf st ->
+    let '(_, st', _, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    finalized_vectors_wf st'.
+  Proof.
+    unfold slot_start_timer_step.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root me now st
+         (mls_pending_proposals st)) as [remaining sent].
+    simpl.
+    apply set_pending_proposals_finalized_vectors_wf.
+  Qed.
+
+  Lemma slot_start_timer_step_local_state_wf
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    let '(_, st', _, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    mcp_local_state_wf st'.
+  Proof.
+    pose proof (slot_start_timer_step_preserves_log me now s st) as Hlog.
+    pose proof
+      (slot_start_timer_step_finalized_vectors_wf
+         me now s (st:=st))
+      as Hfinalized.
+    destruct
+      (@slot_start_timer_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root me now s st)
+      as [[[outs st'] sent] timer_commands].
+    simpl in Hlog, Hfinalized.
+    intros [Hlog_wf Hfinalized_wf].
+    split.
+    {
+      rewrite Hlog.
+      exact Hlog_wf.
+    }
+    {
+      apply Hfinalized.
+      exact Hfinalized_wf.
+    }
   Qed.
 
   Lemma slot_phase_timer_step_preserves_log
@@ -782,6 +923,41 @@ Section McpTimerHandlerProofs.
       exact Hpreserves.
   Qed.
 
+  Lemma slot_phase_timer_step_local_state_wf
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    let '(_, st', _, _) :=
+      @slot_phase_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now tm st in
+    mcp_local_state_wf st'.
+  Proof.
+    destruct tm as [s|s|s|s]; simpl.
+    { apply slot_start_timer_step_local_state_wf. }
+    all:
+      pose proof
+        (slot_phase_step_local_state_wf me now s (st:=st)) as Hwf;
+      destruct
+        (@slot_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock me now s st)
+        as [[outs st'] sent];
+      simpl in Hwf |- *;
+      exact Hwf.
+  Qed.
+
   Lemma honest_timer_handler_preserves_log
       (me : Validator) (now : LocalTime) (tm : McpTimerT)
       (st : McpLocalStateT) :
@@ -799,6 +975,26 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold honest_timer_handler.
     apply slot_phase_timer_step_preserves_log.
+  Qed.
+
+  Lemma honest_timer_handler_local_state_wf
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) :
+    mcp_local_state_wf st ->
+    let '(_, st', _, _) :=
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now me tm st in
+    mcp_local_state_wf st'.
+  Proof.
+    unfold honest_timer_handler.
+    apply slot_phase_timer_step_local_state_wf.
   Qed.
 End McpTimerHandlerProofs.
 
