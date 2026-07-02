@@ -486,10 +486,17 @@ proofs, because the honest handler could broadcast weaker evidence than its
 local state actually knew.
 
 The handler now merges evidence by rank and ignores single fallback-signed
-entries when harvesting from received fallback votes.  FastBlock processing also
-stores the FastQC evidence it carries, not just the fast commit vote.  This
-matters after a validator has already entered fallback: the paper can still use
-all-FastQC evidence at the MVBA phase, whereas the old model forgot that
-evidence.  The MVBA timer now first checks whether local `Ev` contains FastQC
-evidence for every proposer and proposes that fast metablock to MVBA before
-falling back to the fallback-vote aggregation hook.
+entries when harvesting from received fallback votes.  Single fallback-signed
+entries from other validators are still stored in `M_i` through the recorded
+fallback vote; they are just not treated as the node's current per-proposer
+`Ev` unless a later aggregation step turns them into stronger evidence.  By
+contrast, when an honest validator enters fallback, it stores the evidence set
+it just placed in its own fallback vote into local `Ev`, matching the paper's
+assignment to `Ev(pid)` during fallback-vote construction.
+
+FastBlock processing also stores the FastQC evidence it carries, not just the
+fast commit vote.  This matters after a validator has already entered fallback:
+the paper can still use all-FastQC evidence at the MVBA phase, whereas the old
+model forgot that evidence.  The MVBA timer now first checks whether local
+`Ev` contains FastQC evidence for every proposer and proposes that fast
+metablock to MVBA before falling back to the fallback-vote aggregation hook.

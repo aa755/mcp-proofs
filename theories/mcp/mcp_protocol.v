@@ -1125,7 +1125,10 @@ Section McpProtocol.
           mss_chunks := mss_chunks slot_state;
           mss_vote_chunks := mss_vote_chunks slot_state;
           mss_votes := mss_votes slot_state;
-          mss_evidence := mss_evidence slot_state;
+          mss_evidence :=
+            merge_evidence
+              s (fallback_vote_evidence fallback_vote)
+              (mss_evidence slot_state);
           mss_fallback_votes := fallback_vote :: mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
           mss_path_vote := PathVoteFallback;
