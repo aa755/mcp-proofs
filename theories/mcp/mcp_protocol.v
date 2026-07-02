@@ -293,9 +293,6 @@ Section McpProtocol.
       (input_proposal : ProposalT)
   | MInputOpenSlot
       (input_slot : SlotT)
-  | MInputDeadlineDecided
-      (first_slot_number : nat)
-      (first_slot_deadline : nat)
   | MInputMvbaDecision
       (mvba_decision_slot : SlotT)
       (mvba_decision_block : MetaBlock)
@@ -391,8 +388,6 @@ Section McpProtocol.
     mls_open_slots : list SlotT;
     (* Slot numbers reported complete to the conductor. *)
     mls_completed_slots : list nat;
-    (* First-slot deadlines decided by the conductor's deadline agreement. *)
-    mls_window_deadlines : list (nat * nat);
   }.
 
   #[global] Instance mcp_local_state_eq_decision :
@@ -430,7 +425,6 @@ Section McpProtocol.
       mls_finalized_vectors := [];
       mls_open_slots := [];
       mls_completed_slots := [];
-      mls_window_deadlines := [];
     |}.
 
   Definition initial_node_state (v : Validator) : McpNodeState :=
@@ -481,7 +475,6 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
-      mls_window_deadlines := mls_window_deadlines st;
     |}.
 
   Definition update_slot_state
@@ -511,7 +504,6 @@ Section McpProtocol.
         mls_finalized_vectors := mls_finalized_vectors st;
         mls_open_slots := s :: mls_open_slots st;
         mls_completed_slots := mls_completed_slots st;
-        mls_window_deadlines := mls_window_deadlines st;
       |}.
 
   Definition slot_number_opened
@@ -580,7 +572,6 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := completed;
-      mls_window_deadlines := mls_window_deadlines st;
     |}.
 
   Fixpoint implicit_skipped_numbers_from
@@ -616,19 +607,6 @@ Section McpProtocol.
       (implicit_skipped_numbers s (mls_open_slots st_open))
       st_open.
 
-  Definition record_window_deadline
-      (first_slot deadline : nat) (st : McpLocalState) : McpLocalState :=
-    {|
-      mls_slots := mls_slots st;
-      mls_pending_proposals := mls_pending_proposals st;
-      mls_log := mls_log st;
-      mls_finalized_vectors := mls_finalized_vectors st;
-      mls_open_slots := mls_open_slots st;
-      mls_completed_slots := mls_completed_slots st;
-      mls_window_deadlines :=
-        (first_slot, deadline) :: mls_window_deadlines st;
-    |}.
-
   Definition set_pending_proposals
       (pending : list ProposalT) (st : McpLocalState) : McpLocalState :=
     {|
@@ -638,7 +616,6 @@ Section McpProtocol.
       mls_finalized_vectors := mls_finalized_vectors st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
-      mls_window_deadlines := mls_window_deadlines st;
     |}.
 
   Definition slot_proposer_member (me : Validator) (s : SlotT) : bool :=
@@ -732,7 +709,6 @@ Section McpProtocol.
         mls_finalized_vectors := finalized;
         mls_open_slots := mls_open_slots st;
         mls_completed_slots := completed;
-        mls_window_deadlines := mls_window_deadlines st;
       |} in
     ([MOutputFinalized pv; MOutputLog new_log; MOutputCompleted (slot_number s)],
      st').
@@ -754,8 +730,6 @@ Section McpProtocol.
           ([MOutputOpened s; MOutputLog (mls_log st')],
            st',
            [])
-    | MInputDeadlineDecided first_slot deadline =>
-        ([], record_window_deadline first_slot deadline st, [])
     | MInputMvbaDecision s mb cert =>
         let slot_state := get_slot_state s st in
         if bool_decide

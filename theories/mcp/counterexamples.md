@@ -29,11 +29,13 @@ merely `MOutputFinalized`, so a missing frontier advance is still visible.
 
 ## Conductor is still an interface assumption
 
-The protocol model has Conductor-facing inputs such as `MInputOpenSlot` and
-`MInputDeadlineDecided`, but it does not yet formalize the full Conductor
-window-agreement algorithm.  The liveness environment therefore assumes that
-watched slots are opened for honest validators early enough.  This is an
-assumption about the unmodeled Conductor component, not a Chorus progress fact.
+The protocol model has the Conductor-facing input `MInputOpenSlot`, but it
+does not yet formalize the full Conductor window-agreement algorithm.  Slot
+deadlines are carried by the opened slot record itself, matching the paper's
+problem definition where the slot schedule is read-only.  The liveness
+environment therefore assumes that watched slots are opened for honest
+validators early enough.  This is an assumption about the unmodeled Conductor
+component, not a Chorus progress fact.
 
 The paper also uses Conductor integrity: correct validators do not open a slot
 before its official start time `slot_deadline - Delta`.  Allowing early opens
