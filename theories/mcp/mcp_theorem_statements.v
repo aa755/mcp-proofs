@@ -13,7 +13,7 @@
     snapshots are mutually consistent.
   - [mcp_liveness_statement]: for every watched slot whose start time is at
     least [ell] after GST, every honest validator eventually emits a log
-    containing a proposal vector for that slot.
+    containing a well-formed proposal vector for that slot.
   - [mcp_correctness_statement]: the bundle of safety and finite-observation
     liveness used by this formalization.
 
@@ -543,10 +543,10 @@ Section McpTheoremStatements.
   (**
     A finite-observation version of the paper's [ell]-liveness definition.
     Every watched slot that starts at least [ell] after GST must eventually
-    appear in every honest validator's emitted local log.  The finite version
-    strengthens "eventually" to the explicit Chorus observation horizon used by
-    the proof sketch: slot deadline plus [5 * network_delta] plus the MVBA
-    latency.
+    appear in every honest validator's emitted local log as a well-formed
+    proposal vector.  The finite version strengthens "eventually" to the
+    explicit Chorus observation horizon used by the proof sketch: slot deadline
+    plus [5 * network_delta] plus the MVBA latency.
   *)
   Definition mcp_liveness_observation_deadline
       (mvba_latency : nat) (s : SlotT) : nat :=
@@ -562,6 +562,7 @@ Section McpTheoremStatements.
       GST + ell <= slot_start network_delta s ->
       exists pv,
         pv_slot pv = s /\
+        proposal_vector_wf pv /\
         mcp_vector_in_log_by_time
           tr (mcp_liveness_observation_deadline mvba_latency s) v pv.
 
@@ -832,6 +833,15 @@ Section McpTheoremStatements.
     mcp_liveness_da_recovery_available :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
+    (**
+      DA recovery returns a well-formed paper proposal vector, not just an
+      arbitrary Coq record with the right slot field.  Without this, liveness
+      could be satisfied by logging malformed vectors whose entries do not
+      correspond to the slot's proposer set.
+    *)
+    mcp_liveness_da_recovery_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries);
     (**
       When an honest validator invokes MVBA for a watched slot, the black-box
       MVBA module eventually calls back with a certificate accepted by the

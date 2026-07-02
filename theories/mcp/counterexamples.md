@@ -232,3 +232,12 @@ vector whose `pv_slot` is `s` and whose non-empty entries are well-formed
 proposals for that slot.  Stronger DA assumptions will be needed for proposal
 inclusion/censorship resistance, which is outside the current safety/liveness
 milestone.
+
+This well-formedness condition is needed in liveness too, not only in safety.
+The paper's liveness definition says that a proposal vector for the slot
+appears in every correct local log.  In Coq, `ProposalVector` is a record type
+whose fields can be populated with malformed association lists unless we assume
+or prove `proposal_vector_wf`.  A degenerate `recover_proposals` could otherwise
+return a record with the right `pv_slot` but missing proposers, duplicate
+proposers, or proposals for the wrong slot/proposer; a bare "slot field equals
+`s`" liveness statement would incorrectly accept that as progress.
