@@ -346,6 +346,12 @@ Section TimedNetwork.
       event_timer_commands h commands ev /\
       In (ScheduleTimerAt deadline tm) commands.
 
+  (**
+    Timer firings respect nondecreasing rank order for each eligible node.
+    Equal-rank timers may fire in either physical order, because real
+    schedulers serialize simultaneous due timers rather than firing them at the
+    exact same instant.
+  *)
   Definition timers_ordered_by
       (Eligible : name -> Prop) (timer_rank : timer_payload -> nat)
       (tr : list timed_event) : Prop :=
@@ -356,7 +362,7 @@ Section TimedNetwork.
       event_timer h tm1 ev1 ->
       event_timer h tm2 ev2 ->
       te_time ev1 < te_time ev2 ->
-      timer_rank tm1 < timer_rank tm2.
+      timer_rank tm1 <= timer_rank tm2.
 
   Definition timer_fire_base
       (schedule_time deadline : PhysTimeNano) : PhysTimeNano :=
