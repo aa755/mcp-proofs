@@ -2627,6 +2627,114 @@ Section McpTimedStepSafetyProofs.
       exact Hcompleted.
   Qed.
 
+  Lemma mcp_timed_step_star_completed_slots_source_for_node
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st st' : McpLocalStateT) :
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    forall slot_no,
+      slot_number_completed slot_no (mls_completed_slots st') = true ->
+      slot_number_completed slot_no (mls_completed_slots st) = true \/
+      exists ev,
+        In ev tr /\
+        @event_outputs McpTimedParamsT
+          v (MOutputCompleted slot_no) ev.
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstate0 Hstate3 slot_no Hcompleted.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hcompleted.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      destruct (IH st2 st3 Hstate2 Hstate3 slot_no Hcompleted)
+        as [Hcompleted_mid | [ev_done [Hin_done Hout_done]]].
+      {
+        destruct
+          (mcp_timed_step_completed_slots_source_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) (st':=st2)
+             v Hstep Hstate0 Hstate2 slot_no Hcompleted_mid)
+          as [Hcompleted_initial | Hout_step].
+        {
+          left.
+          exact Hcompleted_initial.
+        }
+        {
+          right.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hout_step.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_done.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_done.
+        }
+        {
+          exact Hout_done.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_timed_step_star_snoc
+      (net1 net2 net3 : McpNetworkT)
+      (tr : list McpEventT) (ev : McpEventT) :
+    @timed_step_star McpTimedParamsT net1 net2 tr ->
+    @timed_step McpTimedParamsT net2 net3 ev ->
+    @timed_step_star McpTimedParamsT net1 net3 (tr ++ [ev]).
+  Proof.
+    intros Hstar Hstep.
+    induction Hstar as
+      [net
+      | net_a net_b net_c ev_head tr_tail Hstep_head Hstar_tail IH ].
+    {
+      simpl.
+      econstructor.
+      {
+        exact Hstep.
+      }
+      {
+        constructor.
+      }
+    }
+    {
+      simpl.
+      econstructor.
+      {
+        exact Hstep_head.
+      }
+      {
+        exact (IH Hstep).
+      }
+    }
+  Qed.
+
   Lemma initial_mcp_local_state_wf :
     mcp_local_state_wf (@initial_mcp_local_state
       Validator Payload Root Chunk MerkleProof Share Sig).
@@ -4307,5 +4415,143 @@ Section McpTimedStepSafetyProofs.
     exists (mls_skipped_slots st_after).
     exists (mls_finalized_vectors st_after).
     exact Hresolution_after.
+  Qed.
+
+  Theorem mcp_timed_trace_log_outputs_resolution_observed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT) (log : McpLogT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    @event_outputs McpTimedParamsT v (MOutputLog log) ev ->
+    exists (completed skipped : list nat) (finalized : list ProposalVectorT),
+      log_slots_resolved log completed skipped /\
+      completed_slots_have_finalized_vectors completed skipped finalized /\
+      forall slot_no,
+        slot_number_completed slot_no completed = true ->
+        exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed <= te_time ev /\
+          @event_outputs McpTimedParamsT
+            v (MOutputCompleted slot_no) ev_completed.
+  Proof.
+    intros Hexec Hhonest Hrecover_slot Hin Hout.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_honest_local_state_log_resolution_wf_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) v
+         Hrecover_slot Hprefix Hinit_state
+         initial_mcp_local_state_log_resolution_wf)
+      as [st_before [Hstate_before Hresolution_before]].
+    change
+      (@event_outputs McpTimedParamsT
+         v (MOutputLog log) ev)
+      in Hout.
+    destruct
+      (mcp_timed_step_honest_local_state_log_resolution_wf_for_node
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         (st:=st_before) v Hrecover_slot Hstep Hstate_before
+         Hresolution_before)
+      as [st_after [Hstate_after Hresolution_after]].
+    destruct
+      (mcp_timed_step_log_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         (st:=st_before) v log Hstep Hstate_before Hout)
+      as [st_after_log [Hstate_after_log [Hlog _]]].
+    rewrite Hstate_after in Hstate_after_log.
+    injection Hstate_after_log as Hstate_after_log_eq.
+    subst st_after_log.
+    rewrite Hlog.
+    exists (mls_completed_slots st_after).
+    exists (mls_skipped_slots st_after).
+    exists (mls_finalized_vectors st_after).
+    split.
+    {
+      exact (proj1 Hresolution_after).
+    }
+    split.
+    {
+      exact (proj2 Hresolution_after).
+    }
+    {
+      intros slot_no Hcompleted.
+      pose proof
+        (mcp_timed_step_star_snoc Hprefix Hstep)
+        as Hprefix_step.
+      destruct
+        (mcp_timed_step_star_completed_slots_source_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_after) (tr:=pre ++ [ev])
+           (st:=initial_mcp_local_state) (st':=st_after)
+           v Hprefix_step Hinit_state Hstate_after slot_no Hcompleted)
+        as [Hinitial_completed | [ev_completed [Hin_completed Hout_completed]]].
+      {
+        cbn in Hinitial_completed.
+        discriminate.
+      }
+      {
+        exists ev_completed.
+        split.
+        {
+          apply in_app_iff in Hin_completed.
+          destruct Hin_completed as [Hin_pre | Hin_last].
+          {
+            apply in_app_iff.
+            left.
+            exact Hin_pre.
+          }
+          {
+            apply in_app_iff.
+            right.
+            simpl in Hin_last.
+            destruct Hin_last as [Heq | []].
+            left.
+            exact Heq.
+          }
+        }
+        split.
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT) net_after
+               (pre ++ [ev]) ev_completed Hprefix_step
+               Hin_completed)
+            as [_ Hcompleted_time].
+          destruct (timed_step_time Hstep) as [_ Hev_time].
+          rewrite Hev_time.
+          exact Hcompleted_time.
+        }
+        {
+          exact Hout_completed.
+        }
+      }
+    }
   Qed.
 End McpTimedStepSafetyProofs.
