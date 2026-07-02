@@ -547,6 +547,12 @@ Section McpTheoremStatements.
     proposal vector.  The finite version strengthens "eventually" to the
     explicit Chorus observation horizon used by the proof sketch: slot deadline
     plus [5 * network_delta] plus the MVBA latency.
+
+    Full well-formedness of every emitted local log is stated in
+    [mcp_log_wf_property], which is part of [mcp_safety_statement].  The
+    liveness property repeats the well-formedness requirement for the progressed
+    vector itself so that a malformed recovered vector cannot count as slot
+    progress even when liveness is inspected on its own.
   *)
   Definition mcp_liveness_observation_deadline
       (mvba_latency : nat) (s : SlotT) : nat :=
