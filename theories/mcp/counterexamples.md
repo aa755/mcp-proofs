@@ -181,6 +181,16 @@ timers use `deadline + phase_gap` and `deadline + 2 * phase_gap`, and the
 liveness environment requires
 `network_delta + timer_reaction_budget <= phase_gap`.
 
+The Conductor open window must also fit inside that phase spacing.  The
+executable model schedules all four one-shot timers when `MInputOpenSlot s` is
+processed.  If the Conductor opened a watched slot only after `deadline +
+phase_gap` or `deadline + 2 * phase_gap`, then the vote, fallback, and MVBA
+timers would all already be overdue.  Timer fairness and deadline ordering
+would still allow them to fire back-to-back, so the fallback handler could run
+before first-round vote packets sent by the just-fired vote timer have crossed
+the network.  The liveness environment therefore requires the bounded
+Conductor-open lag plus timer-reaction budget to fit within one `phase_gap`.
+
 ## Proposal input must not bypass slot opening
 
 The MCP problem statement says each proposer holds a single proposal for a

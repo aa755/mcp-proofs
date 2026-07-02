@@ -834,6 +834,18 @@ Section McpTheoremStatements.
     mcp_liveness_phase_gap_sufficient :
       network_delta + mcp_timer_reaction_lag timer_lag <= phase_gap;
     (**
+      The Conductor's bounded open serialization window must fit before the
+      first post-deadline phase.  If a watched slot were opened only after the
+      fallback or MVBA timer deadlines had already passed, those one-shot
+      timers could all be overdue at scheduling time and fire back-to-back.
+      Then fallback could observe too few first-round votes before the network
+      has time to deliver them.  This field keeps the "late open" allowance
+      small enough that first-round votes emitted after the latest honest open
+      can still arrive before the fallback phase becomes due.
+    *)
+    mcp_liveness_open_lag_within_phase :
+      conductor_open_lag + mcp_timer_reaction_lag timer_lag <= phase_gap;
+    (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim
       that any particular vote is present in the trace.
