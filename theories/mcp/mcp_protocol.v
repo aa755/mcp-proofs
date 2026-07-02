@@ -648,6 +648,9 @@ Section McpProtocol.
   Definition slot_proposer_member (me : Validator) (s : SlotT) : bool :=
     existsb (fun proposer => bool_decide (proposer = me)) (slot_proposers s).
 
+  Definition validator_member (v : Validator) : bool :=
+    existsb (fun validator => bool_decide (validator = v)) validators.
+
   Definition own_slot_proposal
       (me : Validator) (proposal : ProposalT) : bool :=
     bool_decide
@@ -1392,7 +1395,8 @@ Section McpProtocol.
         let s := vote_message_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_vote_message (vote_message_voter vote) vote = true /\
+             (validator_member (vote_message_voter vote) = true /\
+              valid_vote_message (vote_message_voter vote) vote = true /\
               active_participating s st = true /\
               vote_seen vote (mss_votes slot_state0) = false)
         then
@@ -1429,7 +1433,8 @@ Section McpProtocol.
         let s := commit_vote_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_commit_vote (commit_vote_voter vote) vote = true /\
+             (validator_member (commit_vote_voter vote) = true /\
+              valid_commit_vote (commit_vote_voter vote) vote = true /\
               active_participating s st = true /\
               commit_vote_seen vote (mss_commit_votes slot_state0) = false)
         then
@@ -1468,7 +1473,8 @@ Section McpProtocol.
         let s := fallback_vote_slot vote in
         let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+             (validator_member (fallback_vote_voter vote) = true /\
+              valid_fallback_vote (fallback_vote_voter vote) vote = true /\
               active_participating s st = true /\
               fallback_vote_seen
                 vote (mss_fallback_votes slot_state0) = false)

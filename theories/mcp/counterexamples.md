@@ -410,6 +410,15 @@ therefore requires each counted vote to come from a validator and requires
 `NoDup` on the counted voter identities; stale or irrelevant extra votes may
 still appear in the surrounding local list.
 
+The executable handler mirrors the same boundary.  It does not trust the
+network packet source as the signer, because protocol messages may be
+forwarded, but it now requires the signer identity carried in first-round
+votes, fast commit votes, and fallback votes to be a registered validator
+before recording the vote.  Otherwise an abstract verifier that accidentally
+accepted signatures for non-validator names could let a Byzantine node create
+unbounded fake "voter" identities and could also trigger quorum-looking local
+state that has no counterpart in the paper's validator-set quorums.
+
 The local fast path also has to validate the fast metablock it constructs from
 `try_fast_metablock`, not merely check that the metablock names the right slot.
 Otherwise a bad abstract hook could return a slot-matching metablock that
