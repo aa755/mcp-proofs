@@ -109,6 +109,18 @@ Section McpTheoremStatements.
   Variable proposal_root : ProposalT -> Root.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  (**
+    DA-side re-encoding hooks used by the fallback path.  When
+    [fallback_decoded_root] says an honest validator has decoded a positive
+    fallback root, the paper's fallback algorithm re-encodes that proposal and
+    sends every validator its assigned chunk.  These hooks abstract the
+    re-encoded chunk and its Merkle proof while keeping the emitted traffic
+    bounded by the validator set.
+  *)
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals :
     SlotT -> list (@Entry Validator Root) -> ProposalVectorT.
@@ -217,9 +229,11 @@ Section McpTheoremStatements.
     McpTimedParams
       (validators:=validators)
       validators_all validators_nodup node_is_honest network_delta
-      proposal_root proposal_chunk proposal_merkle_proof decrypt_share
-      recover_proposals fallback_decoded_root sign_proposal_root sign_entry
-      sign_fallback_entry sign_fallback_slot sign_commit_entries
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
       valid_chunk_message valid_vote_message valid_fast_metablock
       valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_certificate
@@ -612,15 +626,19 @@ Section McpTheoremStatements.
   (**
     Conservative per-event send budget used to size the per-sender queue.  With
     [active_slot_bound] active slots, one heartbeat can emit at most a constant
-    number of broadcasts per active slot: proposal dissemination, the first vote,
-    and a fallback vote.  Network/input handlers are smaller than the extra
-    "+1" slot allowance.  Later proofs should derive the generic
+    number of broadcasts per active slot: proposal dissemination, the first
+    vote, a fallback vote, and the fallback path's DA re-dissemination of one
+    assigned chunk per proposer per validator.  The bound uses
+    [length validators] as a conservative bound on the number of proposers in a
+    scheduled slot.  Network/input handlers are smaller than the extra "+1" slot
+    allowance.  Later proofs should derive the generic
     [event_sender_packet_bound_for] fact from this bound and the executable
     handlers.
   *)
   Definition mcp_liveness_sender_packet_budget
       (active_slot_bound : nat) : nat :=
-    3 * (active_slot_bound + 1) * length validators.
+    (length validators + 3) * (active_slot_bound + 1) *
+      length validators.
 
   (**
     A first-round vote is usable for slot [s] when the payload names [s] and
@@ -759,7 +777,10 @@ Section McpTheoremStatements.
       forall v s slot_state,
         honest_node v ->
         valid_fallback_vote v
-          (fallback_vote_for
+          (@fallback_vote_for
+             Validator Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ validators
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
              fallback_decoded_root sign_fallback_entry sign_fallback_slot
              v s slot_state) = true;
     (**

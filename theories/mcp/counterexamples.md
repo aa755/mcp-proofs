@@ -260,6 +260,23 @@ proposals for that slot.  Stronger DA assumptions will be needed for proposal
 inclusion/censorship resistance, which is outside the current safety/liveness
 milestone.
 
+The fallback algorithm has one concrete DA-related network action that is not
+safe to hide: when a validator casts a positive fallback signed entry after
+decoding a root, the paper re-encodes that proposal and sends each validator its
+assigned chunk.  The executable model now emits those `MMsgChunk` packets from
+the fallback heartbeat transition through the abstract
+`fallback_reencoded_chunk` and `fallback_reencoded_merkle_proof` hooks.  This
+matters for bounded-buffer liveness because the fallback path can add one
+validator-wide chunk dissemination per positive fallback entry; the public
+sender-packet budget accounts for that traffic.
+
+What remains abstract is the blocking behavior of `recover_proposals` itself.
+The Coq handler treats recovery as a total pure call once a commit certificate is
+accepted.  A future DA refinement should replace the current slot/well-formedness
+assumptions with an interface theorem saying that the modeled chunk/share flow
+makes each committed positive root either recover to the proposer’s payload or
+settle invalid by the finalization deadline.
+
 This well-formedness condition is needed in liveness too, not only in safety.
 The paper's liveness definition says that a proposal vector for the slot
 appears in every correct local log.  In Coq, `ProposalVector` is a record type

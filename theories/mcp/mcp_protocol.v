@@ -14,8 +14,8 @@
   - deadline voting broadcasts one signed entry per proposer plus chunks and a
     decryption share;
   - the fast path forms fast meta-blocks and fast commit certificates;
-  - the fallback path broadcasts fallback votes and accepts MVBA commit
-    certificates;
+  - the fallback path broadcasts fallback votes, redisseminates chunks for
+    decoded positive fallback entries, and accepts MVBA commit certificates;
   - successful commitment emits an externally visible finalization output and,
     when append-order permits, a log output.
 
@@ -227,6 +227,17 @@ Section McpProtocol.
   Variable proposal_root : ProposalT -> Root.
   Variable proposal_chunk : ProposalT -> Validator -> Chunk.
   Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  (**
+    Abstract DA re-encoding hooks used only after [fallback_decoded_root] has
+    established that a positive fallback root is locally decodable.  The paper's
+    fallback path then re-encodes the recovered proposal and sends each
+    validator its assigned chunk; the model keeps that traffic explicit while
+    leaving the concrete erasure-code operation abstract.
+  *)
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
   Variable decrypt_share : Validator -> SlotT -> Share.
   Variable recover_proposals : SlotT -> list Entry -> ProposalVectorT.
   Variable fallback_decoded_root :
@@ -796,29 +807,71 @@ Section McpProtocol.
        entry me (sign_fallback_entry me entry)
        proposer_sig).
 
-  Definition fallback_evidence_for_proposer
+  Definition fallback_redissemination_messages
+      (s : SlotT) (proposer : Validator) (root : Root)
+      (proposer_sig : Sig) : list (Validator * McpMessage) :=
+    let header := mkChunkHeader s proposer root proposer_sig in
+    List.map
+      (fun dst =>
+         (dst,
+          MMsgChunk
+            (mkChunkMessage
+               header dst
+               (fallback_reencoded_chunk s proposer root dst)
+               (fallback_reencoded_merkle_proof s proposer root dst))))
+      validators.
+
+  Definition fallback_signed_evidence_and_messages_for_proposer
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      (proposer : Validator) : Validator * Evidence :=
-    match lookup_evidence proposer (mss_evidence slot_state) with
-    | Some ev => (proposer, ev)
+      (proposer : Validator)
+      : (Validator * Evidence) * list (Validator * McpMessage) :=
+    match fallback_decoded_root
+            me s proposer (mss_votes slot_state) (mss_chunks slot_state) with
+    | Some (root, proposer_sig) =>
+        let entry := mkEntry s proposer (Some root) in
+        ((proposer,
+          EvidenceFallbackSigned
+            entry me (sign_fallback_entry me entry)
+            (Some proposer_sig)),
+         fallback_redissemination_messages s proposer root proposer_sig)
     | None =>
-        fallback_signed_evidence_for_proposer me s slot_state proposer
+        (fallback_signed_evidence_for_proposer me s slot_state proposer, [])
     end.
 
-  Definition fallback_evidence_for_vote
+  Fixpoint fallback_evidence_and_messages_for_proposers
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : list (Validator * Evidence) :=
-    List.map
-      (fallback_evidence_for_proposer me s slot_state)
-      (slot_proposers s).
+      (proposers : list Validator)
+      : list (Validator * Evidence) * list (Validator * McpMessage) :=
+    match proposers with
+    | [] => ([], [])
+    | proposer :: rest =>
+        let '(rest_evidence, rest_messages) :=
+          fallback_evidence_and_messages_for_proposers
+            me s slot_state rest in
+        match lookup_evidence proposer (mss_evidence slot_state) with
+        | Some ev => ((proposer, ev) :: rest_evidence, rest_messages)
+        | None =>
+            let '(ev, messages) :=
+              fallback_signed_evidence_and_messages_for_proposer
+                me s slot_state proposer in
+            (ev :: rest_evidence, messages ++ rest_messages)
+        end
+    end.
+
+  Definition fallback_vote_and_messages_for
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : FallbackVoteMessage * list (Validator * McpMessage) :=
+    let '(evidence, messages) :=
+      fallback_evidence_and_messages_for_proposers
+        me s slot_state (slot_proposers s) in
+    (mkFallbackVoteMessage
+       s me (sign_fallback_slot me s) evidence,
+     messages).
 
   Definition fallback_vote_for
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : FallbackVoteMessage :=
-    mkFallbackVoteMessage
-      s me
-      (sign_fallback_slot me s)
-      (fallback_evidence_for_vote me s slot_state).
+    fst (fallback_vote_and_messages_for me s slot_state).
 
   Fixpoint partition_due_proposals
       (me : Validator) (now : nat) (st : McpLocalState)
@@ -910,7 +963,8 @@ Section McpProtocol.
           mss_path_vote slot_state = PathVoteNone /\
           quorum_reached (mss_votes slot_state) = true)
     then
-      let fallback_vote := fallback_vote_for me s slot_state in
+      let '(fallback_vote, sent_chunks) :=
+        fallback_vote_and_messages_for me s slot_state in
       let slot_state' :=
         {|
           mss_slot := mss_slot slot_state;
@@ -923,7 +977,8 @@ Section McpProtocol.
           mss_mvba_invoked := mss_mvba_invoked slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
-      (slot_state', broadcast (MMsgFallbackVote fallback_vote))
+      (slot_state',
+       sent_chunks ++ broadcast (MMsgFallbackVote fallback_vote))
     else (slot_state, []).
 
   Definition heartbeat_mvba_step
