@@ -899,20 +899,23 @@ Section McpTheoremStatements.
     (**
       One post-deadline phase must be long enough for all honest nodes to run
       the previous phase timer and for the resulting honest-to-honest packets
-      to arrive.  Without this, the one-shot fallback timer could fire before
-      first-round votes are delivered, see no quorum, and never retry.
+      to arrive within the finite deadline used by the liveness conclusion.
+      The executable handlers also recheck due phase guards on message
+      delivery, so this field is not a hidden "votes happen" assumption and is
+      not compensating for a missed one-shot timer edge.  It is the timing
+      budget that makes the stated observation horizon large enough.
     *)
     mcp_liveness_phase_gap_sufficient :
       network_delta + mcp_timer_reaction_lag timer_lag <= phase_gap;
     (**
       The Conductor's bounded open serialization window must fit before the
-      first post-deadline phase.  If a watched slot were opened only after the
-      fallback or MVBA timer deadlines had already passed, those one-shot
-      timers could all be overdue at scheduling time and fire back-to-back.
-      Then fallback could observe too few first-round votes before the network
-      has time to deliver them.  This field keeps the "late open" allowance
-      small enough that first-round votes emitted after the latest honest open
-      can still arrive before the fallback phase becomes due.
+      first post-deadline phase in the paper-level deadline accounting.  The
+      timed semantics serializes honest openings, so [conductor_open_lag] is
+      the cost of representing a simultaneous Conductor action as a finite
+      sequence of events.  Bounding that cost by one phase budget keeps the
+      advertised liveness deadline aligned with the paper proof's phase
+      schedule; late message-triggered rechecks still handle state guards that
+      become true after a timer fires.
     *)
     mcp_liveness_open_lag_within_phase :
       conductor_open_lag + mcp_timer_reaction_lag timer_lag <= phase_gap;
