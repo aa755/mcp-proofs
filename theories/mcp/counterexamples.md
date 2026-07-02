@@ -121,6 +121,14 @@ The public safety statement therefore includes `mcp_log_append_only_property`:
 for one honest validator, every later observed log snapshot must extend every
 earlier observed log snapshot.
 
+The quantification has to be over the concrete output events, not merely over
+"some log output by time `t`".  The by-time predicate is existential: at time
+`t2`, it may still be witnessed by an old output from before `t1`.  A statement
+of the form "if `log1` was output by `t1` and `log2` was output by `t2` with
+`t1 <= t2`, then `log1` extends `log2`" is therefore too strong and points in
+the wrong direction for old witnesses.  The corrected property compares the
+timestamps of the two actual output events.
+
 ## Unit-step heartbeat timers are too weak for bounded liveness
 
 An earlier executable model used one internal `MTimerHeartbeat now` pacemaker

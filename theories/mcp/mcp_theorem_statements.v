@@ -673,15 +673,20 @@ Section McpTheoremStatements.
   (**
     The problem definition's interface says each correct validator maintains an
     append-only local log.  Since this finite model observes logs through
-    explicit output snapshots, append-only means every later snapshot from the
-    same honest validator extends every earlier snapshot.
+    explicit output snapshots, append-only is stated over the concrete output
+    events: a log snapshot emitted by an honest validator at a later physical
+    event time must extend one emitted earlier.  This deliberately does not use
+    [mcp_log_output_by_time] for the later snapshot, because "by time [t]"
+    is existential and may be witnessed by an older output event.
   *)
   Definition mcp_log_append_only_property (tr : list McpEventT) : Prop :=
-    forall v t_earlier t_later log_earlier log_later,
+    forall v ev_earlier ev_later log_earlier log_later,
       honest_node v ->
-      t_earlier <= t_later ->
-      mcp_log_output_by_time tr t_earlier v log_earlier ->
-      mcp_log_output_by_time tr t_later v log_later ->
+      In ev_earlier tr ->
+      In ev_later tr ->
+      te_time ev_earlier <= te_time ev_later ->
+      mcp_event_outputs v (MOutputLog log_earlier) ev_earlier ->
+      mcp_event_outputs v (MOutputLog log_later) ev_later ->
       log_extends log_earlier log_later.
 
   Definition mcp_safety_property (tr : list McpEventT) : Prop :=

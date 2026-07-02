@@ -4,11 +4,12 @@
   [mcp_protocol_proofs.v] proves facts about the honest handlers directly.
   This file starts lifting those facts through the executable wrapper handlers
   that are plugged into the timed network semantics.  The lemmas here do not
-  prove the public safety theorem yet; they are the one-step facts needed for
-  the later timed-trace invariant.
+  prove the full public safety theorem yet; they prove the one-step facts and
+  the timed-trace append-only property needed for the later full safety
+  invariant.
 *)
 
-From Stdlib Require Import List.
+From Stdlib Require Import Lia List.
 From stdpp Require Import base.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -1203,5 +1204,204 @@ Section McpTimedStepSafetyProofs.
     }
     all:
       contradiction.
+  Qed.
+
+  Lemma mcp_timed_step_star_preserves_honest_state_shape_for_node
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st : McpLocalStateT) :
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    exists st',
+      tn_state net' v = McpHonestState st'.
+  Proof.
+    intros Hstar.
+    revert st.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st Hstate.
+    {
+      eexists.
+      exact Hstate.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate)
+        as [st2 Hstate2].
+      eapply IH.
+      exact Hstate2.
+    }
+  Qed.
+
+  Lemma mcp_timed_step_star_honest_log_extends_for_node
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st st' : McpLocalStateT) :
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    log_extends (mls_log st) (mls_log st').
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstate0 Hstate3.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst; clear Hstate3.
+      apply log_extends_refl.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      pose proof
+        (mcp_timed_step_honest_log_extends_for_node
+           (net:=net1) (net':=net2) (ev:=ev)
+           (st:=st0) (st':=st2) v Hstep Hstate0 Hstate2)
+        as Hstep_extends.
+      pose proof (IH st2 st3 Hstate2 Hstate3) as Hsuffix_extends.
+      eapply log_extends_trans; eauto.
+    }
+  Qed.
+
+  Theorem mcp_timed_trace_log_outputs_append_only
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator)
+      (ev_earlier ev_later : McpEventT)
+      (log_earlier log_later : McpLogT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev_earlier tr ->
+    In ev_later tr ->
+    te_time ev_earlier <= te_time ev_later ->
+    @event_outputs McpTimedParamsT
+      v (MOutputLog log_earlier) ev_earlier ->
+    @event_outputs McpTimedParamsT
+      v (MOutputLog log_later) ev_later ->
+    log_extends log_earlier log_later.
+  Proof.
+    intros Hexec Hhonest Hin_earlier Hin_later Htime
+      Hout_earlier Hout_later.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev_earlier
+         Hexec Hin_earlier)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep_earlier Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) v Hprefix Hinit_state)
+      as [st_before_earlier Hstate_before_earlier].
+    change
+      (@event_outputs McpTimedParamsT
+         v (MOutputLog log_earlier) ev_earlier)
+      in Hout_earlier.
+    destruct
+      (mcp_timed_step_log_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev_earlier)
+         (st:=st_before_earlier)
+         v log_earlier Hstep_earlier Hstate_before_earlier
+         Hout_earlier)
+      as [st_after_earlier
+        [Hstate_after_earlier [Hlog_earlier Hstep_log_extends]]].
+    apply List.in_app_or in Hin_later.
+    destruct Hin_later as [Hin_later_pre | Hin_later_here_or_post].
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net_before
+           pre ev_later Hprefix Hin_later_pre)
+        as [_ Hlater_before].
+      destruct (timed_step_time Hstep_earlier)
+        as [Hearlier_after _].
+      lia.
+    }
+    simpl in Hin_later_here_or_post.
+    destruct Hin_later_here_or_post as [Heq_later | Hin_later_post].
+    {
+      subst ev_later.
+      change
+        (@event_outputs McpTimedParamsT
+           v (MOutputLog log_later) ev_earlier)
+        in Hout_later.
+      destruct
+        (mcp_timed_step_log_output_matches_post_state
+           (net:=net_before) (net':=net_after) (ev:=ev_earlier)
+           (st:=st_before_earlier)
+           v log_later Hstep_earlier Hstate_before_earlier Hout_later)
+        as [st_after_later
+          [Hstate_after_later [Hlog_later _]]].
+      rewrite Hlog_earlier, Hlog_later.
+      rewrite Hstate_after_earlier in Hstate_after_later.
+      inversion Hstate_after_later; subst; clear Hstate_after_later.
+      apply log_extends_refl.
+    }
+    {
+      pose proof
+        (@timed_step_star_event_step
+           McpTimedParamsT net_after net post ev_later
+           Hsuffix Hin_later_post)
+        as [mid [post' [net_before_later [net_after_later
+          [Hpost [Hmiddle [Hstep_later Hsuffix_later]]]]]]].
+      destruct
+        (mcp_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=net_after) (net':=net_before_later) (tr:=mid)
+           (st:=st_after_earlier)
+           v Hmiddle Hstate_after_earlier)
+        as [st_before_later Hstate_before_later].
+      pose proof
+        (mcp_timed_step_star_honest_log_extends_for_node
+           (net:=net_after) (net':=net_before_later) (tr:=mid)
+           (st:=st_after_earlier) (st':=st_before_later)
+           v
+           Hmiddle Hstate_after_earlier Hstate_before_later)
+        as Hmiddle_extends.
+      change
+        (@event_outputs McpTimedParamsT
+           v (MOutputLog log_later) ev_later)
+        in Hout_later.
+      destruct
+        (mcp_timed_step_log_output_matches_post_state
+           (net:=net_before_later) (net':=net_after_later) (ev:=ev_later)
+           (st:=st_before_later)
+           v log_later
+           Hstep_later Hstate_before_later Hout_later)
+        as [st_after_later
+          [Hstate_after_later [Hlog_later Hlater_extends]]].
+      rewrite Hlog_earlier, Hlog_later.
+      eapply log_extends_trans.
+      {
+        exact Hmiddle_extends.
+      }
+      {
+        exact Hlater_extends.
+      }
+    }
   Qed.
 End McpTimedStepSafetyProofs.
