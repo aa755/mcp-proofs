@@ -3564,4 +3564,182 @@ Section McpLivenessProofs.
       lia.
     }
   Qed.
+
+  Theorem mcp_liveness_open_phase_timer_fires
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (tm : McpTimerT)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    te_time ev_open <= slot_start network_delta s + conductor_open_lag ->
+    mcp_slot_phase_timer_for s tm ->
+    exists ev_fire,
+      In ev_fire tr /\
+      @event_timer McpTimedParamsT v tm ev_fire /\
+      mcp_phase_timer_guard_time s tm <= te_time ev_fire /\
+      te_time ev_fire <=
+        mcp_phase_timer_due_time conductor_open_lag s tm + timer_lag.
+  Proof.
+    intros Hexec Henv Hin Helig Hhonest Hev_in Hinput Hopened Hopen_time
+      Hphase_timer.
+    set
+      (due_time :=
+        mcp_phase_timer_due_time conductor_open_lag s tm).
+    destruct
+      (mcp_timer_fired_after_schedule_before_dec
+         v tm due_time ev_open tr)
+      as [Halready | Hpending].
+    {
+      destruct Halready as [ev_fire [Hfire_in [Htimer [Hsched Hbefore]]]].
+      exists ev_fire.
+      split; [ exact Hfire_in | ].
+      split; [ exact Htimer | ].
+      split.
+      {
+        pose proof (mcp_liveness_timer_clock Henv) as Hclock.
+        pose proof
+          (local_clock_timer_not_early
+             Hclock v tm ev_fire Hhonest Hfire_in Htimer)
+          as Hnot_early.
+        pose proof
+          (local_clock_skew Hclock v (te_time ev_fire) Hhonest)
+          as [Hclock_upper _].
+        unfold mcp_timer_deadline in Hnot_early.
+        unfold mcp_phase_timer_guard_time.
+        unfold mcp_slot_phase_timer_for in Hphase_timer.
+        destruct tm as [s' | s' | s' | s']; simpl in *.
+        {
+          destruct Hphase_timer as
+            [Htimer_case | [Htimer_case | [Htimer_case | Htimer_case]]];
+            try discriminate.
+          inversion Htimer_case; subst.
+          assert
+            (Hguard_sum :
+              slot_start network_delta s + clock_epsilon <=
+              te_time ev_fire + clock_epsilon).
+          {
+            etransitivity.
+            {
+              exact Hnot_early.
+            }
+            {
+              exact Hclock_upper.
+            }
+          }
+          clear Hnot_early Hclock_upper.
+          lia.
+        }
+        {
+          destruct Hphase_timer as
+            [Htimer_case | [Htimer_case | [Htimer_case | Htimer_case]]];
+            try discriminate.
+          inversion Htimer_case; subst.
+          assert
+            (Hguard_sum :
+              slot_deadline s + clock_epsilon <=
+              te_time ev_fire + clock_epsilon).
+          {
+            etransitivity.
+            {
+              exact Hnot_early.
+            }
+            {
+              exact Hclock_upper.
+            }
+          }
+          clear Hnot_early Hclock_upper.
+          lia.
+        }
+        {
+          destruct Hphase_timer as
+            [Htimer_case | [Htimer_case | [Htimer_case | Htimer_case]]];
+            try discriminate.
+          inversion Htimer_case; subst.
+          assert
+            (Hguard_sum :
+              slot_deadline s + phase_gap + clock_epsilon <=
+              te_time ev_fire + clock_epsilon).
+          {
+            etransitivity.
+            {
+              exact Hnot_early.
+            }
+            {
+              exact Hclock_upper.
+            }
+          }
+          clear Hnot_early Hclock_upper.
+          lia.
+        }
+        {
+          destruct Hphase_timer as
+            [Htimer_case | [Htimer_case | [Htimer_case | Htimer_case]]];
+            try discriminate.
+          inversion Htimer_case; subst.
+          assert
+            (Hguard_sum :
+              slot_deadline s + 2 * phase_gap + clock_epsilon <=
+              te_time ev_fire + clock_epsilon).
+          {
+            etransitivity.
+            {
+              exact Hnot_early.
+            }
+            {
+              exact Hclock_upper.
+            }
+          }
+          clear Hnot_early Hclock_upper.
+          lia.
+        }
+      }
+      {
+        unfold due_time in Hbefore.
+        lia.
+      }
+    }
+    {
+      destruct
+        (mcp_liveness_open_phase_timer_fires_if_pending
+           (GST:=GST) (ell:=ell)
+           (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (active_slot_bound:=active_slot_bound)
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net)
+           (s:=s) (v:=v) (tm:=tm) (ev_open:=ev_open)
+           Hexec Henv Hin Helig Hhonest Hev_in Hinput Hopened
+           Hopen_time Hphase_timer Hpending)
+        as [ev_fire [Hfire_in [Htimer [Hdue Hfire_time]]]].
+      exists ev_fire.
+      split; [ exact Hfire_in | ].
+      split; [ exact Htimer | ].
+      split.
+      {
+        transitivity due_time.
+        {
+          unfold due_time.
+          eapply mcp_liveness_phase_timer_guard_before_due; eauto.
+        }
+        {
+          exact Hdue.
+        }
+      }
+      {
+        exact Hfire_time.
+      }
+    }
+  Qed.
 End McpLivenessProofs.
