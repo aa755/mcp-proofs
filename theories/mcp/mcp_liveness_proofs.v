@@ -3762,6 +3762,7 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_vote_timer tr /\
       @event_timer McpTimedParamsT v (MTimerVote s) ev_vote_timer /\
+      slot_deadline s <= te_time ev_vote_timer /\
       slot_deadline s <= local_clock v (te_time ev_vote_timer) /\
       te_time ev_vote_timer <=
         slot_start network_delta s + conductor_open_lag + phase_gap +
@@ -3793,13 +3794,14 @@ Section McpLivenessProofs.
          (MTimerVote s) ev_open
          Hexec Henv Hin Helig Hhonest Hopen_in Hinput Hopened
          Hopen_time Hvote_timer_for)
-      as [ev_vote_timer [Hvote_in [Htimer [_ Hvote_time]]]].
+      as [ev_vote_timer [Hvote_in [Htimer [Hvote_global Hvote_time]]]].
     exists ev_open, ev_vote_timer.
     split; [ exact Hopen_in | ].
     split; [ exact Hinput | ].
     split; [ exact Hopened | ].
     split; [ exact Hvote_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hvote_global | ].
     split.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
