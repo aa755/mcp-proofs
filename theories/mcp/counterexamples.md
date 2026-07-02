@@ -118,9 +118,13 @@ use the honest handler itself as an amplifier:
 The executable handler now filters exact duplicate chunks, one vote per
 validator per slot, one commit vote per validator per slot, and one fallback
 vote per validator per slot.  It also ignores repeated commit proofs once the
-slot is locally finalized.  This is needed before a later liveness proof can
-derive useful bounded honest traffic from the protocol rather than assuming
-infinite network buffers.
+slot is locally finalized.  Chunks are also treated as ordinary slot traffic:
+an honest node records and rebroadcasts them only while actively participating
+in that slot.  Without that guard, an adversary could deliver a valid chunk for
+a not-yet-open slot and affect the validator's later deadline vote before the
+paper says the local slot-consensus instance has started.  These restrictions
+are needed before a later liveness proof can derive useful bounded honest
+traffic from the protocol rather than assuming infinite network buffers.
 
 ## MVBA is modeled as an external callback interface
 
