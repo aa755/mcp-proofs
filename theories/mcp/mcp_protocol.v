@@ -483,6 +483,12 @@ Section McpProtocol.
       (fun s' => bool_decide (slot_number s' = slot_number s))
       (mls_open_slots st).
 
+  Definition slot_finalized (s : SlotT) (st : McpLocalState) : bool :=
+    mss_finalized (get_slot_state s st).
+
+  Definition active_participating (s : SlotT) (st : McpLocalState) : bool :=
+    slot_opened s st && negb (slot_finalized s st).
+
   Definition add_open_slot (s : SlotT) (st : McpLocalState) : McpLocalState :=
     if slot_opened s st
     then st
@@ -809,15 +815,18 @@ Section McpProtocol.
       (me : Validator) (now : nat) (s : SlotT)
       (st : McpLocalState)
       : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
-    let slot_state := get_slot_state s st in
-    let '(slot_state1, sent_vote) :=
-      heartbeat_vote_step me now s slot_state in
-    let '(slot_state2, sent_fallback) :=
-      heartbeat_fallback_step me now s slot_state1 in
-    let '(slot_state3, outs_mvba) :=
-      heartbeat_mvba_step now s slot_state2 in
-    (outs_mvba, put_slot_state s slot_state3 st,
-     sent_vote ++ sent_fallback).
+    if active_participating s st
+    then
+      let slot_state := get_slot_state s st in
+      let '(slot_state1, sent_vote) :=
+        heartbeat_vote_step me now s slot_state in
+      let '(slot_state2, sent_fallback) :=
+        heartbeat_fallback_step me now s slot_state1 in
+      let '(slot_state3, outs_mvba) :=
+        heartbeat_mvba_step now s slot_state2 in
+      (outs_mvba, put_slot_state s slot_state3 st,
+       sent_vote ++ sent_fallback)
+    else ([], st, []).
 
   Fixpoint heartbeat_slots_step
       (me : Validator) (now : nat) (slots : list SlotT)
@@ -854,25 +863,30 @@ Section McpProtocol.
         then ([], st, dissemination_messages proposal, [])
         else ([], st, [], [])
     | MTimerVote s =>
-        let slot_state := get_slot_state s st in
-        let vote := vote_message_for me s slot_state in
-        let slot_state' :=
-          {|
-            mss_slot := mss_slot slot_state;
-            mss_chunks := mss_chunks slot_state;
-            mss_votes := vote :: mss_votes slot_state;
-            mss_evidence := mss_evidence slot_state;
-            mss_fallback_votes := mss_fallback_votes slot_state;
-            mss_commit_votes := mss_commit_votes slot_state;
-            mss_path_vote := mss_path_vote slot_state;
-            mss_mvba_invoked := mss_mvba_invoked slot_state;
-            mss_finalized := mss_finalized slot_state;
-          |} in
-        ([], put_slot_state s slot_state' st,
-         broadcast (MMsgVote vote), [])
+        if active_participating s st
+        then
+          let slot_state := get_slot_state s st in
+          let vote := vote_message_for me s slot_state in
+          let slot_state' :=
+            {|
+              mss_slot := mss_slot slot_state;
+              mss_chunks := mss_chunks slot_state;
+              mss_votes := vote :: mss_votes slot_state;
+              mss_evidence := mss_evidence slot_state;
+              mss_fallback_votes := mss_fallback_votes slot_state;
+              mss_commit_votes := mss_commit_votes slot_state;
+              mss_path_vote := mss_path_vote slot_state;
+              mss_mvba_invoked := mss_mvba_invoked slot_state;
+              mss_finalized := mss_finalized slot_state;
+            |} in
+          ([], put_slot_state s slot_state' st,
+           broadcast (MMsgVote vote), [])
+        else ([], st, [], [])
     | MTimerFallback s =>
         let slot_state := get_slot_state s st in
-        if bool_decide (mss_path_vote slot_state = PathVoteNone)
+        if bool_decide
+             (active_participating s st = true /\
+              mss_path_vote slot_state = PathVoteNone)
         then
           let fallback_vote := fallback_vote_for me s slot_state in
           let slot_state' :=
@@ -893,7 +907,9 @@ Section McpProtocol.
         else ([], st, [], [])
     | MTimerFastMvbaDelay s =>
         let slot_state := get_slot_state s st in
-        if mss_mvba_invoked slot_state
+        if bool_decide
+             (active_participating s st = false \/
+              mss_mvba_invoked slot_state = true)
         then ([], st, [], [])
         else
           match try_fallback_metablock s (mss_fallback_votes slot_state) with
@@ -1039,9 +1055,11 @@ Section McpProtocol.
           ([], st', sent)
         else ([], st, [])
     | MMsgVote vote =>
-        if valid_vote_message src vote
+        let s := vote_message_slot vote in
+        if bool_decide
+             (valid_vote_message src vote = true /\
+              active_participating s st = true)
         then
-          let s := vote_message_slot vote in
           let slot_state := record_vote vote (get_slot_state s st) in
           match try_fast_metablock s (mss_votes slot_state) with
           | Some mb =>
@@ -1058,7 +1076,9 @@ Section McpProtocol.
         else ([], st, [])
     | MMsgFastBlock s mb =>
         if bool_decide
-             (valid_fast_metablock mb = true /\ metablock_slot mb = s)
+             (valid_fast_metablock mb = true /\
+              metablock_slot mb = s /\
+              active_participating s st = true)
         then
           let slot_state := get_slot_state s st in
           let '(slot_state', sent) :=
@@ -1069,16 +1089,19 @@ Section McpProtocol.
         else ([], st, [])
     | MMsgCommitVote vote =>
         let s := commit_vote_slot vote in
-        let slot_state := record_commit_vote vote (get_slot_state s st) in
-        match try_fast_commit_certificate s (mss_commit_votes slot_state) with
-        | Some cert =>
-            let entries := commit_vote_entries vote in
-            ([],
-             put_slot_state s slot_state st,
-             broadcast (MMsgFastCommitQC s entries cert))
-        | None =>
-            ([], put_slot_state s slot_state st, [])
-        end
+        if active_participating s st
+        then
+          let slot_state := record_commit_vote vote (get_slot_state s st) in
+          match try_fast_commit_certificate s (mss_commit_votes slot_state) with
+          | Some cert =>
+              let entries := commit_vote_entries vote in
+              ([],
+               put_slot_state s slot_state st,
+               broadcast (MMsgFastCommitQC s entries cert))
+          | None =>
+              ([], put_slot_state s slot_state st, [])
+          end
+        else ([], st, [])
     | MMsgFastCommitQC s entries cert =>
         if valid_fast_commit_certificate s entries cert
         then
@@ -1095,9 +1118,11 @@ Section McpProtocol.
            broadcast (MMsgFastCommitQC s entries cert))
         else ([], st, [])
     | MMsgFallbackVote vote =>
-        if valid_fallback_vote src vote
+        let s := fallback_vote_slot vote in
+        if bool_decide
+             (valid_fallback_vote src vote = true /\
+              active_participating s st = true)
         then
-          let s := fallback_vote_slot vote in
           let slot_state := record_fallback_vote vote (get_slot_state s st) in
           ([], put_slot_state s slot_state st, [])
         else ([], st, [])

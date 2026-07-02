@@ -54,6 +54,12 @@ Byzantine node could send a valid certificate for one slot inside a commit
 message labelled with another slot, and the receiver would recover proposals
 under the wrong slot label.
 
+The executable handler now also models the paper's active-participation guard
+for ordinary slot traffic: votes, fast blocks, fast commit votes, fallback
+votes, and local vote/fallback/MVBA timers are ignored unless the slot has been
+opened locally and has not already finalized.  Transferable commit proofs remain
+accepted without this guard, matching the fast/fallback pseudocode.
+
 ## Fallback evidence still has abstract validity
 
 The Coq protocol now constructs one fallback evidence item per proposer when an
