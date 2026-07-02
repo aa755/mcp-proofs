@@ -376,8 +376,8 @@ Section McpProtocol.
   Proof. mcp_decide_equality. Defined.
 
   Record McpLocalState : Type := mkMcpLocalState {
-    (* Per-slot state indexed by slot number. *)
-    mls_slots : list (nat * McpSlotState);
+    (* Per-slot state indexed by the full read-only slot record. *)
+    mls_slots : list (SlotT * McpSlotState);
     (* Proposals supplied locally but not yet disseminated. *)
     mls_pending_proposals : list ProposalT;
     (* Append-only external log as represented by this validator. *)
@@ -439,30 +439,30 @@ Section McpProtocol.
     List.map (fun dst => (dst, msg)) validators.
 
   Fixpoint lookup_slot_state
-      (slot_no : nat) (states : list (nat * McpSlotState))
+      (s : SlotT) (states : list (SlotT * McpSlotState))
       : option McpSlotState :=
     match states with
     | [] => None
-    | (n, st) :: rest =>
-        if bool_decide (n = slot_no)
+    | (s', st) :: rest =>
+        if bool_decide (s' = s)
         then Some st
-        else lookup_slot_state slot_no rest
+        else lookup_slot_state s rest
     end.
 
   Fixpoint upsert_slot_state
-      (slot_no : nat) (slot_state : McpSlotState)
-      (states : list (nat * McpSlotState)) : list (nat * McpSlotState) :=
+      (s : SlotT) (slot_state : McpSlotState)
+      (states : list (SlotT * McpSlotState)) : list (SlotT * McpSlotState) :=
     match states with
-    | [] => [(slot_no, slot_state)]
-    | (n, st) :: rest =>
-        if bool_decide (n = slot_no)
-        then (slot_no, slot_state) :: rest
-        else (n, st) :: upsert_slot_state slot_no slot_state rest
+    | [] => [(s, slot_state)]
+    | (s', st) :: rest =>
+        if bool_decide (s' = s)
+        then (s, slot_state) :: rest
+        else (s', st) :: upsert_slot_state s slot_state rest
     end.
 
   Definition get_slot_state
       (s : SlotT) (st : McpLocalState) : McpSlotState :=
-    match lookup_slot_state (slot_number s) (mls_slots st) with
+    match lookup_slot_state s (mls_slots st) with
     | Some slot_state => slot_state
     | None => initial_slot_state s
     end.
@@ -472,7 +472,7 @@ Section McpProtocol.
       (st : McpLocalState) : McpLocalState :=
     {|
       mls_slots :=
-        upsert_slot_state (slot_number s) slot_state (mls_slots st);
+        upsert_slot_state s slot_state (mls_slots st);
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := mls_log st;
       mls_finalized_vectors := mls_finalized_vectors st;
@@ -488,7 +488,7 @@ Section McpProtocol.
 
   Definition slot_opened (s : SlotT) (st : McpLocalState) : bool :=
     existsb
-      (fun s' => bool_decide (slot_number s' = slot_number s))
+      (fun s' => bool_decide (s' = s))
       (mls_open_slots st).
 
   Definition slot_finalized (s : SlotT) (st : McpLocalState) : bool :=
@@ -611,8 +611,7 @@ Section McpProtocol.
   Definition same_pending_proposal_key
       (left right : ProposalT) : bool :=
     bool_decide
-      (slot_number (proposal_slot left) =
-       slot_number (proposal_slot right) /\
+      (proposal_slot left = proposal_slot right /\
        proposal_proposer left = proposal_proposer right).
 
   Definition pending_proposal_seen
@@ -822,8 +821,7 @@ Section McpProtocol.
              (own_slot_proposal me proposal = true /\
               existsb
                 (fun s =>
-                   bool_decide
-                     (slot_number s = slot_number (proposal_slot proposal)))
+                   bool_decide (s = proposal_slot proposal))
                 opened = true /\
               slot_start network_delta (proposal_slot proposal) <= now)
         then (remaining, dissemination_messages proposal ++ sent)

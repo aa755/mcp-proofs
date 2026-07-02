@@ -57,6 +57,15 @@ fast/MVBA certificates, watched liveness slots, and emitted log slots to refer
 to that schedule.  This is a paper-level environment condition, not a protocol
 progress assumption.
 
+The executable handler must also avoid aliasing different slot records that
+share a slot number.  Local logs and completion frontiers are ordered by slot
+number, but the per-slot consensus instance is for a full slot record: number,
+deadline, and proposer set.  If the handler indexed active participation by
+number alone, a bogus early open for a fake slot with number `k` could unlock
+message processing for the canonical slot `k`.  The protocol state and open-set
+membership are now keyed by full slot identity; only the log frontier remains
+number-based.
+
 ## Heartbeat timers are an idealized pacemaker
 
 To avoid changing the generic timed-network interface, the MCP model currently
