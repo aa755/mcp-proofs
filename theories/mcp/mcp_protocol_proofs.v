@@ -738,6 +738,168 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma slot_number_skipped_app_true_r
+      (slot_no : nat) (new_skipped skipped : list nat) :
+    slot_number_skipped slot_no skipped = true ->
+    slot_number_skipped slot_no (new_skipped ++ skipped) = true.
+  Proof.
+    unfold slot_number_skipped.
+    rewrite List.existsb_app.
+    intros Hskipped.
+    rewrite Hskipped.
+    apply Bool.orb_true_r.
+  Qed.
+
+  Lemma slot_number_skipped_app_false
+      (slot_no : nat) (new_skipped skipped : list nat) :
+    slot_number_skipped slot_no new_skipped = false ->
+    slot_number_skipped slot_no skipped = false ->
+    slot_number_skipped slot_no (new_skipped ++ skipped) = false.
+  Proof.
+    unfold slot_number_skipped.
+    rewrite List.existsb_app.
+    intros Hnew Hskipped.
+    rewrite Hnew, Hskipped.
+    reflexivity.
+  Qed.
+
+  Lemma skipped_between_app_r
+      (previous current : nat) (new_skipped skipped : list nat) :
+    skipped_between previous current skipped ->
+    skipped_between previous current (new_skipped ++ skipped).
+  Proof.
+    unfold skipped_between.
+    intros Hbetween slot_no Hlower Hupper.
+    apply slot_number_skipped_app_true_r.
+    apply Hbetween; assumption.
+  Qed.
+
+  Lemma completed_slots_have_finalized_vectors_skipped_app
+      (new_skipped completed skipped : list nat)
+      (finalized : list ProposalVectorT) :
+    completed_slots_have_finalized_vectors completed skipped finalized ->
+    completed_slots_have_finalized_vectors
+      completed (new_skipped ++ skipped) finalized.
+  Proof.
+    unfold completed_slots_have_finalized_vectors.
+    intros Hcover slot_no Hcompleted Hskipped_app.
+    apply Hcover.
+    { exact Hcompleted. }
+    {
+      unfold slot_number_skipped in Hskipped_app |- *.
+      rewrite List.existsb_app in Hskipped_app.
+      apply Bool.orb_false_iff in Hskipped_app as [_ Hskipped].
+      exact Hskipped.
+    }
+  Qed.
+
+  Lemma slot_number_skipped_false_of_completed_excluded
+      (slot_no : nat) (skipped completed : list nat) :
+    (forall n,
+      In n skipped ->
+      slot_number_completed n completed = false) ->
+    slot_number_completed slot_no completed = true ->
+    slot_number_skipped slot_no skipped = false.
+  Proof.
+    intros Hexcluded Hcompleted.
+    destruct (slot_number_skipped slot_no skipped) eqn:Hskipped.
+    {
+      unfold slot_number_skipped in Hskipped.
+      apply List.existsb_exists in Hskipped.
+      destruct Hskipped as [n [Hin Heq]].
+      apply bool_decide_eq_true_1 in Heq.
+      subst n.
+      pose proof (Hexcluded slot_no Hin) as Hexcluded_slot.
+      rewrite Hcompleted in Hexcluded_slot.
+      discriminate.
+    }
+    reflexivity.
+  Qed.
+
+  Lemma log_slots_resolved_from_skipped_app
+      (new_skipped completed skipped : list nat)
+      (previous : nat) (log : McpLogT) :
+    (forall slot_no,
+      slot_number_completed slot_no completed = true ->
+      slot_number_skipped slot_no new_skipped = false) ->
+    log_slots_resolved_from previous log completed skipped ->
+    log_slots_resolved_from previous log completed (new_skipped ++ skipped).
+  Proof.
+    revert previous.
+    induction log as [|pv log IH]; intros previous Hnew Hlog; simpl in *.
+    { exact I. }
+    destruct Hlog as [Hbetween [Hcompleted [Hskipped Htail]]].
+    split.
+    { apply skipped_between_app_r.
+      exact Hbetween. }
+    split.
+    { exact Hcompleted. }
+    split.
+    {
+      apply slot_number_skipped_app_false.
+      { apply Hnew.
+        exact Hcompleted. }
+      exact Hskipped.
+    }
+    apply IH.
+    { exact Hnew. }
+    exact Htail.
+  Qed.
+
+  Lemma log_slots_resolved_skipped_app
+      (new_skipped completed skipped : list nat)
+      (log : McpLogT) :
+    (forall slot_no,
+      slot_number_completed slot_no completed = true ->
+      slot_number_skipped slot_no new_skipped = false) ->
+    log_slots_resolved log completed skipped ->
+    log_slots_resolved log completed (new_skipped ++ skipped).
+  Proof.
+    unfold log_slots_resolved.
+    apply log_slots_resolved_from_skipped_app.
+  Qed.
+
+  Lemma implicit_skipped_numbers_from_not_completed
+      (fuel next_slot upper_slot : nat)
+      (opened : list SlotT) (completed : list nat)
+      (slot_no : nat) :
+    In slot_no
+      (implicit_skipped_numbers_from
+         fuel next_slot upper_slot opened completed) ->
+    slot_number_completed slot_no completed = false.
+  Proof.
+    revert next_slot.
+    induction fuel as [|fuel IH]; intros next_slot Hin; simpl in Hin.
+    { contradiction. }
+    destruct (bool_decide (next_slot < upper_slot)) eqn:Hlt.
+    { destruct
+      (slot_number_opened next_slot opened ||
+       slot_number_completed next_slot completed) eqn:Hresolved.
+      { apply (IH (S next_slot)).
+        exact Hin. }
+      destruct Hin as [Hin | Hin].
+      {
+        subst slot_no.
+        apply Bool.orb_false_iff in Hresolved as [_ Hcompleted].
+        exact Hcompleted.
+      }
+      apply (IH (S next_slot)).
+      exact Hin. }
+    contradiction.
+  Qed.
+
+  Lemma implicit_skipped_numbers_not_completed
+      (opened_slot : SlotT)
+      (opened : list SlotT) (completed : list nat)
+      (slot_no : nat) :
+    In slot_no
+      (implicit_skipped_numbers opened_slot opened completed) ->
+    slot_number_completed slot_no completed = false.
+  Proof.
+    unfold implicit_skipped_numbers.
+    apply implicit_skipped_numbers_from_not_completed.
+  Qed.
+
   Lemma put_slot_state_preserves_log
       (s : SlotT) (slot_state : McpSlotStateT)
       (st : McpLocalStateT) :
@@ -1191,6 +1353,50 @@ Section McpLocalStateProofs.
     { exact Hfinalized. }
   Qed.
 
+  Lemma mark_skipped_many_log_resolution_wf
+      (slot_nos : list nat) (st : McpLocalStateT) :
+    (forall slot_no,
+      In slot_no slot_nos ->
+      slot_number_completed slot_no (mls_completed_slots st) = false) ->
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf
+      (mark_skipped_many slot_nos st).
+  Proof.
+    unfold mark_skipped_many.
+    intros Hexcluded [Hlog Hcover].
+    simpl.
+    assert
+      (Hnew_skipped :
+        forall slot_no,
+          slot_number_completed
+            slot_no (mls_completed_slots st) = true ->
+          slot_number_skipped slot_no slot_nos = false).
+    {
+      intros slot_no Hcompleted.
+      apply slot_number_skipped_false_of_completed_excluded
+        with (completed:=mls_completed_slots st).
+      { exact Hexcluded. }
+      exact Hcompleted.
+    }
+    split.
+    {
+      apply flush_completed_log_slots_resolved.
+      {
+        apply log_slots_resolved_skipped_app.
+        { exact Hnew_skipped. }
+        exact Hlog.
+      }
+      {
+        apply completed_slots_have_finalized_vectors_skipped_app.
+        exact Hcover.
+      }
+    }
+    {
+      apply completed_slots_have_finalized_vectors_skipped_app.
+      exact Hcover.
+    }
+  Qed.
+
   Lemma add_open_slot_preserves_log
       (s : SlotT) (st : McpLocalStateT) :
     mls_log (add_open_slot s st) = mls_log st.
@@ -1260,6 +1466,17 @@ Section McpLocalStateProofs.
       unfold add_open_slot.
       destruct (slot_opened s st); simpl; exact Hfinalized.
     }
+  Qed.
+
+  Lemma add_open_slot_log_resolution_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf (add_open_slot s st).
+  Proof.
+    unfold add_open_slot.
+    destruct (slot_opened s st); simpl.
+    { exact (fun Hresolution => Hresolution). }
+    { exact (fun Hresolution => Hresolution). }
   Qed.
 
   Lemma open_slot_and_skip_lower_log_extends
@@ -1346,6 +1563,27 @@ Section McpLocalStateProofs.
     apply mark_skipped_many_vectors_satisfy.
     apply add_open_slot_vectors_satisfy.
     exact Hsatisfy.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_log_resolution_wf
+      (s : SlotT) (st : McpLocalStateT) :
+    mcp_local_state_log_resolution_wf st ->
+    mcp_local_state_log_resolution_wf (open_slot_and_skip_lower s st).
+  Proof.
+    unfold open_slot_and_skip_lower.
+    intros Hresolution.
+    apply mark_skipped_many_log_resolution_wf.
+    {
+      intros slot_no Hin.
+      exact
+        (implicit_skipped_numbers_not_completed
+           s
+           (mls_open_slots (add_open_slot s st))
+           (mls_completed_slots (add_open_slot s st))
+           slot_no Hin).
+    }
+    apply add_open_slot_log_resolution_wf.
+    exact Hresolution.
   Qed.
 End McpLocalStateProofs.
 
@@ -2890,6 +3128,65 @@ Section McpInputHandlerProofs.
       exact Hcommit_satisfy.
     }
     exact Hsatisfy.
+  Qed.
+
+  Lemma honest_input_handler_log_resolution_wf
+      (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    mcp_local_state_log_resolution_wf st ->
+    let '(_, st', _) :=
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input
+        valid_mvba_certificate me inp st in
+    mcp_local_state_log_resolution_wf st'.
+  Proof.
+    intros Hrecover_slot Hresolution.
+    destruct inp as [proposal|s|s mb cert]; simpl.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)); simpl.
+      {
+        apply add_pending_proposal_log_resolution_wf.
+        exact Hresolution.
+      }
+      exact Hresolution.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st); simpl.
+      { exact Hresolution. }
+      apply open_slot_and_skip_lower_log_resolution_wf.
+      exact Hresolution.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false)) eqn:Hcommit_guard;
+      simpl.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit]
+        eqn:Hemit.
+      pose proof
+        (emit_commit_outputs_log_resolution_wf
+           (recover_proposals:=recover_proposals)
+           Hemit Hresolution (Hrecover_slot s (metablock_entries mb)))
+        as Hcommit_resolution.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      apply update_slot_state_log_resolution_wf.
+      exact Hcommit_resolution.
+    }
+    exact Hresolution.
   Qed.
 End McpInputHandlerProofs.
 
