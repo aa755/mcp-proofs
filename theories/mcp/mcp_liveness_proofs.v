@@ -9987,7 +9987,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Theorem mcp_vote_timer_event_vote_packet_delivered_if_retained
+  Theorem mcp_vote_timer_event_vote_packet_delivered_if_retained_with_split
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -10002,44 +10002,96 @@ Section McpLivenessProofs.
     In ev tr ->
     @event_timer McpTimedParamsT v (MTimerVote s) ev ->
     In dst validators ->
-    exists st_before : McpLocalStateT,
-      active_participating s st_before = true ->
-      slot_deadline s <= local_clock v (te_time ev) ->
-      mss_own_vote_sent (get_slot_state s st_before) = false ->
-      GST <= te_time ev ->
-      gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
-      exists p,
-        @sent_in_trace McpTimedParamsT p tr /\
-        In p (@event_sent_packets McpTimedParamsT ev) /\
-        tp_sender p = v /\
-        tp_src p = v /\
-        tp_dst p = dst /\
-        tp_body p =
-          MMsgVote
-            (vote_message_for decrypt_share sign_entry
-               v s (get_slot_state s st_before)) /\
-        tp_sent_at p = te_time ev /\
-        (@packet_retained_by_bounded_queue McpTimedParamsT
-           queue_capacity p
-           (gst_delivery_deadline GST network_delta (te_time ev)) tr ->
-         @delivered_in_trace_by McpTimedParamsT
-           p (gst_delivery_deadline GST network_delta (te_time ev)) tr).
+    exists pre_timer post_timer net_before_timer net_after_timer
+      (st_before : McpLocalStateT),
+      tr = pre_timer ++ ev :: post_timer /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_timer pre_timer /\
+      @timed_step McpTimedParamsT
+        net_before_timer net_after_timer ev /\
+      @timed_step_star McpTimedParamsT net_after_timer net post_timer /\
+      tn_state net_before_timer v = McpHonestState st_before /\
+      (active_participating s st_before = true ->
+       slot_deadline s <= local_clock v (te_time ev) ->
+       mss_own_vote_sent (get_slot_state s st_before) = false ->
+       GST <= te_time ev ->
+       gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
+       exists p,
+         @sent_in_trace McpTimedParamsT p tr /\
+         In p (@event_sent_packets McpTimedParamsT ev) /\
+         tp_sender p = v /\
+         tp_src p = v /\
+         tp_dst p = dst /\
+         tp_body p =
+           MMsgVote
+             (vote_message_for decrypt_share sign_entry
+                v s (get_slot_state s st_before)) /\
+         tp_sent_at p = te_time ev /\
+         (@packet_retained_by_bounded_queue McpTimedParamsT
+            queue_capacity p
+            (gst_delivery_deadline GST network_delta (te_time ev)) tr ->
+          @delivered_in_trace_by McpTimedParamsT
+            p (gst_delivery_deadline GST network_delta (te_time ev)) tr)).
   Proof.
     intros Hexec Henv Hhonest_sender Hhonest_dst Hin Htimer Hdst_in.
+    unfold initialized_timed_execution in Hexec.
     destruct
-      (@mcp_vote_timer_event_sends_vote_packet
-         tr net v dst s ev
-         Hexec Hhonest_sender Hin Htimer Hdst_in)
-      as [st_before Hpacket].
-    exists st_before.
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre_timer [post_timer [net_before_timer [net_after_timer
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest_sender.
+      rewrite Hhonest_sender.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_timer) (tr:=pre_timer)
+         v (st:=initial_mcp_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    exists pre_timer, post_timer, net_before_timer, net_after_timer,
+      st_before.
+    split; [ exact Htr | ].
+    split; [ exact Hprefix | ].
+    split; [ exact Hstep | ].
+    split; [ exact Hsuffix | ].
+    split; [ exact Hstate_before | ].
     intros Hactive Hdeadline Hnot_voted Hpost_gst Hdeadline_reached.
-    destruct (Hpacket Hactive Hdeadline Hnot_voted)
-      as [p [Hsent [Hevent [Hsender [Hsrc [Hdst_packet
-        [Hbody Hsent_at]]]]]]].
+    destruct
+      (mcp_vote_timer_step_sends_vote_packet
+         (net_before:=net_before_timer) (net_after:=net_after_timer)
+         (v:=v) dst s (ev:=ev) (st_before:=st_before)
+         Hhonest_sender Hstep Hstate_before Htimer Hdst_in
+         Hactive Hdeadline Hnot_voted)
+      as [p [Hevent [Hsender [Hsrc [Hdst_packet [Hbody Hsent_at]]]]]].
     exists p.
     repeat split.
     {
-      exact Hsent.
+      unfold sent_in_trace.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Hevent.
+      }
     }
     {
       exact Hevent.
@@ -10061,43 +10113,71 @@ Section McpLivenessProofs.
     }
     {
       intro Hretained.
-      rewrite <- Hsent_at in Hpost_gst.
-      rewrite <- Hsent_at in Hdeadline_reached.
-      rewrite <- Hsent_at in Hretained.
-      rewrite <- Hsent_at.
       assert (Hreliable : mcp_reliable_packet p).
       {
         unfold mcp_reliable_packet.
         split.
         {
-          pose proof Hhonest_sender as Hhonest_sender'.
-          rewrite <- Hsender in Hhonest_sender'.
-          exact Hhonest_sender'.
+          pose proof Hhonest_sender as Hhonest_packet_sender.
+          rewrite <- Hsender in Hhonest_packet_sender.
+          exact Hhonest_packet_sender.
         }
         {
-          pose proof Hhonest_dst as Hhonest_dst'.
-          rewrite <- Hdst_packet in Hhonest_dst'.
-          exact Hhonest_dst'.
+          pose proof Hhonest_dst as Hhonest_packet_dst.
+          rewrite <- Hdst_packet in Hhonest_packet_dst.
+          exact Hhonest_packet_dst.
         }
       }
       pose proof (mcp_liveness_bounded_queue_synchrony Henv) as Hsync.
       unfold bounded_queue_delivery_after in Hsync.
-      eapply Hsync.
+      assert (Hsent_trace : @sent_in_trace McpTimedParamsT p tr).
       {
-        exact Hsent.
+        unfold sent_in_trace.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        {
+          exact Hevent.
+        }
       }
+      assert (Hpost_gst_packet : GST <= tp_sent_at p).
       {
-        exact Hreliable.
-      }
-      {
+        rewrite Hsent_at.
         exact Hpost_gst.
       }
+      assert
+        (Hdeadline_packet :
+          gst_delivery_deadline GST network_delta (tp_sent_at p) <=
+          tn_time net).
       {
+        rewrite Hsent_at.
         exact Hdeadline_reached.
       }
+      assert
+        (Hretained_packet :
+          @packet_retained_by_bounded_queue McpTimedParamsT
+            queue_capacity p
+            (gst_delivery_deadline GST network_delta (tp_sent_at p)) tr).
       {
+        rewrite Hsent_at.
         exact Hretained.
       }
+      pose proof
+        (Hsync p Hsent_trace Hreliable Hpost_gst_packet
+           Hdeadline_packet Hretained_packet)
+        as Hdelivered.
+      assert
+        (Hdeadline_eq :
+          gst_delivery_deadline GST network_delta (tp_sent_at p) =
+          gst_delivery_deadline GST network_delta (te_time ev)).
+      {
+        rewrite Hsent_at.
+        reflexivity.
+      }
+      rewrite <- Hdeadline_eq.
+      exact Hdelivered.
     }
   Qed.
 
@@ -10171,7 +10251,7 @@ Section McpLivenessProofs.
   Proof.
     intros Hexec Henv Hhonest_sender Hhonest_dst Hin Htimer Hdst_in.
     destruct
-      (mcp_vote_timer_event_vote_packet_delivered_if_retained
+      (mcp_vote_timer_event_vote_packet_delivered_if_retained_with_split
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
@@ -10180,7 +10260,16 @@ Section McpLivenessProofs.
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (v:=v) (dst:=dst) s ev
          Hexec Henv Hhonest_sender Hhonest_dst Hin Htimer Hdst_in)
-      as [sender_st_before Hpacket].
+      as [pre_timer Hsplit].
+    destruct Hsplit as [post_timer Hsplit].
+    destruct Hsplit as [net_before_timer Hsplit].
+    destruct Hsplit as [net_after_timer Hsplit].
+    destruct Hsplit as [sender_st_before Hsplit].
+    destruct Hsplit as [_Htr Hsplit].
+    destruct Hsplit as [_Hprefix Hsplit].
+    destruct Hsplit as [_Hstep Hsplit].
+    destruct Hsplit as [_Hsuffix Hsplit].
+    destruct Hsplit as [_Hstate Hpacket].
     exists sender_st_before.
     intros Hactive Hdeadline Hnot_voted Hpost_gst Hdeadline_reached.
     destruct
@@ -12576,7 +12665,7 @@ Section McpLivenessProofs.
              (mcp_liveness_observation_deadline
                 network_delta phase_gap conductor_open_lag mvba_latency s)
              v pv).
-  Proof using Type.
+  Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest.
     pose proof
       (mcp_liveness_log_wf_property_from_environment
@@ -19937,7 +20026,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type.
+  Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hopen_lag.
     destruct
@@ -20121,7 +20210,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type.
+  Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hopen_lag Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
@@ -20340,7 +20429,7 @@ Section McpLivenessProofs.
          (vote_message_for decrypt_share sign_entry
             sender s (get_slot_state s sender_st_before))
          (mss_votes (get_slot_state s st_before)) = true).
-  Proof using Type.
+  Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hopen_lag Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_in _Hmvba_timer_event Hmvba_lower.
