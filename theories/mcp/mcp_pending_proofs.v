@@ -445,4 +445,49 @@ Section McpPendingProofs.
       exact (IH Hnodup_rest).
     }
   Qed.
+
+  Lemma pending_due_proposals_length_le_active_slot_bound
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (pending : list ProposalT) (bound : nat) :
+    pending_proposals_keys_nodup pending ->
+    (forall active_slots : list SlotT,
+      List.NoDup active_slots ->
+      (forall s,
+        In s active_slots ->
+        active_participating s st = true) ->
+      length active_slots <= bound) ->
+    length
+      (List.filter
+         (mcp_pending_proposal_due_for_dissemination me now st)
+         pending) <= bound.
+  Proof.
+    intros Hnodup Hactive_bound.
+    replace
+      (length
+         (List.filter
+            (mcp_pending_proposal_due_for_dissemination me now st)
+            pending))
+      with
+      (length
+         (List.map proposal_slot
+            (List.filter
+               (mcp_pending_proposal_due_for_dissemination me now st)
+               pending))).
+    {
+      apply Hactive_bound.
+      {
+        apply pending_due_slots_nodup.
+        exact Hnodup.
+      }
+      {
+        intros s Hin.
+        eapply pending_due_slot_active_participating.
+        exact Hin.
+      }
+    }
+    {
+      rewrite List.map_length.
+      reflexivity.
+    }
+  Qed.
 End McpPendingProofs.
