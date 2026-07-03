@@ -10709,6 +10709,97 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_liveness_open_mvba_timer_fires
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    exists ev_open ev_mvba_timer,
+      In ev_open tr /\
+      mcp_open_slot_input_event v s ev_open /\
+      mcp_event_outputs v (MOutputOpened s) ev_open /\
+      In ev_mvba_timer tr /\
+      @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <=
+        local_clock v (te_time ev_mvba_timer) /\
+      te_time ev_mvba_timer <=
+        slot_start network_delta s + conductor_open_lag + 3 * phase_gap +
+          timer_lag.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest.
+    destruct
+      (mcp_liveness_conductor_open_schedules_phase_timers
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest)
+      as [ev_open [Hopen_in [Hinput [Hopened [_ Hopen_time]]]]].
+    assert
+      (Hmvba_timer_for :
+        mcp_slot_phase_timer_for s (MTimerMvba s)).
+    {
+      unfold mcp_slot_phase_timer_for.
+      right.
+      right.
+      right.
+      reflexivity.
+    }
+    destruct
+      (@mcp_liveness_open_phase_timer_fires
+         GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity watched_slots tr net s v
+         (MTimerMvba s) ev_open
+         Hexec Henv Hin Helig Hhonest Hopen_in Hinput Hopened
+         Hopen_time Hmvba_timer_for)
+      as [ev_mvba_timer [Hmvba_in [Htimer
+        [Hmvba_global Hmvba_time]]]].
+    exists ev_open, ev_mvba_timer.
+    split; [ exact Hopen_in | ].
+    split; [ exact Hinput | ].
+    split; [ exact Hopened | ].
+    split; [ exact Hmvba_in | ].
+    split; [ exact Htimer | ].
+    split; [ exact Hmvba_global | ].
+    split.
+    {
+      pose proof (mcp_liveness_timer_clock Henv) as Hclock.
+      pose proof
+        (local_clock_timer_not_early
+           Hclock v (MTimerMvba s) ev_mvba_timer
+           Hhonest Hmvba_in Htimer)
+        as Hnot_early.
+      unfold mcp_timer_deadline in Hnot_early.
+      simpl in Hnot_early.
+      unfold local_time in Hnot_early.
+      simpl in Hnot_early.
+      transitivity (slot_deadline s + 2 * phase_gap + clock_epsilon).
+      {
+        lia.
+      }
+      {
+        exact Hnot_early.
+      }
+    }
+    {
+      unfold mcp_phase_timer_due_time in Hmvba_time.
+      simpl in Hmvba_time.
+      lia.
+    }
+  Qed.
+
   Theorem mcp_liveness_open_vote_timer_vote_observed_if_retained
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
