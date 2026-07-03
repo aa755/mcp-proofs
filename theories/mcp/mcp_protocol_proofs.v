@@ -5656,6 +5656,36 @@ Section McpTimerHandlerProofs.
     apply slot_phase_timer_step_sent_length_le_with_due_bound;
       assumption.
   Qed.
+
+  Lemma honest_timer_handler_sent_length_le_with_active_due_bound
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) (active_slot_bound : nat) :
+    (forall s : SlotT,
+      active_participating s st = true ->
+      length (slot_proposers s) <= length validators) ->
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st)
+         (mls_pending_proposals st)) <= active_slot_bound ->
+    let '(_, _, sent, _) :=
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now me tm st in
+    length sent <=
+    (length validators + 3) * (active_slot_bound + 1) *
+    length validators.
+  Proof.
+    intros Hproposers Hdue.
+    unfold honest_timer_handler.
+    apply slot_phase_timer_step_sent_length_le_with_active_due_bound;
+      assumption.
+  Qed.
 End McpTimerHandlerProofs.
 
 Section McpInputHandlerProofs.
