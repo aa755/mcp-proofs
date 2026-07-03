@@ -2545,6 +2545,478 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition commit_vote_matches_slot_voter
+      (s : SlotT) (v : Validator) (vote : CommitVoteRecordT) : bool :=
+    decidable.bool_decide
+      (commit_vote_slot vote = s /\ commit_vote_voter vote = v).
+
+  Fixpoint mcp_liveness_commit_quorum_witnesses
+      (s : SlotT) (voters : list Validator)
+      (votes : list CommitVoteRecordT) : list CommitVoteRecordT :=
+    match voters with
+    | [] => []
+    | v :: rest =>
+        let rest_witnesses :=
+          mcp_liveness_commit_quorum_witnesses s rest votes in
+        if node_is_honest v
+        then
+          match List.find (commit_vote_matches_slot_voter s v) votes with
+          | Some vote => vote :: rest_witnesses
+          | None => rest_witnesses
+          end
+        else rest_witnesses
+    end.
+
+  Lemma mcp_liveness_commit_quorum_witnesses_voters
+      (s : SlotT) (voters : list Validator)
+      (votes : list CommitVoteRecordT) :
+    (forall v,
+      In v voters ->
+      node_is_honest v = true ->
+      exists vote,
+        List.find (commit_vote_matches_slot_voter s v) votes =
+        Some vote) ->
+    List.map commit_vote_voter
+      (mcp_liveness_commit_quorum_witnesses s voters votes) =
+    List.filter node_is_honest voters.
+  Proof.
+    induction voters as [|v voters IH]; intros Hfind; simpl.
+    {
+      reflexivity.
+    }
+    {
+      destruct (node_is_honest v) eqn:Hhonest.
+      {
+        destruct (Hfind v (or_introl eq_refl) Hhonest)
+          as [vote Hvote].
+        rewrite Hvote.
+        simpl.
+        f_equal.
+        {
+          pose proof
+            (List.find_some
+               (commit_vote_matches_slot_voter s v) votes Hvote)
+            as [_ Hmatch].
+          unfold commit_vote_matches_slot_voter in Hmatch.
+          apply decidable.bool_decide_eq_true_1 in Hmatch.
+          exact (proj2 Hmatch).
+        }
+        {
+          apply IH.
+          intros u Hin Hhonest_u.
+          apply Hfind.
+          {
+            right.
+            exact Hin.
+          }
+          {
+            exact Hhonest_u.
+          }
+        }
+      }
+      {
+        apply IH.
+        intros u Hin Hhonest_u.
+        apply Hfind.
+        {
+          right.
+          exact Hin.
+        }
+        {
+          exact Hhonest_u.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_commit_quorum_witnesses_valid
+      (s : SlotT) (entries : list EntryT)
+      (voters : list Validator) (votes : list CommitVoteRecordT) :
+    (forall v vote,
+      In v voters ->
+      node_is_honest v = true ->
+      List.find (commit_vote_matches_slot_voter s v) votes = Some vote ->
+      commit_vote_entries vote = entries /\
+      valid_commit_vote v vote = true) ->
+    forall vote,
+      In vote
+        (mcp_liveness_commit_quorum_witnesses s voters votes) ->
+      In vote votes /\
+      commit_vote_slot vote = s /\
+      In (commit_vote_voter vote) voters /\
+      commit_vote_entries vote = entries /\
+      valid_commit_vote (commit_vote_voter vote) vote = true.
+  Proof.
+    intros Hvalid.
+    induction voters as [|v voters IH]; intros vote Hin; simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct (node_is_honest v) eqn:Hhonest.
+      {
+        destruct
+          (List.find (commit_vote_matches_slot_voter s v) votes)
+          as [found|] eqn:Hfind.
+        {
+          simpl in Hin.
+          destruct Hin as [Heq|Hin].
+          {
+            subst vote.
+            pose proof
+              (List.find_some
+                 (commit_vote_matches_slot_voter s v) votes Hfind)
+              as [Hin_votes Hmatch].
+            unfold commit_vote_matches_slot_voter in Hmatch.
+            apply decidable.bool_decide_eq_true_1 in Hmatch.
+            destruct Hmatch as [Hslot Hvoter].
+            destruct
+              (Hvalid v found (or_introl eq_refl) Hhonest Hfind)
+              as [Hentries Hvalid_vote].
+            repeat split.
+            {
+              exact Hin_votes.
+            }
+            {
+              exact Hslot.
+            }
+            {
+              rewrite Hvoter.
+              left.
+              reflexivity.
+            }
+            {
+              exact Hentries.
+            }
+            {
+              rewrite Hvoter.
+              exact Hvalid_vote.
+            }
+          }
+          {
+            destruct
+              (IH
+                 (fun v' vote' Hin' Hhonest' Hfind' =>
+                    Hvalid v' vote'
+                      (or_intror Hin') Hhonest' Hfind')
+                 vote Hin)
+              as [Hin_votes [Hslot [Hvoter_in [Hentries Hvalid_vote]]]].
+            repeat split.
+            {
+              exact Hin_votes.
+            }
+            {
+              exact Hslot.
+            }
+            {
+              right.
+              exact Hvoter_in.
+            }
+            {
+              exact Hentries.
+            }
+            {
+              exact Hvalid_vote.
+            }
+          }
+        }
+        {
+          destruct
+            (IH
+               (fun v' vote' Hin' Hhonest' Hfind' =>
+                  Hvalid v' vote'
+                    (or_intror Hin') Hhonest' Hfind')
+               vote Hin)
+            as [Hin_votes [Hslot [Hvoter_in [Hentries Hvalid_vote]]]].
+          repeat split.
+          {
+            exact Hin_votes.
+          }
+          {
+            exact Hslot.
+          }
+          {
+            right.
+            exact Hvoter_in.
+          }
+          {
+            exact Hentries.
+          }
+          {
+            exact Hvalid_vote.
+          }
+        }
+      }
+      {
+        destruct
+          (IH
+             (fun v' vote' Hin' Hhonest' Hfind' =>
+                Hvalid v' vote'
+                  (or_intror Hin') Hhonest' Hfind')
+             vote Hin)
+          as [Hin_votes [Hslot [Hvoter_in [Hentries Hvalid_vote]]]].
+        repeat split.
+        {
+          exact Hin_votes.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          right.
+          exact Hvoter_in.
+        }
+        {
+          exact Hentries.
+        }
+        {
+          exact Hvalid_vote.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_contains_commit_quorum_from_honest_found
+      (s : SlotT) (entries : list EntryT)
+      (votes : list CommitVoteRecordT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists vote,
+        List.find (commit_vote_matches_slot_voter s v) votes =
+          Some vote /\
+        commit_vote_entries vote = entries /\
+        valid_commit_vote v vote = true) ->
+    @mcp_contains_commit_quorum_for_entries
+      Validator Root Sig validators valid_commit_vote s entries votes.
+  Proof.
+    intros Hquorum Hfound.
+    set
+      (quorum_votes :=
+         mcp_liveness_commit_quorum_witnesses s validators votes).
+    exists quorum_votes.
+    assert
+      (Hfind_only :
+        forall v,
+          In v validators ->
+          node_is_honest v = true ->
+          exists vote,
+            List.find (commit_vote_matches_slot_voter s v) votes =
+            Some vote).
+    {
+      intros v Hin Hhonest.
+      destruct (Hfound v Hin Hhonest) as [vote [Hfind _]].
+      exists vote.
+      exact Hfind.
+    }
+    assert
+      (Hvoters :
+        List.map commit_vote_voter quorum_votes =
+        List.filter node_is_honest validators).
+    {
+      subst quorum_votes.
+      apply mcp_liveness_commit_quorum_witnesses_voters.
+      exact Hfind_only.
+    }
+    split.
+    {
+      unfold mcp_honest_quorum in Hquorum.
+      rewrite <- Hvoters in Hquorum.
+      rewrite List.length_map in Hquorum.
+      exact Hquorum.
+    }
+    split.
+    {
+      rewrite Hvoters.
+      apply NoDup_filter.
+      exact validators_nodup.
+    }
+    {
+      intros vote Hin.
+      assert
+        (Hvalid_find :
+          forall v vote,
+            In v validators ->
+            node_is_honest v = true ->
+            List.find (commit_vote_matches_slot_voter s v) votes =
+              Some vote ->
+            commit_vote_entries vote = entries /\
+            valid_commit_vote v vote = true).
+      {
+        intros v vote' Hin_v Hhonest Hfind.
+        destruct (Hfound v Hin_v Hhonest)
+          as [expected [Hexpected [Hentries Hvalid]]].
+        rewrite Hfind in Hexpected.
+        injection Hexpected as Hvote_eq.
+        subst vote'.
+        split.
+        {
+          exact Hentries.
+        }
+        {
+          exact Hvalid.
+        }
+      }
+      destruct
+        (@mcp_liveness_commit_quorum_witnesses_valid
+           s entries validators votes Hvalid_find vote)
+        as [Hin_votes [Hslot [Hvoter_in [Hentries Hvalid_vote]]]].
+      {
+        subst quorum_votes.
+        exact Hin.
+      }
+      split.
+      {
+        exact Hin_votes.
+      }
+      {
+        unfold mcp_valid_commit_vote_for_entries.
+        repeat split.
+        {
+          exact Hslot.
+        }
+        {
+          exact Hentries.
+        }
+        {
+          exact Hvoter_in.
+        }
+        {
+          exact Hvalid_vote.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_commit_vote_seen_find_valid
+      (s : SlotT) (entries : list EntryT) (v : Validator)
+      (expected : CommitVoteRecordT)
+      (votes : list CommitVoteRecordT) :
+    commit_vote_slot expected = s ->
+    commit_vote_entries expected = entries ->
+    commit_vote_voter expected = v ->
+    commit_vote_seen expected votes = true ->
+    (forall vote,
+      In vote votes ->
+      commit_vote_slot vote = s ->
+      commit_vote_voter vote = v ->
+      commit_vote_entries vote = entries /\
+      valid_commit_vote v vote = true) ->
+    exists vote,
+      List.find (commit_vote_matches_slot_voter s v) votes =
+        Some vote /\
+      commit_vote_entries vote = entries /\
+      valid_commit_vote v vote = true.
+  Proof.
+    intros Hslot_expected Hentries_expected Hvoter_expected Hseen Hvalid.
+    destruct
+      (List.find (commit_vote_matches_slot_voter s v) votes)
+      as [found|] eqn:Hfind.
+    {
+      pose proof
+        (List.find_some
+           (commit_vote_matches_slot_voter s v) votes Hfind)
+        as [Hfound_in Hmatch].
+      unfold commit_vote_matches_slot_voter in Hmatch.
+      apply decidable.bool_decide_eq_true_1 in Hmatch.
+      destruct Hmatch as [Hslot_found Hvoter_found].
+      exists found.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact
+          (Hvalid found Hfound_in Hslot_found Hvoter_found).
+      }
+    }
+    {
+      unfold commit_vote_seen in Hseen.
+      apply List.existsb_exists in Hseen.
+      destruct Hseen as [old [Hold_in Hold_match]].
+      apply decidable.bool_decide_eq_true_1 in Hold_match.
+      destruct Hold_match as [Hold_slot Hold_voter].
+      assert
+        (Hold_pred :
+          commit_vote_matches_slot_voter s v old = true).
+      {
+        unfold commit_vote_matches_slot_voter.
+        apply decidable.bool_decide_eq_true_2.
+        split.
+        {
+          rewrite <- Hslot_expected.
+          exact Hold_slot.
+        }
+        {
+          rewrite <- Hvoter_expected.
+          exact Hold_voter.
+        }
+      }
+      pose proof
+        (List.find_none
+           (commit_vote_matches_slot_voter s v) votes Hfind
+           old Hold_in)
+        as Hold_pred_false.
+      rewrite Hold_pred in Hold_pred_false.
+      discriminate.
+    }
+  Qed.
+
+  Lemma mcp_liveness_contains_commit_quorum_from_honest_seen_valid
+      (s : SlotT) (entries : list EntryT)
+      (votes : list CommitVoteRecordT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists expected,
+        commit_vote_slot expected = s /\
+        commit_vote_entries expected = entries /\
+        commit_vote_voter expected = v /\
+        commit_vote_seen expected votes = true) ->
+    (forall v vote,
+      In v validators ->
+      node_is_honest v = true ->
+      In vote votes ->
+      commit_vote_slot vote = s ->
+      commit_vote_voter vote = v ->
+      commit_vote_entries vote = entries /\
+      valid_commit_vote v vote = true) ->
+    @mcp_contains_commit_quorum_for_entries
+      Validator Root Sig validators valid_commit_vote s entries votes.
+  Proof.
+    intros Hquorum Hseen Hvalid.
+    apply mcp_liveness_contains_commit_quorum_from_honest_found.
+    {
+      exact Hquorum.
+    }
+    {
+      intros v Hin Hhonest.
+      destruct (Hseen v Hin Hhonest)
+        as [expected [Hslot_expected [Hentries_expected
+          [Hvoter_expected Hseen_expected]]]].
+      eapply mcp_liveness_commit_vote_seen_find_valid.
+      {
+        exact Hslot_expected.
+      }
+      {
+        exact Hentries_expected.
+      }
+      {
+        exact Hvoter_expected.
+      }
+      {
+        exact Hseen_expected.
+      }
+      {
+        intros vote Hin_vote Hslot_vote Hvoter_vote.
+        exact
+          (Hvalid v vote Hin Hhonest Hin_vote Hslot_vote Hvoter_vote).
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_commit_vote_seen_cons_same
       (vote : CommitVoteRecordT) votes :
     commit_vote_seen vote (vote :: votes) = true.
