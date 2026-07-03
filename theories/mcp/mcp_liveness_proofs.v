@@ -5036,6 +5036,48 @@ Section McpLivenessProofs.
     exact Hopened_by_time.
   Qed.
 
+  Lemma mcp_liveness_active_watched_slot_opened_by_network_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    In s watched_slots ->
+    active_participating s st = true ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    mcp_slot_opened_by_time tr (tn_time net) v s.
+  Proof.
+    intros Hexec Henv Hhonest Hstate Hin Hactive Hopened_schedule.
+    eapply
+      mcp_liveness_active_participating_opened_by_network_time_from_scheduled_openings.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hactive.
+    }
+    {
+      exact (mcp_liveness_watched_slots_scheduled Henv s Hin).
+    }
+    {
+      exact Hopened_schedule.
+    }
+  Qed.
+
   Lemma mcp_tag_packets_from_filter_sender_length_le
       (sender actor : @name McpTimedParamsT) (now : GlobalTime)
       (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
