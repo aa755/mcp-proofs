@@ -5490,6 +5490,82 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_deliver_event_sender_packets_length_le
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (sender : Validator) (active_slot_bound : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (@tp_dst McpTimedParamsT p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    exists st_before : McpLocalStateT,
+      (forall s,
+        active_participating s st_before = true ->
+        length (slot_proposers s) <= length validators) ->
+      length
+        (List.filter
+           (fun packet =>
+              @decidable.bool_decide
+                (@tp_sender McpTimedParamsT packet = sender)
+                (@name_eq_dec
+                   McpTimedParamsT
+                   (@tp_sender McpTimedParamsT packet) sender))
+           (@event_sent_packets McpTimedParamsT ev)) <=
+      @mcp_liveness_sender_packet_budget
+        Validator validators active_slot_bound.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [st_before [st_after [sent [next_id [next_id'
+        [Hhandler Htag]]]]]].
+    exists st_before.
+    intros Hproposers.
+    unfold event_sent_packets.
+    rewrite Hdeliver.
+    simpl.
+    eapply mcp_tag_packets_from_filter_sender_length_le.
+    {
+      exact Htag.
+    }
+    {
+      intros Hsender.
+      subst sender.
+      pose proof
+        (@honest_net_handler_sent_length_le
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _ _ _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries valid_chunk_message valid_vote_message
+           valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate try_fast_metablock
+           try_fast_commit_certificate try_fallback_metablock
+           (local_clock (tp_dst p) (te_time ev))
+           (tp_dst p) (tp_src p) (tp_body p) st_before
+           Hproposers)
+      as Hsent_length.
+      rewrite Hhandler in Hsent_length.
+      simpl in Hsent_length.
+      eapply PeanoNat.Nat.le_trans.
+      {
+        exact Hsent_length.
+      }
+      {
+        unfold mcp_liveness_sender_packet_budget.
+        destruct (length validators); nia.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_scheduled_slot_proposers_length_le
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
