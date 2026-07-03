@@ -14490,6 +14490,44 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_event_strictly_after_split_in_suffix
+      (tr pre post : list McpEventT)
+      (ev_middle ev : McpEventT)
+      (net_initial net_before_middle net_after_middle : McpNetworkT) :
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star McpTimedParamsT net_initial net_before_middle pre ->
+    @timed_step McpTimedParamsT
+      net_before_middle net_after_middle ev_middle ->
+    In ev tr ->
+    te_time ev_middle < te_time ev ->
+    In ev post.
+  Proof.
+    intros Htr Hprefix Hmiddle_step Hin Hafter.
+    rewrite Htr in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_pre | Hin_middle_or_post].
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT net_initial net_before_middle pre ev
+           Hprefix Hin_pre)
+        as [_ Hpre_time].
+      destruct (timed_step_time Hmiddle_step) as [Hmiddle_start _].
+      lia.
+    }
+    {
+      simpl in Hin_middle_or_post.
+      destruct Hin_middle_or_post as [Heq | Hin_post].
+      {
+        subst ev.
+        lia.
+      }
+      {
+        exact Hin_post.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_delivered_vote_seen_persists_to_network
       (tr : list McpEventT) (net : McpNetworkT)
       (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
@@ -14562,6 +14600,185 @@ Section McpLivenessProofs.
         exact Hseen_after.
       }
     }
+  Qed.
+
+  Lemma mcp_liveness_delivered_vote_seen_persists_to_later_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev deliver_later : McpEventT) (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In deliver_later tr ->
+    te_time ev < te_time deliver_later ->
+    exists receiver_st_before pre_later post_later
+      net_before_later net_after_later st_later,
+      tr = pre_later ++ deliver_later :: post_later /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_later pre_later /\
+      @timed_step McpTimedParamsT
+        net_before_later net_after_later deliver_later /\
+      @timed_step_star
+        McpTimedParamsT net_after_later net post_later /\
+      tn_state net_before_later (tp_dst p) = McpHonestState st_later /\
+      (@active_participating
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         (vote_message_slot vote) receiver_st_before = true ->
+       vote_seen vote
+         (mss_votes (get_slot_state (vote_message_slot vote) st_later)) =
+       true).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid
+      Hlater_in Hlater_time.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after
+        [receiver_st_before [receiver_st_after [sent [next_id [next_id'
+          [Htr [Hprefix [Hstep [Hsuffix
+            [_Hstate_before [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
+    assert (Hlater_post : In deliver_later post).
+    {
+      eapply mcp_liveness_event_strictly_after_split_in_suffix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hlater_in.
+      }
+      {
+        exact Hlater_time.
+      }
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT net_after net post deliver_later
+         Hsuffix Hlater_post)
+      as [between [post_later [net_before_later [net_after_later
+        [Hpost [Hbetween [Hlater_step Hafter_later]]]]]]].
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=net_after) (net':=net_before_later) (tr:=between)
+         (tp_dst p) (st:=receiver_st_after)
+         Hbetween Hstate_after)
+      as [st_later Hstate_later].
+    set (pre_later := List.app pre (ev :: between)).
+    exists receiver_st_before.
+    exists pre_later.
+    exists post_later.
+    exists net_before_later.
+    exists net_after_later.
+    exists st_later.
+    split.
+    {
+      subst pre_later.
+      rewrite Htr.
+      rewrite Hpost.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    split.
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hprefix.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hbetween.
+        }
+      }
+    }
+    split.
+    {
+      exact Hlater_step.
+    }
+    split.
+    {
+      exact Hafter_later.
+    }
+    split.
+    {
+      exact Hstate_later.
+    }
+    intros Hactive.
+    assert
+      (Hseen_after :
+        vote_seen vote
+          (mss_votes
+             (get_slot_state (vote_message_slot vote) receiver_st_after)) =
+        true).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_vote_seen
+         (net:=net_after) (net':=net_before_later) (tr:=between)
+         (v:=tp_dst p) (vote_message_slot vote) vote
+         Hhonest_dst Hbetween)
+      as [st_later' [Hstate_later' Hseen_later]].
+    {
+      exists receiver_st_after.
+      split.
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hseen_after.
+      }
+    }
+    assert
+      (Heq_state :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later).
+    {
+      transitivity (tn_state net_before_later (tp_dst p)).
+      {
+        symmetry.
+        exact Hstate_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Heq_state; subst.
+    exact Hseen_later.
   Qed.
 
   Lemma mcp_liveness_delivered_fallback_vote_seen_persists_to_network
@@ -14638,5 +14855,184 @@ Section McpLivenessProofs.
         exact Hseen_after.
       }
     }
+  Qed.
+
+  Lemma mcp_liveness_delivered_fallback_vote_seen_persists_to_later_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev deliver_later : McpEventT) (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFallbackVote vote ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    In deliver_later tr ->
+    te_time ev < te_time deliver_later ->
+    exists receiver_st_before pre_later post_later
+      net_before_later net_after_later st_later,
+      tr = pre_later ++ deliver_later :: post_later /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_later pre_later /\
+      @timed_step McpTimedParamsT
+        net_before_later net_after_later deliver_later /\
+      @timed_step_star
+        McpTimedParamsT net_after_later net post_later /\
+      tn_state net_before_later (tp_dst p) = McpHonestState st_later /\
+      (@active_participating
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         (fallback_vote_slot vote) receiver_st_before = true ->
+       fallback_vote_seen vote
+         (mss_fallback_votes
+            (get_slot_state (fallback_vote_slot vote) st_later)) = true).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid
+      Hlater_in Hlater_time.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after
+        [receiver_st_before [receiver_st_after [sent [next_id [next_id'
+          [Htr [Hprefix [Hstep [Hsuffix
+            [_Hstate_before [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
+    assert (Hlater_post : In deliver_later post).
+    {
+      eapply mcp_liveness_event_strictly_after_split_in_suffix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hlater_in.
+      }
+      {
+        exact Hlater_time.
+      }
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT net_after net post deliver_later
+         Hsuffix Hlater_post)
+      as [between [post_later [net_before_later [net_after_later
+        [Hpost [Hbetween [Hlater_step Hafter_later]]]]]]].
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=net_after) (net':=net_before_later) (tr:=between)
+         (tp_dst p) (st:=receiver_st_after)
+         Hbetween Hstate_after)
+      as [st_later Hstate_later].
+    set (pre_later := List.app pre (ev :: between)).
+    exists receiver_st_before.
+    exists pre_later.
+    exists post_later.
+    exists net_before_later.
+    exists net_after_later.
+    exists st_later.
+    split.
+    {
+      subst pre_later.
+      rewrite Htr.
+      rewrite Hpost.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    split.
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hprefix.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hbetween.
+        }
+      }
+    }
+    split.
+    {
+      exact Hlater_step.
+    }
+    split.
+    {
+      exact Hafter_later.
+    }
+    split.
+    {
+      exact Hstate_later.
+    }
+    intros Hactive.
+    assert
+      (Hseen_after :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state
+                (fallback_vote_slot vote) receiver_st_after)) = true).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_fallback_vote_seen
+         (net:=net_after) (net':=net_before_later) (tr:=between)
+         (v:=tp_dst p) (fallback_vote_slot vote) vote
+         Hhonest_dst Hbetween)
+      as [st_later' [Hstate_later' Hseen_later]].
+    {
+      exists receiver_st_after.
+      split.
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hseen_after.
+      }
+    }
+    assert
+      (Heq_state :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later).
+    {
+      transitivity (tn_state net_before_later (tp_dst p)).
+      {
+        symmetry.
+        exact Hstate_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Heq_state; subst.
+    exact Hseen_later.
   Qed.
 End McpLivenessProofs.
