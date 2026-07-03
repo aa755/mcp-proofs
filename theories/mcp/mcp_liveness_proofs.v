@@ -20018,6 +20018,60 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_receiver_mvba_timer_state_active_from_open
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator) (s : SlotT)
+      (ev_open ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest dst ->
+    In ev_open tr ->
+    mcp_event_outputs dst (MOutputOpened s) ev_open ->
+    tr = pre_timer ++ ev_mvba_timer :: post_timer ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_timer pre_timer ->
+    @timed_step McpTimedParamsT
+      net_before_timer net_after_timer ev_mvba_timer ->
+    @timed_step_star McpTimedParamsT net_after_timer net post_timer ->
+    tn_state net_before_timer dst = McpHonestState st_before ->
+    te_time ev_open < te_time ev_mvba_timer ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_mvba_timer) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_mvba_timer) dst (slot_number s) ->
+    active_participating s st_before = true.
+  Proof using Type.
+    intros Henv Hhonest_dst Hopen_in Hopen_output Htr_timer
+      Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer
+      Hopen_before_mvba Hno_completed Hno_skipped.
+    destruct
+      (@mcp_liveness_open_output_unresolved_state_components_by_time_bound
+         tr pre_timer post_timer ev_open ev_mvba_timer
+         net_before_timer net_after_timer net dst s st_before
+         (te_time ev_mvba_timer)
+         Hhonest_dst Hopen_in Hopen_output
+         Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
+         Hstate_timer Hopen_before_mvba
+         (fun opened Hopened_by_time =>
+           mcp_liveness_conductor_honest_openings_scheduled
+             Henv Hhonest_dst Hopened_by_time)
+         (le_n (te_time ev_mvba_timer))
+         Hno_completed Hno_skipped)
+      as [_Hcompleted_false [_Hfinalized_false
+        [_Hskipped_false Hactive]]].
+    {
+      exact Hactive.
+    }
+  Qed.
+
   Lemma mcp_liveness_honest_vote_seen_in_receiver_mvba_state
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
