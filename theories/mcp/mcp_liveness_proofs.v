@@ -5958,6 +5958,128 @@ Section McpLivenessProofs.
     exact Hs.
   Qed.
 
+  Lemma mcp_liveness_opened_by_network_time_reflected_in_state_exact
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = McpHonestState st ->
+    mcp_slot_opened_by_time tr (tn_time net) v s ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    slot_opened s st = true.
+  Proof using Type.
+    intros Hexec Hhonest Hstate Hopened_by_time Hopened_schedule.
+    pose proof (Hopened_schedule s Hopened_by_time) as Hs_scheduled.
+    destruct Hopened_by_time as [ev [Hin [_Htime Hout]]].
+    destruct
+      (@timed_step_star_event_step McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+           [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) v Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    change (@event_outputs McpTimedParamsT v (MOutputOpened s) ev) in Hout.
+    destruct
+      (mcp_timed_step_opened_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         v (st:=st_before) s Hstep Hstate_before Hout)
+      as [st_after [Hstate_after Hopened_after_number]].
+    pose proof
+      (mcp_timed_step_star_opened_slots_preserved_for_node
+         (net:=net_after) (net':=net) (tr:=post)
+         v (st:=st_after) (st':=st)
+         Hsuffix Hstate_after Hstate)
+      as Hpreserved.
+    pose proof
+      (Hpreserved (slot_number s) Hopened_after_number)
+      as Hopened_final_number.
+    unfold slot_number_opened in Hopened_final_number.
+    apply List.existsb_exists in Hopened_final_number.
+    destruct Hopened_final_number as [opened [Hin_opened Hopened_number]].
+    apply decidable.bool_decide_eq_true_1 in Hopened_number.
+    destruct
+      (mcp_timed_step_star_exact_opened_slots_source_for_node
+         (net:=@timed_init_network McpTimedParamsT) (net':=net)
+         (tr:=tr) (st:=initial_mcp_local_state) (st':=st)
+         v Hexec Hinit_state Hstate opened Hin_opened)
+      as [Hin_initial | [ev_opened [Hin_opened_event Hout_opened_event]]].
+    {
+      simpl in Hin_initial.
+      contradiction.
+    }
+    assert
+      (Hopened_by_time_opened :
+        mcp_slot_opened_by_time tr (tn_time net) v opened).
+    {
+      exists ev_opened.
+      split.
+      {
+        exact Hin_opened_event.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net tr ev_opened
+             Hexec Hin_opened_event) as [_ Hupper].
+        exact Hupper.
+      }
+      {
+        change (mcp_event_outputs v (MOutputOpened opened) ev_opened).
+        exact Hout_opened_event.
+      }
+    }
+    pose proof
+      (Hopened_schedule opened Hopened_by_time_opened)
+      as Hopened_scheduled.
+    assert (Heq_opened : opened = s).
+    {
+      eapply mcp_liveness_scheduled_same_number_eq.
+      {
+        exact Hs_scheduled.
+      }
+      {
+        exact Hopened_scheduled.
+      }
+      {
+        exact Hopened_number.
+      }
+    }
+    subst opened.
+    unfold slot_opened.
+    apply List.existsb_exists.
+    exists s.
+    split.
+    {
+      exact Hin_opened.
+    }
+    {
+      apply decidable.bool_decide_eq_true_2.
+      reflexivity.
+    }
+  Qed.
+
   Lemma mcp_liveness_active_participating_opened_by_network_time_from_scheduled_openings
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (st : McpLocalStateT) :
