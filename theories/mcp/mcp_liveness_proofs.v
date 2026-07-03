@@ -1965,6 +1965,124 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_fallback_vote_seen_find_valid
+      (s : SlotT) (v : Validator)
+      (expected : FallbackVoteMessageT)
+      (votes : list FallbackVoteMessageT) :
+    fallback_vote_slot expected = s ->
+    fallback_vote_voter expected = v ->
+    fallback_vote_seen expected votes = true ->
+    (forall vote,
+      In vote votes ->
+      fallback_vote_slot vote = s ->
+      fallback_vote_voter vote = v ->
+      valid_fallback_vote v vote = true) ->
+    exists vote,
+      List.find (fallback_vote_matches_slot_voter s v) votes =
+        Some vote /\
+      valid_fallback_vote v vote = true.
+  Proof.
+    intros Hslot_expected Hvoter_expected Hseen Hvalid.
+    destruct
+      (List.find (fallback_vote_matches_slot_voter s v) votes)
+      as [found|] eqn:Hfind.
+    {
+      pose proof
+        (List.find_some
+           (fallback_vote_matches_slot_voter s v) votes Hfind)
+        as [Hfound_in Hmatch].
+      unfold fallback_vote_matches_slot_voter in Hmatch.
+      apply decidable.bool_decide_eq_true_1 in Hmatch.
+      destruct Hmatch as [Hslot_found Hvoter_found].
+      exists found.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact
+          (Hvalid found Hfound_in Hslot_found Hvoter_found).
+      }
+    }
+    {
+      unfold fallback_vote_seen in Hseen.
+      apply List.existsb_exists in Hseen.
+      destruct Hseen as [old [Hold_in Hold_match]].
+      apply decidable.bool_decide_eq_true_1 in Hold_match.
+      destruct Hold_match as [Hold_slot Hold_voter].
+      assert
+        (Hold_pred :
+          fallback_vote_matches_slot_voter s v old = true).
+      {
+        unfold fallback_vote_matches_slot_voter.
+        apply decidable.bool_decide_eq_true_2.
+        split.
+        {
+          rewrite <- Hslot_expected.
+          exact Hold_slot.
+        }
+        {
+          rewrite <- Hvoter_expected.
+          exact Hold_voter.
+        }
+      }
+      pose proof
+        (List.find_none
+           (fallback_vote_matches_slot_voter s v) votes Hfind
+           old Hold_in)
+        as Hold_pred_false.
+      rewrite Hold_pred in Hold_pred_false.
+      discriminate.
+    }
+  Qed.
+
+  Lemma mcp_liveness_contains_fallback_quorum_from_honest_seen_valid
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists expected,
+        fallback_vote_slot expected = s /\
+        fallback_vote_voter expected = v /\
+        fallback_vote_seen expected votes = true) ->
+    (forall v vote,
+      In v validators ->
+      node_is_honest v = true ->
+      In vote votes ->
+      fallback_vote_slot vote = s ->
+      fallback_vote_voter vote = v ->
+      valid_fallback_vote v vote = true) ->
+    @mcp_contains_fallback_quorum_for_slot
+      Validator Root Sig validators valid_fallback_vote s votes.
+  Proof.
+    intros Hquorum Hseen Hvalid.
+    apply mcp_liveness_contains_fallback_quorum_from_honest_found.
+    {
+      exact Hquorum.
+    }
+    {
+      intros v Hin Hhonest.
+      destruct (Hseen v Hin Hhonest)
+        as [expected [Hslot_expected [Hvoter_expected Hseen_expected]]].
+      eapply mcp_liveness_fallback_vote_seen_find_valid.
+      {
+        exact Hslot_expected.
+      }
+      {
+        exact Hvoter_expected.
+      }
+      {
+        exact Hseen_expected.
+      }
+      {
+        intros vote Hin_vote Hslot_vote Hvoter_vote.
+        exact
+          (Hvalid v vote Hin Hhonest Hin_vote Hslot_vote Hvoter_vote).
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_commit_vote_seen_cons_same
       (vote : CommitVoteRecordT) votes :
     commit_vote_seen vote (vote :: votes) = true.
