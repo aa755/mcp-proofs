@@ -15200,4 +15200,146 @@ Section McpLivenessProofs.
     exact Hseen_later.
   Qed.
 
+  Lemma mcp_liveness_event_strictly_before_split_in_prefix
+      (tr pre post : list McpEventT)
+      (ev_middle ev : McpEventT)
+      (net_before_middle net_after_middle net_final : McpNetworkT) :
+    tr = pre ++ ev_middle :: post ->
+    @timed_step McpTimedParamsT
+      net_before_middle net_after_middle ev_middle ->
+    @timed_step_star McpTimedParamsT
+      net_after_middle net_final post ->
+    In ev tr ->
+    te_time ev < te_time ev_middle ->
+    In ev pre.
+  Proof using Type.
+    intros Htr Hmiddle_step Hsuffix Hin Hbefore.
+    rewrite Htr in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_pre | Hin_middle_or_post].
+    {
+      exact Hin_pre.
+    }
+    simpl in Hin_middle_or_post.
+    destruct Hin_middle_or_post as [Heq | Hin_post].
+    {
+      subst ev.
+      lia.
+    }
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT net_after_middle net_final post ev
+           Hsuffix Hin_post) as [Hpost_lower _].
+      destruct (timed_step_time Hmiddle_step) as [_ Hmiddle_time].
+      lia.
+    }
+  Qed.
+
+  Lemma mcp_liveness_opened_output_reflected_in_later_state_exact
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT)
+      (ev_open ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net post_later ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    te_time ev_open < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    slot_opened s st_later = true.
+  Proof using Type.
+    intros Hhonest Hopen_in Hopen_output Htr Hprefix Hlater_step
+      Hsuffix Hstate_later Hbefore Hopened_schedule.
+    assert (Hopen_in_prefix : In ev_open pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hbefore.
+      }
+    }
+    assert
+      (Hopened_prefix :
+        mcp_slot_opened_by_time pre_later (tn_time net_before_later) v s).
+    {
+      exists ev_open.
+      split.
+      {
+        exact Hopen_in_prefix.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net_before_later
+             pre_later ev_open Hprefix Hopen_in_prefix) as [_ Hupper].
+        exact Hupper.
+      }
+      {
+        exact Hopen_output.
+      }
+    }
+    eapply mcp_liveness_opened_by_network_time_reflected_in_state_exact.
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate_later.
+    }
+    {
+      exact Hopened_prefix.
+    }
+    {
+      intros opened Hopened_prefix_opened.
+      apply Hopened_schedule.
+      destruct Hopened_prefix_opened
+        as [ev [Hin_pre [Htime_pre Hout]]].
+      exists ev.
+      split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_pre.
+      }
+      split.
+      {
+        destruct (timed_step_time Hlater_step) as [Hlater_start Hlater_time].
+        pose proof (timed_step_star_time_monotone Hsuffix) as Hsuffix_time.
+        lia.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
 End McpLivenessProofs.
