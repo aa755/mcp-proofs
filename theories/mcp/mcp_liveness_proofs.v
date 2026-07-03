@@ -1166,6 +1166,73 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_open_slot_input_event_pre_state_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+    mcp_event_outputs v (MOutputOpened s) ev ->
+    exists st_before outputs st_after sent new_packets timer_commands,
+      te_kind ev =
+        @TimedEventInput McpTimedParamsT
+          v (MInputOpenSlot s) outputs new_packets timer_commands /\
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input
+        valid_mvba_certificate
+        v (MInputOpenSlot s) st_before =
+        (outputs, st_after, sent) /\
+      slot_opened s st_before = false /\
+      slot_resolved s st_before = false.
+  Proof.
+    intros Hexec Hhonest Hin Hinput Hopened_output.
+    destruct
+      (mcp_honest_input_event_runs_honest_handler
+         (tr:=tr) (net:=net) (v:=v)
+         (MInputOpenSlot s) ev Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent
+        [new_packets [timer_commands [Hkind Hhandler]]]]]]].
+    unfold mcp_event_outputs in Hopened_output.
+    destruct ev as [event_time event_kind].
+    simpl in Hkind, Hopened_output |- *.
+    subst event_kind.
+    simpl in Hopened_output.
+    destruct Hopened_output as [_ Hopened_output].
+    cbn in Hhandler.
+    destruct (slot_opened s st_before) eqn:Hopened_state.
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hopened_output.
+      contradiction.
+    }
+    destruct (slot_resolved s st_before) eqn:Hresolved_state.
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hopened_output.
+      contradiction.
+    }
+    exists st_before, outputs, st_after, sent, new_packets, timer_commands.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      rewrite Hopened_state, Hresolved_state.
+      exact Hhandler.
+    }
+    split.
+    {
+      exact Hopened_state.
+    }
+    {
+      exact Hresolved_state.
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_event_outputs_commit
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
