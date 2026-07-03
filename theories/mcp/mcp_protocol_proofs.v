@@ -5382,7 +5382,7 @@ Section McpTimerHandlerProofs.
     length (broadcast validators msg) = length validators.
   Proof.
     unfold broadcast.
-    rewrite List.map_length.
+    rewrite List.length_map.
     reflexivity.
   Qed.
 
@@ -5396,7 +5396,7 @@ Section McpTimerHandlerProofs.
     length validators.
   Proof.
     unfold dissemination_messages.
-    rewrite List.map_length.
+    rewrite List.length_map.
     reflexivity.
   Qed.
 
@@ -5467,7 +5467,7 @@ Section McpTimerHandlerProofs.
           simpl.
           rewrite Hresolved, Hown, Hactive, Hstart.
           simpl.
-          rewrite List.app_length.
+          rewrite List.length_app.
           rewrite dissemination_messages_length.
           fold (pending_proposal_due_for_dissemination me now st).
           apply Nat.add_le_mono_l.
@@ -5546,7 +5546,7 @@ Section McpTimerHandlerProofs.
     length validators.
   Proof.
     unfold fallback_redissemination_messages.
-    rewrite List.map_length.
+    rewrite List.length_map.
     reflexivity.
   Qed.
 
@@ -5616,7 +5616,7 @@ Section McpTimerHandlerProofs.
            fallback_decoded_root sign_fallback_entry me s slot_state proposer)
         as [ev messages] eqn:Hone.
       simpl.
-      rewrite List.app_length.
+      rewrite List.length_app.
       assert (Hone_length : length messages <= length validators).
       {
         pose proof
@@ -5707,7 +5707,7 @@ Section McpTimerHandlerProofs.
            me s slot_state)
         as [fallback_vote sent_chunks] eqn:Hfallback.
       simpl.
-      rewrite List.app_length.
+      rewrite List.length_app.
       rewrite broadcast_length.
       assert
         (Hchunks :
@@ -5766,7 +5766,7 @@ Section McpTimerHandlerProofs.
            try_fallback_metablock now s slot_state2)
         as [slot_state3 outs_mvba].
       simpl.
-      rewrite List.app_length.
+      rewrite List.length_app.
       assert (Hvote_length : length sent_vote <= length validators).
       {
         pose proof
@@ -6968,7 +6968,7 @@ Section McpInputHandlerProofs.
            recover_proposals s mb st) as [outs_commit st_commit].
       simpl.
       unfold broadcast.
-      rewrite List.map_length.
+      rewrite List.length_map.
       lia.
     }
     {
@@ -7119,7 +7119,7 @@ Section McpNetHandlerProofs.
     length (broadcast validators msg) = length validators.
   Proof.
     unfold broadcast.
-    rewrite List.map_length.
+    rewrite List.length_map.
     reflexivity.
   Qed.
 
@@ -7139,7 +7139,7 @@ Section McpNetHandlerProofs.
     {
       destruct (bool_decide (mss_path_vote _ = PathVoteNone)); simpl.
       {
-        rewrite List.app_length.
+        rewrite List.length_app.
         repeat rewrite mcp_net_broadcast_length.
         lia.
       }
