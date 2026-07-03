@@ -589,6 +589,45 @@ Section McpPendingProofs.
     }
   Qed.
 
+  Lemma pending_due_proposals_length_le_external_active_bound
+      (TraceActive : SlotT -> Prop)
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (pending : list ProposalT) (bound : nat) :
+    pending_proposals_keys_nodup pending ->
+    (forall s,
+      active_participating s st = true ->
+      TraceActive s) ->
+    (forall active_slots : list SlotT,
+      List.NoDup active_slots ->
+      (forall s,
+        In s active_slots ->
+        TraceActive s) ->
+      length active_slots <= bound) ->
+    length
+      (List.filter
+         (mcp_pending_proposal_due_for_dissemination me now st)
+         pending) <= bound.
+  Proof.
+    intros Hnodup Hlocal_to_external Hactive_bound.
+    eapply pending_due_proposals_length_le_active_slot_bound.
+    {
+      exact Hnodup.
+    }
+    {
+      intros active_slots Hnodup_active Hactive_slots.
+      apply Hactive_bound.
+      {
+        exact Hnodup_active.
+      }
+      {
+        intros s Hin.
+        apply Hlocal_to_external.
+        apply Hactive_slots.
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma initial_mcp_local_state_pending_keys_nodup :
     pending_proposals_keys_nodup
       (mls_pending_proposals
