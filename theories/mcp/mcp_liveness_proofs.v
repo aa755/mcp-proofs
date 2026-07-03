@@ -3043,6 +3043,63 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_mvba_phase_step_outputs_fast_mvba
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (mb : MetaBlockT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outs) ->
+    slot_deadline s + 2 * phase_gap <= now ->
+    mss_mvba_invoked slot_state = false ->
+    fast_metablock_from_evidence s (mss_evidence slot_state) = Some mb ->
+    valid_fast_metablock mb = true ->
+    valid_mvba_input mb = true /\
+    In (MOutputMvbaPropose s mb) outs /\
+    mss_mvba_invoked slot_state' = true.
+  Proof.
+    intros Hstep Htime Hnot_invoked Hfast Hvalid_fast.
+    pose proof
+      (fast_metablock_mvba_valid mb Hvalid_fast)
+      as Hvalid_mvba.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false))
+      as [|] eqn:Hguard.
+    {
+      rewrite Hfast in Hstep.
+      rewrite decidable.bool_decide_eq_true_2 in Hstep
+        by (split; assumption).
+      inversion Hstep; subst; clear Hstep.
+      split.
+      {
+        exact Hvalid_mvba.
+      }
+      split.
+      {
+        simpl.
+        auto.
+      }
+      {
+        simpl.
+        reflexivity.
+      }
+    }
+    {
+      apply decidable.bool_decide_eq_false_1 in Hguard.
+      exfalso.
+      apply Hguard.
+      split; assumption.
+    }
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_preserves_vote_seen
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
