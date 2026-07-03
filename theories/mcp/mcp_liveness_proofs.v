@@ -12,6 +12,7 @@ From stdpp Require Import base.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_pending_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.

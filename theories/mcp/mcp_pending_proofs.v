@@ -33,6 +33,17 @@ Section McpPendingProofs.
 
   Let SlotT : Type := Slot Validator.
   Let ProposalT : Type := Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let CommitVoteRecordT : Type :=
+    @CommitVoteRecord Validator Root Sig.
+  Let FallbackVoteMessageT : Type :=
+    @FallbackVoteMessage Validator Root Sig.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
@@ -40,6 +51,9 @@ Section McpPendingProofs.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
+  Let McpInputT : Type :=
+    @McpInput Validator Payload Root Sig MvbaCert.
+  Let McpTimerT : Type := @McpTimer Validator.
 
   Variable validators : list Validator.
   Variable network_delta : nat.
@@ -387,6 +401,38 @@ Section McpPendingProofs.
     exact Hdue.
   Qed.
 
+  Lemma pending_due_slot_source
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (pending : list ProposalT) (s : SlotT) :
+    In s
+      (List.map proposal_slot
+         (List.filter
+            (mcp_pending_proposal_due_for_dissemination me now st)
+            pending)) ->
+    exists proposal,
+      In proposal pending /\
+      mcp_pending_proposal_due_for_dissemination
+        me now st proposal = true /\
+      proposal_slot proposal = s.
+  Proof.
+    intros Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [proposal [Hslot Hin_filter]].
+    apply List.filter_In in Hin_filter.
+    destruct Hin_filter as [Hpending Hdue].
+    exists proposal.
+    repeat split.
+    {
+      exact Hpending.
+    }
+    {
+      exact Hdue.
+    }
+    {
+      exact Hslot.
+    }
+  Qed.
+
   Lemma pending_due_slots_nodup
       (me : Validator) (now : nat) (st : McpLocalStateT)
       (pending : list ProposalT) :
@@ -446,6 +492,55 @@ Section McpPendingProofs.
     }
     {
       exact (IH Hnodup_rest).
+    }
+  Qed.
+
+  Lemma pending_due_proposals_length_le_due_slot_bound
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (pending : list ProposalT) (bound : nat) :
+    pending_proposals_keys_nodup pending ->
+    (forall due_slots : list SlotT,
+      List.NoDup due_slots ->
+      (forall s,
+        In s due_slots ->
+        exists proposal,
+          In proposal pending /\
+          mcp_pending_proposal_due_for_dissemination
+            me now st proposal = true /\
+          proposal_slot proposal = s) ->
+      length due_slots <= bound) ->
+    length
+      (List.filter
+         (mcp_pending_proposal_due_for_dissemination me now st)
+         pending) <= bound.
+  Proof.
+    intros Hnodup Hdue_bound.
+    replace
+      (length
+         (List.filter
+            (mcp_pending_proposal_due_for_dissemination me now st)
+            pending))
+      with
+      (length
+         (List.map proposal_slot
+            (List.filter
+               (mcp_pending_proposal_due_for_dissemination me now st)
+               pending))).
+    {
+      apply Hdue_bound.
+      {
+        apply pending_due_slots_nodup.
+        exact Hnodup.
+      }
+      {
+        intros s Hin.
+        eapply pending_due_slot_source.
+        exact Hin.
+      }
+    }
+    {
+      rewrite List.map_length.
+      reflexivity.
     }
   Qed.
 
@@ -891,4 +986,962 @@ Section McpPendingProofs.
     inversion Hhandler; subst; clear Hhandler.
     exact Hnodup.
   Qed.
+
+  Lemma honest_net_handler_preserves_pending_keys_nodup
+      (phase_gap : nat)
+      (fallback_reencoded_chunk :
+         SlotT -> Validator -> Root -> Validator -> Chunk)
+      (fallback_reencoded_merkle_proof :
+         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+      (decrypt_share : Validator -> SlotT -> Share)
+      (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (fallback_decoded_root :
+         Validator -> SlotT -> Validator ->
+         list VoteMessageT -> list ChunkMessageT -> option (Root * Sig))
+      (sign_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_chunk_message : ChunkMessageT -> bool)
+      (valid_vote_message : Validator -> VoteMessageT -> bool)
+      (valid_fast_metablock : MetaBlockT -> bool)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
+      (valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool)
+      (valid_mvba_input : MetaBlockT -> bool)
+      (valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool)
+      (try_fast_metablock : SlotT -> list VoteMessageT -> option MetaBlockT)
+      (try_fast_commit_certificate :
+         SlotT -> list EntryT -> list CommitVoteRecordT ->
+         option FastCommitCert)
+      (try_fallback_metablock :
+         SlotT -> list FallbackVoteMessageT -> option MetaBlockT)
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    destruct msg as
+      [chunk|vote|s mb|vote|s entries cert|vote|s mb cert];
+      simpl.
+    {
+      destruct (valid_chunk_message chunk); simpl.
+      {
+        destruct
+          (decidable.bool_decide
+             (active_participating
+                (chunk_header_slot (chunk_message_header chunk)) st = true /\
+              chunk_seen chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk)) st)) =
+              false));
+          simpl.
+        {
+          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
+            intros Hhandler Hnodup;
+            inversion Hhandler; subst; clear Hhandler;
+            apply put_slot_state_preserves_pending_keys_nodup;
+            exact Hnodup.
+        }
+        all:
+          intros Hhandler Hnodup;
+          inversion Hhandler; subst; clear Hhandler;
+          exact Hnodup.
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) st = true));
+        simpl.
+      {
+        set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+        set (slot_state :=
+          if vote_seen vote (mss_votes slot_state0)
+          then slot_state0
+          else record_vote vote slot_state0).
+        destruct
+          (try_fast_metablock
+             (vote_message_slot vote) (mss_votes slot_state)) as [mb|];
+          simpl.
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot (vote_message_slot vote) mb = true /\
+                valid_fast_metablock mb = true));
+            simpl.
+          {
+            destruct
+              (@process_fast_metablock_and_due_mvba
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now (vote_message_slot vote) mb slot_state)
+              as [[slot_state' outs_fast] sent_fast].
+            intros Hhandler Hnodup.
+            inversion Hhandler; subst; clear Hhandler.
+            apply put_slot_state_preserves_pending_keys_nodup.
+            exact Hnodup.
+          }
+          destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          eapply slot_phase_step_preserves_pending_keys_nodup.
+          {
+            exact Hphase.
+          }
+          {
+            apply put_slot_state_preserves_pending_keys_nodup.
+            exact Hnodup.
+          }
+        }
+        destruct
+          (@slot_phase_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             me now (vote_message_slot vote)
+             (put_slot_state (vote_message_slot vote) slot_state st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply slot_phase_step_preserves_pending_keys_nodup.
+        {
+          exact Hphase.
+        }
+        {
+          apply put_slot_state_preserves_pending_keys_nodup.
+          exact Hnodup.
+        }
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true));
+        simpl.
+      {
+        destruct
+          (@process_fast_metablock_and_due_mvba
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s st))
+          as [[slot_state' outs_fast] sent_fast].
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        apply put_slot_state_preserves_pending_keys_nodup.
+        exact Hnodup.
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (commit_vote_voter vote) = true /\
+            valid_commit_vote (commit_vote_voter vote) vote = true /\
+            active_participating (commit_vote_slot vote) st = true /\
+            commit_vote_seen vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot vote) st)) = false));
+        simpl.
+      {
+        set (slot_state :=
+          record_commit_vote vote
+            (get_slot_state (commit_vote_slot vote) st)).
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes slot_state)) as [commit_cert|];
+          simpl.
+        {
+          destruct
+            (decidable.bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot vote) (commit_vote_entries vote)
+                  commit_cert = true));
+            simpl.
+          {
+            destruct
+              (@emit_commit_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 recover_proposals
+                 (commit_vote_slot vote)
+                 (mkMetaBlock
+                    (commit_vote_slot vote)
+                    (List.map
+                       (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                       (commit_vote_entries vote))
+                    None)
+                 (put_slot_state
+                    (commit_vote_slot vote) slot_state st))
+              as [outs_commit st_commit] eqn:Hemit.
+            intros Hhandler Hnodup.
+            inversion Hhandler; subst; clear Hhandler.
+            apply update_slot_state_preserves_pending_keys_nodup.
+            unfold emit_commit_outputs in Hemit.
+            inversion Hemit; subst; clear Hemit.
+            simpl.
+            exact Hnodup.
+          }
+          all:
+            intros Hhandler Hnodup;
+            inversion Hhandler; subst; clear Hhandler;
+            apply put_slot_state_preserves_pending_keys_nodup;
+            exact Hnodup.
+        }
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        apply put_slot_state_preserves_pending_keys_nodup.
+        exact Hnodup.
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false));
+        simpl.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                     (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None)
+             st) as [outs_commit st_commit] eqn:Hemit.
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        apply update_slot_state_preserves_pending_keys_nodup.
+        unfold emit_commit_outputs in Hemit.
+        inversion Hemit; subst; clear Hemit.
+        simpl.
+        exact Hnodup.
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (fallback_vote_voter vote) = true /\
+            valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+            active_participating (fallback_vote_slot vote) st = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) st)) = false));
+        simpl.
+      {
+        destruct
+          (@slot_phase_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock me now
+             (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) st))
+                st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply slot_phase_step_preserves_pending_keys_nodup.
+        {
+          exact Hphase.
+        }
+        {
+          apply put_slot_state_preserves_pending_keys_nodup.
+          exact Hnodup.
+        }
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false));
+        simpl.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        intros Hhandler Hnodup.
+        inversion Hhandler; subst; clear Hhandler.
+        apply update_slot_state_preserves_pending_keys_nodup.
+        unfold emit_commit_outputs in Hemit.
+        inversion Hemit; subst; clear Hemit.
+        simpl.
+        exact Hnodup.
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+  Qed.
+
+  Lemma mcp_input_handler_honest_preserves_pending_keys_nodup
+      {ByzantineData : Type}
+      (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (valid_mvba_input : MetaBlockT -> bool)
+      (valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool)
+      (byzantine_input_handler :
+         Validator -> McpInputT -> ByzantineData ->
+         list McpOutputT * ByzantineData *
+           list (Validator * McpMessageT))
+      (me : Validator) (inp : McpInputT)
+      (st : McpLocalStateT)
+      (outs : list McpOutputT)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData)
+      (sent : list (Validator * McpMessageT)) :
+    mcp_input_handler
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate byzantine_input_handler
+      me inp (McpHonestState st) = (outs, d, sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    exists st',
+      d = McpHonestState st' /\
+      pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold mcp_input_handler.
+    destruct
+      (@honest_input_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate me inp st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    exists st_h.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply honest_input_handler_preserves_pending_keys_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Lemma mcp_startup_handler_honest_preserves_pending_keys_nodup
+      {ByzantineData : Type}
+      (byzantine_startup_handler :
+         Validator -> ByzantineData ->
+         list McpOutputT * ByzantineData *
+           list (Validator * McpMessageT) *
+           list (timer_command McpTimerT))
+      (me : Validator) (st : McpLocalStateT)
+      (outs : list McpOutputT)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData)
+      (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    mcp_startup_handler
+      byzantine_startup_handler me (McpHonestState st) =
+      (outs, d, sent, timer_commands) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    exists st',
+      d = McpHonestState st' /\
+      pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold mcp_startup_handler.
+    destruct
+      (@honest_startup_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert me st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    exists st_h.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply honest_startup_handler_preserves_pending_keys_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Lemma mcp_net_handler_honest_preserves_pending_keys_nodup
+      {ByzantineData : Type}
+      (phase_gap : nat)
+      (fallback_reencoded_chunk :
+         SlotT -> Validator -> Root -> Validator -> Chunk)
+      (fallback_reencoded_merkle_proof :
+         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+      (decrypt_share : Validator -> SlotT -> Share)
+      (recover_proposals : SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (fallback_decoded_root :
+         Validator -> SlotT -> Validator ->
+         list VoteMessageT -> list ChunkMessageT -> option (Root * Sig))
+      (sign_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_chunk_message : ChunkMessageT -> bool)
+      (valid_vote_message : Validator -> VoteMessageT -> bool)
+      (valid_fast_metablock : MetaBlockT -> bool)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
+      (valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool)
+      (valid_mvba_input : MetaBlockT -> bool)
+      (valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool)
+      (try_fast_metablock : SlotT -> list VoteMessageT -> option MetaBlockT)
+      (try_fast_commit_certificate :
+         SlotT -> list EntryT -> list CommitVoteRecordT ->
+         option FastCommitCert)
+      (try_fallback_metablock :
+         SlotT -> list FallbackVoteMessageT -> option MetaBlockT)
+      (byzantine_net_handler :
+         Validator -> Validator -> McpMessageT -> ByzantineData ->
+         list McpOutputT * ByzantineData *
+           list (Validator * McpMessageT))
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (st : McpLocalStateT)
+      (outs : list McpOutputT)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData)
+      (sent : list (Validator * McpMessageT)) :
+    mcp_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      byzantine_net_handler now me src msg (McpHonestState st) =
+      (outs, d, sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    exists st',
+      d = McpHonestState st' /\
+      pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold mcp_net_handler.
+    destruct
+      (@honest_net_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries valid_chunk_message valid_vote_message
+         valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         now me src msg st)
+      as [[outs_h st_h] sent_h] eqn:Hhonest.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    exists st_h.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply honest_net_handler_preserves_pending_keys_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Lemma mcp_timer_handler_honest_preserves_pending_keys_nodup
+      {ByzantineData : Type}
+      (phase_gap : nat)
+      (fallback_reencoded_chunk :
+         SlotT -> Validator -> Root -> Validator -> Chunk)
+      (fallback_reencoded_merkle_proof :
+         SlotT -> Validator -> Root -> Validator -> MerkleProof)
+      (decrypt_share : Validator -> SlotT -> Share)
+      (fallback_decoded_root :
+         Validator -> SlotT -> Validator ->
+         list VoteMessageT -> list ChunkMessageT -> option (Root * Sig))
+      (sign_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (valid_fast_metablock : MetaBlockT -> bool)
+      (valid_mvba_input : MetaBlockT -> bool)
+      (try_fallback_metablock :
+         SlotT -> list FallbackVoteMessageT -> option MetaBlockT)
+      (byzantine_timer_handler :
+         Validator -> McpTimerT -> ByzantineData ->
+         list McpOutputT * ByzantineData *
+           list (Validator * McpMessageT) *
+           list (timer_command McpTimerT))
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st : McpLocalStateT)
+      (outs : list McpOutputT)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData)
+      (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    mcp_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+      sign_fallback_entry sign_fallback_slot valid_fast_metablock
+      valid_mvba_input try_fallback_metablock byzantine_timer_handler
+      now me tm (McpHonestState st) =
+      (outs, d, sent, timer_commands) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    exists st',
+      d = McpHonestState st' /\
+      pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold mcp_timer_handler.
+    destruct
+      (@honest_timer_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+         sign_fallback_entry sign_fallback_slot valid_fast_metablock
+         valid_mvba_input try_fallback_metablock
+         now me tm st)
+      as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    exists st_h.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply honest_timer_handler_preserves_pending_keys_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Section McpTimedPendingProofs.
+    Context {ByzantineData : Type}.
+    Context `{!EqDecision Share}.
+    Context `{!EqDecision FastCommitCert}.
+    Context `{!EqDecision MvbaCert}.
+
+    Variable validators_all : forall v : Validator, In v validators.
+    Variable validators_nodup : List.NoDup validators.
+    Variable node_is_honest : Validator -> bool.
+    Variable phase_gap clock_epsilon : nat.
+    Variable fallback_reencoded_chunk :
+      SlotT -> Validator -> Root -> Validator -> Chunk.
+    Variable fallback_reencoded_merkle_proof :
+      SlotT -> Validator -> Root -> Validator -> MerkleProof.
+    Variable decrypt_share : Validator -> SlotT -> Share.
+    Variable recover_proposals :
+      SlotT -> list EntryT -> ProposalVector Validator Payload.
+    Variable fallback_decoded_root :
+      Validator -> SlotT -> Validator ->
+      list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+    Variable sign_entry : Validator -> EntryT -> Sig.
+    Variable sign_fallback_entry : Validator -> EntryT -> Sig.
+    Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+    Variable sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig.
+    Variable valid_chunk_message : ChunkMessageT -> bool.
+    Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+    Variable valid_fast_metablock : MetaBlockT -> bool.
+    Variable valid_commit_vote : Validator -> CommitVoteRecordT -> bool.
+    Variable valid_fast_commit_certificate :
+      SlotT -> list EntryT -> FastCommitCert -> bool.
+    Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+    Variable valid_mvba_input : MetaBlockT -> bool.
+    Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+    Variable try_fast_metablock :
+      SlotT -> list VoteMessageT -> option MetaBlockT.
+    Variable try_fast_commit_certificate :
+      SlotT -> list EntryT -> list CommitVoteRecordT ->
+      option FastCommitCert.
+    Variable try_fallback_metablock :
+      SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+    Variable byzantine_init : Validator -> ByzantineData.
+    Variable byzantine_net_handler :
+      Validator -> Validator -> McpMessageT -> ByzantineData ->
+      list McpOutputT * ByzantineData * list (Validator * McpMessageT).
+    Variable byzantine_input_handler :
+      Validator -> McpInputT -> ByzantineData ->
+      list McpOutputT * ByzantineData * list (Validator * McpMessageT).
+    Variable byzantine_startup_handler :
+      Validator -> ByzantineData ->
+      list McpOutputT * ByzantineData * list (Validator * McpMessageT) *
+      list (timer_command McpTimerT).
+    Variable byzantine_timer_handler :
+      Validator -> McpTimerT -> ByzantineData ->
+      list McpOutputT * ByzantineData * list (Validator * McpMessageT) *
+      list (timer_command McpTimerT).
+    Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+    Let McpTimedParamsT : TimedParams :=
+      McpTimedParams
+        (validators:=validators)
+        validators_all validators_nodup node_is_honest network_delta
+        phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        byzantine_init byzantine_net_handler byzantine_input_handler
+        byzantine_startup_handler byzantine_timer_handler local_clock.
+
+    Let McpNetworkT : Type := @timed_network McpTimedParamsT.
+    Let McpEventT : Type := @timed_event McpTimedParamsT.
+
+    Ltac reduce_mcp_timed_handlers :=
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         McpTimedParamsT McpTimedProtocolParams McpTimedEnvironmentParams]
+        in *.
+
+    Lemma mcp_timed_step_preserves_pending_keys_nodup_for_node
+        (net net' : McpNetworkT) (ev : McpEventT)
+        (v : Validator) (st : McpLocalStateT) :
+      @timed_step McpTimedParamsT net net' ev ->
+      tn_state net v = McpHonestState st ->
+      pending_proposals_keys_nodup (mls_pending_proposals st) ->
+      exists st',
+        tn_state net' v = McpHonestState st' /\
+        pending_proposals_keys_nodup (mls_pending_proposals st').
+    Proof.
+      intros Hstep Hstate Hpending.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_mcp_timed_handlers;
+        autorewrite with timed_network_state in *.
+      {
+        destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq.
+          rewrite Hstate in Hhandler.
+          change
+            (mcp_net_handler
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share recover_proposals fallback_decoded_root
+               sign_entry sign_fallback_entry sign_fallback_slot
+               sign_commit_entries valid_chunk_message valid_vote_message
+               valid_fast_metablock valid_commit_vote
+               valid_fast_commit_certificate valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate try_fast_metablock
+               try_fast_commit_certificate try_fallback_metablock
+               byzantine_net_handler
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p)
+               (McpHonestState st) =
+             (outputs, d, sent)) in Hhandler.
+          eapply mcp_net_handler_honest_preserves_pending_keys_nodup
+            in Hhandler.
+          2: exact Hpending.
+          destruct Hhandler as [st' [Hd Hpending']].
+          exists st'.
+          split; assumption.
+        }
+        {
+          rewrite update_node_state_neq by exact Hneq.
+          exists st.
+          split; assumption.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq.
+          rewrite Hstate in Hhandler.
+          change
+            (mcp_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate byzantine_input_handler
+               h inp (McpHonestState st) =
+             (outputs, d, sent)) in Hhandler.
+          eapply mcp_input_handler_honest_preserves_pending_keys_nodup
+            in Hhandler.
+          2: exact Hpending.
+          destruct Hhandler as [st' [Hd Hpending']].
+          exists st'.
+          split; assumption.
+        }
+        {
+          rewrite update_node_state_neq by exact Hneq.
+          exists st.
+          split; assumption.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq.
+          rewrite Hstate in Hhandler.
+          change
+            (mcp_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate byzantine_input_handler
+               h inp (McpHonestState st) =
+             (outputs, d, sent)) in Hhandler.
+          eapply mcp_input_handler_honest_preserves_pending_keys_nodup
+            in Hhandler.
+          2: exact Hpending.
+          destruct Hhandler as [st' [Hd Hpending']].
+          exists st'.
+          split; assumption.
+        }
+        {
+          rewrite update_node_state_neq by exact Hneq.
+          exists st.
+          split; assumption.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq.
+          rewrite Hstate in Hhandler.
+          change
+            (mcp_startup_handler
+               byzantine_startup_handler h (McpHonestState st) =
+             (outputs, d, sent, timer_commands)) in Hhandler.
+          eapply mcp_startup_handler_honest_preserves_pending_keys_nodup
+            in Hhandler.
+          2: exact Hpending.
+          destruct Hhandler as [st' [Hd Hpending']].
+          exists st'.
+          split; assumption.
+        }
+        {
+          rewrite update_node_state_neq by exact Hneq.
+          exists st.
+          split; assumption.
+        }
+      }
+      {
+        destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq.
+          rewrite Hstate in Hhandler.
+          change
+            (mcp_timer_handler
+               validators network_delta phase_gap
+               proposal_root proposal_chunk proposal_merkle_proof
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_proposal_root
+               sign_entry sign_fallback_entry sign_fallback_slot
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               byzantine_timer_handler
+               (local_clock (st_owner scheduled) event_time)
+               (st_owner scheduled) (st_timer scheduled)
+               (McpHonestState st) =
+             (outputs, d, sent, timer_commands)) in Hhandler.
+          eapply mcp_timer_handler_honest_preserves_pending_keys_nodup
+            in Hhandler.
+          2: exact Hpending.
+          destruct Hhandler as [st' [Hd Hpending']].
+          exists st'.
+          split; assumption.
+        }
+        {
+          rewrite update_node_state_neq by exact Hneq.
+          exists st.
+          split; assumption.
+        }
+      }
+      {
+        exists st.
+        split; assumption.
+      }
+      {
+        exists st.
+        split; assumption.
+      }
+    Qed.
+
+    Lemma mcp_timed_step_star_pending_keys_nodup_for_node
+        (net net' : McpNetworkT) (tr : list McpEventT)
+        (v : Validator) (st st' : McpLocalStateT) :
+      @timed_step_star McpTimedParamsT net net' tr ->
+      tn_state net v = McpHonestState st ->
+      tn_state net' v = McpHonestState st' ->
+      pending_proposals_keys_nodup (mls_pending_proposals st) ->
+      pending_proposals_keys_nodup (mls_pending_proposals st').
+    Proof.
+      intros Hstar.
+      revert st st'.
+      induction Hstar as
+        [net0
+        | net1 net2 net3 ev tr' Hstep Hstar IH ];
+        intros st0 st3 Hstate0 Hstate3 Hpending0.
+      {
+        rewrite Hstate0 in Hstate3.
+        inversion Hstate3; subst st3.
+        exact Hpending0.
+      }
+      {
+        destruct
+          (mcp_timed_step_preserves_pending_keys_nodup_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) v Hstep Hstate0 Hpending0)
+          as [st2 [Hstate2 Hpending2]].
+        apply (IH st2 st3 Hstate2 Hstate3 Hpending2).
+      }
+    Qed.
+
+    Lemma mcp_initialized_honest_pending_keys_nodup
+        (tr : list McpEventT) (net : McpNetworkT)
+        (v : Validator) (st : McpLocalStateT) :
+      @initialized_timed_execution McpTimedParamsT tr net ->
+      node_is_honest v = true ->
+      tn_state net v = McpHonestState st ->
+      pending_proposals_keys_nodup (mls_pending_proposals st).
+    Proof.
+      intros Hexec Hhonest Hstate.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) v =
+          McpHonestState initial_mcp_local_state).
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) v)
+          with
+          (@initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+             node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      eapply mcp_timed_step_star_pending_keys_nodup_for_node.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hinit_state.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        apply initial_mcp_local_state_pending_keys_nodup.
+      }
+    Qed.
+  End McpTimedPendingProofs.
 End McpPendingProofs.
