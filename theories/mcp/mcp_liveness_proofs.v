@@ -15342,4 +15342,107 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_completed_state_reflected_in_prefix
+      (pre : list McpEventT) (net_before : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before v = McpHonestState st ->
+    slot_number_completed slot_no (mls_completed_slots st) = true ->
+    exists ev,
+      In ev pre /\
+      @event_outputs McpTimedParamsT
+        v (MOutputCompleted slot_no) ev.
+  Proof using Type.
+    intros Hprefix Hhonest Hstate Hcompleted.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_completed_slots_source_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) (st':=st)
+         v Hprefix Hinit_state Hstate slot_no Hcompleted)
+      as [Hinitial | [ev [Hin Hout]]].
+    {
+      simpl in Hinitial.
+      discriminate.
+    }
+    {
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_completed_state_reflected_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : McpLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    slot_number_completed slot_no (mls_completed_slots st_later) = true ->
+    mcp_slot_completed_by_time tr (te_time ev_later) v slot_no.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hhonest Hstate Hcompleted.
+    destruct
+      (mcp_liveness_completed_state_reflected_in_prefix
+         slot_no Hprefix Hhonest Hstate Hcompleted)
+      as [ev [Hin_pre Hout]].
+    exists ev.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hin_pre.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net_before_later
+           pre_later ev Hprefix Hin_pre) as [_ Hupper].
+      destruct (timed_step_time Hlater_step) as [Hstep_time _].
+      etransitivity.
+      {
+        exact Hupper.
+      }
+      {
+        lia.
+      }
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
 End McpLivenessProofs.
