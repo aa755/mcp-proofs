@@ -172,6 +172,149 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_slot_opened_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (s : SlotT) :
+    t <= t' ->
+    mcp_slot_opened_by_time tr t v s ->
+    mcp_slot_opened_by_time tr t' v s.
+  Proof using Type.
+    intros Hle Hopened.
+    destruct Hopened as [ev [Hin [Htime Hout]]].
+    exists ev.
+    repeat split.
+    {
+      exact Hin.
+    }
+    {
+      lia.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
+  Lemma mcp_slot_completed_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (slot_no : nat) :
+    t <= t' ->
+    mcp_slot_completed_by_time tr t v slot_no ->
+    mcp_slot_completed_by_time tr t' v slot_no.
+  Proof using Type.
+    intros Hle Hcompleted.
+    destruct Hcompleted as [ev [Hin [Htime Hout]]].
+    exists ev.
+    repeat split.
+    {
+      exact Hin.
+    }
+    {
+      lia.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
+  Lemma mcp_slot_skipped_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (slot_no : nat) :
+    t <= t' ->
+    mcp_slot_skipped_by_time tr t v slot_no ->
+    mcp_slot_skipped_by_time tr t' v slot_no.
+  Proof using Type.
+    intros Hle Hskipped.
+    destruct Hskipped as [higher [ev [Hlt [Hin [Htime
+      [Hout [Hnot_opened Hnot_completed]]]]]]].
+    exists higher, ev.
+    repeat split.
+    {
+      exact Hlt.
+    }
+    {
+      exact Hin.
+    }
+    {
+      lia.
+    }
+    {
+      exact Hout.
+    }
+    {
+      exact Hnot_opened.
+    }
+    {
+      exact Hnot_completed.
+    }
+  Qed.
+
+  Lemma mcp_slot_resolved_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (slot_no : nat) :
+    t <= t' ->
+    mcp_slot_resolved_by_time tr t v slot_no ->
+    mcp_slot_resolved_by_time tr t' v slot_no.
+  Proof using Type.
+    intros Hle Hresolved.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      left.
+      eapply mcp_slot_completed_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      right.
+      eapply mcp_slot_skipped_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hskipped.
+      }
+    }
+  Qed.
+
+  Lemma mcp_slot_not_completed_by_later_time
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (slot_no : nat) :
+    t <= t' ->
+    ~ mcp_slot_completed_by_time tr t' v slot_no ->
+    ~ mcp_slot_completed_by_time tr t v slot_no.
+  Proof using Type.
+    intros Hle Hnot_later Hcompleted.
+    apply Hnot_later.
+    eapply mcp_slot_completed_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
+  Lemma mcp_slot_not_skipped_by_later_time
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (slot_no : nat) :
+    t <= t' ->
+    ~ mcp_slot_skipped_by_time tr t' v slot_no ->
+    ~ mcp_slot_skipped_by_time tr t v slot_no.
+  Proof using Type.
+    intros Hle Hnot_later Hskipped.
+    apply Hnot_later.
+    eapply mcp_slot_skipped_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      exact Hskipped.
+    }
+  Qed.
+
   Lemma mcp_liveness_active_participating_slot_number_opened
       (s : SlotT) (st : McpLocalStateT) :
     active_participating s st = true ->
@@ -17561,6 +17704,79 @@ Section McpLivenessProofs.
       }
       {
         exact Hskipped_false.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_open_unresolved_state_components_by_time_bound
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (s : SlotT) (st_later : McpLocalStateT)
+      (bound : nat) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    slot_opened s st_later = true ->
+    te_time ev_later <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound v (slot_number s) ->
+    slot_number_completed
+      (slot_number s) (mls_completed_slots st_later) = false /\
+    slot_finalized s st_later = false /\
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st_later) = false /\
+    active_participating s st_later = true.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate Hopened
+      Hbound Hno_completed Hno_skipped.
+    eapply mcp_liveness_open_unresolved_state_components_by_later_time.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hlater_step.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hbound.
+      }
+      {
+        exact Hno_completed.
+      }
+    }
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hbound.
+      }
+      {
+        exact Hno_skipped.
       }
     }
   Qed.
