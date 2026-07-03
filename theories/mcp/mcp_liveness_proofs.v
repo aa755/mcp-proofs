@@ -18095,4 +18095,215 @@ Section McpLivenessProofs.
     exact Hseen_later.
   Qed.
 
+  Lemma mcp_liveness_delivered_fallback_vote_seen_by_later_event_from_open_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open ev_later : McpEventT)
+      (vote : FallbackVoteMessageT) (bound : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFallbackVote vote ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (fallback_vote_slot vote)) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    In ev_later tr ->
+    te_time ev_delivery < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    te_time ev_delivery <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound (tp_dst p) (slot_number (fallback_vote_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound (tp_dst p) (slot_number (fallback_vote_slot vote)) ->
+    exists pre_later post_later net_before_later net_after_later st_later,
+      tr = pre_later ++ ev_later :: post_later /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_later pre_later /\
+      @timed_step McpTimedParamsT
+        net_before_later net_after_later ev_later /\
+      @timed_step_star
+        McpTimedParamsT net_after_later net post_later /\
+      tn_state net_before_later (tp_dst p) = McpHonestState st_later /\
+      fallback_vote_seen vote
+        (mss_fallback_votes
+           (get_slot_state (fallback_vote_slot vote) st_later)) =
+      true.
+  Proof.
+    intros Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hmember Hvalid
+      Hopen_in Hopen_output Hopen_before Hlater_in Hlater_after
+      Hopened_schedule Hdelivery_bound Hno_completed Hno_skipped.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev_delivery
+         Hexec Hhonest_dst Hin_delivery Hdelivery)
+      as [pre_delivery Hdelivery_info].
+    destruct Hdelivery_info as [post_delivery Hdelivery_info].
+    destruct Hdelivery_info as [net_before_delivery Hdelivery_info].
+    destruct Hdelivery_info as [net_after_delivery Hdelivery_info].
+    destruct Hdelivery_info as [receiver_st_before Hdelivery_info].
+    destruct Hdelivery_info as [receiver_st_after Hdelivery_info].
+    destruct Hdelivery_info as [sent Hdelivery_info].
+    destruct Hdelivery_info as [next_id Hdelivery_info].
+    destruct Hdelivery_info as [next_id' Hdelivery_info].
+    destruct Hdelivery_info as [Htr_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hprefix_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hstep_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hsuffix_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hstate_before_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hstate_after_delivery Hdelivery_info].
+    destruct Hdelivery_info as [Hhandler _Htag].
+    destruct
+      (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+         (tr:=tr) (pre_later:=pre_delivery)
+         (post_later:=post_delivery) (ev_later:=ev_delivery)
+         (net_before_later:=net_before_delivery)
+         (net_after_later:=net_after_delivery) (net_final:=net)
+         (v:=tp_dst p) (st_later:=receiver_st_before) (bound:=bound)
+         ev_open (fallback_vote_slot vote) Hhonest_dst Hopen_in
+         Hopen_output Htr_delivery Hprefix_delivery Hstep_delivery
+         Hsuffix_delivery Hstate_before_delivery Hopen_before
+         Hopened_schedule Hdelivery_bound Hno_completed Hno_skipped)
+      as [_Hcompleted_false [_Hfinalized_false
+        [_Hskipped_false Hactive_receiver]]].
+    assert
+      (Hseen_after :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote)
+                receiver_st_after)) = true).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive_receiver.
+      }
+    }
+    assert (Hlater_post : In ev_later post_delivery).
+    {
+      eapply mcp_liveness_event_strictly_after_split_in_suffix.
+      {
+        exact Htr_delivery.
+      }
+      {
+        exact Hprefix_delivery.
+      }
+      {
+        exact Hstep_delivery.
+      }
+      {
+        exact Hlater_in.
+      }
+      {
+        exact Hlater_after.
+      }
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT net_after_delivery net post_delivery ev_later
+         Hsuffix_delivery Hlater_post)
+      as [between [post_later [net_before_later [net_after_later
+        [Hpost_delivery [Hbetween [Hlater_step Hafter_later]]]]]]].
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=net_after_delivery) (net':=net_before_later)
+         (tr:=between) (tp_dst p) (st:=receiver_st_after)
+         Hbetween Hstate_after_delivery)
+      as [st_later Hstate_later].
+    set (pre_later := List.app pre_delivery (ev_delivery :: between)).
+    exists pre_later, post_later, net_before_later, net_after_later,
+      st_later.
+    split.
+    {
+      subst pre_later.
+      rewrite Htr_delivery.
+      rewrite Hpost_delivery.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    split.
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hprefix_delivery.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep_delivery.
+        }
+        {
+          exact Hbetween.
+        }
+      }
+    }
+    split.
+    {
+      exact Hlater_step.
+    }
+    split.
+    {
+      exact Hafter_later.
+    }
+    split.
+    {
+      exact Hstate_later.
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_fallback_vote_seen
+         (net:=net_after_delivery) (net':=net_before_later)
+         (tr:=between) (v:=tp_dst p) (fallback_vote_slot vote) vote
+         Hhonest_dst Hbetween)
+      as [st_later' [Hstate_later' Hseen_later]].
+    {
+      exists receiver_st_after.
+      split.
+      {
+        exact Hstate_after_delivery.
+      }
+      {
+        exact Hseen_after.
+      }
+    }
+    assert
+      (Heq_state :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later).
+    {
+      transitivity (tn_state net_before_later (tp_dst p)).
+      {
+        symmetry.
+        exact Hstate_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Heq_state; subst.
+    exact Hseen_later.
+  Qed.
+
 End McpLivenessProofs.
