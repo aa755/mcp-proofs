@@ -10766,6 +10766,7 @@ Section McpLivenessProofs.
     exists ev_fire,
       In ev_fire tr /\
       @event_timer McpTimedParamsT v tm ev_fire /\
+      te_time ev_open <= te_time ev_fire /\
       mcp_phase_timer_guard_time s tm <= te_time ev_fire /\
       te_time ev_fire <=
         mcp_phase_timer_due_time conductor_open_lag s tm + timer_lag.
@@ -10784,6 +10785,7 @@ Section McpLivenessProofs.
       exists ev_fire.
       split; [ exact Hfire_in | ].
       split; [ exact Htimer | ].
+      split; [ exact Hsched | ].
       split.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
@@ -10910,6 +10912,22 @@ Section McpLivenessProofs.
         transitivity due_time.
         {
           unfold due_time.
+          unfold mcp_phase_timer_due_time.
+          unfold mcp_slot_phase_timer_for in Hphase_timer.
+          destruct Hphase_timer as
+            [Htimer_case | [Htimer_case | [Htimer_case | Htimer_case]]];
+            subst tm;
+          lia.
+        }
+        {
+          exact Hdue.
+        }
+      }
+      split.
+      {
+        transitivity due_time.
+        {
+          unfold due_time.
           eapply mcp_liveness_phase_timer_guard_before_due; eauto.
         }
         {
@@ -10941,6 +10959,7 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_vote_timer tr /\
       @event_timer McpTimedParamsT v (MTimerVote s) ev_vote_timer /\
+      te_time ev_open <= te_time ev_vote_timer /\
       slot_deadline s <= te_time ev_vote_timer /\
       slot_deadline s <= local_clock v (te_time ev_vote_timer) /\
       te_time ev_vote_timer <=
@@ -10973,13 +10992,15 @@ Section McpLivenessProofs.
          (MTimerVote s) ev_open
          Hexec Henv Hin Helig Hhonest Hopen_in Hinput Hopened
          Hopen_time Hvote_timer_for)
-      as [ev_vote_timer [Hvote_in [Htimer [Hvote_global Hvote_time]]]].
+      as [ev_vote_timer [Hvote_in [Htimer
+        [Hopen_before_vote [Hvote_global Hvote_time]]]]].
     exists ev_open, ev_vote_timer.
     split; [ exact Hopen_in | ].
     split; [ exact Hinput | ].
     split; [ exact Hopened | ].
     split; [ exact Hvote_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hopen_before_vote | ].
     split; [ exact Hvote_global | ].
     split.
     {
@@ -11028,6 +11049,7 @@ Section McpLivenessProofs.
       In ev_fallback_timer tr /\
       @event_timer McpTimedParamsT
         v (MTimerFallback s) ev_fallback_timer /\
+      te_time ev_open <= te_time ev_fallback_timer /\
       slot_deadline s + phase_gap <= te_time ev_fallback_timer /\
       slot_deadline s + phase_gap <=
         local_clock v (te_time ev_fallback_timer) /\
@@ -11065,13 +11087,14 @@ Section McpLivenessProofs.
          Hexec Henv Hin Helig Hhonest Hopen_in Hinput Hopened
          Hopen_time Hfallback_timer_for)
       as [ev_fallback_timer [Hfallback_in [Htimer
-        [Hfallback_global Hfallback_time]]]].
+        [Hopen_before_fallback [Hfallback_global Hfallback_time]]]]].
     exists ev_open, ev_fallback_timer.
     split; [ exact Hopen_in | ].
     split; [ exact Hinput | ].
     split; [ exact Hopened | ].
     split; [ exact Hfallback_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hopen_before_fallback | ].
     split; [ exact Hfallback_global | ].
     split.
     {
@@ -11119,6 +11142,7 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_mvba_timer tr /\
       @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      te_time ev_open <= te_time ev_mvba_timer /\
       slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
       slot_deadline s + 2 * phase_gap <=
         local_clock v (te_time ev_mvba_timer) /\
@@ -11156,13 +11180,14 @@ Section McpLivenessProofs.
          Hexec Henv Hin Helig Hhonest Hopen_in Hinput Hopened
          Hopen_time Hmvba_timer_for)
       as [ev_mvba_timer [Hmvba_in [Htimer
-        [Hmvba_global Hmvba_time]]]].
+        [Hopen_before_mvba [Hmvba_global Hmvba_time]]]]].
     exists ev_open, ev_mvba_timer.
     split; [ exact Hopen_in | ].
     split; [ exact Hinput | ].
     split; [ exact Hopened | ].
     split; [ exact Hmvba_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hopen_before_mvba | ].
     split; [ exact Hmvba_global | ].
     split.
     {
@@ -11390,12 +11415,18 @@ Section McpLivenessProofs.
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
          (active_slot_bound:=active_slot_bound)
-         (queue_capacity:=queue_capacity)
-         (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (s:=s) (v:=v)
-         Hexec Henv Hin Helig Hhonest)
-      as [ev_open [ev_mvba_timer [Hopen_in [Hinput [Hopened
-        [Hmvba_in [Htimer [Hmvba_global [Hmvba_local Hmvba_time]]]]]]]]].
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) (s:=s) (v:=v)
+           Hexec Henv Hin Helig Hhonest)
+        as [ev_open [ev_mvba_timer Hmvba_fire]].
+      destruct Hmvba_fire as [Hopen_in Hmvba_fire].
+      destruct Hmvba_fire as [Hinput Hmvba_fire].
+      destruct Hmvba_fire as [Hopened Hmvba_fire].
+      destruct Hmvba_fire as [Hmvba_in Hmvba_fire].
+      destruct Hmvba_fire as [Htimer Hmvba_fire].
+      destruct Hmvba_fire as [_Hopen_before_mvba Hmvba_fire].
+      destruct Hmvba_fire as [Hmvba_global [Hmvba_local Hmvba_time]].
     destruct
       (mcp_mvba_timer_event_vector_in_log_by_time_from_fast_or_fallback_seen
          (GST:=GST) (ell:=ell)
@@ -11532,12 +11563,18 @@ Section McpLivenessProofs.
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
          (active_slot_bound:=active_slot_bound)
-         (queue_capacity:=queue_capacity)
-         (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (s:=s) (v:=v)
-         Hexec Henv Hin Helig Hhonest_sender)
-      as [ev_open [ev_vote_timer [Hopen_in [Hinput [Hopened
-        [Hvote_in [Htimer [Hvote_global [Hvote_local Hvote_time]]]]]]]]].
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) (s:=s) (v:=v)
+           Hexec Henv Hin Helig Hhonest_sender)
+        as [ev_open [ev_vote_timer Hvote_fire]].
+      destruct Hvote_fire as [Hopen_in Hvote_fire].
+      destruct Hvote_fire as [Hinput Hvote_fire].
+      destruct Hvote_fire as [Hopened Hvote_fire].
+      destruct Hvote_fire as [Hvote_in Hvote_fire].
+      destruct Hvote_fire as [Htimer Hvote_fire].
+      destruct Hvote_fire as [_Hopen_before_vote Hvote_fire].
+      destruct Hvote_fire as [Hvote_global [Hvote_local Hvote_time]].
     destruct
       (mcp_vote_timer_event_vote_observed_if_retained_and_receiver_active
          (GST:=GST) (ell:=ell)
@@ -11751,13 +11788,19 @@ Section McpLivenessProofs.
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
          (active_slot_bound:=active_slot_bound)
-         (queue_capacity:=queue_capacity)
-         (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (s:=s) (v:=v)
-         Hexec Henv Hin Helig Hhonest_sender)
-      as [ev_open [ev_fallback_timer [Hopen_in [Hinput [Hopened
-        [Hfallback_in [Htimer [Hfallback_global
-          [Hfallback_local Hfallback_time]]]]]]]]].
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) (s:=s) (v:=v)
+           Hexec Henv Hin Helig Hhonest_sender)
+        as [ev_open [ev_fallback_timer Hfallback_fire]].
+      destruct Hfallback_fire as [Hopen_in Hfallback_fire].
+      destruct Hfallback_fire as [Hinput Hfallback_fire].
+      destruct Hfallback_fire as [Hopened Hfallback_fire].
+      destruct Hfallback_fire as [Hfallback_in Hfallback_fire].
+      destruct Hfallback_fire as [Htimer Hfallback_fire].
+      destruct Hfallback_fire as [_Hopen_before_fallback Hfallback_fire].
+      destruct Hfallback_fire as
+        [Hfallback_global [Hfallback_local Hfallback_time]].
     destruct
       (mcp_fallback_timer_event_fallback_vote_observed_if_retained_and_receiver_active
          (GST:=GST) (ell:=ell)
