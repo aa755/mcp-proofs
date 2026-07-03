@@ -15926,4 +15926,122 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_completed_state_false_from_no_completed_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : McpLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    ~ mcp_slot_completed_by_time tr (te_time ev_later) v slot_no ->
+    slot_number_completed slot_no (mls_completed_slots st_later) = false.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hhonest Hstate Hno_completed.
+    destruct
+      (slot_number_completed slot_no (mls_completed_slots st_later))
+      eqn:Hcompleted.
+    {
+      exfalso.
+      apply Hno_completed.
+      eapply mcp_liveness_completed_state_reflected_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_skipped_state_false_from_no_skipped_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : McpLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    ~ mcp_slot_skipped_by_time tr (te_time ev_later) v slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st_later) = false.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate Hno_skipped.
+    destruct
+      (slot_number_skipped slot_no (mls_skipped_slots st_later))
+      eqn:Hskipped.
+    {
+      exfalso.
+      apply Hno_skipped.
+      eapply mcp_liveness_skipped_state_reflected_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hskipped.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_active_participating_from_components
+      (s : SlotT) (st : McpLocalStateT) :
+    slot_opened s st = true ->
+    slot_finalized s st = false ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st) = false ->
+    active_participating s st = true.
+  Proof using Type.
+    intros Hopened Hfinalized Hskipped.
+    unfold active_participating, slot_skipped.
+    rewrite Hopened.
+    simpl.
+    rewrite Hfinalized.
+    simpl.
+    rewrite Hskipped.
+    reflexivity.
+  Qed.
+
 End McpLivenessProofs.
