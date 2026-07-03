@@ -138,6 +138,115 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_liveness_active_participating_slot_number_opened
+      (s : SlotT) (st : McpLocalStateT) :
+    active_participating s st = true ->
+    slot_number_opened (slot_number s) (mls_open_slots st) = true.
+  Proof.
+    unfold active_participating.
+    destruct (slot_opened s st) eqn:Hopened.
+    {
+      intros _.
+      unfold slot_opened in Hopened.
+      apply List.existsb_exists in Hopened.
+      destruct Hopened as [opened [Hin Hopened_eq]].
+      apply decidable.bool_decide_eq_true_1 in Hopened_eq.
+      subst opened.
+      unfold slot_number_opened.
+      apply List.existsb_exists.
+      exists s.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        apply decidable.bool_decide_eq_true_2.
+        reflexivity.
+      }
+    }
+    {
+      simpl.
+      discriminate.
+    }
+  Qed.
+
+  Lemma mcp_liveness_active_participating_slot_number_opened_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = McpHonestState st ->
+    active_participating s st = true ->
+    mcp_slot_number_opened_by_time tr (tn_time net) v (slot_number s).
+  Proof.
+    intros Hexec Hhonest Hstate Hactive.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    pose proof
+      (mcp_liveness_active_participating_slot_number_opened
+         s st Hactive) as Hopened.
+    destruct
+      (@mcp_timed_step_star_opened_slots_source_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries valid_chunk_message
+         valid_vote_message valid_fast_metablock valid_commit_vote
+         valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate try_fast_metablock
+         try_fast_commit_certificate try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net tr v
+         initial_mcp_local_state st Hexec Hinit_state Hstate
+         (slot_number s) Hopened)
+      as [Hinitial_opened | [ev [opened
+        [Hin [Hopened_number Hout]]]]].
+    {
+      simpl in Hinitial_opened.
+      discriminate.
+    }
+    exists opened.
+    split.
+    {
+      exact Hopened_number.
+    }
+    exists ev.
+    split.
+    {
+      exact Hin.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net tr ev
+           Hexec Hin) as [_ Hupper].
+      exact Hupper.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
   Theorem mcp_honest_input_handler_mvba_decision_outputs_commit
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
