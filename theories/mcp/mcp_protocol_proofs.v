@@ -5087,6 +5087,141 @@ Section McpTimerHandlerProofs.
     reflexivity.
   Qed.
 
+  Definition pending_proposal_due_for_dissemination
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (proposal : ProposalT) : bool :=
+    negb (slot_resolved (proposal_slot proposal) st) &&
+    own_slot_proposal me proposal &&
+    active_participating (proposal_slot proposal) st &&
+    bool_decide (slot_start network_delta (proposal_slot proposal) <= now).
+
+  Lemma partition_due_proposals_sent_length_le_due
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending : list ProposalT)
+      (remaining : list ProposalT) (sent : list (Validator * McpMessageT)) :
+    @partition_due_proposals
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now st pending = (remaining, sent) ->
+    length sent <=
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st) pending) *
+    length validators.
+  Proof.
+    revert remaining sent.
+    induction pending as [|proposal rest IH];
+      intros remaining sent Hpartition; simpl in Hpartition.
+    {
+      inversion Hpartition; subst; simpl.
+      lia.
+    }
+    destruct
+      (@partition_due_proposals
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now st rest) as [remaining_rest sent_rest] eqn:Hrest.
+    pose proof (IH remaining_rest sent_rest eq_refl) as Hrest_bound.
+    unfold pending_proposal_due_for_dissemination at 1.
+    destruct (slot_resolved (proposal_slot proposal) st) eqn:Hresolved.
+    {
+      rewrite bool_decide_eq_true_2 in Hpartition by reflexivity.
+      inversion Hpartition; subst; clear Hpartition.
+      simpl.
+      rewrite Hresolved.
+      simpl.
+      exact Hrest_bound.
+    }
+    rewrite bool_decide_eq_false_2 in Hpartition by discriminate.
+    destruct (own_slot_proposal me proposal) eqn:Hown.
+    {
+      destruct (active_participating (proposal_slot proposal) st) eqn:Hactive.
+      {
+        destruct
+          (bool_decide
+             (slot_start network_delta (proposal_slot proposal) <= now))
+          eqn:Hstart.
+        {
+          rewrite bool_decide_eq_true_2 in Hpartition
+            by (repeat split;
+                try reflexivity;
+                exact (bool_decide_eq_true_1 _ Hstart)).
+          inversion Hpartition; subst; clear Hpartition.
+          simpl.
+          rewrite Hresolved, Hown, Hactive, Hstart.
+          simpl.
+          rewrite List.app_length.
+          rewrite dissemination_messages_length.
+          fold (pending_proposal_due_for_dissemination me now st).
+          apply Nat.add_le_mono_l.
+          exact Hrest_bound.
+        }
+        {
+          rewrite bool_decide_eq_false_2 in Hpartition
+            by (intros [_ [_ Hle]];
+                exact (bool_decide_eq_false_1 _ Hstart Hle)).
+          inversion Hpartition; subst; clear Hpartition.
+          simpl.
+          rewrite Hresolved, Hown, Hactive, Hstart.
+          simpl.
+          exact Hrest_bound.
+        }
+      }
+      {
+        rewrite bool_decide_eq_false_2 in Hpartition
+          by (intros [_ [Hactive_true _]]; congruence).
+        inversion Hpartition; subst; clear Hpartition.
+        simpl.
+        rewrite Hresolved, Hown, Hactive.
+        simpl.
+        exact Hrest_bound.
+      }
+    }
+    {
+      rewrite bool_decide_eq_false_2 in Hpartition
+        by (intros [Hown_true _]; congruence).
+      inversion Hpartition; subst; clear Hpartition.
+      simpl.
+      rewrite Hresolved, Hown.
+      simpl.
+      exact Hrest_bound.
+    }
+  Qed.
+
+  Lemma slot_start_timer_step_sent_length_le_due
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    let '(_, _, sent, _) :=
+      @slot_start_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof sign_proposal_root me now s st in
+    length sent <=
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st)
+         (mls_pending_proposals st)) *
+    length validators.
+  Proof.
+    unfold slot_start_timer_step.
+    destruct
+      (@partition_due_proposals
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now st (mls_pending_proposals st))
+      as [remaining sent] eqn:Hpartition.
+    simpl.
+    eapply partition_due_proposals_sent_length_le_due.
+    exact Hpartition.
+  Qed.
+
   Lemma fallback_redissemination_messages_length
       (s : SlotT) (proposer : Validator) (root : Root)
       (proposer_sig : Sig) :
@@ -5345,6 +5480,104 @@ Section McpTimerHandlerProofs.
     {
       lia.
     }
+  Qed.
+
+  Lemma slot_phase_timer_step_sent_length_le_with_due_bound
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) (active_slot_bound : nat) :
+    (forall s : SlotT, length (slot_proposers s) <= length validators) ->
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st)
+         (mls_pending_proposals st)) <= active_slot_bound ->
+    let '(_, _, sent, _) :=
+      @slot_phase_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now tm st in
+    length sent <=
+    (length validators + 3) * (active_slot_bound + 1) *
+    length validators.
+  Proof.
+    intros Hproposers Hdue.
+    destruct tm as [s|s|s|s]; simpl.
+    {
+      pose proof
+        (slot_start_timer_step_sent_length_le_due me now s st) as Hstart.
+      destruct
+        (@slot_start_timer_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root me now s st)
+        as [[[outs st'] sent] timer_commands].
+      simpl in Hstart |- *.
+      eapply Nat.le_trans.
+      {
+        exact Hstart.
+      }
+      eapply Nat.le_trans.
+      {
+        apply Nat.mul_le_mono_r.
+        exact Hdue.
+      }
+      nia.
+    }
+    all:
+      pose proof (slot_phase_step_sent_length_le me now s st) as Hstep;
+      destruct
+        (@slot_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock me now s st)
+        as [[outs st'] sent] eqn:Hphase;
+      simpl in Hstep |- *;
+      eapply Nat.le_trans;
+      [ exact Hstep | ];
+      assert
+        (Hslot_bound :
+          length (slot_proposers s) + 2 <= length validators + 2)
+        by (pose proof (Hproposers s); lia);
+      eapply Nat.le_trans;
+      [ apply Nat.mul_le_mono_r; exact Hslot_bound | ];
+      nia.
+  Qed.
+
+  Lemma honest_timer_handler_sent_length_le_with_due_bound
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) (active_slot_bound : nat) :
+    (forall s : SlotT, length (slot_proposers s) <= length validators) ->
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st)
+         (mls_pending_proposals st)) <= active_slot_bound ->
+    let '(_, _, sent, _) :=
+      @honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now me tm st in
+    length sent <=
+    (length validators + 3) * (active_slot_bound + 1) *
+    length validators.
+  Proof.
+    intros Hproposers Hdue.
+    unfold honest_timer_handler.
+    apply slot_phase_timer_step_sent_length_le_with_due_bound;
+      assumption.
   Qed.
 End McpTimerHandlerProofs.
 
