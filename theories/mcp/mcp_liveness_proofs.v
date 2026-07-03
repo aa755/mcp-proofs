@@ -4982,6 +4982,60 @@ Section McpLivenessProofs.
 
   Variable slot_at : nat -> SlotT.
 
+  Lemma mcp_liveness_scheduled_same_number_eq
+      (s opened : SlotT) :
+    mcp_slot_in_schedule slot_at s ->
+    mcp_slot_in_schedule slot_at opened ->
+    slot_number opened = slot_number s ->
+    opened = s.
+  Proof.
+    unfold mcp_slot_in_schedule, slot_in_schedule.
+    intros [_ Hs] [_ Hopened] Hnum.
+    rewrite <- Hopened.
+    rewrite Hnum.
+    exact Hs.
+  Qed.
+
+  Lemma mcp_liveness_active_participating_opened_by_network_time_from_scheduled_openings
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    active_participating s st = true ->
+    mcp_slot_in_schedule slot_at s ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    mcp_slot_opened_by_time tr (tn_time net) v s.
+  Proof.
+    intros Hexec Hhonest Hstate Hactive Hscheduled Hopened_schedule.
+    destruct
+      (@mcp_liveness_active_participating_slot_number_opened_by_network_time
+         tr net v s st Hexec Hhonest Hstate Hactive)
+      as [opened [Hopened_number Hopened_by_time]].
+    assert (Hopened_scheduled : mcp_slot_in_schedule slot_at opened).
+    {
+      apply Hopened_schedule.
+      exact Hopened_by_time.
+    }
+    assert (Heq : opened = s).
+    {
+      eapply mcp_liveness_scheduled_same_number_eq.
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hopened_scheduled.
+      }
+      {
+        exact Hopened_number.
+      }
+    }
+    subst opened.
+    exact Hopened_by_time.
+  Qed.
+
   Lemma mcp_tag_packets_from_filter_sender_length_le
       (sender actor : @name McpTimedParamsT) (now : GlobalTime)
       (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
