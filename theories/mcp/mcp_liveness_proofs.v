@@ -1233,6 +1233,194 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_open_slot_input_event_split_pre_state_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+    mcp_event_outputs v (MOutputOpened s) ev ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after ev /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before v = McpHonestState st_before /\
+      slot_opened s st_before = false /\
+      slot_resolved s st_before = false.
+  Proof.
+    intros Hexec Hhonest Hin Hinput Hopened_output.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         v (st:=initial_mcp_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    subst tr.
+    unfold mcp_event_outputs in Hopened_output.
+    pose proof Hstep as Hstep_ev.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp_step outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp_step outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput, Hopened_output; try contradiction.
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      destruct Hopened_output as [_ Hopened_output].
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v (MInputOpenSlot s) (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct (slot_opened s st_before) eqn:Hopened_state.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hopened_output.
+        contradiction.
+      }
+      destruct (slot_resolved s st_before) eqn:Hresolved_state.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hopened_output.
+        contradiction.
+      }
+      exists pre, post, net0.
+      eexists.
+      exists st_before.
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        exact Hprefix.
+      }
+      split.
+      {
+        exact Hstep_ev.
+      }
+      split.
+      {
+        exact Hsuffix.
+      }
+      split.
+      {
+        exact Hstate_before.
+      }
+      split.
+      {
+        exact Hopened_state.
+      }
+      {
+        exact Hresolved_state.
+      }
+    }
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      destruct Hopened_output as [_ Hopened_output].
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v (MInputOpenSlot s) (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct (slot_opened s st_before) eqn:Hopened_state.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hopened_output.
+        contradiction.
+      }
+      destruct (slot_resolved s st_before) eqn:Hresolved_state.
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hopened_output.
+        contradiction.
+      }
+      exists pre, post, net0.
+      eexists.
+      exists st_before.
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        exact Hprefix.
+      }
+      split.
+      {
+        exact Hstep_ev.
+      }
+      split.
+      {
+        exact Hsuffix.
+      }
+      split.
+      {
+        exact Hstate_before.
+      }
+      split.
+      {
+        exact Hopened_state.
+      }
+      {
+        exact Hresolved_state.
+      }
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_event_outputs_commit
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
