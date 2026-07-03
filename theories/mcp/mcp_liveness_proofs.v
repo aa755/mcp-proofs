@@ -11324,7 +11324,6 @@ Section McpLivenessProofs.
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
-    conductor_open_lag <= network_delta ->
     exists ev_open,
       In ev_open tr /\
       mcp_open_slot_input_event v s ev_open /\
@@ -11333,7 +11332,9 @@ Section McpLivenessProofs.
         slot_deadline s <= te_time ev_vote ->
         te_time ev_open <= te_time ev_vote.
   Proof using Type.
-    intros Hexec Henv Hin Helig Hhonest Hopen_lag.
+    intros Hexec Henv Hin Helig Hhonest.
+    pose proof (mcp_liveness_open_lag_within_network_delta Henv)
+      as Hopen_lag.
     destruct
       (mcp_liveness_conductor_open_schedules_phase_timers
          (GST:=GST) (ell:=ell)
@@ -12602,7 +12603,6 @@ Section McpLivenessProofs.
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
-    conductor_open_lag <= network_delta ->
     exists (ev_open ev_mvba_timer : McpEventT)
       (st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
@@ -12677,7 +12677,7 @@ Section McpLivenessProofs.
                 network_delta phase_gap conductor_open_lag mvba_latency s)
              v pv).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hhonest Hopen_lag.
+    intros Hexec Henv Hin Helig Hhonest.
     pose proof
       (mcp_liveness_log_wf_property_from_environment
          (GST:=GST) (ell:=ell)
@@ -20013,7 +20013,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     exists ev_vote_timer ev_mvba_timer,
     exists sender_st_before : McpLocalStateT,
       In ev_vote_timer tr /\
@@ -20041,8 +20040,7 @@ Section McpLivenessProofs.
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed
          (GST:=GST) (ell:=ell)
@@ -20072,7 +20070,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     destruct
@@ -20196,7 +20194,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     In ev_mvba_timer tr ->
     @event_timer McpTimedParamsT dst (MTimerMvba s) ev_mvba_timer ->
     slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer ->
@@ -20226,7 +20223,7 @@ Section McpLivenessProofs.
            (mss_votes (get_slot_state s st_later)) = true).
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag Hmvba_in _Hmvba_timer_event Hmvba_lower.
+      Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed
          (GST:=GST) (ell:=ell)
@@ -20256,7 +20253,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     exists ev_vote_timer, sender_st_before.
@@ -20412,7 +20409,6 @@ Section McpLivenessProofs.
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
-    conductor_open_lag <= network_delta ->
     exists (ev_open ev_mvba_timer : McpEventT)
       (st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
@@ -20488,7 +20484,7 @@ Section McpLivenessProofs.
                 network_delta phase_gap conductor_open_lag mvba_latency s)
              v pv).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Helig Hhonest Hopen_lag.
+    intros Hexec Henv Hin Helig Hhonest.
     pose proof
       (mcp_liveness_log_wf_property_from_environment
          (GST:=GST) (ell:=ell)
@@ -20610,12 +20606,14 @@ Section McpLivenessProofs.
            (active_slot_bound:=active_slot_bound)
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s Henv Hin)
-        as Hdelta_le_deadline.
-      pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
-      assert
-        (Hdeadline_start :
-          slot_deadline s = slot_start network_delta s + network_delta).
+             (tr:=tr) (net:=net) s Henv Hin)
+          as Hdelta_le_deadline.
+        pose proof (mcp_liveness_open_lag_within_network_delta Henv)
+          as Hopen_lag.
+        pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+        assert
+          (Hdeadline_start :
+            slot_deadline s = slot_start network_delta s + network_delta).
       {
         unfold slot_start.
         rewrite PeanoNat.Nat.sub_add by exact Hdelta_le_deadline.
@@ -20728,7 +20726,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     tr = pre_timer ++ ev_mvba_timer :: post_timer ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -20756,7 +20753,7 @@ Section McpLivenessProofs.
          (mss_votes (get_slot_state s st_before)) = true).
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
+      Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed
@@ -20787,7 +20784,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     exists ev_vote_timer, sender_st_before.
@@ -21432,7 +21429,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     exists ev_fallback_timer ev_mvba_timer
       (sender_st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
@@ -21483,8 +21479,7 @@ Section McpLivenessProofs.
                (get_slot_state (fallback_vote_slot fallback_vote) st_later)) =
           true.
   Proof using Type.
-    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_fallback_timer_fallback_vote_observed
          (GST:=GST) (ell:=ell)
@@ -21515,7 +21510,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     assert
@@ -21791,7 +21786,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     In ev_mvba_timer tr ->
     @event_timer McpTimedParamsT dst (MTimerMvba s) ev_mvba_timer ->
     slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer ->
@@ -21844,7 +21838,7 @@ Section McpLivenessProofs.
           true.
   Proof using Type.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag Hmvba_in _Hmvba_timer_event Hmvba_lower.
+      Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
       (mcp_liveness_open_fallback_timer_fallback_vote_observed
          (GST:=GST) (ell:=ell)
@@ -21875,7 +21869,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     assert
@@ -22134,7 +22128,6 @@ Section McpLivenessProofs.
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In dst validators ->
-    conductor_open_lag <= network_delta ->
     tr = pre_timer ++ ev_mvba_timer :: post_timer ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -22182,10 +22175,10 @@ Section McpLivenessProofs.
         fallback_vote_seen fallback_vote
           (mss_fallback_votes
              (get_slot_state (fallback_vote_slot fallback_vote)
-                st_before)) = true.
+             st_before)) = true.
   Proof using Type.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
-      Hopen_lag Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
+      Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
       (mcp_liveness_open_fallback_timer_fallback_vote_observed
@@ -22217,7 +22210,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+         Hexec Henv Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
         [Hopened_dst Hopen_dst_before_vote]]]].
     assert
