@@ -16148,4 +16148,124 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition mcp_liveness_finalized_slots_completed_state
+      (st : McpLocalStateT) : Prop :=
+    forall s,
+      slot_finalized s st = true ->
+      slot_number_completed
+        (slot_number s) (mls_completed_slots st) = true.
+
+  Lemma mcp_liveness_slot_number_completed_cons_preserved
+      (slot_no head : nat) (completed : list nat) :
+    slot_number_completed slot_no completed = true ->
+    slot_number_completed slot_no (head :: completed) = true.
+  Proof using Type.
+    intros Hcompleted.
+    unfold slot_number_completed in *.
+    simpl.
+    destruct (decidable.bool_decide (head = slot_no)).
+    {
+      reflexivity.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
+  Lemma mcp_liveness_initial_finalized_slots_completed_state :
+    mcp_liveness_finalized_slots_completed_state initial_mcp_local_state.
+  Proof using Type.
+    unfold mcp_liveness_finalized_slots_completed_state.
+    intros s Hfinalized.
+    unfold slot_finalized, get_slot_state in Hfinalized.
+    simpl in Hfinalized.
+    discriminate.
+  Qed.
+
+  Lemma mcp_liveness_put_slot_state_finalized_slots_completed_state
+      (updated_slot : SlotT) (slot_state : McpSlotStateT)
+      (st : McpLocalStateT) :
+    mcp_liveness_finalized_slots_completed_state st ->
+    (mss_finalized slot_state = true ->
+     slot_number_completed
+       (slot_number updated_slot) (mls_completed_slots st) = true) ->
+    mcp_liveness_finalized_slots_completed_state
+      (put_slot_state updated_slot slot_state st).
+  Proof using Type.
+    intros Hstate Hupdated s Hfinalized.
+    destruct (decide (s = updated_slot)) as [Heq | Hneq].
+    {
+      subst s.
+      unfold slot_finalized in Hfinalized.
+      rewrite mcp_liveness_get_put_slot_state_eq in Hfinalized.
+      exact (Hupdated Hfinalized).
+    }
+    {
+      unfold slot_finalized in Hfinalized.
+      rewrite mcp_liveness_get_put_slot_state_neq in Hfinalized
+        by exact Hneq.
+      exact (Hstate s Hfinalized).
+    }
+  Qed.
+
+  Lemma mcp_liveness_update_slot_state_finalized_slots_completed_state
+      (updated_slot : SlotT)
+      (f : McpSlotStateT -> McpSlotStateT)
+      (st : McpLocalStateT) :
+    mcp_liveness_finalized_slots_completed_state st ->
+    (mss_finalized (f (get_slot_state updated_slot st)) = true ->
+     slot_number_completed
+       (slot_number updated_slot) (mls_completed_slots st) = true) ->
+    mcp_liveness_finalized_slots_completed_state
+      (update_slot_state updated_slot f st).
+  Proof using Type.
+    unfold update_slot_state.
+    apply mcp_liveness_put_slot_state_finalized_slots_completed_state.
+  Qed.
+
+  Lemma mcp_liveness_emit_commit_outputs_finalized_slots_completed_state
+      (commit_slot : SlotT) (mb : MetaBlockT)
+      (st st' : McpLocalStateT) (outs : list McpOutputT) :
+    emit_commit_outputs recover_proposals commit_slot mb st = (outs, st') ->
+    mcp_liveness_finalized_slots_completed_state st ->
+    mcp_liveness_finalized_slots_completed_state st'.
+  Proof using Type.
+    intros Hemit Hstate s Hfinalized.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst st'; clear Hemit.
+    simpl.
+    apply mcp_liveness_slot_number_completed_cons_preserved.
+    apply Hstate.
+    exact Hfinalized.
+  Qed.
+
+  Lemma mcp_liveness_emit_update_mark_finalized_slots_completed_state
+      (commit_slot : SlotT) (mb : MetaBlockT)
+      (st commit_st : McpLocalStateT) (outs : list McpOutputT) :
+    emit_commit_outputs
+      recover_proposals commit_slot mb st = (outs, commit_st) ->
+    mcp_liveness_finalized_slots_completed_state st ->
+    mcp_liveness_finalized_slots_completed_state
+      (update_slot_state commit_slot mark_slot_finalized commit_st).
+  Proof using Type.
+    intros Hemit Hstate.
+    apply mcp_liveness_update_slot_state_finalized_slots_completed_state.
+    {
+      eapply mcp_liveness_emit_commit_outputs_finalized_slots_completed_state.
+      {
+        exact Hemit.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    {
+      intros _.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst commit_st; clear Hemit.
+      simpl.
+      apply slot_number_completed_cons_true.
+    }
+  Qed.
+
 End McpLivenessProofs.
