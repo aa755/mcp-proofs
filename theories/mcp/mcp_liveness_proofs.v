@@ -5905,6 +5905,149 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_due_pending_proposals_length_le_active_slot_bound_for_prefix
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre suffix : list McpEventT) (net_prefix net : McpNetworkT)
+      (v : Validator) (st : McpLocalStateT) (now : LocalTime) :
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_prefix pre ->
+    @timed_step_star McpTimedParamsT net_prefix net suffix ->
+    tr = pre ++ suffix ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_prefix v = McpHonestState st ->
+    length
+      (List.filter
+         (mcp_pending_proposal_due_for_dissemination
+            network_delta v now st)
+         (mls_pending_proposals st)) <= active_slot_bound.
+  Proof.
+    intros Hprefix Hsuffix Htr Henv Hhonest Hstate.
+    eapply pending_due_proposals_length_le_due_slot_bound.
+    {
+      eapply mcp_initialized_honest_pending_keys_nodup.
+      {
+        exact Hprefix.
+      }
+      {
+        unfold honest_node in Hhonest.
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    {
+      intros due_slots Hnodup_due Hsource.
+      pose proof
+        (mcp_liveness_conductor_bounded_active_slots Henv)
+        as Hactive_bound.
+      unfold mcp_honest_active_slot_bound in Hactive_bound.
+      eapply (Hactive_bound v (tn_time net_prefix) due_slots).
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup_due.
+      }
+      {
+        intros s Hin.
+        destruct (Hsource s Hin) as
+          [proposal [_Hin_pending [Hdue Hslot]]].
+        subst s.
+        assert
+          (Hopened_prefix :
+            mcp_slot_opened_by_time
+              pre (tn_time net_prefix) v (proposal_slot proposal)).
+        {
+          eapply mcp_liveness_active_participating_opened_by_network_time_exact.
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            eapply pending_proposal_due_active_participating.
+            exact Hdue.
+          }
+        }
+        assert
+          (Hnot_completed_prefix :
+            ~ mcp_slot_completed_by_time
+                pre (tn_time net_prefix) v
+                (slot_number (proposal_slot proposal))).
+        {
+          eapply mcp_liveness_due_proposal_not_completed_by_network_time.
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hdue.
+          }
+        }
+        split.
+        {
+          destruct Hopened_prefix as
+            [ev_open [Hin_open [Htime_open Houtput_open]]].
+          exists ev_open.
+          split.
+          {
+            rewrite Htr.
+            apply in_or_app.
+            left.
+            exact Hin_open.
+          }
+          split; assumption.
+        }
+        {
+          intros Hcompleted.
+          apply Hnot_completed_prefix.
+          destruct Hcompleted as
+            [ev_completed [Hin_completed
+              [Htime_completed Houtput_completed]]].
+          rewrite Htr in Hin_completed.
+          apply in_app_or in Hin_completed.
+          destruct Hin_completed as [Hin_prefix | Hin_suffix].
+          {
+            exists ev_completed.
+            repeat split; assumption.
+          }
+          {
+            pose proof
+              (@event_time_in_timed_step_star_bounds
+                 McpTimedParamsT net_prefix net suffix
+                 ev_completed Hsuffix Hin_suffix)
+              as [Hsuffix_time _].
+            exfalso.
+            apply (PeanoNat.Nat.lt_irrefl (tn_time net_prefix)).
+            eapply PeanoNat.Nat.lt_le_trans.
+            {
+              exact Hsuffix_time.
+            }
+            {
+              exact Htime_completed.
+            }
+          }
+        }
+      }
+    }
+  Qed.
+
   Theorem mcp_mvba_timer_event_outputs_fallback_mvba
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
