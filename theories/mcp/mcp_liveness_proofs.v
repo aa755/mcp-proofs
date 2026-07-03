@@ -6149,6 +6149,619 @@ Section McpLivenessProofs.
       }
     }
   Qed.
+  Lemma mcp_liveness_honest_sender_event_packets_length_le
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender : Validator) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest sender ->
+    In ev tr ->
+    length
+      (List.filter
+         (fun packet =>
+            @decidable.bool_decide
+              (@tp_sender McpTimedParamsT packet = sender)
+              (@name_eq_dec
+                 McpTimedParamsT
+                 (@tp_sender McpTimedParamsT packet) sender))
+         (@event_sent_packets McpTimedParamsT ev)) <=
+    @mcp_liveness_sender_packet_budget
+      Validator validators active_slot_bound.
+  Proof.
+    intros Hexec Henv Hhonest_sender Hin.
+    pose proof Hexec as Hexec_raw.
+    unfold initialized_timed_execution in Hexec_raw.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec_raw Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hsuffix_full :
+        @timed_step_star McpTimedParamsT net_before net (ev :: post)).
+    {
+      eapply TimedStepStarStep.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+    }
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      unfold event_sent_packets; simpl.
+    {
+      destruct (@name_eq_dec McpTimedParamsT sender (tp_dst p))
+        as [Hsame_sender | Hdifferent_sender].
+      {
+        subst sender.
+        assert
+          (Hinit_state :
+            tn_state (@timed_init_network McpTimedParamsT) (tp_dst p) =
+            McpHonestState initial_mcp_local_state).
+        {
+          replace
+            (tn_state (@timed_init_network McpTimedParamsT) (tp_dst p))
+            with (@initial_node_state
+              Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+              node_is_honest byzantine_init (tp_dst p))
+            by reflexivity.
+          unfold initial_node_state.
+          unfold honest_node in Hhonest_sender.
+          rewrite Hhonest_sender.
+          reflexivity.
+        }
+        destruct
+          (mcp_timed_step_star_preserves_honest_state_shape_for_node
+             (net:=@timed_init_network McpTimedParamsT)
+             (net':=net0) (tr:=pre)
+             (tp_dst p) (st:=initial_mcp_local_state)
+             Hprefix Hinit_state)
+          as [st_before Hstate_before].
+        change
+          (@mcp_net_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert ByzantineData
+            _ _ _ _ _
+            validators phase_gap
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share recover_proposals fallback_decoded_root
+            sign_entry sign_fallback_entry sign_fallback_slot
+            sign_commit_entries valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote
+            valid_fast_commit_certificate valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate try_fast_metablock
+            try_fast_commit_certificate try_fallback_metablock
+            byzantine_net_handler
+            (local_clock (tp_dst p) event_time)
+            (tp_dst p) (tp_src p) (tp_body p)
+            (tn_state net0 (tp_dst p)) =
+          (outputs, d, sent)) in Hhandler.
+        replace (tn_state net0 (tp_dst p)) with
+          (@McpHonestState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData st_before)
+          in Hhandler by (symmetry; exact Hstate_before).
+        cbn in Hhandler.
+        destruct
+          (@honest_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st_before)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply mcp_tag_packets_from_filter_sender_length_le.
+        {
+          exact Htag.
+        }
+        {
+          intros _.
+          pose proof
+            (@honest_net_handler_sent_length_le
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _ _ _ _ _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share recover_proposals fallback_decoded_root
+               sign_entry sign_fallback_entry sign_fallback_slot
+               sign_commit_entries valid_chunk_message valid_vote_message
+               valid_fast_metablock valid_commit_vote
+               valid_fast_commit_certificate valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate try_fast_metablock
+               try_fast_commit_certificate try_fallback_metablock
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p) st_before)
+            as Hsent_length.
+          assert
+            (Hproposers :
+              forall s,
+                active_participating s st_before = true ->
+                length (slot_proposers s) <= length validators).
+          {
+            intros s Hactive.
+            eapply mcp_liveness_prefix_active_participating_slot_proposers_length_le.
+            {
+              exact Hprefix.
+            }
+            {
+              reflexivity.
+            }
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest_sender.
+            }
+            {
+              exact Hstate_before.
+            }
+            {
+              exact Hactive.
+            }
+          }
+          specialize (Hsent_length Hproposers).
+          rewrite Hhonest_handler in Hsent_length.
+          simpl in Hsent_length.
+          eapply PeanoNat.Nat.le_trans.
+          {
+            exact Hsent_length.
+          }
+          {
+            unfold mcp_liveness_sender_packet_budget.
+            destruct (length validators); nia.
+          }
+        }
+      }
+      {
+        pose proof
+          (@mcp_tag_packets_from_filter_sender_neq_length_zero
+             sender (tp_dst p) event_time (tn_next_id net0) sent
+             new_packets next_id'
+             Htag Hdifferent_sender)
+          as Hzero.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = sender)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) sender))
+                new_packets) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        rewrite Hzero.
+        unfold mcp_liveness_sender_packet_budget.
+        lia.
+      }
+    }
+    {
+      destruct (@name_eq_dec McpTimedParamsT sender h)
+        as [Hsame_sender | Hdifferent_sender].
+      {
+        subst sender.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = h)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) h))
+                (@event_sent_packets McpTimedParamsT
+                   {|
+                     te_time := event_time;
+                     te_kind :=
+                       @TimedEventInput McpTimedParamsT
+                         h inp outputs new_packets [];
+                   |})) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        eapply mcp_liveness_honest_input_event_sender_packets_length_le.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest_sender.
+        }
+        {
+          exact Hin.
+        }
+        {
+          unfold event_input.
+          simpl.
+          split; reflexivity.
+        }
+      }
+      {
+        pose proof
+          (@mcp_tag_packets_from_filter_sender_neq_length_zero
+             sender h event_time (tn_next_id net0) sent
+             new_packets next_id'
+             Htag Hdifferent_sender)
+          as Hzero.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = sender)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) sender))
+                new_packets) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        rewrite Hzero.
+        unfold mcp_liveness_sender_packet_budget.
+        lia.
+      }
+    }
+    {
+      destruct (@name_eq_dec McpTimedParamsT sender h)
+        as [Hsame_sender | Hdifferent_sender].
+      {
+        subst sender.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = h)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) h))
+                (@event_sent_packets McpTimedParamsT
+                   {|
+                     te_time := event_time;
+                     te_kind :=
+                       @TimedEventInput McpTimedParamsT
+                         h inp outputs new_packets timer_commands;
+                   |})) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        eapply mcp_liveness_honest_input_event_sender_packets_length_le.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest_sender.
+        }
+        {
+          exact Hin.
+        }
+        {
+          unfold event_input.
+          simpl.
+          split; reflexivity.
+        }
+      }
+      {
+        pose proof
+          (@mcp_tag_packets_from_filter_sender_neq_length_zero
+             sender h event_time (tn_next_id net0) sent
+             new_packets next_id'
+             Htag Hdifferent_sender)
+          as Hzero.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = sender)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) sender))
+                new_packets) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        rewrite Hzero.
+        unfold mcp_liveness_sender_packet_budget.
+        lia.
+      }
+    }
+    {
+      destruct (@name_eq_dec McpTimedParamsT sender h)
+        as [Hsame_sender | Hdifferent_sender].
+      {
+        subst sender.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = h)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) h))
+                (@event_sent_packets McpTimedParamsT
+                   {|
+                     te_time := event_time;
+                     te_kind :=
+                       @TimedEventStartup McpTimedParamsT
+                         h outputs new_packets timer_commands;
+                   |})) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        eapply mcp_liveness_honest_startup_event_sender_packets_length_le.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest_sender.
+        }
+        {
+          exact Hin.
+        }
+        {
+          unfold event_startup.
+          simpl.
+          reflexivity.
+        }
+      }
+      {
+        pose proof
+          (@mcp_tag_packets_from_filter_sender_neq_length_zero
+             sender h event_time (tn_next_id net0) sent
+             new_packets next_id'
+             Htag Hdifferent_sender)
+          as Hzero.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = sender)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) sender))
+                new_packets) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        rewrite Hzero.
+        unfold mcp_liveness_sender_packet_budget.
+        lia.
+      }
+    }
+    {
+      destruct (@name_eq_dec McpTimedParamsT sender (st_owner scheduled))
+        as [Hsame_sender | Hdifferent_sender].
+      {
+        subst sender.
+        assert
+          (Hinit_state :
+            tn_state (@timed_init_network McpTimedParamsT)
+              (st_owner scheduled) =
+            McpHonestState initial_mcp_local_state).
+        {
+          replace
+            (tn_state (@timed_init_network McpTimedParamsT)
+               (st_owner scheduled))
+            with (@initial_node_state
+              Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+              node_is_honest byzantine_init (st_owner scheduled))
+            by reflexivity.
+          unfold initial_node_state.
+          unfold honest_node in Hhonest_sender.
+          rewrite Hhonest_sender.
+          reflexivity.
+        }
+        destruct
+          (mcp_timed_step_star_preserves_honest_state_shape_for_node
+             (net:=@timed_init_network McpTimedParamsT)
+             (net':=net0) (tr:=pre)
+             (st_owner scheduled) (st:=initial_mcp_local_state)
+             Hprefix Hinit_state)
+          as [st_before Hstate_before].
+        change
+          (@mcp_timer_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert ByzantineData
+            _ validators network_delta phase_gap
+            proposal_root proposal_chunk proposal_merkle_proof
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share fallback_decoded_root
+            sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+            valid_fast_metablock valid_mvba_input try_fallback_metablock
+            byzantine_timer_handler
+            (local_clock (st_owner scheduled) event_time)
+            (st_owner scheduled) (st_timer scheduled)
+            (tn_state net0 (st_owner scheduled)) =
+          (outputs, d, sent, timer_commands)) in Hhandler.
+        replace (tn_state net0 (st_owner scheduled)) with
+          (@McpHonestState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData st_before)
+          in Hhandler by (symmetry; exact Hstate_before).
+        cbn in Hhandler.
+        destruct
+          (@honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert
+             _ validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot valid_fast_metablock valid_mvba_input
+             try_fallback_metablock
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st_before)
+          as [[[outputs' st_after] sent'] timer_commands']
+          eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply mcp_tag_packets_from_filter_sender_length_le.
+        {
+          exact Htag.
+        }
+        {
+          intros _.
+          assert
+            (Hproposers :
+              forall s,
+                active_participating s st_before = true ->
+                length (slot_proposers s) <= length validators).
+          {
+            intros s Hactive.
+            eapply mcp_liveness_prefix_active_participating_slot_proposers_length_le.
+            {
+              exact Hprefix.
+            }
+            {
+              reflexivity.
+            }
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest_sender.
+            }
+            {
+              exact Hstate_before.
+            }
+            {
+              exact Hactive.
+            }
+          }
+          assert
+            (Hdue :
+              length
+                (List.filter
+                   (mcp_pending_proposal_due_for_dissemination
+                      network_delta (st_owner scheduled)
+                      (local_clock (st_owner scheduled) event_time)
+                      st_before)
+                   (mls_pending_proposals st_before)) <=
+              active_slot_bound).
+          {
+            eapply mcp_liveness_due_pending_proposals_length_le_active_slot_bound_for_prefix.
+            {
+              exact Hprefix.
+            }
+            {
+              exact Hsuffix_full.
+            }
+            {
+              reflexivity.
+            }
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest_sender.
+            }
+            {
+              exact Hstate_before.
+            }
+          }
+          pose proof
+            (@honest_timer_handler_sent_length_le_with_active_due_bound
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators network_delta phase_gap proposal_root proposal_chunk
+               proposal_merkle_proof fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof decrypt_share
+               fallback_decoded_root sign_proposal_root sign_entry
+               sign_fallback_entry sign_fallback_slot
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               (st_owner scheduled)
+               (local_clock (st_owner scheduled) event_time)
+               (st_timer scheduled) st_before
+               active_slot_bound Hproposers Hdue)
+          as Hsent_length.
+          rewrite Hhonest_handler in Hsent_length.
+          simpl in Hsent_length.
+          exact Hsent_length.
+        }
+      }
+      {
+        pose proof
+          (@mcp_tag_packets_from_filter_sender_neq_length_zero
+             sender (st_owner scheduled) event_time (tn_next_id net0) sent
+             new_packets next_id'
+             Htag Hdifferent_sender)
+          as Hzero.
+        change
+          (length
+             (List.filter
+                (fun packet =>
+                   @decidable.bool_decide
+                     (@tp_sender McpTimedParamsT packet = sender)
+                     (@name_eq_dec
+                        McpTimedParamsT
+                        (@tp_sender McpTimedParamsT packet) sender))
+                new_packets) <=
+           mcp_liveness_sender_packet_budget validators active_slot_bound).
+        rewrite Hzero.
+        unfold mcp_liveness_sender_packet_budget.
+        lia.
+      }
+    }
+    {
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_sender_packet_bound_for
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest sender ->
+    @event_sender_packet_bound_for McpTimedParamsT
+      sender
+      (@mcp_liveness_sender_packet_budget
+         Validator validators active_slot_bound)
+      tr.
+  Proof.
+    intros Hexec Henv Hhonest ev Hin.
+    eapply mcp_liveness_honest_sender_event_packets_length_le.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
 
   Theorem mcp_mvba_timer_event_outputs_fallback_mvba
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -9065,7 +9678,7 @@ Section McpLivenessProofs.
     exact Hp.
   Qed.
 
-  Lemma mcp_liveness_packet_retained_from_sender_bound
+  Lemma mcp_liveness_packet_retained_from_honest_sender
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -9075,17 +9688,24 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    @event_sender_packet_bound_for McpTimedParamsT
-      (tp_sender p)
-      (@mcp_liveness_sender_packet_budget
-         Validator validators active_slot_bound)
-      tr ->
+    @honest_node Validator node_is_honest (tp_sender p) ->
     GST <= tp_sent_at p ->
     @packet_retained_by_bounded_queue McpTimedParamsT
       queue_capacity p
       (gst_delivery_deadline GST network_delta (tp_sent_at p)) tr.
   Proof.
-    intros Hexec Henv Hsender_bound Hpost_gst.
+    intros Hexec Henv Hhonest_sender Hpost_gst.
+    pose proof
+      (mcp_liveness_honest_sender_packet_bound_for
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (sender:=tp_sender p)
+         Hexec Henv Hhonest_sender)
+      as Hsender_bound.
     pose proof
       (@packet_retained_by_bounded_queue_from_sender_bound
          McpTimedParamsT timed_init_network net tr
@@ -9104,7 +9724,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Theorem mcp_liveness_open_vote_timer_vote_observed_from_sender_bound
+  Theorem mcp_liveness_open_vote_timer_vote_observed
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -9114,11 +9734,6 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    @event_sender_packet_bound_for McpTimedParamsT
-      v
-      (@mcp_liveness_sender_packet_budget
-         Validator validators active_slot_bound)
-      tr ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
@@ -9181,8 +9796,7 @@ Section McpLivenessProofs.
                v s (get_slot_state s sender_st_before))
             (mss_votes (get_slot_state s receiver_st_after)) = true)).
   Proof.
-    intros Hexec Henv Hsender_bound Hin Helig Hhonest_sender
-      Hhonest_dst Hdst_in.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed_if_retained
          (GST:=GST) (ell:=ell)
@@ -9223,15 +9837,11 @@ Section McpLivenessProofs.
     destruct Hpacket as [Hbody Hpacket].
     destruct Hpacket as [Hsent_at Hdeliver_if_retained].
     assert
-      (Hpacket_sender_bound :
-        @event_sender_packet_bound_for McpTimedParamsT
-          (tp_sender p)
-          (@mcp_liveness_sender_packet_budget
-             Validator validators active_slot_bound)
-          tr).
+      (Hpacket_sender_honest :
+        @honest_node Validator node_is_honest (tp_sender p)).
     {
       rewrite Hsender.
-      exact Hsender_bound.
+      exact Hhonest_sender.
     }
     assert (Hpost_gst_packet : GST <= tp_sent_at p).
     {
@@ -9253,7 +9863,7 @@ Section McpLivenessProofs.
       }
     }
     pose proof
-      (mcp_liveness_packet_retained_from_sender_bound
+      (mcp_liveness_packet_retained_from_honest_sender
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
@@ -9261,7 +9871,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) p
-         Hexec Henv Hpacket_sender_bound Hpost_gst_packet)
+         Hexec Henv Hpacket_sender_honest Hpost_gst_packet)
       as Hretained.
     rewrite Hsent_at in Hretained.
     destruct (Hdeliver_if_retained Hretained) as [deliver_ev Hdeliver].
@@ -9322,7 +9932,7 @@ Section McpLivenessProofs.
   Qed.
 
   Theorem
-    mcp_liveness_open_fallback_timer_fallback_vote_observed_from_sender_bound
+    mcp_liveness_open_fallback_timer_fallback_vote_observed
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -9332,11 +9942,6 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    @event_sender_packet_bound_for McpTimedParamsT
-      v
-      (@mcp_liveness_sender_packet_budget
-         Validator validators active_slot_bound)
-      tr ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
@@ -9421,8 +10026,7 @@ Section McpLivenessProofs.
                    (fallback_vote_slot fallback_vote)
                    receiver_st_after)) = true).
   Proof.
-    intros Hexec Henv Hsender_bound Hin Helig Hhonest_sender
-      Hhonest_dst Hdst_in.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_fallback_timer_fallback_vote_observed_if_retained
          (GST:=GST) (ell:=ell)
@@ -9471,15 +10075,11 @@ Section McpLivenessProofs.
     destruct Hpacket as [Hbody Hpacket].
     destruct Hpacket as [Hsent_at Hdeliver_if_retained].
     assert
-      (Hpacket_sender_bound :
-        @event_sender_packet_bound_for McpTimedParamsT
-          (tp_sender p)
-          (@mcp_liveness_sender_packet_budget
-             Validator validators active_slot_bound)
-          tr).
+      (Hpacket_sender_honest :
+        @honest_node Validator node_is_honest (tp_sender p)).
     {
       rewrite Hsender.
-      exact Hsender_bound.
+      exact Hhonest_sender.
     }
     assert (Hpost_gst_packet : GST <= tp_sent_at p).
     {
@@ -9501,7 +10101,7 @@ Section McpLivenessProofs.
       }
     }
     pose proof
-      (mcp_liveness_packet_retained_from_sender_bound
+      (mcp_liveness_packet_retained_from_honest_sender
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
@@ -9509,7 +10109,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) p
-         Hexec Henv Hpacket_sender_bound Hpost_gst_packet)
+         Hexec Henv Hpacket_sender_honest Hpost_gst_packet)
       as Hretained.
     rewrite Hsent_at in Hretained.
     destruct (Hdeliver_if_retained Hretained) as [deliver_ev Hdeliver].
