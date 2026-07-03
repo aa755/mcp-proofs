@@ -5552,6 +5552,83 @@ Section McpTimerHandlerProofs.
       nia.
   Qed.
 
+  Lemma slot_phase_timer_step_sent_length_le_with_active_due_bound
+      (me : Validator) (now : LocalTime) (tm : McpTimerT)
+      (st : McpLocalStateT) (active_slot_bound : nat) :
+    (forall s : SlotT,
+      active_participating s st = true ->
+      length (slot_proposers s) <= length validators) ->
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st)
+         (mls_pending_proposals st)) <= active_slot_bound ->
+    let '(_, _, sent, _) :=
+      @slot_phase_timer_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now tm st in
+    length sent <=
+    (length validators + 3) * (active_slot_bound + 1) *
+    length validators.
+  Proof.
+    intros Hproposers Hdue.
+    destruct tm as [s|s|s|s]; simpl.
+    {
+      pose proof
+        (slot_start_timer_step_sent_length_le_due me now s st) as Hstart.
+      destruct
+        (@slot_start_timer_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root me now s st)
+        as [[[outs st'] sent] timer_commands].
+      simpl in Hstart |- *.
+      eapply Nat.le_trans.
+      {
+        exact Hstart.
+      }
+      eapply Nat.le_trans.
+      {
+        apply Nat.mul_le_mono_r.
+        exact Hdue.
+      }
+      nia.
+    }
+    all:
+      (destruct (active_participating s st) eqn:Hactive;
+       [ pose proof (slot_phase_step_sent_length_le me now s st) as Hstep;
+         destruct
+           (@slot_phase_step
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators phase_gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share fallback_decoded_root sign_entry
+              sign_fallback_entry sign_fallback_slot valid_fast_metablock
+              valid_mvba_input try_fallback_metablock me now s st)
+           as [[outs st'] sent] eqn:Hphase;
+         simpl in Hstep |- *;
+         eapply Nat.le_trans;
+         [ exact Hstep | ];
+         assert
+           (Hslot_bound :
+             length (slot_proposers s) + 2 <= length validators + 2)
+           by (pose proof (Hproposers s Hactive); lia);
+         eapply Nat.le_trans;
+         [ apply Nat.mul_le_mono_r; exact Hslot_bound | ];
+         nia
+       | unfold slot_phase_step;
+         rewrite Hactive;
+         simpl;
+         lia ]).
+  Qed.
+
   Lemma honest_timer_handler_sent_length_le_with_due_bound
       (me : Validator) (now : LocalTime) (tm : McpTimerT)
       (st : McpLocalStateT) (active_slot_bound : nat) :
