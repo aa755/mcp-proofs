@@ -5246,6 +5246,78 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_timer_event_sender_packets_length_le
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v sender : Validator) (tm : McpTimerT) (ev : McpEventT)
+      (active_slot_bound : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v tm ev ->
+    exists st_before : McpLocalStateT,
+      (forall s,
+        active_participating s st_before = true ->
+        length (slot_proposers s) <= length validators) ->
+      length
+        (List.filter
+           (mcp_pending_proposal_due_for_dissemination
+              network_delta v (local_clock v (te_time ev)) st_before)
+           (mls_pending_proposals st_before)) <= active_slot_bound ->
+      length
+        (List.filter
+           (fun p =>
+              @decidable.bool_decide
+                (@tp_sender McpTimedParamsT p = sender)
+                (@name_eq_dec
+                   McpTimedParamsT (@tp_sender McpTimedParamsT p) sender))
+           (@event_sent_packets McpTimedParamsT ev)) <=
+      @mcp_liveness_sender_packet_budget
+        Validator validators active_slot_bound.
+  Proof.
+    intros Hexec Hhonest Hin Htimer.
+    destruct
+      (@mcp_honest_timer_event_runs_honest_handler_with_packet_tags
+         tr net v tm ev Hexec Hhonest Hin Htimer)
+      as [st_before Hbridge].
+    destruct Hbridge as [outputs Hbridge].
+    destruct Hbridge as [st_after Hbridge].
+    destruct Hbridge as [sent Hbridge].
+    destruct Hbridge as [timer_commands Hbridge].
+    destruct Hbridge as [new_packets Hbridge].
+    destruct Hbridge as [next_id Hbridge].
+    destruct Hbridge as [next_id' Hbridge].
+    destruct Hbridge as [Hkind [Hhandler Htag]].
+    exists st_before.
+    intros Hproposers Hdue.
+    unfold event_sent_packets.
+    rewrite Hkind.
+    simpl.
+    eapply mcp_tag_packets_from_filter_sender_length_le.
+    {
+      exact Htag.
+    }
+    {
+      intros Hsender.
+      subst sender.
+      pose proof
+        (@honest_timer_handler_sent_length_le_with_active_due_bound
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta phase_gap proposal_root proposal_chunk
+           proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           v (local_clock v (te_time ev)) tm st_before
+           active_slot_bound Hproposers Hdue)
+      as Hsent_length.
+      rewrite Hhandler in Hsent_length.
+      simpl in Hsent_length.
+      exact Hsent_length.
+    }
+  Qed.
+
   Lemma mcp_liveness_scheduled_slot_proposers_length_le
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
