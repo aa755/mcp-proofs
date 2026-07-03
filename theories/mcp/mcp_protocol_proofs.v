@@ -3598,6 +3598,8 @@ Section McpTimerHandlerProofs.
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
   Let McpTimerT : Type := @McpTimer Validator.
+  Let McpSlotStateT : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
 
@@ -5061,6 +5063,288 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold honest_timer_handler.
     apply slot_phase_timer_step_skipped_slots_source.
+  Qed.
+
+  Lemma broadcast_length (msg : McpMessageT) :
+    length (broadcast validators msg) = length validators.
+  Proof.
+    unfold broadcast.
+    rewrite List.map_length.
+    reflexivity.
+  Qed.
+
+  Lemma dissemination_messages_length (proposal : ProposalT) :
+    length
+      (@dissemination_messages
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         validators proposal_root proposal_chunk proposal_merkle_proof
+         sign_proposal_root proposal) =
+    length validators.
+  Proof.
+    unfold dissemination_messages.
+    rewrite List.map_length.
+    reflexivity.
+  Qed.
+
+  Lemma fallback_redissemination_messages_length
+      (s : SlotT) (proposer : Validator) (root : Root)
+      (proposer_sig : Sig) :
+    length
+      (@fallback_redissemination_messages
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         s proposer root proposer_sig) =
+    length validators.
+  Proof.
+    unfold fallback_redissemination_messages.
+    rewrite List.map_length.
+    reflexivity.
+  Qed.
+
+  Lemma fallback_signed_evidence_and_messages_for_proposer_messages_length
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (proposer : Validator) :
+    length
+      (snd
+         (@fallback_signed_evidence_and_messages_for_proposer
+            Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+            validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            fallback_decoded_root sign_fallback_entry
+            me s slot_state proposer)) <=
+    length validators.
+  Proof.
+    unfold fallback_signed_evidence_and_messages_for_proposer.
+    destruct
+      (fallback_decoded_root
+         me s proposer (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_sig]|] eqn:Hdecoded;
+      simpl.
+    {
+      rewrite fallback_redissemination_messages_length.
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma fallback_evidence_and_messages_for_proposers_messages_length
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (proposers : list Validator) :
+    length
+      (snd
+         (@fallback_evidence_and_messages_for_proposers
+            Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+            validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            fallback_decoded_root sign_fallback_entry
+            me s slot_state proposers)) <=
+    length proposers * length validators.
+  Proof.
+    induction proposers as [|proposer rest IH].
+    {
+      simpl.
+      lia.
+    }
+    simpl.
+    destruct
+      (@fallback_evidence_and_messages_for_proposers
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root sign_fallback_entry me s slot_state rest)
+      as [rest_evidence rest_messages] eqn:Hrest.
+    simpl in IH.
+    destruct (lookup_evidence proposer (mss_evidence slot_state))
+      as [ev|] eqn:Hlookup;
+      simpl.
+    {
+      lia.
+    }
+    {
+      destruct
+        (@fallback_signed_evidence_and_messages_for_proposer
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root sign_fallback_entry me s slot_state proposer)
+        as [ev messages] eqn:Hone.
+      simpl.
+      rewrite List.app_length.
+      assert (Hone_length : length messages <= length validators).
+      {
+        pose proof
+          (fallback_signed_evidence_and_messages_for_proposer_messages_length
+             me s slot_state proposer) as Hlength.
+        rewrite Hone in Hlength.
+        exact Hlength.
+      }
+      lia.
+    }
+  Qed.
+
+  Lemma fallback_vote_and_messages_for_messages_length
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
+    length
+      (snd
+         (@fallback_vote_and_messages_for
+            Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+            validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            fallback_decoded_root sign_fallback_entry sign_fallback_slot
+            me s slot_state)) <=
+    length (slot_proposers s) * length validators.
+  Proof.
+    unfold fallback_vote_and_messages_for.
+    pose proof
+      (fallback_evidence_and_messages_for_proposers_messages_length
+         me s slot_state (slot_proposers s)) as Hlength.
+    destruct
+      (@fallback_evidence_and_messages_for_proposers
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root sign_fallback_entry
+         me s slot_state (slot_proposers s))
+      as [evidence messages].
+    simpl in Hlength |- *.
+    exact Hlength.
+  Qed.
+
+  Lemma slot_vote_phase_step_sent_length_le
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state : McpSlotStateT) :
+    let '(_, sent) :=
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry me now s slot_state in
+    length sent <= length validators.
+  Proof.
+    unfold slot_vote_phase_step.
+    destruct
+      (bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      simpl.
+    {
+      rewrite broadcast_length.
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma slot_fallback_phase_step_sent_length_le
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state : McpSlotStateT) :
+    let '(_, sent) :=
+      @slot_fallback_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof fallback_decoded_root
+        sign_fallback_entry sign_fallback_slot
+        me now s slot_state in
+    length sent <= (length (slot_proposers s) + 1) * length validators.
+  Proof.
+    unfold slot_fallback_phase_step.
+    destruct
+      (bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true));
+      simpl.
+    {
+      destruct
+        (@fallback_vote_and_messages_for
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root sign_fallback_entry sign_fallback_slot
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      simpl.
+      rewrite List.app_length.
+      rewrite broadcast_length.
+      assert
+        (Hchunks :
+          length sent_chunks <=
+          length (slot_proposers s) * length validators).
+      {
+        pose proof
+          (fallback_vote_and_messages_for_messages_length
+             me s slot_state) as Hlength.
+        rewrite Hfallback in Hlength.
+        simpl in Hlength.
+        exact Hlength.
+      }
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma slot_phase_step_sent_length_le
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    let '(_, _, sent) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    length sent <= (length (slot_proposers s) + 2) * length validators.
+  Proof.
+    unfold slot_phase_step.
+    destruct (active_participating s st) eqn:Hactive;
+      simpl.
+    {
+      destruct
+        (@slot_vote_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+           validators decrypt_share sign_entry me now s
+           (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (@slot_fallback_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (@slot_mvba_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig _
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba].
+      simpl.
+      rewrite List.app_length.
+      assert (Hvote_length : length sent_vote <= length validators).
+      {
+        pose proof
+          (slot_vote_phase_step_sent_length_le
+             me now s (get_slot_state s st)) as Hlength.
+        rewrite Hvote in Hlength.
+        simpl in Hlength.
+        exact Hlength.
+      }
+      assert
+        (Hfallback_length :
+          length sent_fallback <=
+          (length (slot_proposers s) + 1) * length validators).
+      {
+        pose proof
+          (slot_fallback_phase_step_sent_length_le
+             me now s slot_state1) as Hlength.
+        rewrite Hfallback in Hlength.
+        simpl in Hlength.
+        exact Hlength.
+      }
+      lia.
+    }
+    {
+      lia.
+    }
   Qed.
 End McpTimerHandlerProofs.
 
