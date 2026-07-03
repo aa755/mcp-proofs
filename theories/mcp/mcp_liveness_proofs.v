@@ -5078,6 +5078,33 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_due_proposal_not_completed_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (st : McpLocalStateT) (now : LocalTime)
+      (proposal : ProposalT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    mcp_pending_proposal_due_for_dissemination
+      network_delta v now st proposal = true ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) v (slot_number (proposal_slot proposal)).
+  Proof.
+    intros Hexec Hhonest Hstate Hdue Hcompleted.
+    pose proof
+      (mcp_liveness_completed_by_network_time_reflected_in_state
+         Hexec Hhonest Hstate Hcompleted)
+      as Hcompleted_state.
+    pose proof
+      (pending_proposal_due_not_resolved
+         network_delta v now st proposal Hdue)
+      as Hnot_resolved.
+    unfold slot_resolved, slot_number_resolved in Hnot_resolved.
+    rewrite Hcompleted_state in Hnot_resolved.
+    simpl in Hnot_resolved.
+    discriminate.
+  Qed.
+
   Lemma mcp_tag_packets_from_filter_sender_length_le
       (sender actor : @name McpTimedParamsT) (now : GlobalTime)
       (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
