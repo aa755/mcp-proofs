@@ -5313,6 +5313,52 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_tag_packets_from_filter_sender_neq_length_zero
+      (sender actor : @name McpTimedParamsT) (now : GlobalTime)
+      (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
+      (tagged : list (@timed_packet McpTimedParamsT)) (next' : nat) :
+    @tag_packets_from McpTimedParamsT now next actor sent =
+      (tagged, next') ->
+    sender <> actor ->
+    length
+      (List.filter
+         (fun p =>
+            @decidable.bool_decide
+              (@tp_sender McpTimedParamsT p = sender)
+              (@name_eq_dec
+                 McpTimedParamsT (@tp_sender McpTimedParamsT p) sender))
+         tagged) = 0.
+  Proof.
+    revert next tagged next'.
+    induction sent as [| [dst body] rest IH];
+      intros next tagged next' Htag Hneq; simpl in Htag.
+    {
+      inversion Htag; subst.
+      reflexivity.
+    }
+    destruct
+      (@tag_packets_from McpTimedParamsT now (S next) actor rest)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; clear Htag.
+    simpl.
+    rewrite decidable.bool_decide_eq_false_2.
+    {
+      eapply IH.
+      {
+        exact Hrest.
+      }
+      {
+        exact Hneq.
+      }
+    }
+    {
+      intros Hactor_sender.
+      apply Hneq.
+      symmetry.
+      exact Hactor_sender.
+    }
+  Qed.
+
   Lemma mcp_liveness_honest_timer_event_sender_packets_length_le
       (tr : list McpEventT) (net : McpNetworkT)
       (v sender : Validator) (tm : McpTimerT) (ev : McpEventT)
