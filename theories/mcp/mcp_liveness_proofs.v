@@ -340,6 +340,73 @@ Section McpLivenessProofs.
     exact (Hpreserved slot_no Hcompleted_after).
   Qed.
 
+  Lemma mcp_liveness_active_participating_opened_by_network_time_exact
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = McpHonestState st ->
+    active_participating s st = true ->
+    mcp_slot_opened_by_time tr (tn_time net) v s.
+  Proof.
+    intros Hexec Hhonest Hstate Hactive.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    assert (Hopened : slot_opened s st = true).
+    {
+      unfold active_participating in Hactive.
+      repeat rewrite Bool.andb_true_iff in Hactive.
+      destruct Hactive as [[Hopened _] _].
+      exact Hopened.
+    }
+    unfold slot_opened in Hopened.
+    apply List.existsb_exists in Hopened.
+    destruct Hopened as [opened [Hin_opened Hopened_eq]].
+    apply decidable.bool_decide_eq_true_1 in Hopened_eq.
+    subst opened.
+    destruct
+      (mcp_timed_step_star_exact_opened_slots_source_for_node
+         (net:=@timed_init_network McpTimedParamsT) (net':=net)
+         (tr:=tr) (st:=initial_mcp_local_state) (st':=st)
+         v Hexec Hinit_state Hstate s Hin_opened)
+      as [Hin_initial | [ev [Hin Hout]]].
+    {
+      simpl in Hin_initial.
+      contradiction.
+    }
+    {
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net tr ev
+             Hexec Hin) as [_ Hupper].
+        exact Hupper.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
   Theorem mcp_honest_input_handler_mvba_decision_outputs_commit
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
@@ -5690,6 +5757,45 @@ Section McpLivenessProofs.
       }
       {
         exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_active_participating_slot_proposers_length_le
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    active_participating s st = true ->
+    length (slot_proposers s) <= length validators.
+  Proof.
+    intros Hexec Henv Hhonest Hstate Hactive.
+    pose proof
+      (mcp_liveness_active_participating_opened_by_network_time_exact
+         (tr:=tr) (net:=net) (v:=v) (st:=st)
+         s Hexec Hhonest Hstate Hactive)
+      as Hopened.
+    eapply mcp_liveness_scheduled_slot_proposers_length_le.
+    {
+      exact Henv.
+    }
+    {
+      eapply mcp_liveness_conductor_honest_openings_scheduled.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopened.
       }
     }
   Qed.
