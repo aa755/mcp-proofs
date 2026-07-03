@@ -5846,6 +5846,62 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_prefix_active_participating_slot_proposers_length_le
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre suffix : list McpEventT) (net_prefix net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT pre net_prefix ->
+    tr = pre ++ suffix ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_prefix v = McpHonestState st ->
+    active_participating s st = true ->
+    length (slot_proposers s) <= length validators.
+  Proof.
+    intros Hprefix Htr Henv Hhonest Hstate Hactive.
+    pose proof
+      (mcp_liveness_active_participating_opened_by_network_time_exact
+         (tr:=pre) (net:=net_prefix) (v:=v) (st:=st)
+         s Hprefix Hhonest Hstate Hactive)
+      as Hopened_prefix.
+    eapply mcp_liveness_scheduled_slot_proposers_length_le.
+    {
+      exact Henv.
+    }
+    {
+      assert
+        (Hopened_full :
+          mcp_slot_opened_by_time tr (tn_time net_prefix) v s).
+      {
+        destruct Hopened_prefix as
+          [ev_open [Hin_open [Htime_open Houtput_open]]].
+        exists ev_open.
+        split.
+        {
+          rewrite Htr.
+          apply in_or_app.
+          left.
+          exact Hin_open.
+        }
+        split; assumption.
+      }
+      eapply mcp_liveness_conductor_honest_openings_scheduled.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopened_full.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_due_pending_proposals_length_le_active_slot_bound
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
