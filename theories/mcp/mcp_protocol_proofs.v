@@ -13587,4 +13587,61 @@ Section McpTimedExactOpenedProofs.
       }
     }
   Qed.
+
+  Lemma mcp_active_participating_opened_output_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = McpHonestState st ->
+    active_participating s st = true ->
+    exists ev,
+      In ev tr /\
+      te_time ev <= tn_time net /\
+      @event_outputs McpTimedParamsT v (MOutputOpened s) ev.
+  Proof.
+    intros Hexec Hhonest Hstate Hactive.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    pose proof (active_participating_opened s st Hactive) as Hopened.
+    destruct
+      (@mcp_timed_step_star_exact_opened_slots_source_for_node
+         (@timed_init_network McpTimedParamsT) net tr v
+         initial_mcp_local_state st
+         Hexec Hinit_state Hstate s Hopened)
+      as [Hinitial_opened | [ev [Hin Hout]]].
+    {
+      simpl in Hinitial_opened.
+      contradiction.
+    }
+    exists ev.
+    split.
+    {
+      exact Hin.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net tr ev
+           Hexec Hin) as [_ Hupper].
+      exact Hupper.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
 End McpTimedExactOpenedProofs.
