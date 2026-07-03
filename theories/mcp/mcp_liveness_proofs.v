@@ -4779,6 +4779,43 @@ Section McpLivenessProofs.
 
   Variable slot_at : nat -> SlotT.
 
+  Lemma mcp_liveness_scheduled_slot_proposers_length_le
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_slot_in_schedule slot_at s ->
+    length (slot_proposers s) <= length validators.
+  Proof.
+    intros Henv Hscheduled.
+    pose proof (mcp_liveness_slot_schedule Henv) as Hschedule.
+    destruct Hschedule as [Hwf Hsubset _Hfirst].
+    unfold mcp_slot_in_schedule, slot_in_schedule in Hscheduled.
+    destruct Hscheduled as [Hpositive Hslot_at].
+    destruct Hwf as [_Hnumbers [Hnodup_proposers _Hdeadlines]].
+    rewrite <- Hslot_at.
+    eapply NoDup_incl_length.
+    {
+      apply Hnodup_proposers.
+      exact Hpositive.
+    }
+    {
+      unfold incl.
+      intros proposer Hin.
+      eapply Hsubset.
+      {
+        exact Hpositive.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
   Theorem mcp_mvba_timer_event_outputs_fallback_mvba
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)

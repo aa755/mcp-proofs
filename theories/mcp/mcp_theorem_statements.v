@@ -924,6 +924,19 @@ Section McpTheoremStatements.
         In s watched_slots ->
         mcp_slot_in_schedule s;
     (**
+      Honest Conductor openings are for canonical paper slots.  The event
+      sender-budget proof must account for all active slots in an honest local
+      state, not only the slots watched by a particular liveness conclusion.
+      This is a Conductor/environment validity condition: it does not assert
+      that any slot makes progress, only that slots supplied to honest
+      validators have the public schedule's bounded proposer set.
+    *)
+    mcp_liveness_conductor_honest_openings_scheduled :
+      forall v t s,
+        honest_node v ->
+        mcp_slot_opened_by_time tr t v s ->
+        mcp_slot_in_schedule s;
+    (**
       The MVBA module has at least the two-network-delay budget required by
       the paper's fallback argument.
     *)
