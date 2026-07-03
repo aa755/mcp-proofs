@@ -15342,6 +15342,59 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_number_opened_by_network_time_reflected_in_state
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = McpHonestState st ->
+    mcp_slot_number_opened_by_time tr (tn_time net) v slot_no ->
+    slot_number_opened slot_no (mls_open_slots st) = true.
+  Proof using Type.
+    intros Hexec Hhonest Hstate Hopened_by_time.
+    destruct Hopened_by_time as [s [Hslot_no Hopened_by_time]].
+    destruct Hopened_by_time as [ev [Hin [_Htime Hout]]].
+    destruct
+      (@timed_step_star_event_step McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+           [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) v Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    change (@event_outputs McpTimedParamsT v (MOutputOpened s) ev) in Hout.
+    destruct
+      (mcp_timed_step_opened_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         v (st:=st_before) s Hstep Hstate_before Hout)
+      as [st_after [Hstate_after Hopened_after_number]].
+    pose proof
+      (mcp_timed_step_star_opened_slots_preserved_for_node
+         (net:=net_after) (net':=net) (tr:=post)
+         v (st:=st_after) (st':=st)
+         Hsuffix Hstate_after Hstate)
+      as Hpreserved.
+    rewrite Hslot_no in Hopened_after_number.
+    exact (Hpreserved slot_no Hopened_after_number).
+  Qed.
+
   Lemma mcp_liveness_completed_state_reflected_in_prefix
       (pre : list McpEventT) (net_before : McpNetworkT)
       (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
@@ -15392,6 +15445,216 @@ Section McpLivenessProofs.
       {
         exact Hout.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_skipped_state_reflected_in_prefix
+      (pre : list McpEventT) (net_before : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before v = McpHonestState st ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = true ->
+    mcp_slot_skipped_by_time pre (tn_time net_before) v slot_no.
+  Proof using Type.
+    intros Hprefix Hhonest Hstate Hskipped.
+    assert
+      (Hhonest_bool : node_is_honest v = true).
+    {
+      exact Hhonest.
+    }
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_skipped_slots_source_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_mcp_local_state) (st':=st)
+         v Hprefix Hinit_state Hstate slot_no Hskipped)
+      as [Hinitial | Hsource].
+    {
+      simpl in Hinitial.
+      discriminate.
+    }
+    destruct Hsource as [pre_open Hsource].
+    destruct Hsource as [post_open Hsource].
+    destruct Hsource as [ev_open Hsource].
+    destruct Hsource as [net_before_open Hsource].
+    destruct Hsource as [net_after_open Hsource].
+    destruct Hsource as [st_before_open Hsource].
+    destruct Hsource as [opened Hsource].
+    destruct Hsource as [Hpre Hsource].
+    destruct Hsource as [Hprefix_open Hsource].
+    destruct Hsource as [Hopen_step Hsource].
+    destruct Hsource as [Hsuffix_open Hsource].
+    destruct Hsource as [Hstate_before_open Hsource].
+    destruct Hsource as [Hlt Hsource].
+    destruct Hsource as [Hnot_opened Hsource].
+    destruct Hsource as [Hnot_completed Hout_open].
+    exists opened.
+    exists ev_open.
+    split.
+    {
+      exact Hlt.
+    }
+    split.
+    {
+      rewrite Hpre.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net_before
+           pre ev_open Hprefix) as [_ Hupper].
+      {
+        rewrite Hpre.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      exact Hupper.
+    }
+    split.
+    {
+      exact Hout_open.
+    }
+    split.
+    {
+      intros [lower [ev_lower [Hlower_number
+        [Hin_lower [Hlower_time Hout_lower]]]]].
+      assert (Hin_lower_open_prefix : In ev_lower pre_open).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Hpre.
+        }
+        {
+          exact Hopen_step.
+        }
+        {
+          exact Hsuffix_open.
+        }
+        {
+          exact Hin_lower.
+        }
+        {
+          exact Hlower_time.
+        }
+      }
+      assert
+        (Hopened_by_time :
+          mcp_slot_number_opened_by_time
+            pre_open (tn_time net_before_open) v slot_no).
+      {
+        exists lower.
+        split.
+        {
+          exact Hlower_number.
+        }
+        exists ev_lower.
+        split.
+        {
+          exact Hin_lower_open_prefix.
+        }
+        split.
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT) net_before_open
+               pre_open ev_lower Hprefix_open Hin_lower_open_prefix)
+            as [_ Hlower_upper].
+          exact Hlower_upper.
+        }
+        {
+          exact Hout_lower.
+        }
+      }
+      pose proof
+        (mcp_liveness_slot_number_opened_by_network_time_reflected_in_state
+           Hprefix_open Hhonest_bool Hstate_before_open Hopened_by_time)
+        as Hopened_state.
+      rewrite Hnot_opened in Hopened_state.
+      discriminate.
+    }
+    {
+      intros [ev_completed [Hin_completed
+        [Hcompleted_time Hout_completed]]].
+      assert (Hin_completed_open_prefix : In ev_completed pre_open).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Hpre.
+        }
+        {
+          exact Hopen_step.
+        }
+        {
+          exact Hsuffix_open.
+        }
+        {
+          exact Hin_completed.
+        }
+        {
+          exact Hcompleted_time.
+        }
+      }
+      assert
+        (Hcompleted_by_time :
+          mcp_slot_completed_by_time
+            pre_open (tn_time net_before_open) v slot_no).
+      {
+        exists ev_completed.
+        split.
+        {
+          exact Hin_completed_open_prefix.
+        }
+        split.
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT) net_before_open
+               pre_open ev_completed Hprefix_open
+               Hin_completed_open_prefix)
+            as [_ Hcompleted_upper].
+          exact Hcompleted_upper.
+        }
+        {
+          exact Hout_completed.
+        }
+      }
+      pose proof
+        (mcp_liveness_completed_by_network_time_reflected_in_state
+           Hprefix_open Hhonest_bool Hstate_before_open
+           Hcompleted_by_time)
+        as Hcompleted_state.
+      rewrite Hnot_completed in Hcompleted_state.
+      discriminate.
     }
   Qed.
 
