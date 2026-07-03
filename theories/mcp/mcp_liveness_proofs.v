@@ -1616,7 +1616,15 @@ Section McpLivenessProofs.
     In ev tr ->
     te_kind ev =
       @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
-    exists st_before st_after sent next_id next_id',
+    exists pre post net_before net_after
+      st_before st_after sent next_id next_id',
+      tr = pre ++ ev :: post /\
+      @timed_step_star McpTimedParamsT
+        (@timed_init_network McpTimedParamsT) net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after ev /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before (tp_dst p) = McpHonestState st_before /\
+      tn_state net_after (tp_dst p) = McpHonestState st_after /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _ _ _
@@ -1723,7 +1731,86 @@ Section McpLivenessProofs.
          (tp_dst p) (tp_src p) (tp_body p) st_before)
       as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
     inversion Hhandler; subst; clear Hhandler.
-    exists st_before, st_after, sent, (tn_next_id net0), next_id'.
+    set
+      (net_after :=
+         Lens.set _tn_next_id next_id'
+           (Lens.set _tn_packets
+              (new_packets ++ pre_packets ++ post_packets)
+              (Lens.set _tn_state
+                 (update_node_state
+                    (tn_state net0) (tp_dst p)
+                    (McpHonestState st_after))
+                 (Lens.set _tn_time event_time net0)))).
+    exists pre, post, net0, net_after,
+      st_before, st_after, sent, (tn_next_id net0), next_id'.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      subst net_after.
+      eapply
+        (@TimedStepDeliver McpTimedParamsT net0 event_time
+           pre_packets post_packets p outputs (McpHonestState st_after)
+           sent new_packets next_id').
+      {
+        exact Htime.
+      }
+      {
+        exact Hpackets.
+      }
+      {
+        change
+          (@mcp_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert ByzantineData
+             _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input valid_mvba_certificate
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock byzantine_net_handler
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p)
+             (tn_state net0 (tp_dst p)) =
+           (outputs, McpHonestState st_after, sent)).
+        replace (tn_state net0 (tp_dst p)) with
+          (@McpHonestState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData st_before)
+          by (symmetry; exact Hstate_before).
+        cbn.
+        rewrite Hhonest_handler.
+        reflexivity.
+      }
+      {
+        exact Htag.
+      }
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      exact Hstate_before.
+    }
+    split.
+    {
+      subst net_after.
+      autorewrite with timed_network_state.
+      reflexivity.
+    }
     split.
     {
       exact Hhonest_handler.
@@ -4605,8 +4692,9 @@ Section McpLivenessProofs.
          (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
          (new_packets:=new_packets) ev
          Hexec Hhonest_dst Hin Hdeliver)
-      as [st_before [st_after [sent [next_id [next_id'
-        [Hhandler Htag]]]]]].
+      as [pre [post [net_before [net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
     exists st_before, st_after, sent, next_id, next_id'.
     repeat split.
     {
@@ -4677,8 +4765,9 @@ Section McpLivenessProofs.
          (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
          (new_packets:=new_packets) ev
          Hexec Hhonest_dst Hin Hdeliver)
-      as [st_before [st_after [sent [next_id [next_id'
-        [Hhandler Htag]]]]]].
+      as [pre [post [net_before [net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
     exists st_before, st_after, sent, next_id, next_id'.
     repeat split.
     {
@@ -4835,8 +4924,9 @@ Section McpLivenessProofs.
          (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
          (new_packets:=new_packets) ev
          Hexec Hhonest_dst Hin Hdeliver)
-      as [st_before [st_after [sent [next_id [next_id'
-        [Hhandler Htag]]]]]].
+      as [_pre [_post [_net_before [_net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
     exists st_before, st_after, sent, next_id, next_id'.
     split.
     {
@@ -5153,8 +5243,9 @@ Section McpLivenessProofs.
          (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
          (new_packets:=new_packets) ev
          Hexec Hhonest_dst Hin Hdeliver)
-      as [st_before [st_after [sent [next_id [next_id'
-        [Hhandler Htag]]]]]].
+      as [_pre [_post [_net_before [_net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
     exists st_before, st_after, sent, next_id, next_id'.
     repeat split.
     {
@@ -6439,8 +6530,9 @@ Section McpLivenessProofs.
          (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
          (new_packets:=new_packets) ev
          Hexec Hhonest_dst Hin Hdeliver)
-      as [st_before [st_after [sent [next_id [next_id'
-        [Hhandler Htag]]]]]].
+      as [_pre [_post [_net_before [_net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
     exists st_before.
     intros Hproposers.
     unfold event_sent_packets.
@@ -14394,6 +14486,156 @@ Section McpLivenessProofs.
       }
       {
         exact Hseen.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_delivered_vote_seen_persists_to_network
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    exists st_before,
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig _
+        (vote_message_slot vote) st_before = true ->
+      exists st_final,
+        tn_state net (tp_dst p) = McpHonestState st_final /\
+        vote_seen vote
+          (mss_votes (get_slot_state (vote_message_slot vote) st_final)) =
+        true.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [_pre [_post [_net_before [_net_after
+        [st_before [st_after [_sent [_next_id [_next_id'
+          [_ [_ [_ [Hsuffix [_ [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
+    exists st_before.
+    intros Hactive.
+    assert
+      (Hseen_after :
+        vote_seen vote
+          (mss_votes (get_slot_state (vote_message_slot vote) st_after)) =
+        true).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    eapply mcp_liveness_timed_step_star_preserves_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split.
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hseen_after.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_delivered_fallback_vote_seen_persists_to_network
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFallbackVote vote ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    exists st_before,
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig _
+        (fallback_vote_slot vote) st_before = true ->
+      exists st_final,
+        tn_state net (tp_dst p) = McpHonestState st_final /\
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote) st_final)) =
+        true.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [_pre [_post [_net_before [_net_after
+        [st_before [st_after [_sent [_next_id [_next_id'
+          [_ [_ [_ [Hsuffix [_ [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
+    exists st_before.
+    intros Hactive.
+    assert
+      (Hseen_after :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote) st_after)) =
+        true).
+    {
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    eapply mcp_liveness_timed_step_star_preserves_fallback_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split.
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hseen_after.
       }
     }
   Qed.
