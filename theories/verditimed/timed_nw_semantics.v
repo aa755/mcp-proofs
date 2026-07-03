@@ -1085,6 +1085,39 @@ Section TimedNetwork.
     reflexivity.
   Qed.
 
+  Lemma tag_packets_from_sender_filter_length_le :
+    forall now next src ps tagged next' sender,
+      tag_packets_from now next src ps = (tagged, next') ->
+      length
+        (List.filter
+          (fun p => bool_decide (tp_sender p = sender))
+          tagged) <= length ps.
+  Proof.
+    intros now next src ps.
+    revert next.
+    induction ps as [| [dst body] ps IH];
+      intros next tagged next' sender Htag; simpl in Htag.
+    {
+      inversion Htag; subst.
+      simpl.
+      lia.
+    }
+    destruct (tag_packets_from now (S next) src ps)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst.
+    simpl.
+    destruct (bool_decide (src = sender)).
+    {
+      simpl.
+      pose proof (IH _ _ _ sender Hrest) as Htail.
+      lia.
+    }
+    {
+      pose proof (IH _ _ _ sender Hrest) as Htail.
+      lia.
+    }
+  Qed.
+
   Lemma tag_packets_from_in :
     forall now next src ps tagged next' p,
       tag_packets_from now next src ps = (tagged, next') ->
