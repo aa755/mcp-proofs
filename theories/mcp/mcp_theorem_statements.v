@@ -966,6 +966,15 @@ Section McpTheoremStatements.
     mcp_liveness_open_lag_within_phase :
       conductor_open_lag + mcp_timer_reaction_lag timer_lag <= phase_gap;
     (**
+      Every honest validator opens the watched slot before first-round votes
+      sent at the slot deadline can arrive.  This is needed because the
+      executable network handler records votes only for slots that are already
+      active locally; without this bound, serialized Conductor openings could
+      make a slow honest receiver drop otherwise timely post-GST vote packets.
+    *)
+    mcp_liveness_open_lag_within_network_delta :
+      conductor_open_lag <= network_delta;
+    (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim
       that any particular vote is present in the trace.
