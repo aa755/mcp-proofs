@@ -5105,6 +5105,64 @@ Section McpLivenessProofs.
     discriminate.
   Qed.
 
+  Lemma mcp_liveness_due_scheduled_proposal_active_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (st : McpLocalStateT) (now : LocalTime)
+      (proposal : ProposalT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    mcp_pending_proposal_due_for_dissemination
+      network_delta v now st proposal = true ->
+    mcp_slot_in_schedule slot_at (proposal_slot proposal) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    mcp_slot_active_by_time
+      tr (tn_time net) v (proposal_slot proposal).
+  Proof.
+    intros Hexec Hhonest Hstate Hdue Hscheduled Hopened_schedule.
+    split.
+    {
+      eapply
+        mcp_liveness_active_participating_opened_by_network_time_from_scheduled_openings.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        eapply pending_proposal_due_active_participating.
+        exact Hdue.
+      }
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hopened_schedule.
+      }
+    }
+    {
+      eapply mcp_liveness_due_proposal_not_completed_by_network_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hdue.
+      }
+    }
+  Qed.
+
   Lemma mcp_tag_packets_from_filter_sender_length_le
       (sender actor : @name McpTimedParamsT) (now : GlobalTime)
       (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
