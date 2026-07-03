@@ -5800,6 +5800,111 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_due_pending_proposals_length_le_active_slot_bound
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (st : McpLocalStateT) (now : LocalTime) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    length
+      (List.filter
+         (mcp_pending_proposal_due_for_dissemination
+            network_delta v now st)
+         (mls_pending_proposals st)) <= active_slot_bound.
+  Proof.
+    intros Hexec Henv Hhonest Hstate.
+    eapply pending_due_proposals_length_le_due_slot_bound.
+    {
+      eapply mcp_initialized_honest_pending_keys_nodup.
+      {
+        exact Hexec.
+      }
+      {
+        unfold honest_node in Hhonest.
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    {
+      intros due_slots Hnodup_due Hsource.
+      eapply mcp_liveness_conductor_bounded_active_slots.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup_due.
+      }
+      {
+        intros s Hin.
+        destruct (Hsource s Hin) as
+          [proposal [Hin_pending [Hdue Hslot]]].
+        subst s.
+        eapply mcp_liveness_due_scheduled_proposal_active_by_network_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hdue.
+        }
+        {
+          eapply mcp_liveness_conductor_honest_openings_scheduled.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            eapply mcp_liveness_active_participating_opened_by_network_time_exact.
+            {
+              exact Hexec.
+            }
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hstate.
+            }
+            {
+              eapply pending_proposal_due_active_participating.
+              exact Hdue.
+            }
+          }
+        }
+        {
+          intros opened Hopened.
+          eapply mcp_liveness_conductor_honest_openings_scheduled.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hopened.
+          }
+        }
+      }
+    }
+  Qed.
+
   Theorem mcp_mvba_timer_event_outputs_fallback_mvba
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
