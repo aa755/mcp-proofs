@@ -16044,4 +16044,108 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
+  Lemma mcp_liveness_open_unresolved_state_components_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (s : SlotT) (st_later : McpLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    slot_opened s st_later = true ->
+    slot_finalized s st_later = false ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_later) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_later) v (slot_number s) ->
+    slot_number_completed
+      (slot_number s) (mls_completed_slots st_later) = false /\
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st_later) = false /\
+    active_participating s st_later = true.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate
+      Hopened Hnot_finalized Hno_completed Hno_skipped.
+    assert
+      (Hcompleted_false :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_later) = false).
+    {
+      eapply mcp_liveness_completed_state_false_from_no_completed_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hno_completed.
+      }
+    }
+    assert
+      (Hskipped_false :
+        slot_number_skipped
+          (slot_number s) (mls_skipped_slots st_later) = false).
+    {
+      eapply mcp_liveness_skipped_state_false_from_no_skipped_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hno_skipped.
+      }
+    }
+    split.
+    {
+      exact Hcompleted_false.
+    }
+    split.
+    {
+      exact Hskipped_false.
+    }
+    {
+      apply mcp_liveness_active_participating_from_components.
+      {
+        exact Hopened.
+      }
+      {
+        exact Hnot_finalized.
+      }
+      {
+        exact Hskipped_false.
+      }
+    }
+  Qed.
+
 End McpLivenessProofs.
