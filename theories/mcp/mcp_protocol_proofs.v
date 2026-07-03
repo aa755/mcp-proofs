@@ -6195,6 +6195,51 @@ Section McpInputHandlerProofs.
       exact Hresolution.
     }
   Qed.
+
+  Lemma honest_input_handler_sent_length_le
+      (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
+    let '(_, _, sent) :=
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input
+        valid_mvba_certificate me inp st in
+    length sent <= length validators.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        simpl; lia.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        simpl; lia.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false));
+      simpl.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit].
+      simpl.
+      unfold broadcast.
+      rewrite List.map_length.
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
 End McpInputHandlerProofs.
 
 Section McpInputTimerCommandProofs.
@@ -6273,6 +6318,8 @@ Section McpNetHandlerProofs.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpSlotStateT : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpLogT : Type := McpLog Validator Payload.
   Let McpMessageT : Type :=
@@ -6331,6 +6378,504 @@ Section McpNetHandlerProofs.
     { reflexivity. }
     f_equal.
     exact IH.
+  Qed.
+
+  Lemma mcp_net_broadcast_length (msg : McpMessageT) :
+    length (broadcast validators msg) = length validators.
+  Proof.
+    unfold broadcast.
+    rewrite List.map_length.
+    reflexivity.
+  Qed.
+
+  Lemma process_fast_metablock_sent_length_le
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state : McpSlotStateT) :
+    let '(_, _, sent) :=
+      @process_fast_metablock
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals sign_commit_entries
+        me s mb slot_state in
+    length sent <= 2 * length validators.
+  Proof.
+    unfold process_fast_metablock.
+    destruct (bool_decide (mss_fast_block_sent _ = false)); simpl.
+    {
+      destruct (bool_decide (mss_path_vote _ = PathVoteNone)); simpl.
+      {
+        rewrite List.app_length.
+        repeat rewrite mcp_net_broadcast_length.
+        lia.
+      }
+      {
+        rewrite mcp_net_broadcast_length.
+        lia.
+      }
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma process_fast_metablock_and_due_mvba_sent_length_le
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state : McpSlotStateT) :
+    let '(_, _, sent) :=
+      @process_fast_metablock_and_due_mvba
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap recover_proposals sign_commit_entries
+        valid_fast_metablock valid_mvba_input try_fallback_metablock
+        me now s mb slot_state in
+    length sent <= 2 * length validators.
+  Proof.
+    unfold process_fast_metablock_and_due_mvba.
+    destruct
+      (@process_fast_metablock
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (@slot_mvba_phase_step
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba].
+    simpl.
+    pose proof
+      (process_fast_metablock_sent_length_le me s mb slot_state)
+      as Hlength.
+    rewrite Hfast in Hlength.
+    simpl in Hlength.
+    exact Hlength.
+  Qed.
+
+  Lemma slot_phase_step_sent_length_le_with_validator_bound
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) :
+    length (slot_proposers s) <= length validators ->
+    let '(_, _, sent) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    length sent <= (length validators + 2) * length validators.
+  Proof.
+    intros Hproposers.
+    pose proof
+      (@slot_phase_step_sent_length_le
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root sign_entry
+         sign_fallback_entry sign_fallback_slot valid_fast_metablock
+         valid_mvba_input try_fallback_metablock me now s st) as Hlength.
+    destruct
+      (@slot_phase_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root sign_entry
+         sign_fallback_entry sign_fallback_slot valid_fast_metablock
+         valid_mvba_input try_fallback_metablock me now s st)
+      as [[outs st'] sent] eqn:Hstep.
+    eapply PeanoNat.Nat.le_trans.
+    {
+      exact Hlength.
+    }
+    apply PeanoNat.Nat.mul_le_mono_r.
+    lia.
+  Qed.
+
+  Lemma two_broadcasts_le_net_handler_budget :
+    2 * length validators <=
+    (length validators + 3) * length validators.
+  Proof.
+    apply PeanoNat.Nat.mul_le_mono_r.
+    lia.
+  Qed.
+
+  Lemma slot_phase_budget_le_net_handler_budget :
+    (length validators + 2) * length validators <=
+    (length validators + 3) * length validators.
+  Proof.
+    apply PeanoNat.Nat.mul_le_mono_r.
+    lia.
+  Qed.
+
+  Lemma honest_net_handler_sent_length_le
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st : McpLocalStateT) :
+    (forall s,
+      active_participating s st = true ->
+      length (slot_proposers s) <= length validators) ->
+    let '(_, _, sent) :=
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote
+        valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate try_fast_metablock
+        try_fast_commit_certificate try_fallback_metablock
+        now me src msg st in
+    length sent <= (length validators + 3) * length validators.
+  Proof.
+    intros Hproposer_bound.
+    destruct msg as
+      [chunk|vote|s mb|vote|s entries cert|vote|s mb cert];
+      simpl.
+    {
+      destruct (valid_chunk_message chunk); simpl.
+      {
+        destruct
+          (bool_decide
+             (active_participating
+                (chunk_header_slot (chunk_message_header chunk)) st = true /\
+              chunk_seen chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk)) st)) =
+              false));
+          simpl.
+        {
+          destruct
+            (bool_decide (chunk_message_recipient chunk = me));
+            simpl.
+          {
+            rewrite mcp_net_broadcast_length.
+            lia.
+          }
+          {
+            lia.
+          }
+        }
+        {
+          lia.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) st = true))
+        eqn:Hguard;
+        simpl.
+      {
+        pose proof (bool_decide_eq_true_1 _ Hguard)
+          as [_ [_ Hactive]].
+        pose proof
+          (Hproposer_bound (vote_message_slot vote) Hactive)
+          as Hproposers.
+        set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+        set (slot_state :=
+          if vote_seen vote (mss_votes slot_state0)
+          then slot_state0
+          else record_vote vote slot_state0).
+        destruct
+          (try_fast_metablock
+             (vote_message_slot vote) (mss_votes slot_state))
+          as [mb|] eqn:Hfast;
+          simpl.
+        {
+          destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) mb = true /\
+                valid_fast_metablock mb = true));
+            simpl.
+          {
+            destruct
+              (@process_fast_metablock_and_due_mvba
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now (vote_message_slot vote) mb slot_state)
+              as [[slot_state' outs] sent] eqn:Hprocess.
+            simpl.
+            pose proof
+              (process_fast_metablock_and_due_mvba_sent_length_le
+                 me now (vote_message_slot vote) mb slot_state)
+              as Hlength.
+            rewrite Hprocess in Hlength.
+            simpl in Hlength.
+            eapply PeanoNat.Nat.le_trans.
+            {
+              exact Hlength.
+            }
+            exact two_broadcasts_le_net_handler_budget.
+          }
+          {
+            pose proof
+              (slot_phase_step_sent_length_le_with_validator_bound
+                 me now (vote_message_slot vote)
+                 (put_slot_state (vote_message_slot vote) slot_state st)
+                 Hproposers) as Hlength.
+            destruct
+              (@slot_phase_step
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
+                 validators phase_gap
+                 fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                 decrypt_share fallback_decoded_root sign_entry
+                 sign_fallback_entry sign_fallback_slot valid_fast_metablock
+                 valid_mvba_input try_fallback_metablock me now
+                 (vote_message_slot vote)
+                 (put_slot_state (vote_message_slot vote) slot_state st))
+              as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+            try rewrite Hphase in Hlength.
+            simpl in Hlength |- *.
+            eapply PeanoNat.Nat.le_trans.
+            {
+              exact Hlength.
+            }
+            exact slot_phase_budget_le_net_handler_budget.
+          }
+        }
+        {
+          pose proof
+            (slot_phase_step_sent_length_le_with_validator_bound
+               me now (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st)
+               Hproposers) as Hlength.
+          destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock me now
+               (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+          try rewrite Hphase in Hlength.
+          simpl in Hlength |- *.
+          eapply PeanoNat.Nat.le_trans.
+          {
+            exact Hlength.
+          }
+          exact slot_phase_budget_le_net_handler_budget.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true))
+        eqn:Hguard;
+        simpl.
+      {
+        destruct
+          (@process_fast_metablock_and_due_mvba
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s st))
+          as [[slot_state' outs] sent] eqn:Hprocess.
+        simpl.
+        pose proof
+          (process_fast_metablock_and_due_mvba_sent_length_le
+             me now s mb (get_slot_state s st)) as Hlength.
+        rewrite Hprocess in Hlength.
+        simpl in Hlength.
+        eapply PeanoNat.Nat.le_trans.
+        {
+          exact Hlength.
+        }
+        exact two_broadcasts_le_net_handler_budget.
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (commit_vote_voter vote) = true /\
+            valid_commit_vote (commit_vote_voter vote) vote = true /\
+            active_participating (commit_vote_slot vote) st = true /\
+            commit_vote_seen vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot vote) st)) = false));
+        simpl.
+      {
+        set (slot_state :=
+          record_commit_vote vote
+            (get_slot_state (commit_vote_slot vote) st)).
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes slot_state))
+          as [commit_cert|];
+          simpl.
+        {
+          destruct
+            (bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot vote) (commit_vote_entries vote)
+                  commit_cert = true));
+            simpl.
+          {
+            destruct
+              (@emit_commit_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 recover_proposals (commit_vote_slot vote)
+                 (mkMetaBlock
+                    (commit_vote_slot vote)
+                    (List.map
+                       (fun entry =>
+                          (entry_proposer entry, EvidenceFastQC entry []))
+                       (commit_vote_entries vote))
+                    None)
+                 (put_slot_state
+                    (commit_vote_slot vote) slot_state st))
+              as [outs st_commit].
+            simpl.
+            rewrite mcp_net_broadcast_length.
+            lia.
+          }
+          {
+            lia.
+          }
+        }
+        {
+          lia.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false));
+        simpl.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None)
+             st) as [outs st_commit].
+        simpl.
+        rewrite mcp_net_broadcast_length.
+        lia.
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (validator_member validators (fallback_vote_voter vote) = true /\
+            valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+            active_participating (fallback_vote_slot vote) st = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) st)) = false))
+        eqn:Hguard;
+        simpl.
+      {
+        pose proof (bool_decide_eq_true_1 _ Hguard)
+          as [_ [_ [Hactive _]]].
+        pose proof
+          (Hproposer_bound (fallback_vote_slot vote) Hactive)
+          as Hproposers.
+        pose proof
+          (slot_phase_step_sent_length_le_with_validator_bound
+             me now (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) st))
+                st)
+             Hproposers) as Hlength.
+        destruct
+          (@slot_phase_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock me now
+             (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) st))
+                st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        try rewrite Hphase in Hlength.
+        simpl in Hlength |- *.
+        eapply PeanoNat.Nat.le_trans.
+        {
+          exact Hlength.
+        }
+        exact slot_phase_budget_le_net_handler_budget.
+      }
+      {
+        lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false));
+        simpl.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s mb st) as [outs st_commit].
+        simpl.
+        rewrite mcp_net_broadcast_length.
+        lia.
+      }
+      {
+        lia.
+      }
+    }
   Qed.
 
   Lemma slot_mvba_phase_step_no_log_output
