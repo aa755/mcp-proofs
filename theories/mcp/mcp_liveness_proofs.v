@@ -11500,6 +11500,7 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_vote_timer tr /\
       @event_timer McpTimedParamsT v (MTimerVote s) ev_vote_timer /\
+      te_time ev_open <= te_time ev_vote_timer /\
       slot_deadline s <= te_time ev_vote_timer /\
       slot_deadline s <= local_clock v (te_time ev_vote_timer) /\
       te_time ev_vote_timer <=
@@ -11573,7 +11574,7 @@ Section McpLivenessProofs.
       destruct Hvote_fire as [Hopened Hvote_fire].
       destruct Hvote_fire as [Hvote_in Hvote_fire].
       destruct Hvote_fire as [Htimer Hvote_fire].
-      destruct Hvote_fire as [_Hopen_before_vote Hvote_fire].
+      destruct Hvote_fire as [Hopen_before_vote Hvote_fire].
       destruct Hvote_fire as [Hvote_global [Hvote_local Hvote_time]].
     destruct
       (mcp_vote_timer_event_vote_observed_if_retained_and_receiver_active
@@ -11592,6 +11593,7 @@ Section McpLivenessProofs.
     split; [ exact Hopened | ].
     split; [ exact Hvote_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hopen_before_vote | ].
     split; [ exact Hvote_global | ].
     split; [ exact Hvote_local | ].
     split; [ exact Hvote_time | ].
@@ -11958,6 +11960,7 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_vote_timer tr /\
       @event_timer McpTimedParamsT v (MTimerVote s) ev_vote_timer /\
+      te_time ev_open <= te_time ev_vote_timer /\
       slot_deadline s <= te_time ev_vote_timer /\
       slot_deadline s <= local_clock v (te_time ev_vote_timer) /\
       te_time ev_vote_timer <=
@@ -12028,6 +12031,7 @@ Section McpLivenessProofs.
     destruct Hopen_bridge as [Hopened Hopen_bridge].
     destruct Hopen_bridge as [Hvote_in Hopen_bridge].
     destruct Hopen_bridge as [Htimer Hopen_bridge].
+    destruct Hopen_bridge as [Hopen_before_vote Hopen_bridge].
     destruct Hopen_bridge as [Hvote_global Hopen_bridge].
     destruct Hopen_bridge as [Hvote_local Hopen_bridge].
     destruct Hopen_bridge as [Hvote_time Hobserved].
@@ -12037,6 +12041,7 @@ Section McpLivenessProofs.
     split; [ exact Hopened | ].
     split; [ exact Hvote_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Hopen_before_vote | ].
     split; [ exact Hvote_global | ].
     split; [ exact Hvote_local | ].
     split; [ exact Hvote_time | ].
