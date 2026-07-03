@@ -10926,6 +10926,42 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_log_wf_property_from_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log.
+  Proof.
+    intros Hexec Henv v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [_Htime Hout]]].
+    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev) in Hout.
+    unfold honest_node in Hhonest.
+    eapply (mcp_timed_trace_log_outputs_wf (tr:=tr) (net:=net)).
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact (mcp_liveness_da_recovery_wf Henv).
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
   Theorem
     mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_fast_or_fallback_seen
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -10940,10 +10976,6 @@ Section McpLivenessProofs.
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
-    (forall v t log,
-      @honest_node Validator node_is_honest v ->
-      mcp_log_output_by_time tr t v log ->
-      log_wf log) ->
     exists ev_open ev_mvba_timer st_before slot_state_after_vote sent_vote
       slot_state_after_fallback sent_fallback,
       In ev_open tr /\
@@ -11008,7 +11040,17 @@ Section McpLivenessProofs.
                 network_delta phase_gap conductor_open_lag mvba_latency s)
              v pv).
   Proof using Type.
-    intros Hexec Henv Hin Helig Hhonest Hlog_wf_property.
+    intros Hexec Henv Hin Helig Hhonest.
+    pose proof
+      (mcp_liveness_log_wf_property_from_environment
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net)
+         Hexec Henv) as Hlog_wf_property.
     destruct
       (mcp_liveness_open_mvba_timer_fires
          (GST:=GST) (ell:=ell)
@@ -15036,39 +15078,4 @@ Section McpLivenessProofs.
     exact Hseen_later.
   Qed.
 
-  Lemma mcp_liveness_log_wf_property_from_environment
-      (GST ell conductor_open_lag timer_lag mvba_latency
-       active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list McpEventT) (net : McpNetworkT) :
-    @initialized_timed_execution McpTimedParamsT tr net ->
-    McpLivenessEnvironment
-      slot_at GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net ->
-    forall v t log,
-      @honest_node Validator node_is_honest v ->
-      mcp_log_output_by_time tr t v log ->
-      log_wf log.
-  Proof.
-    intros Hexec Henv v t log Hhonest Hlog_by_time.
-    destruct Hlog_by_time as [ev [Hin [_Htime Hout]]].
-    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev) in Hout.
-    unfold honest_node in Hhonest.
-    eapply (mcp_timed_trace_log_outputs_wf (tr:=tr) (net:=net)).
-    {
-      exact Hexec.
-    }
-    {
-      exact Hhonest.
-    }
-    {
-      exact (mcp_liveness_da_recovery_wf Henv).
-    }
-    {
-      exact Hin.
-    }
-    {
-      exact Hout.
-    }
-  Qed.
 End McpLivenessProofs.
