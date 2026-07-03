@@ -1642,6 +1642,329 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition fallback_vote_matches_slot_voter
+      (s : SlotT) (v : Validator) (vote : FallbackVoteMessageT) : bool :=
+    decidable.bool_decide
+      (fallback_vote_slot vote = s /\ fallback_vote_voter vote = v).
+
+  Fixpoint mcp_liveness_fallback_quorum_witnesses
+      (s : SlotT) (voters : list Validator)
+      (votes : list FallbackVoteMessageT) : list FallbackVoteMessageT :=
+    match voters with
+    | [] => []
+    | v :: rest =>
+        let rest_witnesses :=
+          mcp_liveness_fallback_quorum_witnesses s rest votes in
+        if node_is_honest v
+        then
+          match List.find (fallback_vote_matches_slot_voter s v) votes with
+          | Some vote => vote :: rest_witnesses
+          | None => rest_witnesses
+          end
+        else rest_witnesses
+    end.
+
+  Lemma mcp_liveness_fallback_quorum_witnesses_voters
+      (s : SlotT) (voters : list Validator)
+      (votes : list FallbackVoteMessageT) :
+    (forall v,
+      In v voters ->
+      node_is_honest v = true ->
+      exists vote,
+        List.find (fallback_vote_matches_slot_voter s v) votes =
+        Some vote) ->
+    List.map fallback_vote_voter
+      (mcp_liveness_fallback_quorum_witnesses s voters votes) =
+    List.filter node_is_honest voters.
+  Proof.
+    induction voters as [|v voters IH]; intros Hfind; simpl.
+    {
+      reflexivity.
+    }
+    {
+      destruct (node_is_honest v) eqn:Hhonest.
+      {
+        destruct (Hfind v (or_introl eq_refl) Hhonest)
+          as [vote Hvote].
+        rewrite Hvote.
+        simpl.
+        f_equal.
+        {
+          pose proof
+            (List.find_some
+               (fallback_vote_matches_slot_voter s v) votes Hvote)
+            as [_ Hmatch].
+          unfold fallback_vote_matches_slot_voter in Hmatch.
+          apply decidable.bool_decide_eq_true_1 in Hmatch.
+          exact (proj2 Hmatch).
+        }
+        {
+          apply IH.
+          intros v' Hin Hhonest'.
+          apply Hfind.
+          {
+            right.
+            exact Hin.
+          }
+          {
+            exact Hhonest'.
+          }
+        }
+      }
+      {
+        apply IH.
+        intros v' Hin Hhonest'.
+        apply Hfind.
+        {
+          right.
+          exact Hin.
+        }
+        {
+          exact Hhonest'.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_fallback_quorum_witnesses_valid
+      (s : SlotT) (voters : list Validator)
+      (votes : list FallbackVoteMessageT) :
+    (forall v vote,
+      In v voters ->
+      node_is_honest v = true ->
+      List.find (fallback_vote_matches_slot_voter s v) votes =
+        Some vote ->
+      valid_fallback_vote v vote = true) ->
+    forall vote,
+      In vote
+        (mcp_liveness_fallback_quorum_witnesses s voters votes) ->
+      In vote votes /\
+      fallback_vote_slot vote = s /\
+      In (fallback_vote_voter vote) voters /\
+      valid_fallback_vote (fallback_vote_voter vote) vote = true.
+  Proof.
+    induction voters as [|v voters IH]; intros Hvalid vote Hin; simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct (node_is_honest v) eqn:Hhonest.
+      {
+        destruct
+          (List.find (fallback_vote_matches_slot_voter s v) votes)
+          as [found|] eqn:Hfound.
+        {
+          simpl in Hin.
+          destruct Hin as [Heq|Hin].
+          {
+            subst found.
+            pose proof
+              (List.find_some
+                 (fallback_vote_matches_slot_voter s v) votes Hfound)
+              as [Hin_votes Hmatch].
+            unfold fallback_vote_matches_slot_voter in Hmatch.
+            apply decidable.bool_decide_eq_true_1 in Hmatch.
+            destruct Hmatch as [Hslot Hvoter].
+            repeat split.
+            {
+              exact Hin_votes.
+            }
+            {
+              exact Hslot.
+            }
+            {
+              rewrite Hvoter.
+              left.
+              reflexivity.
+            }
+            {
+              rewrite Hvoter.
+              eapply Hvalid.
+              {
+                left.
+                reflexivity.
+              }
+              {
+                exact Hhonest.
+              }
+              {
+                exact Hfound.
+              }
+            }
+          }
+          {
+            destruct
+              (IH
+                 (fun v' vote' Hin' Hhonest' Hfind' =>
+                    Hvalid v' vote'
+                      (or_intror Hin') Hhonest' Hfind')
+                 vote Hin)
+              as [Hin_votes [Hslot [Hvoter_in Hvalid_vote]]].
+            repeat split.
+            {
+              exact Hin_votes.
+            }
+            {
+              exact Hslot.
+            }
+            {
+              right.
+              exact Hvoter_in.
+            }
+            {
+              exact Hvalid_vote.
+            }
+          }
+        }
+        {
+          destruct
+            (IH
+               (fun v' vote' Hin' Hhonest' Hfind' =>
+                  Hvalid v' vote'
+                    (or_intror Hin') Hhonest' Hfind')
+               vote Hin)
+            as [Hin_votes [Hslot [Hvoter_in Hvalid_vote]]].
+          repeat split.
+          {
+            exact Hin_votes.
+          }
+          {
+            exact Hslot.
+          }
+          {
+            right.
+            exact Hvoter_in.
+          }
+          {
+            exact Hvalid_vote.
+          }
+        }
+      }
+      {
+        destruct
+          (IH
+             (fun v' vote' Hin' Hhonest' Hfind' =>
+                Hvalid v' vote'
+                  (or_intror Hin') Hhonest' Hfind')
+             vote Hin)
+          as [Hin_votes [Hslot [Hvoter_in Hvalid_vote]]].
+        repeat split.
+        {
+          exact Hin_votes.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          right.
+          exact Hvoter_in.
+        }
+        {
+          exact Hvalid_vote.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_contains_fallback_quorum_from_honest_found
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      exists vote,
+        List.find (fallback_vote_matches_slot_voter s v) votes =
+          Some vote /\
+        valid_fallback_vote v vote = true) ->
+    @mcp_contains_fallback_quorum_for_slot
+      Validator Root Sig validators valid_fallback_vote s votes.
+  Proof.
+    intros Hquorum Hfound.
+    set
+      (quorum_votes :=
+         mcp_liveness_fallback_quorum_witnesses s validators votes).
+    exists quorum_votes.
+    assert
+      (Hfind_only :
+        forall v,
+          In v validators ->
+          node_is_honest v = true ->
+          exists vote,
+            List.find (fallback_vote_matches_slot_voter s v) votes =
+            Some vote).
+    {
+      intros v Hin Hhonest.
+      destruct (Hfound v Hin Hhonest) as [vote [Hfind _]].
+      exists vote.
+      exact Hfind.
+    }
+    assert
+      (Hvoters :
+        List.map fallback_vote_voter quorum_votes =
+        List.filter node_is_honest validators).
+    {
+      subst quorum_votes.
+      apply mcp_liveness_fallback_quorum_witnesses_voters.
+      exact Hfind_only.
+    }
+    split.
+    {
+      unfold mcp_honest_quorum in Hquorum.
+      rewrite <- Hvoters in Hquorum.
+      rewrite List.length_map in Hquorum.
+      exact Hquorum.
+    }
+    split.
+    {
+      rewrite Hvoters.
+      apply NoDup_filter.
+      exact validators_nodup.
+    }
+    {
+      intros vote Hin.
+      assert
+        (Hvalid_find :
+          forall v vote,
+            In v validators ->
+            node_is_honest v = true ->
+            List.find (fallback_vote_matches_slot_voter s v) votes =
+              Some vote ->
+            valid_fallback_vote v vote = true).
+      {
+        intros v vote' Hin_v Hhonest Hfind.
+        destruct (Hfound v Hin_v Hhonest) as [expected [Hexpected Hvalid]].
+        rewrite Hfind in Hexpected.
+        inversion Hexpected; subst; clear Hexpected.
+        exact Hvalid.
+      }
+      destruct
+        (mcp_liveness_fallback_quorum_witnesses_valid
+           s validators votes Hvalid_find vote)
+        as [Hin_votes [Hslot [Hvoter_in Hvalid_vote]]].
+      {
+        subst quorum_votes.
+        exact Hin.
+      }
+      split.
+      {
+        exact Hin_votes.
+      }
+      {
+        unfold mcp_valid_fallback_vote_for_slot.
+        repeat split.
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvoter_in.
+        }
+        {
+          exact Hvalid_vote.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_commit_vote_seen_cons_same
       (vote : CommitVoteRecordT) votes :
     commit_vote_seen vote (vote :: votes) = true.
