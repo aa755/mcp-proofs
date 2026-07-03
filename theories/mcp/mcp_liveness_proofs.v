@@ -15035,4 +15035,40 @@ Section McpLivenessProofs.
     inversion Heq_state; subst.
     exact Hseen_later.
   Qed.
+
+  Lemma mcp_liveness_log_wf_property_from_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log.
+  Proof.
+    intros Hexec Henv v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [_Htime Hout]]].
+    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev) in Hout.
+    unfold honest_node in Hhonest.
+    eapply (mcp_timed_trace_log_outputs_wf (tr:=tr) (net:=net)).
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact (mcp_liveness_da_recovery_wf Henv).
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
 End McpLivenessProofs.
