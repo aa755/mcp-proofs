@@ -138,6 +138,40 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_vector_in_log_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (v : Validator) (pv : ProposalVectorT) :
+    t <= t' ->
+    mcp_vector_in_log_by_time tr t v pv ->
+    mcp_vector_in_log_by_time tr t' v pv.
+  Proof using Type.
+    intros Hle Hlog.
+    destruct Hlog as [log [Hlog_by_time [Hwf Hcontains]]].
+    exists log.
+    split.
+    {
+      destruct Hlog_by_time as [ev [Hin [Hev_time Hout]]].
+      exists ev.
+      repeat split.
+      {
+        exact Hin.
+      }
+      {
+        lia.
+      }
+      {
+        exact Hout.
+      }
+    }
+    split.
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcontains.
+    }
+  Qed.
+
   Lemma mcp_liveness_active_participating_slot_number_opened
       (s : SlotT) (st : McpLocalStateT) :
     active_participating s st = true ->
@@ -10797,6 +10831,153 @@ Section McpLivenessProofs.
       unfold mcp_phase_timer_due_time in Hmvba_time.
       simpl in Hmvba_time.
       lia.
+    }
+  Qed.
+
+  Theorem
+    mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_fast_or_fallback_seen
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    exists ev_open ev_mvba_timer st_before slot_state_after_vote sent_vote
+      slot_state_after_fallback sent_fallback,
+      In ev_open tr /\
+      mcp_open_slot_input_event v s ev_open /\
+      mcp_event_outputs v (MOutputOpened s) ev_open /\
+      In ev_mvba_timer tr /\
+      @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <=
+        local_clock v (te_time ev_mvba_timer) /\
+      te_time ev_mvba_timer <=
+        slot_start network_delta s + conductor_open_lag + 3 * phase_gap +
+          timer_lag /\
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        v (local_clock v (te_time ev_mvba_timer)) s
+        (get_slot_state s st_before) =
+        (slot_state_after_vote, sent_vote) /\
+      @slot_fallback_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof fallback_decoded_root
+        sign_fallback_entry sign_fallback_slot
+        v (local_clock v (te_time ev_mvba_timer)) s
+        slot_state_after_vote =
+        (slot_state_after_fallback, sent_fallback) /\
+      (@active_participating
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         s st_before = true ->
+       mss_mvba_invoked slot_state_after_fallback = false ->
+       ((exists mb,
+          fast_metablock_from_evidence
+            s (mss_evidence slot_state_after_fallback) = Some mb /\
+          valid_fast_metablock mb = true) \/
+        (fast_metablock_from_evidence
+           s (mss_evidence slot_state_after_fallback) = None /\
+         (forall u,
+           In u validators ->
+           node_is_honest u = true ->
+           exists expected,
+             fallback_vote_slot expected = s /\
+             fallback_vote_voter expected = u /\
+             fallback_vote_seen expected
+               (mss_fallback_votes slot_state_after_fallback) = true) /\
+         fallback_votes_valid
+           (mss_fallback_votes slot_state_after_fallback))) ->
+       exists decision_st_before : McpLocalStateT,
+         active_participating s decision_st_before = true ->
+         mss_mvba_invoked (get_slot_state s decision_st_before) = true ->
+         slot_finalized s decision_st_before = false ->
+         slot_number s =
+           S (last_log_slot_number (mls_log decision_st_before)) ->
+         exists pv,
+           pv_slot pv = s /\
+           proposal_vector_wf pv /\
+           mcp_vector_in_log_by_time
+             tr
+             (mcp_liveness_observation_deadline
+                network_delta phase_gap conductor_open_lag mvba_latency s)
+             v pv).
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Hlog_wf_property.
+    destruct
+      (mcp_liveness_open_mvba_timer_fires
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest)
+      as [ev_open [ev_mvba_timer [Hopen_in [Hinput [Hopened
+        [Hmvba_in [Htimer [Hmvba_global [Hmvba_local Hmvba_time]]]]]]]]].
+    destruct
+      (mcp_mvba_timer_event_vector_in_log_by_time_from_fast_or_fallback_seen
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (v:=v) (s:=s) ev_mvba_timer
+         Hexec Henv Hin Helig Hhonest Hlog_wf_property Hmvba_in Htimer)
+      as [st_before [slot_state_after_vote [sent_vote
+        [slot_state_after_fallback [sent_fallback
+          [Hvote_step [Hfallback_step Hbridge]]]]]]].
+    exists ev_open, ev_mvba_timer, st_before, slot_state_after_vote,
+      sent_vote, slot_state_after_fallback, sent_fallback.
+    split; [ exact Hopen_in | ].
+    split; [ exact Hinput | ].
+    split; [ exact Hopened | ].
+    split; [ exact Hmvba_in | ].
+    split; [ exact Htimer | ].
+    split; [ exact Hmvba_global | ].
+    split; [ exact Hmvba_local | ].
+    split; [ exact Hmvba_time | ].
+    split; [ exact Hvote_step | ].
+    split; [ exact Hfallback_step | ].
+    intros Hactive Hnot_invoked Hbranch.
+    destruct (Hbridge Hactive Hmvba_local Hnot_invoked Hbranch)
+      as [decision_st_before Hdecision].
+    exists decision_st_before.
+    intros Hdecision_active Hmvba_invoked Hnot_finalized Hadjacent.
+    destruct
+      (Hdecision Hdecision_active Hmvba_invoked Hnot_finalized Hadjacent)
+      as [pv [Hpv_slot [Hpv_wf Hlog]]].
+    exists pv.
+    split; [ exact Hpv_slot | ].
+    split; [ exact Hpv_wf | ].
+    eapply (mcp_vector_in_log_by_time_monotone
+              (t:=te_time ev_mvba_timer + mvba_latency)
+              (t':=mcp_liveness_observation_deadline
+                    network_delta phase_gap conductor_open_lag
+                    mvba_latency s)).
+    {
+      pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+      unfold mcp_liveness_observation_deadline.
+      unfold mcp_timer_reaction_lag in Hphase_gap.
+      lia.
+    }
+    {
+      exact Hlog.
     }
   Qed.
 
