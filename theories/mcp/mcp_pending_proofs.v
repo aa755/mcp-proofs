@@ -304,6 +304,86 @@ Section McpPendingProofs.
     exact Hown.
   Qed.
 
+  Lemma pending_proposal_due_not_resolved
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    mcp_pending_proposal_due_for_dissemination
+      me now st proposal = true ->
+    slot_resolved (proposal_slot proposal) st = false.
+  Proof.
+    unfold mcp_pending_proposal_due_for_dissemination.
+    intros Hdue.
+    repeat rewrite Bool.andb_true_iff in Hdue.
+    destruct Hdue as [[[Hnot_resolved _] _] _].
+    apply Bool.negb_true_iff in Hnot_resolved.
+    exact Hnot_resolved.
+  Qed.
+
+  Lemma pending_proposal_due_active_participating
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    mcp_pending_proposal_due_for_dissemination
+      me now st proposal = true ->
+    active_participating (proposal_slot proposal) st = true.
+  Proof.
+    unfold mcp_pending_proposal_due_for_dissemination.
+    intros Hdue.
+    repeat rewrite Bool.andb_true_iff in Hdue.
+    destruct Hdue as [[[_ _] Hactive] _].
+    exact Hactive.
+  Qed.
+
+  Lemma pending_proposal_due_slot_start_le
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    mcp_pending_proposal_due_for_dissemination
+      me now st proposal = true ->
+    slot_start network_delta (proposal_slot proposal) <= now.
+  Proof.
+    unfold mcp_pending_proposal_due_for_dissemination.
+    intros Hdue.
+    repeat rewrite Bool.andb_true_iff in Hdue.
+    destruct Hdue as [[[_ _] _] Hstarted].
+    apply decidable.bool_decide_eq_true_1 in Hstarted.
+    exact Hstarted.
+  Qed.
+
+  Lemma pending_proposal_due_proposer_member
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    mcp_pending_proposal_due_for_dissemination
+      me now st proposal = true ->
+    slot_proposer_member me (proposal_slot proposal) = true.
+  Proof.
+    unfold mcp_pending_proposal_due_for_dissemination.
+    intros Hdue.
+    repeat rewrite Bool.andb_true_iff in Hdue.
+    destruct Hdue as [[[_ Hown] _] _].
+    unfold own_slot_proposal in Hown.
+    apply decidable.bool_decide_eq_true_1 in Hown.
+    exact (proj2 Hown).
+  Qed.
+
+  Lemma pending_due_slot_active_participating
+      (me : Validator) (now : nat) (st : McpLocalStateT)
+      (pending : list ProposalT) (s : SlotT) :
+    In s
+      (List.map proposal_slot
+         (List.filter
+            (mcp_pending_proposal_due_for_dissemination me now st)
+            pending)) ->
+    active_participating s st = true.
+  Proof.
+    intros Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [proposal [Hslot Hin_filter]].
+    apply List.filter_In in Hin_filter.
+    destruct Hin_filter as [_ Hdue].
+    subst s.
+    eapply pending_proposal_due_active_participating.
+    exact Hdue.
+  Qed.
+
   Lemma pending_due_slots_nodup
       (me : Validator) (now : nat) (st : McpLocalStateT)
       (pending : list ProposalT) :
