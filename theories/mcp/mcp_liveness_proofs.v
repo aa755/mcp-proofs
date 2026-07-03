@@ -17781,4 +17781,108 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_open_output_unresolved_state_components_by_time_bound
+      (tr pre_later post_later : list McpEventT)
+      (ev_open ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (s : SlotT) (st_later : McpLocalStateT)
+      (bound : nat) :
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    te_time ev_open < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net_final) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    te_time ev_later <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound v (slot_number s) ->
+    slot_number_completed
+      (slot_number s) (mls_completed_slots st_later) = false /\
+    slot_finalized s st_later = false /\
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st_later) = false /\
+    active_participating s st_later = true.
+  Proof using Type.
+    intros Hhonest Hopen_in Hopen_output Htr Hprefix Hlater_step
+      Hsuffix Hstate Hopen_before Hopened_schedule Hbound
+      Hno_completed Hno_skipped.
+    assert (Hopened : slot_opened s st_later = true).
+    {
+      eapply mcp_liveness_opened_output_reflected_in_later_state_exact.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hopen_output.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hopen_before.
+      }
+      {
+        exact Hopened_schedule.
+      }
+    }
+    eapply mcp_liveness_open_unresolved_state_components_by_time_bound.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hlater_step.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      exact Hbound.
+    }
+    {
+      exact Hno_completed.
+    }
+    {
+      exact Hno_skipped.
+    }
+  Qed.
+
 End McpLivenessProofs.
