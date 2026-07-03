@@ -10386,6 +10386,109 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_network_delta_le_watched_slot_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    network_delta <= slot_deadline s.
+  Proof using Type.
+    intros Henv Hin.
+    pose proof (mcp_liveness_slot_schedule Henv) as Hschedule.
+    pose proof (mcp_liveness_watched_slots_scheduled Henv s Hin) as Hslot.
+    unfold mcp_slot_in_schedule, slot_in_schedule in Hslot.
+    destruct Hslot as [_Hslot_number_pos Hslot_eq].
+    destruct Hschedule as [Hschedule_wf _ Hfirst_deadline].
+    unfold slot_schedule_wf in Hschedule_wf.
+    destruct Hschedule_wf as [_ [_ Hdeadlines_monotone]].
+    destruct (decide (slot_number s = 1)) as [Hfirst | Hlater].
+    {
+      rewrite <- Hslot_eq.
+      rewrite Hfirst.
+      exact Hfirst_deadline.
+    }
+    {
+      rewrite <- Hslot_eq.
+      transitivity (slot_deadline (slot_at 1)).
+      {
+        exact Hfirst_deadline.
+      }
+      {
+        apply Hdeadlines_monotone; lia.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_conductor_open_before_vote_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    conductor_open_lag <= network_delta ->
+    exists ev_open,
+      In ev_open tr /\
+      mcp_open_slot_input_event v s ev_open /\
+      mcp_event_outputs v (MOutputOpened s) ev_open /\
+      forall ev_vote : McpEventT,
+        slot_deadline s <= te_time ev_vote ->
+        te_time ev_open <= te_time ev_vote.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Hopen_lag.
+    destruct
+      (mcp_liveness_conductor_open_schedules_phase_timers
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest)
+      as [ev_open [Hopen_in [Hinput [Hopened [_ Hopen_time]]]]].
+    exists ev_open.
+    split; [ exact Hopen_in | ].
+    split; [ exact Hinput | ].
+    split; [ exact Hopened | ].
+    intros ev_vote Hvote_lower.
+    pose proof
+      (mcp_liveness_network_delta_le_watched_slot_deadline
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) s
+         Henv Hin)
+      as Hdeadline.
+    assert (Hopen_before_deadline : te_time ev_open <= slot_deadline s).
+    {
+      transitivity (slot_start network_delta s + network_delta).
+      {
+        lia.
+      }
+      {
+        unfold slot_start.
+        rewrite PeanoNat.Nat.sub_add by exact Hdeadline.
+        reflexivity.
+      }
+    }
+    lia.
+  Qed.
+
   Definition mcp_slot_phase_timer_for
       (s : SlotT) (tm : McpTimerT) : Prop :=
     tm = MTimerSlotStart s \/
