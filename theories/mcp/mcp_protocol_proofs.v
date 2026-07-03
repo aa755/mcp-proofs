@@ -1078,6 +1078,94 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma slot_opened_true_in (s : SlotT) (st : McpLocalStateT) :
+    slot_opened s st = true ->
+    In s (mls_open_slots st).
+  Proof.
+    unfold slot_opened.
+    intros Hopened.
+    apply List.existsb_exists in Hopened.
+    destruct Hopened as [s' [Hin Heq]].
+    apply bool_decide_eq_true_1 in Heq.
+    subst s'.
+    exact Hin.
+  Qed.
+
+  Lemma active_participating_opened
+      (s : SlotT) (st : McpLocalStateT) :
+    active_participating s st = true ->
+    In s (mls_open_slots st).
+  Proof.
+    unfold active_participating.
+    destruct (slot_opened s st) eqn:Hopened.
+    {
+      intros _.
+      exact (slot_opened_true_in s st Hopened).
+    }
+    {
+      simpl.
+      discriminate.
+    }
+  Qed.
+
+  Lemma active_participating_not_finalized
+      (s : SlotT) (st : McpLocalStateT) :
+    active_participating s st = true ->
+    slot_finalized s st = false.
+  Proof.
+    unfold active_participating.
+    destruct (slot_opened s st) eqn:Hopened.
+    {
+      simpl.
+      destruct (slot_finalized s st) eqn:Hfinalized.
+      {
+        simpl.
+        discriminate.
+      }
+      {
+        intros _.
+        reflexivity.
+      }
+    }
+    {
+      simpl.
+      discriminate.
+    }
+  Qed.
+
+  Lemma active_participating_not_skipped
+      (s : SlotT) (st : McpLocalStateT) :
+    active_participating s st = true ->
+    slot_skipped s st = false.
+  Proof.
+    unfold active_participating.
+    destruct (slot_opened s st) eqn:Hopened.
+    {
+      simpl.
+      destruct (slot_finalized s st) eqn:Hfinalized.
+      {
+        simpl.
+        discriminate.
+      }
+      {
+        simpl.
+        destruct (slot_skipped s st) eqn:Hskipped.
+        {
+          simpl.
+          discriminate.
+        }
+        {
+          intros _.
+          reflexivity.
+        }
+      }
+    }
+    {
+      simpl.
+      discriminate.
+    }
+  Qed.
+
   Definition completed_slots_source
       (st : McpLocalStateT) (outs : list McpOutputT)
       (st' : McpLocalStateT) : Prop :=
