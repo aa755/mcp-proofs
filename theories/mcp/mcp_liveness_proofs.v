@@ -19067,6 +19067,170 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_vote_seen_at_fixed_receiver_mvba_timer
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender dst : Validator) (s : SlotT)
+      (ev_mvba_timer : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In dst validators ->
+    conductor_open_lag <= network_delta ->
+    In ev_mvba_timer tr ->
+    @event_timer McpTimedParamsT dst (MTimerMvba s) ev_mvba_timer ->
+    slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer ->
+    exists ev_vote_timer,
+    exists sender_st_before : McpLocalStateT,
+      In ev_vote_timer tr /\
+      @event_timer McpTimedParamsT sender (MTimerVote s) ev_vote_timer /\
+      (active_participating s sender_st_before = true ->
+       mss_own_vote_sent (get_slot_state s sender_st_before) = false ->
+       ~ mcp_slot_completed_by_time
+           tr (te_time ev_mvba_timer) dst (slot_number s) ->
+       ~ mcp_slot_skipped_by_time
+           tr (te_time ev_mvba_timer) dst (slot_number s) ->
+       exists pre_later post_later net_before_later net_after_later st_later,
+         tr = pre_later ++ ev_mvba_timer :: post_later /\
+         @timed_step_star
+           McpTimedParamsT (@timed_init_network McpTimedParamsT)
+           net_before_later pre_later /\
+         @timed_step McpTimedParamsT
+           net_before_later net_after_later ev_mvba_timer /\
+         @timed_step_star
+           McpTimedParamsT net_after_later net post_later /\
+         tn_state net_before_later dst = McpHonestState st_later /\
+         vote_seen
+           (vote_message_for decrypt_share sign_entry
+              sender s (get_slot_state s sender_st_before))
+           (mss_votes (get_slot_state s st_later)) = true).
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
+      Hopen_lag Hmvba_in _Hmvba_timer_event Hmvba_lower.
+    destruct
+      (mcp_liveness_open_vote_timer_vote_observed
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (v:=sender) (dst:=dst) (s:=s)
+         Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in)
+      as [ev_open_sender [ev_vote_timer [sender_st_before Hvote_timer]]].
+    destruct Hvote_timer as [_Hopen_sender_in Hvote_timer].
+    destruct Hvote_timer as [_Hinput_sender Hvote_timer].
+    destruct Hvote_timer as [_Hopened_sender Hvote_timer].
+    destruct Hvote_timer as [Hvote_in Hvote_timer].
+    destruct Hvote_timer as [Hvote_timer_event Hvote_timer].
+    destruct Hvote_timer as [_Hopen_before_sender_vote Hvote_timer].
+    destruct Hvote_timer as [Hvote_lower Hvote_timer].
+    destruct Hvote_timer as [_Hvote_local Hvote_timer].
+    destruct Hvote_timer as [Hvote_upper Hobserved].
+    destruct
+      (mcp_liveness_conductor_open_before_vote_time
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=dst)
+         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+      as [ev_open_dst [Hopen_dst_in [_Hinput_dst
+        [Hopened_dst Hopen_dst_before_vote]]]].
+    exists ev_vote_timer, sender_st_before.
+    split; [ exact Hvote_in | ].
+    split; [ exact Hvote_timer_event | ].
+    intros Hactive_sender Hnot_voted Hno_completed Hno_skipped.
+    destruct
+      (Hobserved Hactive_sender Hnot_voted)
+      as [p [deliver_ev [deliver_outputs [deliver_new_packets
+        [_receiver_st_before [_receiver_st_after [_sent [_next_id
+          [_next_id' Hpacket]]]]]]]]].
+    destruct Hpacket as [_Hsent Hpacket].
+    destruct Hpacket as [_Hin_event Hpacket].
+    destruct Hpacket as [_Hsender Hpacket].
+    destruct Hpacket as [_Hsrc Hpacket].
+    destruct Hpacket as [Hdst_packet Hpacket].
+    destruct Hpacket as [Hbody Hpacket].
+    destruct Hpacket as [Hsent_at Hpacket].
+    destruct Hpacket as [Hdelivery_in Hpacket].
+    destruct Hpacket as [Hdelivery_time Hpacket].
+    destruct Hpacket as [Hdelivery_kind _Hpacket_rest].
+    eapply mcp_liveness_delivered_vote_seen_at_mvba_timer_from_open_unresolved.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Helig.
+    }
+    {
+      exact Hhonest_sender.
+    }
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hopen_dst_in.
+    }
+    {
+      exact Hopened_dst.
+    }
+    {
+      exact (Hopen_dst_before_vote ev_vote_timer Hvote_lower).
+    }
+    {
+      exact Hvote_lower.
+    }
+    {
+      exact Hvote_upper.
+    }
+    {
+      exact Hdelivery_in.
+    }
+    {
+      exact Hdelivery_time.
+    }
+    {
+      exact Hdelivery_kind.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      exact Hmvba_in.
+    }
+    {
+      exact Hmvba_lower.
+    }
+    {
+      exact Hno_completed.
+    }
+    {
+      exact Hno_skipped.
+    }
+  Qed.
+
   Lemma mcp_liveness_delivered_fallback_vote_seen_by_later_event_from_open_unresolved
       (tr : list McpEventT) (net : McpNetworkT)
       (p : @timed_packet McpTimedParamsT)
@@ -19416,6 +19580,346 @@ Section McpLivenessProofs.
     split; [ exact Hfallback_timer_event | ].
     split; [ exact Hmvba_in | ].
     split; [ exact Hmvba_timer_event | ].
+    split; [ exact Hvote_step | ].
+    intros fallback_vote sent_chunks Hfallback_vote Hactive_sender Hpath
+      Hquorum Hno_completed Hno_skipped.
+    destruct
+      (Hobserved fallback_vote sent_chunks Hfallback_vote Hactive_sender
+         Hpath Hquorum)
+      as [p [deliver_ev [deliver_outputs [deliver_new_packets
+        [receiver_st_before [receiver_st_after [sent [next_id
+          [next_id' Hpacket]]]]]]]]].
+    destruct Hpacket as [Hsent Hpacket].
+    destruct Hpacket as [Hin_event Hpacket].
+    destruct Hpacket as [Hsender Hpacket].
+    destruct Hpacket as [Hsrc Hpacket].
+    destruct Hpacket as [Hdst_packet Hpacket].
+    destruct Hpacket as [Hbody Hpacket].
+    destruct Hpacket as [Hsent_at Hpacket].
+    destruct Hpacket as [Hdelivery_in Hpacket].
+    destruct Hpacket as [Hdelivery_time Hpacket].
+    destruct Hpacket as [Hdelivery_kind Hpacket].
+    destruct Hpacket as [_Hhandler Hpacket].
+    destruct Hpacket as [_Htag _Hseen_if_active].
+    assert (Hfallback_slot : fallback_vote_slot fallback_vote = s).
+    {
+      unfold fallback_vote_and_messages_for in Hfallback_vote.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sender s
+           slot_state_after_vote (slot_proposers s))
+        as [evidence messages].
+      inversion Hfallback_vote; subst; clear Hfallback_vote.
+      reflexivity.
+    }
+    assert (Hvoter : fallback_vote_voter fallback_vote = sender).
+    {
+      unfold fallback_vote_and_messages_for in Hfallback_vote.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sender s
+           slot_state_after_vote (slot_proposers s))
+        as [evidence messages].
+      inversion Hfallback_vote; subst; clear Hfallback_vote.
+      reflexivity.
+    }
+    assert
+      (Hmember :
+        validator_member validators (fallback_vote_voter fallback_vote) =
+        true).
+    {
+      rewrite Hvoter.
+      unfold validator_member.
+      apply existsb_exists.
+      exists sender.
+      split.
+      {
+        apply validators_all.
+      }
+      {
+        apply decidable.bool_decide_eq_true_2.
+        reflexivity.
+      }
+    }
+    assert
+      (Hvalid :
+        valid_fallback_vote
+          (fallback_vote_voter fallback_vote) fallback_vote = true).
+    {
+      assert
+        (Hfallback_for :
+          @fallback_vote_for
+            Validator Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators fallback_reencoded_chunk
+            fallback_reencoded_merkle_proof fallback_decoded_root
+            sign_fallback_entry sign_fallback_slot
+            sender s slot_state_after_vote = fallback_vote).
+      {
+        unfold fallback_vote_for.
+        rewrite Hfallback_vote.
+        reflexivity.
+      }
+      rewrite Hvoter.
+      rewrite <- Hfallback_for.
+      exact
+        (mcp_liveness_honest_fallback_votes_verify
+           Henv (v:=sender) s slot_state_after_vote Hhonest_sender).
+    }
+    assert
+      (Hhonest_packet_dst :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst_packet.
+      exact Hhonest_dst.
+    }
+    assert (Hsend_before_delivery : tp_sent_at p < te_time deliver_ev).
+    {
+      eapply mcp_liveness_delivery_event_after_packet_sent.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hdelivery_kind.
+      }
+    }
+    assert (Hopen_before_delivery : te_time ev_open_dst < te_time deliver_ev).
+    {
+      rewrite Hsent_at in Hsend_before_delivery.
+      lia.
+    }
+    assert
+      (Hdelivery_before_mvba : te_time deliver_ev < te_time ev_mvba_timer).
+    {
+      eapply mcp_liveness_fallback_delivery_before_mvba_timer_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hfallback_lower.
+      }
+      {
+        exact Hfallback_upper.
+      }
+      {
+        exact Hdelivery_time.
+      }
+      {
+        exact Hmvba_lower.
+      }
+    }
+    destruct
+      (mcp_liveness_delivered_fallback_vote_seen_by_later_event_from_open_unresolved
+         (tr:=tr) (net:=net) (p:=p) (outputs:=deliver_outputs)
+         (new_packets:=deliver_new_packets) (vote:=fallback_vote)
+         (bound:=te_time ev_mvba_timer)
+         deliver_ev ev_open_dst ev_mvba_timer
+         Hexec Hhonest_packet_dst Hdelivery_in Hdelivery_kind Hbody Hmember
+         Hvalid Hopen_dst_in)
+      as [pre_later [post_later [net_before_later [net_after_later
+        [st_later Hseen]]]]].
+    {
+      rewrite Hdst_packet.
+      rewrite Hfallback_slot.
+      exact Hopened_dst.
+    }
+    {
+      exact Hopen_before_delivery.
+    }
+    {
+      exact Hmvba_in.
+    }
+    {
+      exact Hdelivery_before_mvba.
+    }
+    {
+      intros opened Hopened_by_time.
+      eapply mcp_liveness_conductor_honest_openings_scheduled.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest_packet_dst.
+      }
+      {
+        exact Hopened_by_time.
+      }
+    }
+    {
+      lia.
+    }
+    {
+      rewrite Hdst_packet.
+      rewrite Hfallback_slot.
+      exact Hno_completed.
+    }
+    {
+      rewrite Hdst_packet.
+      rewrite Hfallback_slot.
+      exact Hno_skipped.
+    }
+    exists pre_later, post_later, net_before_later, net_after_later,
+      st_later.
+    destruct Hseen as [Hsplit [Hprefix [Hstep [Hsuffix [Hstate Hseen]]]]].
+    split.
+    {
+      exact Hsplit.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      rewrite <- Hdst_packet.
+      exact Hstate.
+    }
+    {
+      exact Hseen.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_fallback_vote_seen_at_fixed_receiver_mvba_timer
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender dst : Validator) (s : SlotT)
+      (ev_mvba_timer : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In dst validators ->
+    conductor_open_lag <= network_delta ->
+    In ev_mvba_timer tr ->
+    @event_timer McpTimedParamsT dst (MTimerMvba s) ev_mvba_timer ->
+    slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer ->
+    exists ev_fallback_timer
+      (sender_st_before : McpLocalStateT)
+      (slot_state_after_vote : McpSlotStateT)
+      (sent_vote : list (Validator * McpMessageT)),
+      In ev_fallback_timer tr /\
+      @event_timer McpTimedParamsT
+        sender (MTimerFallback s) ev_fallback_timer /\
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        sender (local_clock sender (te_time ev_fallback_timer)) s
+        (get_slot_state s sender_st_before) =
+        (slot_state_after_vote, sent_vote) /\
+      forall fallback_vote sent_chunks,
+        @fallback_vote_and_messages_for
+          Validator Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert _
+          validators fallback_reencoded_chunk
+          fallback_reencoded_merkle_proof fallback_decoded_root
+          sign_fallback_entry sign_fallback_slot
+          sender s slot_state_after_vote =
+          (fallback_vote, sent_chunks) ->
+        @active_participating
+          Validator Payload Root Chunk MerkleProof Share Sig _
+          s sender_st_before = true ->
+        mss_path_vote slot_state_after_vote = PathVoteNone ->
+        vote_quorum_reached validators (mss_votes slot_state_after_vote) =
+          true ->
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_mvba_timer) dst (slot_number s) ->
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_mvba_timer) dst (slot_number s) ->
+        exists pre_later post_later net_before_later net_after_later st_later,
+          tr = pre_later ++ ev_mvba_timer :: post_later /\
+          @timed_step_star
+            McpTimedParamsT (@timed_init_network McpTimedParamsT)
+            net_before_later pre_later /\
+          @timed_step McpTimedParamsT
+            net_before_later net_after_later ev_mvba_timer /\
+          @timed_step_star
+            McpTimedParamsT net_after_later net post_later /\
+          tn_state net_before_later dst = McpHonestState st_later /\
+          fallback_vote_seen fallback_vote
+            (mss_fallback_votes
+               (get_slot_state (fallback_vote_slot fallback_vote) st_later)) =
+          true.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
+      Hopen_lag Hmvba_in _Hmvba_timer_event Hmvba_lower.
+    destruct
+      (mcp_liveness_open_fallback_timer_fallback_vote_observed
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (v:=sender) (dst:=dst) (s:=s)
+         Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in)
+      as [ev_open_sender [ev_fallback_timer [sender_st_before
+        [slot_state_after_vote [sent_vote Hfallback_timer]]]]].
+    destruct Hfallback_timer as [_Hopen_sender_in Hfallback_timer].
+    destruct Hfallback_timer as [_Hinput_sender Hfallback_timer].
+    destruct Hfallback_timer as [_Hopened_sender Hfallback_timer].
+    destruct Hfallback_timer as [Hfallback_in Hfallback_timer].
+    destruct Hfallback_timer as [Hfallback_timer_event Hfallback_timer].
+    destruct Hfallback_timer as [Hfallback_lower Hfallback_timer].
+    destruct Hfallback_timer as [_Hfallback_local Hfallback_timer].
+    destruct Hfallback_timer as [Hfallback_upper Hfallback_timer].
+    destruct Hfallback_timer as [Hvote_step Hobserved].
+    destruct
+      (mcp_liveness_conductor_open_before_vote_time
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=dst)
+         Hexec Henv Hin Helig Hhonest_dst Hopen_lag)
+      as [ev_open_dst [Hopen_dst_in [_Hinput_dst
+        [Hopened_dst Hopen_dst_before_vote]]]].
+    assert
+      (Hopen_dst_before_fallback :
+        te_time ev_open_dst <= te_time ev_fallback_timer).
+    {
+      apply Hopen_dst_before_vote.
+      transitivity (slot_deadline s + phase_gap).
+      {
+        lia.
+      }
+      {
+        exact Hfallback_lower.
+      }
+    }
+    exists ev_fallback_timer, sender_st_before, slot_state_after_vote,
+      sent_vote.
+    split; [ exact Hfallback_in | ].
+    split; [ exact Hfallback_timer_event | ].
     split; [ exact Hvote_step | ].
     intros fallback_vote sent_chunks Hfallback_vote Hactive_sender Hpath
       Hquorum Hno_completed Hno_skipped.
