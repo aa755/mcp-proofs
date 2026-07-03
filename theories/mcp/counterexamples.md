@@ -311,6 +311,20 @@ sender-fair queue capacity to exceed the resulting per-event send budget over a
 packets are retained; the later proof must derive retention for the packets it
 uses from bounded active slots, deduplication, and the handler definitions.
 
+That derivation has a specific local-to-trace obligation.  Handler send bounds
+are stated over the handler's current local state: a timer event can emit
+traffic for every slot that is locally `active_participating`, and pending
+proposal dissemination is bounded by the number of locally active slots.  The
+environment bound, however, is trace-level: at any physical time, only
+`active_slot_bound` slots may have been opened and not completed by that honest
+validator.  A proof that skips the bridge between these two notions would be
+too weak.  It must show that every slot locally active in an honest pre-state
+has an earlier `MOutputOpened` event in the trace and no earlier
+`MOutputCompleted` event for the same slot number.  Otherwise a buggy handler
+could keep unbounded stale local slots without emitting matching trace
+evidence, satisfy the trace-level Conductor assumption vacuously, and still
+overflow any finite sender queue.
+
 ## Vote identity is the signed voter, not the packet source
 
 Protocol messages may be forwarded.  A packet's immediate source is therefore
