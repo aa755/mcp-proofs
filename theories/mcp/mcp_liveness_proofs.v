@@ -15658,6 +15658,224 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_skipped_prefix_reflected_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (slot_no : nat) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    mcp_slot_skipped_by_time
+      pre_later (tn_time net_before_later) v slot_no ->
+    mcp_slot_skipped_by_time tr (te_time ev_later) v slot_no.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hsuffix Hskipped_by_prefix.
+    destruct Hskipped_by_prefix as [higher [ev_open
+      [Hlt [Hin_open_prefix [Hopen_time [Hout_open
+        [Hno_open Hno_completed]]]]]]].
+    exists higher.
+    exists ev_open.
+    split.
+    {
+      exact Hlt.
+    }
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hin_open_prefix.
+    }
+    split.
+    {
+      destruct (timed_step_time Hlater_step) as [Hstep_time _].
+      etransitivity.
+      {
+        exact Hopen_time.
+      }
+      {
+        lia.
+      }
+    }
+    split.
+    {
+      exact Hout_open.
+    }
+    split.
+    {
+      intros [lower [ev_lower [Hlower_number
+        [Hin_lower [Hlower_time Hout_lower]]]]].
+      assert (Hin_lower_prefix : In ev_lower pre_later).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Htr.
+        }
+        {
+          exact Hlater_step.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hin_lower.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT)
+               net_before_later pre_later ev_open Hprefix
+               Hin_open_prefix) as [_ Hopen_upper].
+          destruct (timed_step_time Hlater_step) as [Hstep_time _].
+          eapply PeanoNat.Nat.lt_le_trans.
+          {
+            exact Hlower_time.
+          }
+          apply PeanoNat.Nat.lt_le_incl.
+          eapply PeanoNat.Nat.le_lt_trans.
+          {
+            exact Hopen_upper.
+          }
+          {
+            exact Hstep_time.
+          }
+        }
+      }
+      apply Hno_open.
+      exists lower.
+      exists ev_lower.
+      split.
+      {
+        exact Hlower_number.
+      }
+      split.
+      {
+        exact Hin_lower_prefix.
+      }
+      split.
+      {
+        exact Hlower_time.
+      }
+      {
+        exact Hout_lower.
+      }
+    }
+    {
+      intros [ev_completed [Hin_completed
+        [Hcompleted_time Hout_completed]]].
+      assert (Hin_completed_prefix : In ev_completed pre_later).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Htr.
+        }
+        {
+          exact Hlater_step.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hin_completed.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT)
+               net_before_later pre_later ev_open Hprefix
+               Hin_open_prefix) as [_ Hopen_upper].
+          destruct (timed_step_time Hlater_step) as [Hstep_time _].
+          eapply PeanoNat.Nat.lt_le_trans.
+          {
+            exact Hcompleted_time.
+          }
+          apply PeanoNat.Nat.lt_le_incl.
+          eapply PeanoNat.Nat.le_lt_trans.
+          {
+            exact Hopen_upper.
+          }
+          {
+            exact Hstep_time.
+          }
+        }
+      }
+      apply Hno_completed.
+      exists ev_completed.
+      split.
+      {
+        exact Hin_completed_prefix.
+      }
+      split.
+      {
+        exact Hcompleted_time.
+      }
+      {
+        exact Hout_completed.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_skipped_state_reflected_by_later_time
+      (tr pre_later post_later : list McpEventT)
+      (ev_later : McpEventT)
+      (net_before_later net_after_later net_final : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : McpLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT
+      net_after_later net_final post_later ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    slot_number_skipped slot_no (mls_skipped_slots st_later) = true ->
+    mcp_slot_skipped_by_time tr (te_time ev_later) v slot_no.
+  Proof using Type.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate Hskipped.
+    apply
+      (mcp_liveness_skipped_prefix_reflected_by_later_time
+         (pre_later:=pre_later) (post_later:=post_later)
+         (ev_later:=ev_later) (net_before_later:=net_before_later)
+         (net_after_later:=net_after_later) (net_final:=net_final)).
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hlater_step.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      eapply mcp_liveness_skipped_state_reflected_in_prefix.
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hskipped.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_completed_state_reflected_by_later_time
       (tr pre_later post_later : list McpEventT)
       (ev_later : McpEventT)
