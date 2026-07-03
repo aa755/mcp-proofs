@@ -18306,7 +18306,7 @@ Section McpLivenessProofs.
            sender s (get_slot_state s sender_st_before))
         (mss_votes (get_slot_state s st_later)) =
       true.
-  Proof.
+  Proof using Type.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hopen_in
       Hopen_output Hopen_before_vote Hvote_lower Hvote_upper
       Hdelivery_in Hdelivery_time Hdelivery Hbody Hsent_at Hdst_packet
