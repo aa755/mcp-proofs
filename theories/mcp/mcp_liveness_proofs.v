@@ -186,6 +186,194 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_log_contains_vector_app_left
+      (pv : ProposalVectorT) (log suffix : McpLog Validator Payload) :
+    log_contains_vector pv log ->
+    log_contains_vector pv (log ++ suffix).
+  Proof.
+    induction log as [|pv_head log IH]; simpl.
+    {
+      intros Hcontains.
+      destruct Hcontains.
+    }
+    {
+      intros Hcontains.
+      destruct Hcontains as [Hhead | Htail].
+      {
+        left.
+        exact Hhead.
+      }
+      {
+        right.
+        apply IH.
+        exact Htail.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_log_contains_vector_app_singleton
+      (pv : ProposalVectorT) (log : McpLog Validator Payload) :
+    log_contains_vector pv (log ++ [pv]).
+  Proof.
+    induction log as [|pv_head log IH]; simpl.
+    {
+      left.
+      split; [reflexivity|].
+      intros p _.
+      reflexivity.
+    }
+    {
+      right.
+      exact IH.
+    }
+  Qed.
+
+  Lemma mcp_liveness_flush_completed_log_from_preserves_contains
+      (fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLog Validator Payload)
+      (pv : ProposalVectorT) :
+    log_contains_vector pv log ->
+    log_contains_vector pv
+      (flush_completed_log_from
+         fuel next_slot completed skipped finalized log).
+  Proof.
+    intros Hcontains.
+    destruct
+      (@flush_completed_log_from_appends
+         Validator Payload fuel next_slot completed skipped finalized log)
+      as [suffix Hflush].
+    rewrite Hflush.
+    apply mcp_liveness_log_contains_vector_app_left.
+    exact Hcontains.
+  Qed.
+
+  Lemma mcp_liveness_flush_completed_log_from_contains_next_vector
+      (fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLog Validator Payload)
+      (pv : ProposalVectorT) :
+    slot_number (pv_slot pv) = next_slot ->
+    slot_number_skipped next_slot skipped = false ->
+    log_contains_vector pv
+      (flush_completed_log_from
+         (S fuel) next_slot
+         (next_slot :: completed) skipped (pv :: finalized) log).
+  Proof.
+    intros Hpv_slot Hnot_skipped.
+    simpl.
+    unfold slot_number_resolved.
+    rewrite slot_number_completed_cons_true.
+    simpl.
+    rewrite Hnot_skipped.
+    simpl.
+    rewrite decidable.bool_decide_eq_true_2.
+    {
+      apply mcp_liveness_flush_completed_log_from_preserves_contains.
+      apply mcp_liveness_log_contains_vector_app_singleton.
+    }
+    {
+      exact Hpv_slot.
+    }
+  Qed.
+
+  Theorem mcp_honest_input_handler_mvba_decision_adjacent_log_contains
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate
+      v (MInputMvbaDecision s mb cert) st =
+      (outs, st', sent) ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    mss_mvba_invoked (get_slot_state s st) = true ->
+    slot_finalized s st = false ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    slot_number s = S (last_log_slot_number (mls_log st)) ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked Hnot_finalized
+      Hpv_slot Hadjacent.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      set (pv :=
+        recover_proposals (metablock_slot mb) (metablock_entries mb)).
+      exists pv.
+      exists
+        (flush_completed_log
+           (slot_number (metablock_slot mb) :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           (pv :: mls_finalized_vectors st)
+           (mls_log st)).
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        simpl.
+        right.
+        left.
+        reflexivity.
+      }
+      {
+        subst pv.
+        unfold flush_completed_log.
+        rewrite Hadjacent.
+        assert
+          (Hnot_skipped :
+            slot_number_skipped
+              (slot_number (metablock_slot mb))
+              (mls_skipped_slots st) = false).
+        {
+          unfold active_participating in Hactive.
+          destruct (slot_opened (metablock_slot mb) st);
+            simpl in Hactive;
+            try discriminate.
+          destruct (slot_finalized (metablock_slot mb) st);
+            simpl in Hactive;
+            try discriminate.
+          destruct (slot_skipped (metablock_slot mb) st) eqn:Hskipped;
+            simpl in Hactive;
+            try discriminate.
+          unfold slot_skipped in Hskipped.
+          exact Hskipped.
+        }
+        eapply mcp_liveness_flush_completed_log_from_contains_next_vector.
+        {
+          rewrite Hpv_slot.
+          exact Hadjacent.
+        }
+        {
+          rewrite <- Hadjacent.
+          exact Hnot_skipped.
+        }
+      }
+    }
+    {
+      repeat split; assumption.
+    }
+  Qed.
+
   Theorem mcp_open_slot_input_event_schedules_phase_timers
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (ev : McpEventT) :
@@ -749,6 +937,114 @@ Section McpLivenessProofs.
       {
         exact Hcompleted.
       }
+    }
+  Qed.
+
+  Theorem mcp_mvba_decision_input_by_time_vector_in_log_by_time_adjacent
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    mcp_mvba_decision_input_by_time tr t v s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      slot_number s = S (last_log_slot_number (mls_log st_before)) ->
+      exists pv,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_vector_in_log_by_time tr t v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+      Hpv_slot.
+    destruct Hdecision as [ev [Hin [Htime Hdecision]]].
+    assert
+      (Hinput :
+        @event_input
+          McpTimedParamsT v (MInputMvbaDecision s mb cert) ev).
+    {
+      unfold event_input.
+      destruct ev as [ev_time ev_kind].
+      simpl in Hdecision |- *.
+      destruct ev_kind
+        as [p outputs new_packets
+           | h inp outputs new_packets timer_commands
+           | h outputs new_packets timer_commands
+           | h timer outputs new_packets timer_commands
+           | p_drop
+           |];
+        simpl in Hdecision; try contradiction.
+      destruct inp as [proposal | opened_slot | s' mb' cert'];
+        try contradiction.
+      destruct Hdecision as [Hh [Hs [Hmb Hcert_eq]]].
+      subst h s' mb' cert'.
+      split; reflexivity.
+    }
+    destruct
+      (@mcp_honest_input_event_runs_honest_handler
+         tr net v (MInputMvbaDecision s mb cert) ev
+         Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent [new_packets
+        [timer_commands [Hkind Hhandler]]]]]]].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized Hadjacent.
+    destruct
+      (@mcp_honest_input_handler_mvba_decision_adjacent_log_contains
+         v s mb cert st_before st_after outputs sent
+         Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+         Hnot_finalized Hpv_slot Hadjacent)
+      as [pv [log [Hpv [Hlog_output Hcontains]]]].
+    destruct ev as [ev_time ev_kind].
+    simpl in Hkind.
+    assert
+      (Hlog_by_time :
+        mcp_log_output_by_time tr t v log).
+    {
+      unfold mcp_log_output_by_time.
+      exists {| te_time := ev_time; te_kind := ev_kind |}.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      {
+        unfold mcp_event_outputs.
+        rewrite Hkind.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hlog_output.
+        }
+      }
+    }
+    pose proof
+      (Hlog_wf_property v t log Hhonest Hlog_by_time)
+      as Hlog_wf.
+    exists pv.
+    split.
+    {
+      exact Hpv.
+    }
+    {
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split; [ exact Hlog_by_time | ].
+      split; [ exact Hlog_wf | exact Hcontains ].
     }
   Qed.
 
