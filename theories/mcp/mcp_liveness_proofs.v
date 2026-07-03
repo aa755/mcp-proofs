@@ -5566,6 +5566,97 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_startup_event_sender_packets_length_le
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v sender : Validator) (ev : McpEventT)
+      (active_slot_bound : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_startup McpTimedParamsT v ev ->
+    length
+      (List.filter
+         (fun packet =>
+            @decidable.bool_decide
+              (@tp_sender McpTimedParamsT packet = sender)
+              (@name_eq_dec
+                 McpTimedParamsT
+                 (@tp_sender McpTimedParamsT packet) sender))
+         (@event_sent_packets McpTimedParamsT ev)) <=
+    @mcp_liveness_sender_packet_budget
+      Validator validators active_slot_bound.
+  Proof.
+    intros Hexec Hhonest Hin Hstartup.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         v (st:=initial_mcp_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp_step outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp_step outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hstartup; try contradiction.
+    {
+      unfold event_startup in Hstartup.
+      simpl in Hstartup.
+      subst h.
+      change
+        (mcp_startup_handler
+          byzantine_startup_handler v (tn_state net0 v) =
+        (outputs, d, sent, timer_commands)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      unfold honest_startup_handler in Hhandler.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Htag.
+      inversion Htag; subst; clear Htag.
+      unfold event_sent_packets.
+      simpl.
+      lia.
+    }
+  Qed.
+
   Lemma mcp_liveness_scheduled_slot_proposers_length_le
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
