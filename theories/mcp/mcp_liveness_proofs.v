@@ -14797,6 +14797,47 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_delivery_event_after_packet_sent
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_sent_at p < te_time ev.
+  Proof.
+    intros Hexec Hin Hkind.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [_pre [_post [net_before [_net_after
+        [_Hsplit [Hprefix [Hstep _Hsuffix]]]]]]].
+    assert (Hsent_by_time : @packets_sent_by_time McpTimedParamsT net_before).
+    {
+      eapply timed_step_star_packets_sent_by_time.
+      {
+        apply timed_init_packets_sent_by_time.
+      }
+      {
+        exact Hprefix.
+      }
+    }
+    eapply timed_step_delivered_after_sent.
+    {
+      exact Hsent_by_time.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hkind.
+    }
+  Qed.
+
   Lemma mcp_liveness_event_strictly_after_split_in_suffix
       (tr pre post : list McpEventT)
       (ev_middle ev : McpEventT)
