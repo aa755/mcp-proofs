@@ -4779,6 +4779,89 @@ Section McpLivenessProofs.
 
   Variable slot_at : nat -> SlotT.
 
+  Lemma mcp_tag_packets_from_filter_sender_length_le
+      (sender actor : @name McpTimedParamsT) (now : GlobalTime)
+      (next : nat) (sent : list (@name McpTimedParamsT * @msg McpTimedParamsT))
+      (tagged : list (@timed_packet McpTimedParamsT)) (next' C : nat) :
+    @tag_packets_from McpTimedParamsT now next actor sent =
+      (tagged, next') ->
+    (sender = actor -> length sent <= C) ->
+    length
+      (List.filter
+         (fun p =>
+            @decidable.bool_decide
+              (tp_sender p = sender)
+              (@name_eq_dec McpTimedParamsT (tp_sender p) sender))
+         tagged) <= C.
+  Proof.
+    revert next tagged next' C.
+    induction sent as [| [dst msg] rest IH];
+      intros next tagged next' C Htag Hsame_bound; simpl in Htag.
+    {
+      inversion Htag; subst.
+      simpl.
+      lia.
+    }
+    destruct
+      (@tag_packets_from McpTimedParamsT now (S next) actor rest)
+      as [tagged_rest next_rest] eqn:Hrest.
+    inversion Htag; subst; clear Htag.
+    simpl.
+    destruct (@name_eq_dec McpTimedParamsT actor sender)
+      as [Hactor_sender | Hactor_sender].
+    {
+      assert (Hsender_actor : sender = actor).
+      {
+        symmetry.
+        exact Hactor_sender.
+      }
+      pose proof (Hsame_bound Hsender_actor) as Hsent_bound.
+      simpl in Hsent_bound.
+      simpl.
+      rewrite decidable.bool_decide_eq_true_2 by exact Hactor_sender.
+      simpl.
+      assert
+        (Htail_filter :
+          length
+            (List.filter
+               (fun p =>
+                  decidable.bool_decide (tp_sender p = sender))
+               tagged_rest) <= length rest).
+      {
+        eapply (IH (S next) tagged_rest next' (length rest)).
+        {
+          exact Hrest.
+        }
+        {
+          intros _.
+          reflexivity.
+        }
+      }
+      eapply PeanoNat.Nat.le_trans with (m := S (length rest)).
+      {
+        apply (proj1 (PeanoNat.Nat.succ_le_mono _ _)).
+        exact Htail_filter.
+      }
+      {
+        exact Hsent_bound.
+      }
+    }
+    {
+      rewrite decidable.bool_decide_eq_false_2 by exact Hactor_sender.
+      eapply IH.
+      {
+        exact Hrest.
+      }
+      {
+        intros Hsender_actor.
+        exfalso.
+        apply Hactor_sender.
+        symmetry.
+        exact Hsender_actor.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_scheduled_slot_proposers_length_le
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
