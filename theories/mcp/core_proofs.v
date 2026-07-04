@@ -75,6 +75,101 @@ Section McpCoreProofs.
     eapply strictly_increasing_slot_numbers_from_in_wf.
   Qed.
 
+  Lemma log_contains_vector_in
+      (log : McpLog Validator Payload)
+      (pv : ProposalVector Validator Payload) :
+    In pv log ->
+    log_contains_vector pv log.
+  Proof.
+    induction log as [|head rest IH].
+    {
+      contradiction.
+    }
+    {
+      simpl.
+      intros [Heq | Hin].
+      {
+        subst head.
+        left.
+        apply proposal_vectors_identical_refl.
+      }
+      {
+        right.
+        apply IH.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma strictly_increasing_slot_numbers_from_contains_vector_wf
+      (previous : nat)
+      (log : McpLog Validator Payload)
+      (pv : ProposalVector Validator Payload) :
+    strictly_increasing_slot_numbers_from previous log ->
+    log_contains_vector pv log ->
+    exists pv',
+      In pv' log /\
+      proposal_vectors_identical pv pv' /\
+      proposal_vector_wf pv'.
+  Proof.
+    revert previous.
+    induction log as [|head rest IH]; intros previous Hwf Hcontains.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hwf, Hcontains.
+      destruct Hwf as [_Hslot [Hhead_wf Hrest_wf]].
+      destruct Hcontains as [Hcontains | Hcontains].
+      {
+        exists head.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        split.
+        {
+          exact Hcontains.
+        }
+        {
+          exact Hhead_wf.
+        }
+      }
+      {
+        destruct (IH _ Hrest_wf Hcontains)
+          as [pv' [Hin [Hidentical Hwf]]].
+        exists pv'.
+        split.
+        {
+          right.
+          exact Hin.
+        }
+        split.
+        {
+          exact Hidentical.
+        }
+        {
+          exact Hwf.
+        }
+      }
+    }
+  Qed.
+
+  Lemma log_wf_contains_vector_wf
+      (log : McpLog Validator Payload)
+      (pv : ProposalVector Validator Payload) :
+    log_wf log ->
+    log_contains_vector pv log ->
+    exists pv',
+      In pv' log /\
+      proposal_vectors_identical pv pv' /\
+      proposal_vector_wf pv'.
+  Proof.
+    unfold log_wf.
+    eapply strictly_increasing_slot_numbers_from_contains_vector_wf.
+  Qed.
+
   Lemma proposal_vectors_identical_sym
       (left right : ProposalVector Validator Payload) :
     proposal_vectors_identical left right ->
