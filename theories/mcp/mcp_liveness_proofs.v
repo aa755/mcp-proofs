@@ -61,6 +61,7 @@ Section McpLivenessProofs.
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpLogT : Type := @McpLog Validator Payload.
 
   Variable validators : list Validator.
   Hypothesis validators_all : forall v : Validator, In v validators.
@@ -16459,6 +16460,183 @@ Section McpLivenessProofs.
     }
     {
       exact Hout.
+    }
+  Qed.
+
+  Lemma mcp_liveness_log_uses_scheduled_slots_from_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      mcp_log_uses_scheduled_slots slot_at log.
+  Proof.
+    intros Hexec Henv v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hin [_Htime Hout]]].
+    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev) in Hout.
+    unfold honest_node in Hhonest.
+    unfold mcp_log_uses_scheduled_slots.
+    eapply
+      (@mcp_timed_trace_log_outputs_use_slots
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData
+         _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (mcp_slot_in_schedule slot_at) tr net v ev log).
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact (mcp_liveness_da_recovery_available Henv).
+    }
+    {
+      exact (mcp_liveness_fast_commit_certificate_scheduled Henv).
+    }
+    {
+      exact (mcp_liveness_mvba_certificate_scheduled Henv).
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
+  Lemma mcp_liveness_log_contains_vector_scheduled
+      (pv : ProposalVectorT) (log : McpLogT) :
+    mcp_log_uses_scheduled_slots slot_at log ->
+    log_contains_vector pv log ->
+    mcp_slot_in_schedule slot_at (pv_slot pv).
+  Proof.
+    induction log as [|pv' rest IH].
+    {
+      simpl.
+      contradiction.
+    }
+    intros Huses Hcontains.
+    simpl in Hcontains.
+    destruct Hcontains as [Hsame | Hcontains].
+    {
+      destruct Hsame as [Hslot _Hlookup].
+      rewrite Hslot.
+      apply Huses.
+      simpl.
+      left.
+      reflexivity.
+    }
+    {
+      apply IH.
+      {
+        intros pv'' Hin.
+        apply Huses.
+        simpl.
+        right.
+        exact Hin.
+      }
+      {
+        exact Hcontains.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_vector_in_log_by_time_scheduled
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (t : nat) (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_vector_in_log_by_time tr t v pv ->
+    mcp_slot_in_schedule slot_at (pv_slot pv).
+  Proof.
+    intros Hexec Henv Hhonest Hvector.
+    destruct Hvector as [log [Hlog_by_time [_Hlog_wf Hcontains]]].
+    eapply mcp_liveness_log_contains_vector_scheduled.
+    {
+      eapply mcp_liveness_log_uses_scheduled_slots_from_environment.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_by_time.
+      }
+    }
+    {
+      exact Hcontains.
+    }
+  Qed.
+
+  Lemma mcp_liveness_vector_in_log_by_time_same_watched_slot
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (t : nat) (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    mcp_vector_in_log_by_time tr t v pv ->
+    slot_number (pv_slot pv) = slot_number s ->
+    pv_slot pv = s.
+  Proof.
+    intros Hexec Henv Hin Hhonest Hvector Hslot_number.
+    eapply mcp_liveness_scheduled_same_number_eq.
+    {
+      exact (mcp_liveness_watched_slots_scheduled Henv s Hin).
+    }
+    {
+      eapply mcp_liveness_vector_in_log_by_time_scheduled.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvector.
+      }
+    }
+    {
+      exact Hslot_number.
     }
   Qed.
 
