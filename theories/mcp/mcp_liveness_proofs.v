@@ -22828,6 +22828,145 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_number_completed_in
+      (slot_no : nat) (completed : list nat) :
+    slot_number_completed slot_no completed = true ->
+    In slot_no completed.
+  Proof.
+    unfold slot_number_completed.
+    intros Hcompleted.
+    apply List.existsb_exists in Hcompleted.
+    destruct Hcompleted as [candidate [Hin Hcandidate]].
+    apply decidable.bool_decide_eq_true_1 in Hcandidate.
+    subst candidate.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_liveness_slot_number_skipped_in
+      (slot_no : nat) (skipped : list nat) :
+    slot_number_skipped slot_no skipped = true ->
+    In slot_no skipped.
+  Proof.
+    unfold slot_number_skipped.
+    intros Hskipped.
+    apply List.existsb_exists in Hskipped.
+    destruct Hskipped as [candidate [Hin Hcandidate]].
+    apply decidable.bool_decide_eq_true_1 in Hcandidate.
+    subst candidate.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_liveness_slot_number_resolved_in
+      (slot_no : nat) (completed skipped : list nat) :
+    slot_number_resolved slot_no completed skipped = true ->
+    In slot_no (completed ++ skipped).
+  Proof.
+    unfold slot_number_resolved.
+    intros Hresolved.
+    apply Bool.orb_true_iff in Hresolved.
+    apply List.in_app_iff.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      left.
+      eapply mcp_liveness_slot_number_completed_in.
+      exact Hcompleted.
+    }
+    {
+      right.
+      eapply mcp_liveness_slot_number_skipped_in.
+      exact Hskipped.
+    }
+  Qed.
+
+  Lemma mcp_liveness_resolved_prefix_length_bound
+      (next_slot target_slot : nat)
+      (completed skipped : list nat) :
+    (forall slot_no,
+      next_slot <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no completed skipped = true) ->
+    target_slot <= next_slot + length (completed ++ skipped).
+  Proof.
+    intros Hprefix.
+    destruct (PeanoNat.Nat.leb target_slot next_slot) eqn:Hle_bool.
+    {
+      apply PeanoNat.Nat.leb_le in Hle_bool.
+      lia.
+    }
+    apply PeanoNat.Nat.leb_gt in Hle_bool.
+    assert
+      (Hincl :
+        List.incl
+          (seq next_slot (target_slot - next_slot))
+          (completed ++ skipped)).
+    {
+      intros slot_no Hin_seq.
+      apply List.in_seq in Hin_seq.
+      eapply mcp_liveness_slot_number_resolved_in.
+      apply Hprefix; lia.
+    }
+    pose proof
+      (@List.NoDup_incl_length
+         nat
+         (seq next_slot (target_slot - next_slot))
+         (completed ++ skipped)
+         (List.seq_NoDup (target_slot - next_slot) next_slot)
+         Hincl) as Hlength.
+    rewrite List.seq_length in Hlength.
+    lia.
+  Qed.
+
+  Lemma mcp_liveness_resolved_prefix_cons_length_bound
+      (next_slot target_slot : nat)
+      (completed skipped : list nat) :
+    (forall slot_no,
+      next_slot <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no (target_slot :: completed) skipped = true) ->
+    target_slot <
+      next_slot + (length (target_slot :: completed) + length skipped).
+  Proof.
+    intros Hprefix.
+    assert
+      (Htail_prefix :
+        forall slot_no,
+          next_slot <= slot_no ->
+          slot_no < target_slot ->
+          slot_number_resolved slot_no completed skipped = true).
+    {
+      intros slot_no Hslot_ge Hslot_lt.
+      specialize (Hprefix slot_no Hslot_ge Hslot_lt).
+      unfold slot_number_resolved in Hprefix |- *.
+      apply Bool.orb_true_iff in Hprefix.
+      apply Bool.orb_true_iff.
+      destruct Hprefix as [Hcompleted | Hskipped].
+      {
+        left.
+        unfold slot_number_completed in Hcompleted |- *.
+        simpl in Hcompleted.
+        apply Bool.orb_true_iff in Hcompleted.
+        destruct Hcompleted as [Hhead | Htail].
+        {
+          apply decidable.bool_decide_eq_true_1 in Hhead.
+          lia.
+        }
+        {
+          exact Htail.
+        }
+      }
+      {
+        right.
+        exact Hskipped.
+      }
+    }
+    pose proof
+      (@mcp_liveness_resolved_prefix_length_bound
+         next_slot target_slot completed skipped Htail_prefix) as Hlength.
+    rewrite List.app_length in Hlength.
+    simpl.
+    lia.
+  Qed.
+
   Lemma mcp_liveness_flush_completed_log_from_contains_resolved_vector
       (fuel next_slot target_slot : nat)
       (completed skipped : list nat)
@@ -22993,6 +23132,84 @@ Section McpLivenessProofs.
     }
     {
       repeat split; assumption.
+    }
+  Qed.
+
+  Theorem mcp_honest_input_handler_mvba_decision_resolved_log_contains_from_prefix
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate
+      v (MInputMvbaDecision s mb cert) st =
+      (outs, st', sent) ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    mss_mvba_invoked (get_slot_state s st) = true ->
+    slot_finalized s st = false ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    S (last_log_slot_number (mls_log st)) <= slot_number s ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st) = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved slot_no
+        (slot_number s :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+      Hnot_finalized Hpv_slot Hnext Hnot_skipped Hprefix.
+    eapply mcp_honest_input_handler_mvba_decision_resolved_log_contains.
+    {
+      exact Hhandler.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      exact Hcert.
+    }
+    {
+      exact Hslot.
+    }
+    {
+      exact Hactive.
+    }
+    {
+      exact Hmvba_invoked.
+    }
+    {
+      exact Hnot_finalized.
+    }
+    {
+      exact Hpv_slot.
+    }
+    {
+      exact Hnext.
+    }
+    {
+      exact
+        (@mcp_liveness_resolved_prefix_cons_length_bound
+           (S (last_log_slot_number (mls_log st)))
+           (slot_number s)
+           (mls_completed_slots st)
+           (mls_skipped_slots st)
+           Hprefix).
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
     }
   Qed.
 
