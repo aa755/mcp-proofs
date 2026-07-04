@@ -5156,6 +5156,95 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_fallback_vote_and_messages_for_slot_voter
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (fallback_vote : FallbackVoteMessageT)
+      (sent_chunks : list (Validator * McpMessageT)) :
+    @fallback_vote_and_messages_for
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root sign_fallback_entry sign_fallback_slot
+      me s slot_state = (fallback_vote, sent_chunks) ->
+    fallback_vote_slot fallback_vote = s /\
+    fallback_vote_voter fallback_vote = me.
+  Proof.
+    intro Hfallback.
+    unfold fallback_vote_and_messages_for in Hfallback.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root sign_fallback_entry me s slot_state
+         (slot_proposers s)).
+    inversion Hfallback; subst; clear Hfallback.
+    split; reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_fallback_vote_seen_after_vote_fallback_steps
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st_before : McpLocalStateT)
+      (slot_state_after_vote slot_state_after_fallback : McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    fallback_vote_slot vote = s ->
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators decrypt_share sign_entry
+      me now s (get_slot_state s st_before) =
+      (slot_state_after_vote, sent_vote) ->
+    @slot_fallback_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    fallback_vote_seen vote
+      (mss_fallback_votes (get_slot_state s st_before)) = true ->
+    fallback_vote_seen vote
+      (mss_fallback_votes slot_state_after_fallback) = true.
+  Proof.
+    intros _Hslot Hvote_step Hfallback_step Hseen.
+    assert
+      (Hseen_after_vote :
+        fallback_vote_seen vote
+          (mss_fallback_votes slot_state_after_vote) = true).
+    {
+      unfold slot_vote_phase_step in Hvote_step.
+      destruct
+        (decidable.bool_decide
+           (slot_deadline s <= now /\
+            mss_own_vote_sent (get_slot_state s st_before) = false));
+        inversion Hvote_step; subst; clear Hvote_step; simpl; exact Hseen.
+    }
+    clear Hvote_step Hseen.
+    unfold slot_fallback_phase_step in Hfallback_step.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state_after_vote = PathVoteNone /\
+          vote_quorum_reached validators
+            (mss_votes slot_state_after_vote) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root sign_fallback_entry sign_fallback_slot
+           me s slot_state_after_vote)
+        as [fallback_vote sent_chunks].
+      inversion Hfallback_step; subst; clear Hfallback_step.
+      simpl.
+      apply mcp_liveness_fallback_vote_seen_cons_preserved.
+      exact Hseen_after_vote.
+    }
+    {
+      inversion Hfallback_step; subst; clear Hfallback_step.
+      exact Hseen_after_vote.
+    }
+  Qed.
+
   Definition fallback_votes_valid
       (votes : list FallbackVoteMessageT) : Prop :=
     forall vote,
