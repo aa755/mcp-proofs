@@ -1421,6 +1421,69 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_open_slot_input_event_split_prefix_not_completed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+    mcp_event_outputs v (MOutputOpened s) ev ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after ev /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before v = McpHonestState st_before /\
+      slot_opened s st_before = false /\
+      slot_resolved s st_before = false /\
+      ~ mcp_slot_completed_by_time
+          pre (tn_time net_before) v (slot_number s).
+  Proof.
+    intros Hexec Hhonest Hin Hinput Hopened_output.
+    destruct
+      (mcp_open_slot_input_event_split_pre_state_unresolved
+         (tr:=tr) (net:=net) (v:=v)
+         s ev Hexec Hhonest Hin Hinput Hopened_output)
+      as [pre Hsplit].
+    destruct Hsplit as [post Hsplit].
+    destruct Hsplit as [net_before Hsplit].
+    destruct Hsplit as [net_after Hsplit].
+    destruct Hsplit as [st_before Hsplit].
+    destruct Hsplit as [Htr [Hprefix [Hstep [Hsuffix
+      [Hstate [Hopened_state Hresolved_state]]]]]].
+    assert
+      (Hcompleted_false :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_before) = false).
+    {
+      unfold slot_resolved, slot_number_resolved in Hresolved_state.
+      destruct
+        (slot_number_completed
+           (slot_number s) (mls_completed_slots st_before))
+        eqn:Hcompleted.
+      {
+        discriminate.
+      }
+      {
+        reflexivity.
+      }
+    }
+    exists pre, post, net_before, net_after, st_before.
+    repeat split; try assumption.
+    {
+      intros Hcompleted_by_time.
+      pose proof
+        (mcp_liveness_completed_by_network_time_reflected_in_state
+           Hprefix Hhonest Hstate Hcompleted_by_time)
+        as Hcompleted_state.
+      rewrite Hcompleted_false in Hcompleted_state.
+      discriminate.
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_event_outputs_commit
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
@@ -13565,7 +13628,7 @@ Section McpLivenessProofs.
             (vote_message_for decrypt_share sign_entry
                v s (get_slot_state s sender_st_before))
             (mss_votes (get_slot_state s receiver_st_after)) = true)).
-  Proof.
+  Proof using EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed_if_retained
