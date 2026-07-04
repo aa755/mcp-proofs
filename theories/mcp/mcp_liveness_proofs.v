@@ -7647,6 +7647,82 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_phase_step_own_vote_from_voter_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    active_participating s st = true ->
+    slot_deadline s <= now ->
+    own_vote_reflected me (get_slot_state s st) ->
+    vote_from_voter_seen me
+      (mss_votes (get_slot_state s st')) = true.
+  Proof.
+    intros Hstep Hactive_participating Hdeadline Hreflected.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step validators decrypt_share sign_entry
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      pose proof
+        (mcp_liveness_slot_vote_phase_step_own_vote_from_voter_seen
+           (me := me) (now := now) s
+           (slot_state := get_slot_state s st)
+           (slot_state' := slot_state1) (sent := sent_vote)
+           Hvote Hdeadline Hreflected) as Hvoter_seen.
+      destruct
+        (mcp_liveness_vote_from_voter_seen_exists
+           me (mss_votes slot_state1) Hvoter_seen)
+        as [vote [Hin_vote Hvoter]].
+      assert
+        (Hseen_after_mvba :
+          vote_seen vote (mss_votes slot_state3) = true).
+      {
+        eapply mcp_liveness_slot_mvba_phase_step_preserves_vote_seen.
+        {
+          exact Hmvba.
+        }
+        {
+          eapply mcp_liveness_slot_fallback_phase_step_preserves_vote_seen.
+          {
+            exact Hfallback.
+          }
+          {
+            apply mcp_liveness_vote_seen_from_in.
+            exact Hin_vote.
+          }
+        }
+      }
+      apply mcp_liveness_vote_seen_implies_vote_from_voter_seen in
+        Hseen_after_mvba.
+      rewrite Hvoter in Hseen_after_mvba.
+      exact Hseen_after_mvba.
+    }
+    {
+      discriminate Hactive_participating.
+    }
+  Qed.
+
   Lemma mcp_liveness_slot_phase_step_preserves_commit_vote_seen
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st st' : McpLocalStateT)
