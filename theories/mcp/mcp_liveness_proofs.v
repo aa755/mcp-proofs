@@ -35667,6 +35667,119 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_skipped_state_false_from_no_skipped_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    ~ mcp_slot_skipped_by_time tr (tn_time net) v slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false.
+  Proof using Type.
+    intros Hexec Hhonest Hstate Hnot_skipped.
+    destruct (slot_number_skipped slot_no (mls_skipped_slots st))
+      eqn:Hskipped.
+    {
+      exfalso.
+      apply Hnot_skipped.
+      eapply mcp_liveness_skipped_state_reflected_in_prefix.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hskipped.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_completed_by_deadline_selects_wf_vector_for_watched_slot
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    mcp_slot_completed_by_time tr
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency s)
+      v (slot_number s) ->
+    exists pv,
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      finalized_vector_for_slot
+        (slot_number s) (mls_finalized_vectors st) = Some pv.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Hstate Hcompleted.
+    eapply mcp_liveness_completed_by_time_selects_wf_vector_for_watched_slot.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Helig.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact (mcp_liveness_trace_reaches_deadline Henv Hin Helig).
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      eapply mcp_liveness_skipped_state_false_from_no_skipped_by_network_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        eapply mcp_liveness_watched_slot_not_skipped_after_open.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_emit_commit_outputs_retains_old_finalized_vector
       (pv : ProposalVectorT) (s : SlotT) (mb : MetaBlockT)
       (st st' : McpLocalStateT) (outs : list McpOutputT) :
