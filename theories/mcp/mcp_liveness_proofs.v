@@ -32294,6 +32294,129 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_open_slot_input_event_resolved_vector_in_log_by_time_from_prefix
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (opened : SlotT) (ev : McpEventT)
+      (target_slot : nat) (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    In ev tr ->
+    mcp_open_slot_input_event v opened ev ->
+    mcp_event_outputs v (MOutputOpened opened) ev ->
+    exists (st_before st_after : McpLocalStateT),
+      S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+      slot_number (pv_slot pv) = target_slot ->
+      finalized_vector_for_slot
+        target_slot (mls_finalized_vectors st_after) = Some pv ->
+      slot_number_completed
+        target_slot (mls_completed_slots st_after) = true ->
+      slot_number_skipped
+        target_slot (mls_skipped_slots st_after) = false ->
+      (forall slot_no,
+        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+        slot_no < target_slot ->
+        slot_number_resolved slot_no
+          (mls_completed_slots st_after)
+          (mls_skipped_slots st_after) = true) ->
+      mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof using Type.
+    intros Hexec Hhonest Hlog_wf_property Hin Hinput Hopened.
+    destruct
+      (mcp_honest_input_event_runs_honest_handler
+         (tr:=tr) (net:=net) (v:=v)
+         (MInputOpenSlot opened) ev Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent
+        [new_packets [timer_commands [Hkind Hhandler]]]]]]].
+    exists st_before, st_after.
+    intros Hnext Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix.
+    unfold mcp_event_outputs in Hopened.
+    destruct ev as [event_time event_kind].
+    simpl in Hkind, Hopened |- *.
+    subst event_kind.
+    simpl in Hopened.
+    destruct Hopened as [_ Hopened_output].
+    pose proof
+      (@mcp_honest_input_handler_open_log_output
+         v opened st_before st_after outputs sent
+         Hhandler Hopened_output) as Hlog_output.
+    assert
+      (Hfuel :
+        target_slot <
+          S (last_log_slot_number (mls_log st_before)) +
+          (length (mls_completed_slots st_after) +
+           length (mls_skipped_slots st_after))).
+    {
+      pose proof
+        (@mcp_liveness_resolved_prefix_with_target_length_bound
+           (S (last_log_slot_number (mls_log st_before)))
+           target_slot
+           (mls_completed_slots st_after)
+           (mls_skipped_slots st_after)
+           Hcompleted Hprefix) as Hlength.
+      rewrite List.app_length in Hlength.
+      exact Hlength.
+    }
+    pose proof
+      (@mcp_honest_input_handler_open_resolved_log_contains
+         v opened st_before st_after outputs sent
+         (mls_log st_after) target_slot pv
+         Hhandler Hlog_output Hnext Hfuel Hpv_slot Hfound Hcompleted
+         Hnot_skipped Hprefix) as Hcontains.
+    assert
+      (Hlog_by_time :
+        mcp_log_output_by_time tr event_time v (mls_log st_after)).
+    {
+      unfold mcp_log_output_by_time.
+      exists
+        {|
+          te_time := event_time;
+          te_kind :=
+            @TimedEventInput McpTimedParamsT
+              v (MInputOpenSlot opened) outputs
+              new_packets timer_commands;
+        |}.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        simpl.
+        lia.
+      }
+      {
+        unfold mcp_event_outputs.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hlog_output.
+        }
+      }
+    }
+    unfold mcp_vector_in_log_by_time.
+    exists (mls_log st_after).
+    split.
+    {
+      exact Hlog_by_time.
+    }
+    split.
+    {
+      exact
+        (Hlog_wf_property v event_time
+           (mls_log st_after) Hhonest Hlog_by_time).
+    }
+    {
+      exact Hcontains.
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
@@ -36026,6 +36149,61 @@ Section McpLivenessProofs.
       {
         exact Hretained.
       }
+    }
+  Qed.
+
+  Lemma mcp_mark_skipped_many_resolved_log_contains_retained_vector
+      (slot_nos : list nat)
+      (target_slot : nat) (pv : ProposalVectorT)
+      (st : McpLocalStateT) :
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot target_slot (mls_finalized_vectors st) =
+      Some pv ->
+    S (last_log_slot_number (mls_log st)) <= target_slot ->
+    slot_number_completed target_slot (mls_completed_slots st) = true ->
+    slot_number_skipped
+      target_slot (slot_nos ++ mls_skipped_slots st) = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st) (slot_nos ++ mls_skipped_slots st) =
+        true) ->
+    log_contains_vector pv (mls_log (mark_skipped_many slot_nos st)).
+  Proof.
+    intros Hpv_slot Hfound Hnext Hcompleted Hnot_skipped Hprefix.
+    unfold mark_skipped_many.
+    simpl.
+    unfold flush_completed_log.
+    eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+    {
+      exact Hnext.
+    }
+    {
+      pose proof
+        (@mcp_liveness_resolved_prefix_with_target_length_bound
+           (S (last_log_slot_number (mls_log st)))
+           target_slot
+           (mls_completed_slots st)
+           (slot_nos ++ mls_skipped_slots st)
+           Hcompleted Hprefix) as Hlength.
+      rewrite List.app_length in Hlength.
+      exact Hlength.
+    }
+    {
+      exact Hpv_slot.
+    }
+    {
+      exact Hfound.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
     }
   Qed.
 
