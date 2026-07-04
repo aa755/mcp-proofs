@@ -23584,6 +23584,85 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_honest_input_handler_open_resolved_log_contains
+      (v : Validator) (opened : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (log : McpLog Validator Payload)
+      (target_slot : nat) (pv : ProposalVectorT) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate
+      v (MInputOpenSlot opened) st =
+      (outs, st', sent) ->
+    In (MOutputLog log) outs ->
+    S (last_log_slot_number (mls_log st)) <= target_slot ->
+    target_slot <
+      S (last_log_slot_number (mls_log st)) +
+      (length (mls_completed_slots st') +
+       length (mls_skipped_slots st')) ->
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot
+      target_slot (mls_finalized_vectors st') = Some pv ->
+    slot_number_completed
+      target_slot (mls_completed_slots st') = true ->
+    slot_number_skipped
+      target_slot (mls_skipped_slots st') = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st') (mls_skipped_slots st') = true) ->
+    log_contains_vector pv log.
+  Proof.
+    intros Hhandler Hlog_output Hnext Hfuel Hpv_slot Hfound Hcompleted
+      Hnot_skipped Hprefix.
+    simpl in Hhandler.
+    destruct (slot_opened opened st || slot_resolved opened st)
+      eqn:Hguard.
+    {
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hlog_output.
+      contradiction.
+    }
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hlog_output.
+    destruct Hlog_output as [Hopened_output | [Hlog_output | []]].
+    {
+      discriminate.
+    }
+    inversion Hlog_output; subst log; clear Hlog_output.
+    unfold open_slot_and_skip_lower in *.
+    unfold mark_skipped_many in *.
+    simpl in *.
+    repeat rewrite add_open_slot_preserves_log in *.
+    unfold flush_completed_log.
+    eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+    {
+      exact Hnext.
+    }
+    {
+      exact Hfuel.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hfound.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
