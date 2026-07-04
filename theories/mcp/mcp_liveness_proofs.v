@@ -18949,6 +18949,45 @@ Section McpLivenessProofs.
       eauto.
   Qed.
 
+  Lemma mcp_liveness_honest_phase_timer_handler_own_vote_from_voter_seen
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (s : SlotT) :
+    @honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+      sign_fallback_entry sign_fallback_slot valid_fast_metablock
+      valid_mvba_input try_fallback_metablock now me tm st =
+    (outs, st', sent, timer_commands) ->
+    (tm = MTimerVote s \/ tm = MTimerFallback s \/ tm = MTimerMvba s) ->
+    active_participating s st = true ->
+    slot_deadline s <= now ->
+    own_vote_reflected me (get_slot_state s st) ->
+    vote_from_voter_seen me (mss_votes (get_slot_state s st')) = true.
+  Proof.
+    intros Hhandler Hphase_timer Hactive Hdeadline Hreflected.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct Hphase_timer as [Htimer | [Htimer | Htimer]];
+      subst tm;
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      inversion Hhandler; subst; clear Hhandler;
+      eapply mcp_liveness_slot_phase_step_own_vote_from_voter_seen;
+      eauto.
+  Qed.
+
   Lemma mcp_liveness_honest_timer_handler_preserves_fallback_votes_valid
       (now : LocalTime) (me : Validator) (tm : McpTimerT)
       (st st' : McpLocalStateT)
