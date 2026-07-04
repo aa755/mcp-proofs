@@ -38824,4 +38824,66 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_open_slot_output_excludes_prior_completion
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT)
+      (ev_open ev_completed : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    In ev_completed tr ->
+    mcp_event_outputs
+      v (MOutputCompleted (slot_number s)) ev_completed ->
+    te_time ev_completed < te_time ev_open ->
+    False.
+  Proof using Type.
+    intros Hexec Hhonest Hopen_in Hinput Hopened Hcompleted_in
+      Hcompleted Hcompleted_before_open.
+    destruct
+      (@mcp_open_slot_input_event_split_prefix_not_completed
+         tr net v s ev_open Hexec Hhonest Hopen_in Hinput Hopened)
+      as [pre [post [net_before [net_after [st_before Hsplit]]]]].
+    destruct Hsplit as [Htr [Hprefix [Hstep [Hsuffix
+      [_Hstate [_Hopened_state [_Hresolved_state Hnot_completed]]]]]]].
+    apply Hnot_completed.
+    assert (Hcompleted_in_pre : In ev_completed pre).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hcompleted_in.
+      }
+      {
+        exact Hcompleted_before_open.
+      }
+    }
+    exists ev_completed.
+    split.
+    {
+      exact Hcompleted_in_pre.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net_before pre
+           ev_completed Hprefix Hcompleted_in_pre) as [_ Hupper].
+      exact Hupper.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
 End McpLivenessProofs.
