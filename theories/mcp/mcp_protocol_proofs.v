@@ -6649,6 +6649,67 @@ Section McpInputHandlerProofs.
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
 
+  Lemma honest_input_handler_opened_output_skips_lower_unresolved
+      (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (opened : SlotT) (slot_no : nat) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    In (MOutputOpened opened) outs ->
+    1 <= slot_no ->
+    slot_no < slot_number opened ->
+    slot_number_opened slot_no (mls_open_slots st) = false ->
+    slot_number_completed slot_no (mls_completed_slots st) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots st') = true.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl;
+      intros Hhandler Hin Hlower Hupper Hnot_opened Hnot_completed.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hin; contradiction.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst; simpl in Hin.
+      {
+        contradiction.
+      }
+      destruct Hin as [Hin | [Hin | []]].
+      {
+        inversion Hin; subst opened.
+        eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
+          eauto.
+      }
+      discriminate.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false)) eqn:Hcommit_guard;
+      simpl in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit] eqn:Hemit.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate.
+    }
+    inversion Hhandler; subst; simpl in Hin; contradiction.
+  Qed.
+
   Lemma honest_input_handler_opened_slots_source
       (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
