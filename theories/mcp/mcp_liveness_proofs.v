@@ -39750,6 +39750,547 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_mark_slot_finalized_preserves_mvba_invoked
+      (slot_state : McpSlotStateT) :
+    mss_mvba_invoked (mark_slot_finalized slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    unfold mark_slot_finalized.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_emit_update_mark_finalized_mvba_invoked_back
+      (target commit_slot : SlotT) (mb : MetaBlockT)
+      (st commit_st : McpLocalStateT) (outs : list McpOutputT) :
+    emit_commit_outputs recover_proposals commit_slot mb st =
+      (outs, commit_st) ->
+    mss_mvba_invoked
+      (get_slot_state target
+         (update_slot_state commit_slot mark_slot_finalized commit_st)) =
+      true ->
+    mss_mvba_invoked (get_slot_state target st) = true.
+  Proof.
+    intros Hemit Hinvoked.
+    assert
+      (Hcommit_state :
+        get_slot_state target commit_st = get_slot_state target st).
+    {
+      eapply mcp_liveness_emit_commit_outputs_get_slot_state.
+      exact Hemit.
+    }
+    destruct (decide (target = commit_slot)) as [Heq | Hneq].
+    {
+      subst target.
+      unfold update_slot_state in Hinvoked.
+      rewrite mcp_liveness_get_put_slot_state_eq in Hinvoked.
+      rewrite mcp_liveness_mark_slot_finalized_preserves_mvba_invoked
+        in Hinvoked.
+      rewrite Hcommit_state in Hinvoked.
+      exact Hinvoked.
+    }
+    {
+      unfold update_slot_state in Hinvoked.
+      rewrite mcp_liveness_get_put_slot_state_neq in Hinvoked
+        by exact Hneq.
+      rewrite Hcommit_state in Hinvoked.
+      exact Hinvoked.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_invoked_source
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (target : SlotT) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    mcp_mvba_invoked_local_source target st st' outs.
+  Proof.
+    intros Hhandler.
+    unfold honest_net_handler in Hhandler.
+    destruct msg as
+      [chunk | incoming_vote | fast_slot fast_mb | incoming_commit_vote |
+       qc_slot entries cert | incoming_fallback_vote | commit_slot mb cert].
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        set
+          (msg_slot :=
+             chunk_header_slot (chunk_message_header chunk)) in *.
+        set (slot_state := get_slot_state msg_slot st) in *.
+        destruct
+          (decidable.bool_decide
+             (active_participating msg_slot st = true /\
+              chunk_seen chunk (mss_chunks slot_state) = false)).
+        {
+          set
+            (eligible_for_vote :=
+               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+          destruct
+            (decidable.bool_decide (chunk_message_recipient chunk = me)).
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_mvba_invoked_local_source.
+            intros Hinvoked.
+            left.
+            refine
+              (mcp_liveness_put_slot_state_mvba_invoked_back
+                 target msg_slot st
+                 (record_chunk eligible_for_vote chunk slot_state)
+                 _ Hinvoked).
+            {
+              intro Hupdated.
+              subst slot_state.
+              rewrite mcp_liveness_record_chunk_preserves_mvba_invoked
+                in Hupdated.
+              exact Hupdated.
+            }
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_mvba_invoked_local_source.
+            intros Hinvoked.
+            left.
+            refine
+              (mcp_liveness_put_slot_state_mvba_invoked_back
+                 target msg_slot st
+                 (record_chunk eligible_for_vote chunk slot_state)
+                 _ Hinvoked).
+            {
+              intro Hupdated.
+              subst slot_state.
+              rewrite mcp_liveness_record_chunk_preserves_mvba_invoked
+                in Hupdated.
+              exact Hupdated.
+            }
+          }
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          unfold mcp_mvba_invoked_local_source.
+          intros Hinvoked.
+          left.
+          exact Hinvoked.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      set (msg_slot := vote_message_slot incoming_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (vote_message_voter incoming_vote) =
+            true /\
+            valid_vote_message
+              (vote_message_voter incoming_vote) incoming_vote = true /\
+            active_participating msg_slot st = true)).
+      {
+        set
+          (slot_state :=
+             if vote_seen incoming_vote (mss_votes slot_state0)
+             then slot_state0
+             else record_vote incoming_vote slot_state0) in *.
+        assert
+          (Hslot_back :
+            mss_mvba_invoked slot_state = true ->
+            mss_mvba_invoked (get_slot_state msg_slot st) = true).
+        {
+          subst slot_state slot_state0.
+          destruct (vote_seen incoming_vote (mss_votes (get_slot_state msg_slot st))).
+          {
+            exact (fun H => H).
+          }
+          {
+            intro Hinvoked.
+            rewrite mcp_liveness_record_vote_preserves_mvba_invoked
+              in Hinvoked.
+            exact Hinvoked.
+          }
+        }
+        destruct (try_fast_metablock msg_slot (mss_votes slot_state))
+          as [mb |] eqn:Hfast.
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot msg_slot mb = true /\
+                valid_fast_metablock mb = true)).
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now msg_slot mb slot_state)
+              as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
+            inversion Hhandler; subst; clear Hhandler.
+            eapply mcp_liveness_slot_source_put_slot_state_to_local.
+            {
+              eapply
+                mcp_liveness_process_fast_metablock_and_due_mvba_invoked_source.
+              exact Hprocess.
+            }
+            {
+              exact Hslot_back.
+            }
+          }
+          {
+            set (st0 := put_slot_state msg_slot slot_state st) in *.
+            destruct
+              (slot_phase_step
+                 validators phase_gap fallback_reencoded_chunk
+                 fallback_reencoded_merkle_proof decrypt_share
+                 fallback_decoded_root sign_entry sign_fallback_entry
+                 sign_fallback_slot valid_fast_metablock valid_mvba_input
+                 try_fallback_metablock me now msg_slot st0)
+              as [[outs_phase st_after] sent_phase] eqn:Hphase.
+            inversion Hhandler; subst; clear Hhandler.
+            eapply mcp_liveness_local_source_precompose_back.
+            {
+              eapply mcp_liveness_slot_phase_step_invoked_source.
+              exact Hphase.
+            }
+            {
+              subst st0.
+              intros Hst0_invoked.
+              refine
+                (mcp_liveness_put_slot_state_mvba_invoked_back
+                   target msg_slot st slot_state _ Hst0_invoked).
+              {
+                exact Hslot_back.
+              }
+            }
+          }
+        }
+        {
+          set (st0 := put_slot_state msg_slot slot_state st) in *.
+          destruct
+            (slot_phase_step
+               validators phase_gap fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof decrypt_share
+               fallback_decoded_root sign_entry sign_fallback_entry
+               sign_fallback_slot valid_fast_metablock valid_mvba_input
+               try_fallback_metablock me now msg_slot st0)
+            as [[outs_phase st_after] sent_phase] eqn:Hphase.
+          inversion Hhandler; subst; clear Hhandler.
+          eapply mcp_liveness_local_source_precompose_back.
+          {
+            eapply mcp_liveness_slot_phase_step_invoked_source.
+            exact Hphase.
+          }
+          {
+            subst st0.
+            intros Hst0_invoked.
+            refine
+              (mcp_liveness_put_slot_state_mvba_invoked_back
+                 target msg_slot st slot_state _ Hst0_invoked).
+            {
+              exact Hslot_back.
+            }
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_fast_metablock fast_mb = true /\
+            metablock_slot fast_mb = fast_slot /\
+            active_participating fast_slot st = true)).
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now fast_slot fast_mb (get_slot_state fast_slot st))
+          as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply mcp_liveness_slot_source_put_slot_state_to_local.
+        {
+          eapply
+            mcp_liveness_process_fast_metablock_and_due_mvba_invoked_source.
+          exact Hprocess.
+        }
+        {
+          intros Hinvoked.
+          exact Hinvoked.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      set (msg_slot := commit_vote_slot incoming_commit_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators
+              (commit_vote_voter incoming_commit_vote) = true /\
+            valid_commit_vote
+              (commit_vote_voter incoming_commit_vote)
+              incoming_commit_vote = true /\
+            active_participating msg_slot st = true /\
+            commit_vote_seen incoming_commit_vote
+              (mss_commit_votes slot_state0) = false)).
+      {
+        set
+          (slot_state :=
+             record_commit_vote incoming_commit_vote slot_state0) in *.
+        set (st0 := put_slot_state msg_slot slot_state st) in *.
+        assert
+          (Hslot_back :
+            mss_mvba_invoked slot_state = true ->
+            mss_mvba_invoked (get_slot_state msg_slot st) = true).
+        {
+          subst slot_state slot_state0.
+          intro Hinvoked.
+          rewrite mcp_liveness_record_commit_vote_preserves_mvba_invoked
+            in Hinvoked.
+          exact Hinvoked.
+        }
+        destruct
+          (try_fast_commit_certificate
+             msg_slot (commit_vote_entries incoming_commit_vote)
+             (mss_commit_votes slot_state))
+          as [fast_cert |] eqn:Hcert.
+        {
+          destruct
+            (decidable.bool_decide
+               (valid_fast_commit_certificate
+                  msg_slot (commit_vote_entries incoming_commit_vote)
+                  fast_cert = true)).
+          {
+            set
+              (mb :=
+                 mkMetaBlock
+                   msg_slot
+                   (List.map
+                      (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                      (commit_vote_entries incoming_commit_vote))
+                   None) in *.
+            destruct
+              (emit_commit_outputs recover_proposals msg_slot mb st0)
+              as [commit_outs commit_st] eqn:Hemit.
+            inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_mvba_invoked_local_source.
+            intros Hinvoked.
+            left.
+            subst st0.
+            refine
+              (mcp_liveness_put_slot_state_mvba_invoked_back
+                 target msg_slot st slot_state _ _).
+            {
+              exact Hslot_back.
+            }
+            {
+              eapply mcp_liveness_emit_update_mark_finalized_mvba_invoked_back.
+              {
+                exact Hemit.
+              }
+              {
+                exact Hinvoked.
+              }
+            }
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_mvba_invoked_local_source.
+            intros Hinvoked.
+            left.
+            subst st0.
+            refine
+              (mcp_liveness_put_slot_state_mvba_invoked_back
+                 target msg_slot st slot_state _ Hinvoked).
+            {
+              exact Hslot_back.
+            }
+          }
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          unfold mcp_mvba_invoked_local_source.
+          intros Hinvoked.
+          left.
+          subst st0.
+          refine
+            (mcp_liveness_put_slot_state_mvba_invoked_back
+               target msg_slot st slot_state _ Hinvoked).
+          {
+            exact Hslot_back.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate qc_slot entries cert = true /\
+            slot_finalized qc_slot st = false /\
+            slot_skipped qc_slot st = false)).
+      {
+        set
+          (mb :=
+             mkMetaBlock
+               qc_slot
+               (List.map
+                  (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
+                  entries)
+               None) in *.
+        destruct
+          (emit_commit_outputs recover_proposals qc_slot mb st)
+          as [commit_outs commit_st] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        eapply mcp_liveness_emit_update_mark_finalized_mvba_invoked_back.
+        {
+          exact Hemit.
+        }
+        {
+          exact Hinvoked.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      set (msg_slot := fallback_vote_slot incoming_fallback_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators
+              (fallback_vote_voter incoming_fallback_vote) = true /\
+            valid_fallback_vote
+              (fallback_vote_voter incoming_fallback_vote)
+              incoming_fallback_vote = true /\
+            active_participating msg_slot st = true /\
+            fallback_vote_seen incoming_fallback_vote
+              (mss_fallback_votes slot_state0) = false)).
+      {
+        set
+          (slot_state :=
+             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+        set (st0 := put_slot_state msg_slot slot_state st) in *.
+        assert
+          (Hslot_back :
+            mss_mvba_invoked slot_state = true ->
+            mss_mvba_invoked (get_slot_state msg_slot st) = true).
+        {
+          subst slot_state slot_state0.
+          intro Hinvoked.
+          rewrite mcp_liveness_record_fallback_vote_preserves_mvba_invoked
+            in Hinvoked.
+          exact Hinvoked.
+        }
+        destruct
+          (slot_phase_step
+             validators phase_gap fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now msg_slot st0)
+          as [[outs_phase st_after] sent_phase] eqn:Hphase.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply mcp_liveness_local_source_precompose_back.
+        {
+          eapply mcp_liveness_slot_phase_step_invoked_source.
+          exact Hphase.
+        }
+        {
+          subst st0.
+          intros Hst0_invoked.
+          refine
+            (mcp_liveness_put_slot_state_mvba_invoked_back
+               target msg_slot st slot_state _ Hst0_invoked).
+          {
+            exact Hslot_back.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = commit_slot /\
+            slot_finalized commit_slot st = false /\
+            slot_skipped commit_slot st = false)).
+      {
+        destruct
+          (emit_commit_outputs recover_proposals commit_slot mb st)
+          as [commit_outs commit_st] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        eapply mcp_liveness_emit_update_mark_finalized_mvba_invoked_back.
+        {
+          exact Hemit.
+        }
+        {
+          exact Hinvoked.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        exact Hinvoked.
+      }
+    }
+  Qed.
+
   Lemma mcp_honest_net_handler_completed_output_message_source
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st st' : McpLocalStateT)
