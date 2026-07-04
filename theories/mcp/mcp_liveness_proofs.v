@@ -139,6 +139,217 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_event_outputs_decision
+      (v : Validator) (out : McpOutputT) (ev : McpEventT) :
+    Decision (mcp_event_outputs v out ev).
+  Proof.
+    destruct ev as [event_time event_kind].
+    destruct event_kind as
+      [p outputs new_packets
+      | h inp outputs new_packets timer_commands
+      | h outputs new_packets timer_commands
+      | h tm outputs new_packets timer_commands
+      | p
+      |];
+      simpl.
+    {
+      change (list McpOutputT) in outputs.
+      destruct (decide (tp_dst p = v)) as [Heq | Hneq].
+      {
+        destruct (List.in_dec eq_dec_of_decision out outputs)
+          as [Hin | Hnot_in].
+        {
+          left.
+          split; assumption.
+        }
+        {
+          right.
+          intros [_ Hin].
+          exact (Hnot_in Hin).
+        }
+      }
+      {
+        right.
+        intros [Heq _].
+        exact (Hneq Heq).
+      }
+    }
+    {
+      change (list McpOutputT) in outputs.
+      destruct (decide (h = v)) as [Heq | Hneq].
+      {
+        destruct (List.in_dec eq_dec_of_decision out outputs)
+          as [Hin | Hnot_in].
+        {
+          left.
+          split; assumption.
+        }
+        {
+          right.
+          intros [_ Hin].
+          exact (Hnot_in Hin).
+        }
+      }
+      {
+        right.
+        intros [Heq _].
+        exact (Hneq Heq).
+      }
+    }
+    {
+      change (list McpOutputT) in outputs.
+      destruct (decide (h = v)) as [Heq | Hneq].
+      {
+        destruct (List.in_dec eq_dec_of_decision out outputs)
+          as [Hin | Hnot_in].
+        {
+          left.
+          split; assumption.
+        }
+        {
+          right.
+          intros [_ Hin].
+          exact (Hnot_in Hin).
+        }
+      }
+      {
+        right.
+        intros [Heq _].
+        exact (Hneq Heq).
+      }
+    }
+    {
+      change (list McpOutputT) in outputs.
+      destruct (decide (h = v)) as [Heq | Hneq].
+      {
+        destruct (List.in_dec eq_dec_of_decision out outputs)
+          as [Hin | Hnot_in].
+        {
+          left.
+          split; assumption.
+        }
+        {
+          right.
+          intros [_ Hin].
+          exact (Hnot_in Hin).
+        }
+      }
+      {
+        right.
+        intros [Heq _].
+        exact (Hneq Heq).
+      }
+    }
+    {
+      right.
+      tauto.
+    }
+    {
+      right.
+      tauto.
+    }
+  Defined.
+
+  Lemma mcp_slot_completed_by_time_decision
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) :
+    Decision (mcp_slot_completed_by_time tr t v slot_no).
+  Proof.
+    induction tr as [|ev rest IH].
+    {
+      right.
+      intros [ev [Hin _]].
+      contradiction.
+    }
+    destruct (PeanoNat.Nat.leb (te_time ev) t) eqn:Htime_bool.
+    {
+      apply PeanoNat.Nat.leb_le in Htime_bool.
+      destruct
+        (mcp_event_outputs_decision
+           v (MOutputCompleted slot_no) ev)
+        as [Hout | Hnot_out].
+      {
+        left.
+        exists ev.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        split; assumption.
+      }
+      {
+        destruct IH as [Hrest | Hnot_rest].
+        {
+          left.
+          destruct Hrest as [ev' [Hin [Htime Hout]]].
+          exists ev'.
+          split.
+          {
+            right.
+            exact Hin.
+          }
+          split; assumption.
+        }
+        {
+          right.
+          intros [ev' [Hin [Htime Hout]]].
+          destruct Hin as [Heq | Hin].
+          {
+            subst ev'.
+            exact (Hnot_out Hout).
+          }
+          {
+            apply Hnot_rest.
+            exists ev'.
+            split.
+            {
+              exact Hin.
+            }
+            split; assumption.
+          }
+        }
+      }
+    }
+    {
+      apply PeanoNat.Nat.leb_gt in Htime_bool.
+      destruct IH as [Hrest | Hnot_rest].
+      {
+        left.
+        destruct Hrest as [ev' [Hin [Htime Hout]]].
+        exists ev'.
+        split.
+        {
+          right.
+          exact Hin.
+        }
+        split; assumption.
+      }
+      {
+        right.
+        intros [ev' [Hin [Htime Hout]]].
+        destruct Hin as [Heq | Hin].
+        {
+          subst ev'.
+          exact
+            (PeanoNat.Nat.lt_irrefl t
+               (PeanoNat.Nat.lt_le_trans
+                  t (te_time ev) t
+                  Htime_bool Htime)).
+        }
+        {
+          apply Hnot_rest.
+          exists ev'.
+          split.
+          {
+            exact Hin.
+          }
+          split; assumption.
+        }
+      }
+    }
+  Defined.
+
   Lemma mcp_vector_in_log_by_time_monotone
       (tr : list McpEventT) (t t' : nat)
       (v : Validator) (pv : ProposalVectorT) :
@@ -34196,6 +34407,150 @@ Section McpLivenessProofs.
     exact
       (Hdecision Hactive Hmvba_invoked Hnot_finalized Hnext
          Hnot_skipped Hprefix).
+  Qed.
+
+  Theorem mcp_liveness_open_mvba_timer_completed_or_unresolved_progress
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    exists (ev_open ev_mvba_timer : McpEventT)
+      (st_before : McpLocalStateT)
+      (slot_state_after_vote : McpSlotStateT)
+      (sent_vote : list (Validator * McpMessageT))
+      (slot_state_after_fallback : McpSlotStateT)
+      (sent_fallback : list (Validator * McpMessageT)),
+      In ev_open tr /\
+      mcp_open_slot_input_event v s ev_open /\
+      mcp_event_outputs v (MOutputOpened s) ev_open /\
+      In ev_mvba_timer tr /\
+      @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
+      slot_deadline s + 2 * phase_gap <=
+        local_clock v (te_time ev_mvba_timer) /\
+      te_time ev_mvba_timer <=
+        slot_start network_delta s + conductor_open_lag + 3 * phase_gap +
+          timer_lag /\
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        v (local_clock v (te_time ev_mvba_timer)) s
+        (@get_slot_state
+           Validator Payload Root Chunk MerkleProof Share Sig _ s st_before) =
+        (slot_state_after_vote, sent_vote) /\
+      @slot_fallback_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof fallback_decoded_root
+        sign_fallback_entry sign_fallback_slot
+        v (local_clock v (te_time ev_mvba_timer)) s
+        slot_state_after_vote =
+        (slot_state_after_fallback, sent_fallback) /\
+      (mss_mvba_invoked slot_state_after_fallback = false ->
+       ((exists mb,
+          fast_metablock_from_evidence
+            s (mss_evidence slot_state_after_fallback) = Some mb /\
+          valid_fast_metablock mb = true) \/
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
+         (forall u,
+           In u validators ->
+           node_is_honest u = true ->
+           exists expected,
+             fallback_vote_slot expected = s /\
+             fallback_vote_voter expected = u /\
+             fallback_vote_seen expected
+               (mss_fallback_votes slot_state_after_fallback) = true))) ->
+       mcp_slot_completed_by_time
+         tr (te_time ev_mvba_timer) v (slot_number s) \/
+       exists decision_st_before : McpLocalStateT,
+       active_participating s decision_st_before = true ->
+       mss_mvba_invoked
+         (@get_slot_state
+            Validator Payload Root Chunk MerkleProof Share Sig
+            _ s decision_st_before) = true ->
+       @slot_finalized
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         s decision_st_before = false ->
+       S (last_log_slot_number (mls_log decision_st_before)) <=
+         slot_number s ->
+       slot_number_skipped
+         (slot_number s) (mls_skipped_slots decision_st_before) = false ->
+       (forall slot_no,
+         S (last_log_slot_number (mls_log decision_st_before)) <=
+           slot_no ->
+         slot_no < slot_number s ->
+         slot_number_resolved slot_no
+           (slot_number s :: mls_completed_slots decision_st_before)
+           (mls_skipped_slots decision_st_before) = true) ->
+       exists pv,
+         pv_slot pv = s /\
+         proposal_vector_wf pv /\
+         mcp_vector_in_log_by_time
+           tr
+           (mcp_liveness_observation_deadline
+              network_delta phase_gap conductor_open_lag mvba_latency s)
+           v pv).
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Helig Hhonest.
+    destruct
+      (mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_unresolved_fast_or_fallback_seen_resolved_prefix_no_skip
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest)
+      as [ev_open [ev_mvba_timer [st_before
+        [slot_state_after_vote [sent_vote
+          [slot_state_after_fallback [sent_fallback Hbridge]]]]]]].
+    exists ev_open, ev_mvba_timer, st_before, slot_state_after_vote.
+    exists sent_vote, slot_state_after_fallback, sent_fallback.
+    destruct Hbridge as [Hopen_in Hbridge].
+    split; [ exact Hopen_in | ].
+    destruct Hbridge as [Hinput Hbridge].
+    split; [ exact Hinput | ].
+    destruct Hbridge as [Hopened Hbridge].
+    split; [ exact Hopened | ].
+    destruct Hbridge as [Hmvba_in Hbridge].
+    split; [ exact Hmvba_in | ].
+    destruct Hbridge as [Htimer Hbridge].
+    split; [ exact Htimer | ].
+    destruct Hbridge as [Hmvba_global Hbridge].
+    split; [ exact Hmvba_global | ].
+    destruct Hbridge as [Hmvba_local Hbridge].
+    split; [ exact Hmvba_local | ].
+    destruct Hbridge as [Hmvba_time Hbridge].
+    split; [ exact Hmvba_time | ].
+    destruct Hbridge as [Hvote_step Hbridge].
+    split; [ exact Hvote_step | ].
+    destruct Hbridge as [Hfallback_step Hdecision_bridge].
+    split; [ exact Hfallback_step | ].
+    intros Hnot_invoked Hbranch.
+    destruct
+      (mcp_slot_completed_by_time_decision
+         tr (te_time ev_mvba_timer) v (slot_number s))
+      as [Hcompleted | Hnot_completed].
+    {
+      left.
+      exact Hcompleted.
+    }
+    {
+      right.
+      exact (Hdecision_bridge Hnot_completed Hnot_invoked Hbranch).
+    }
   Qed.
 
   Definition mcp_finalized_vector_retained
