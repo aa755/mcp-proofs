@@ -7172,6 +7172,116 @@ Section McpLivenessProofs.
 
   Variable slot_at : nat -> SlotT.
 
+  Lemma mcp_liveness_public_prefix_resolved_in_final_state
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    forall slot_no,
+      1 <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved
+        slot_no (mls_completed_slots st) (mls_skipped_slots st) = true.
+  Proof.
+    intros Hexec Henv Hin Helig Hhonest Hstate slot_no
+      Hslot_positive Hslot_lt.
+    eapply mcp_liveness_resolved_by_network_time_reflected_in_state.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      eapply mcp_slot_resolved_by_time_monotone.
+      {
+        exact (mcp_liveness_trace_reaches_deadline Henv Hin Helig).
+      }
+      {
+        eapply mcp_liveness_conductor_resolves_prefix.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          lia.
+        }
+        {
+          exact Hslot_lt.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_public_prefix_resolved_cons_in_final_state
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    tn_state net v = McpHonestState st ->
+    forall slot_no,
+      1 <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved
+        slot_no
+        (slot_number s :: mls_completed_slots st)
+        (mls_skipped_slots st) = true.
+  Proof.
+    intros Hexec Henv Hin Helig Hhonest Hstate slot_no
+      Hslot_positive Hslot_lt.
+    pose proof
+      (mcp_liveness_public_prefix_resolved_in_final_state
+         Hexec Henv Hin Helig Hhonest Hstate
+         Hslot_positive Hslot_lt) as Hresolved.
+    unfold slot_number_resolved in Hresolved |- *.
+    apply Bool.orb_true_iff in Hresolved.
+    apply Bool.orb_true_iff.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      left.
+      unfold slot_number_completed in Hcompleted |- *.
+      simpl.
+      apply Bool.orb_true_iff.
+      right.
+      exact Hcompleted.
+    }
+    {
+      right.
+      exact Hskipped.
+    }
+  Qed.
+
   Lemma mcp_liveness_scheduled_same_number_eq
       (s opened : SlotT) :
     mcp_slot_in_schedule slot_at s ->
