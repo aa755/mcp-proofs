@@ -2158,6 +2158,78 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_log_extends_preserves_contains
+      (pv : ProposalVectorT)
+      (earlier later : McpLog Validator Payload) :
+    log_extends earlier later ->
+    log_contains_vector pv earlier ->
+    log_contains_vector pv later.
+  Proof.
+    revert later.
+    induction earlier as [|pv_head earlier IH]; intros later Hextends Hcontains.
+    {
+      simpl in Hcontains.
+      contradiction.
+    }
+    {
+      destruct later as [|pv_head_later later].
+      {
+        destruct Hextends as [_ Hlen].
+        simpl in Hlen.
+        lia.
+      }
+      destruct Hextends as [Hconsistent Hlen].
+      simpl in Hconsistent, Hcontains |- *.
+      destruct Hconsistent as [Hhead_consistent Htail_consistent].
+      destruct Hcontains as [Hhead_contains | Htail_contains].
+      {
+        left.
+        destruct Hhead_contains as [Hslot_left Hlookup_left].
+        destruct Hhead_consistent as [Hslot_right Hlookup_right].
+        split.
+        {
+          transitivity (pv_slot pv_head).
+          {
+            exact Hslot_left.
+          }
+          {
+            exact Hslot_right.
+          }
+        }
+        {
+          intros proposer Hproposer.
+          transitivity (proposal_vector_lookup pv_head proposer).
+          {
+            apply Hlookup_left.
+            exact Hproposer.
+          }
+          {
+            apply Hlookup_right.
+            rewrite <- Hslot_left.
+            exact Hproposer.
+          }
+        }
+      }
+      {
+        right.
+        apply IH.
+        {
+          split.
+          {
+            exact Htail_consistent.
+          }
+          {
+            simpl in Hlen.
+            lia.
+          }
+        }
+        {
+          exact Htail_contains.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_log_contains_vector_app_singleton
       (pv : ProposalVectorT) (log : McpLog Validator Payload) :
     log_contains_vector pv (log ++ [pv]).
@@ -34669,6 +34741,81 @@ Section McpLivenessProofs.
     split.
     {
       apply (proj2 (finalized_vector_for_slot_some _ _ Hfound)).
+    }
+    {
+      exact Hfound.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_completed_not_skipped_by_network_time_selects_wf_vector
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    tn_state net v = McpHonestState st ->
+    mcp_slot_completed_by_time tr (tn_time net) v slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    exists pv,
+      slot_number (pv_slot pv) = slot_no /\
+      proposal_vector_wf pv /\
+      finalized_vector_for_slot slot_no (mls_finalized_vectors st) =
+        Some pv.
+  Proof.
+    intros Hexec Hhonest Hrecover_slot Hrecover_wf Hstate Hcompleted
+      Hnot_skipped.
+    destruct
+      (@mcp_liveness_completed_not_skipped_by_network_time_selects_finalized_vector
+         tr net v slot_no st Hexec Hhonest Hrecover_slot Hstate
+         Hcompleted Hnot_skipped)
+      as [pv [Hpv_slot Hfound]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_honest_local_state_wf_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net) (tr:=tr)
+         (st:=initial_mcp_local_state) v
+         Hrecover_wf Hexec Hinit_state initial_mcp_local_state_wf)
+      as [st_final [Hstate_final [_Hlog_wf Hfinalized_wf]]].
+    assert
+      (Hstate_eq :
+        McpHonestState st =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_final)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_final.
+    }
+    injection Hstate_eq as Hstate_eq.
+    subst st_final.
+    exists pv.
+    split.
+    {
+      exact Hpv_slot.
+    }
+    split.
+    {
+      apply Hfinalized_wf.
+      apply (proj1 (finalized_vector_for_slot_some _ _ Hfound)).
     }
     {
       exact Hfound.
