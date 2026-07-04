@@ -23923,6 +23923,65 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved_from_prefix
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    mcp_mvba_decision_input_by_time tr t v s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+      slot_number_skipped
+        (slot_number s) (mls_skipped_slots st_before) = false ->
+      (forall slot_no,
+        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+        slot_no < slot_number s ->
+        slot_number_resolved slot_no
+          (slot_number s :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_vector_in_log_by_time tr t v pv.
+  Proof using Type.
+    intros Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+      Hpv_slot.
+    destruct
+      (@mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved
+         tr net v s mb cert t Hexec Hhonest Hlog_wf_property Hdecision
+         Hvalid Hcert Hslot Hpv_slot)
+      as [st_before Hbridge].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized Hnext Hnot_skipped Hprefix.
+    apply (Hbridge Hactive Hmvba_invoked Hnot_finalized Hnext).
+    {
+      exact
+        (@mcp_liveness_resolved_prefix_cons_length_bound
+           (S (last_log_slot_number (mls_log st_before)))
+           (slot_number s)
+           (mls_completed_slots st_before)
+           (mls_skipped_slots st_before)
+           Hprefix).
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
   Theorem mcp_mvba_proposed_by_time_vector_in_log_by_time_resolved
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -23983,6 +24042,83 @@ Section McpLivenessProofs.
       Hnot_skipped Hprefix.
     destruct
       (Hlog_bridge Hactive Hmvba_invoked Hnot_finalized Hnext Hfuel
+         Hnot_skipped Hprefix)
+      as [pv [Hpv Hlog]].
+    exists pv.
+    split.
+    {
+      rewrite Hpv.
+      exact
+        (mcp_liveness_da_recovery_available
+           Henv s (metablock_entries mb)).
+    }
+    split.
+    {
+      rewrite Hpv.
+      exact
+        (mcp_liveness_da_recovery_wf Henv s (metablock_entries mb)).
+    }
+    {
+      exact Hlog.
+    }
+  Qed.
+
+  Theorem mcp_mvba_proposed_by_time_vector_in_log_by_time_resolved_from_prefix
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    mcp_mvba_proposed_by_time tr t v s mb ->
+    valid_mvba_input mb = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+      slot_number_skipped
+        (slot_number s) (mls_skipped_slots st_before) = false ->
+      (forall slot_no,
+        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+        slot_no < slot_number s ->
+        slot_number_resolved slot_no
+          (slot_number s :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        pv_slot pv = s /\
+        proposal_vector_wf pv /\
+        mcp_vector_in_log_by_time tr (t + mvba_latency) v pv.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Hlog_wf_property Hproposed
+      Hvalid Hslot.
+    destruct
+      (mcp_liveness_mvba_decisions
+         Henv Hin Helig Hhonest Hproposed Hvalid)
+      as [cert [Hcert Hdecision]].
+    destruct
+      (@mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved_from_prefix
+         tr net v s mb cert (t + mvba_latency)
+         Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+         (mcp_liveness_da_recovery_available
+            Henv s (metablock_entries mb)))
+      as [st_before Hlog_bridge].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized Hnext Hnot_skipped
+      Hprefix.
+    destruct
+      (Hlog_bridge Hactive Hmvba_invoked Hnot_finalized Hnext
          Hnot_skipped Hprefix)
       as [pv [Hpv Hlog]].
     exists pv.
