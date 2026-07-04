@@ -1250,23 +1250,24 @@ Section McpProtocol.
            mss_finalized := mss_finalized slot_state;
          |},
          [MOutputMvbaPropose s mb]) in
+      let fallback_path :=
+        match try_fallback_metablock s (mss_fallback_votes slot_state) with
+        | Some mb =>
+            if bool_decide
+                 (metablock_for_slot s mb = true /\
+                  valid_mvba_input mb = true)
+            then invoke_mvba mb
+            else (slot_state, [])
+        | None => (slot_state, [])
+        end in
       match fast_metablock_from_evidence s (mss_evidence slot_state) with
       | Some mb =>
           if bool_decide
                (valid_fast_metablock mb = true /\
                 valid_mvba_input mb = true)
           then invoke_mvba mb
-          else (slot_state, [])
-      | None =>
-          match try_fallback_metablock s (mss_fallback_votes slot_state) with
-          | Some mb =>
-              if bool_decide
-                   (metablock_for_slot s mb = true /\
-                    valid_mvba_input mb = true)
-              then invoke_mvba mb
-              else (slot_state, [])
-          | None => (slot_state, [])
-          end
+          else fallback_path
+      | None => fallback_path
       end
     else (slot_state, []).
 

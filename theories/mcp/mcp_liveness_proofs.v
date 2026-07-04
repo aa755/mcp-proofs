@@ -5028,8 +5028,20 @@ Section McpLivenessProofs.
           exact Hvalid.
         }
         {
-          inversion Hstep; subst; clear Hstep.
-          exact Hvalid.
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              inversion Hstep; subst; clear Hstep; simpl; exact Hvalid.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hvalid.
+          }
         }
       }
       {
@@ -6285,8 +6297,20 @@ Section McpLivenessProofs.
           exact Hseen.
         }
         {
-          inversion Hstep; subst; clear Hstep.
-          exact Hseen.
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+            inversion Hstep; subst; clear Hstep; simpl; exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
         }
       }
       {
@@ -6353,8 +6377,20 @@ Section McpLivenessProofs.
           exact Hseen.
         }
         {
-          inversion Hstep; subst; clear Hstep.
-          exact Hseen.
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              inversion Hstep; subst; clear Hstep; simpl; exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
         }
       }
       {
@@ -6486,8 +6522,20 @@ Section McpLivenessProofs.
           exact Hseen.
         }
         {
-          inversion Hstep; subst; clear Hstep.
-          exact Hseen.
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              inversion Hstep; subst; clear Hstep; simpl; exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
         }
       }
       {
@@ -20386,10 +20434,31 @@ Section McpLivenessProofs.
         destruct
           (decidable.bool_decide
              (valid_fast_metablock fast_mb = true /\
-              valid_mvba_input fast_mb = true));
-          intros Hstep;
-          inversion Hstep;
+              valid_mvba_input fast_mb = true)).
+        {
+          intros Hstep.
+          inversion Hstep.
           reflexivity.
+        }
+        {
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              intros Hstep;
+              inversion Hstep;
+              reflexivity.
+          }
+          {
+            intros Hstep.
+            inversion Hstep.
+            reflexivity.
+          }
+        }
       }
       {
         destruct

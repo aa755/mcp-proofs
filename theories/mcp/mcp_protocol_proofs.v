@@ -8242,6 +8242,15 @@ Section McpNetHandlerProofs.
               valid_mvba_input mb = true)); simpl.
         { intros [Hin | []].
           discriminate. }
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb|].
+        { destruct
+            (bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)); simpl.
+          { contradiction. }
+          contradiction. }
         contradiction. }
       destruct
         (try_fallback_metablock s (mss_fallback_votes slot_state))
@@ -8284,6 +8293,15 @@ Section McpNetHandlerProofs.
               valid_mvba_input mb = true)); simpl.
         { intros [Hin | []].
           discriminate. }
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb|].
+        { destruct
+            (bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)); simpl.
+          { contradiction. }
+          contradiction. }
         contradiction. }
       destruct
         (try_fallback_metablock s (mss_fallback_votes slot_state))
@@ -8326,6 +8344,15 @@ Section McpNetHandlerProofs.
               valid_mvba_input mb = true)); simpl.
         { intros [Hin | []].
           discriminate. }
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb|].
+        { destruct
+            (bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)); simpl.
+          { contradiction. }
+          contradiction. }
         contradiction. }
       destruct
         (try_fallback_metablock s (mss_fallback_votes slot_state))
