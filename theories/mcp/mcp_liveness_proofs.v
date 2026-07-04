@@ -894,6 +894,34 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_emit_commit_outputs_has_finalized_and_log_outputs
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    intros Hemit.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst; clear Hemit.
+    eexists.
+    eexists.
+    simpl.
+    split.
+    {
+      left.
+      reflexivity.
+    }
+    {
+      right.
+      left.
+      reflexivity.
+    }
+  Qed.
+
   Lemma mcp_honest_input_handler_completed_output_has_log_output
       (v : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -954,6 +982,75 @@ Section McpLivenessProofs.
       right.
       left.
       reflexivity.
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_honest_input_handler_completed_output_has_finalized_log_output
+      (v : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate v inp st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    destruct inp as [proposal | opened | decision_slot mb cert];
+      simpl; intros Hhandler Hcompleted.
+    {
+      destruct
+        (own_slot_proposal v proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st);
+        inversion Hhandler; subst; simpl in Hcompleted.
+      {
+        contradiction.
+      }
+      destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+        discriminate.
+    }
+    destruct
+      (decidable.bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = decision_slot /\
+          active_participating decision_slot st = true /\
+          mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+          slot_finalized decision_slot st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals decision_slot mb st) as [commit_outs commit_st]
+        eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      eexists.
+      eexists.
+      simpl.
+      split.
+      {
+        left.
+        reflexivity.
+      }
+      {
+        right.
+        left.
+        reflexivity.
+      }
     }
     {
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
