@@ -29480,4 +29480,408 @@ Section McpLivenessProofs.
          Hnot_skipped Hprefix).
   Qed.
 
+  Lemma mcp_honest_input_handler_completed_output_resolved_log_contains
+      (v : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate v inp st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    S (last_log_slot_number (mls_log st)) <= slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    (forall lower_slot,
+      S (last_log_slot_number (mls_log st)) <= lower_slot ->
+      lower_slot < slot_no ->
+      slot_number_resolved lower_slot
+        (slot_no :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hhandler Hcompleted Hnext Hnot_skipped Hprefix.
+    destruct inp as [proposal | opened | decision_slot mb cert];
+      simpl in Hhandler.
+    {
+      destruct
+        (own_slot_proposal v proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st);
+        inversion Hhandler; subst; simpl in Hcompleted.
+      {
+        contradiction.
+      }
+      destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+        discriminate.
+    }
+    destruct
+      (decidable.bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = decision_slot /\
+          active_participating decision_slot st = true /\
+          mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+          slot_finalized decision_slot st = false)) eqn:Hguard.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals decision_slot mb st) as [commit_outs commit_st]
+        eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      simpl in Hcompleted.
+      destruct Hcompleted as [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+      {
+        discriminate.
+      }
+      {
+        discriminate.
+      }
+      inversion Hcompleted; subst slot_no; clear Hcompleted.
+      set (pv := recover_proposals decision_slot (metablock_entries mb)).
+      exists pv.
+      exists
+        (flush_completed_log
+           (slot_number decision_slot :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           (pv :: mls_finalized_vectors st)
+           (mls_log st)).
+      split.
+      {
+        subst pv.
+        rewrite Hrecover_slot.
+        reflexivity.
+      }
+      split.
+      {
+        subst pv.
+        simpl.
+        left.
+        reflexivity.
+      }
+      split.
+      {
+        simpl.
+        right.
+        left.
+        reflexivity.
+      }
+      {
+        subst pv.
+        unfold flush_completed_log.
+        eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+        {
+          exact Hnext.
+        }
+        {
+          exact
+            (@mcp_liveness_resolved_prefix_cons_length_bound
+               (S (last_log_slot_number (mls_log st)))
+               (slot_number decision_slot)
+               (mls_completed_slots st)
+               (mls_skipped_slots st)
+               Hprefix).
+        }
+        {
+          rewrite Hrecover_slot.
+          reflexivity.
+        }
+        {
+          simpl.
+          rewrite decidable.bool_decide_eq_true_2.
+          {
+            reflexivity.
+          }
+          {
+            rewrite Hrecover_slot.
+            reflexivity.
+          }
+        }
+        {
+          apply slot_number_completed_cons_true.
+        }
+        {
+          exact Hnot_skipped.
+        }
+        {
+          exact Hprefix.
+        }
+      }
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_commit_vote_completed_log_contains
+      (now : LocalTime) (me src : Validator)
+      (commit_vote : CommitVoteRecordT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommitVote commit_vote) st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    S (last_log_slot_number (mls_log st)) <= slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    (forall lower_slot,
+      S (last_log_slot_number (mls_log st)) <= lower_slot ->
+      lower_slot < slot_no ->
+      slot_number_resolved lower_slot
+        (slot_no :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hhandler Hcompleted Hnext Hnot_skipped Hprefix.
+    simpl in Hhandler.
+    destruct
+      (decidable.bool_decide
+         (validator_member validators
+            (commit_vote_voter commit_vote) = true /\
+          valid_commit_vote
+            (commit_vote_voter commit_vote) commit_vote = true /\
+          active_participating (commit_vote_slot commit_vote) st = true /\
+          commit_vote_seen commit_vote
+            (mss_commit_votes
+               (get_slot_state (commit_vote_slot commit_vote) st)) =
+          false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      set (slot_state :=
+        record_commit_vote commit_vote
+          (get_slot_state (commit_vote_slot commit_vote) st)).
+      fold slot_state in Hhandler.
+      destruct
+        (try_fast_commit_certificate
+           (commit_vote_slot commit_vote)
+           (commit_vote_entries commit_vote)
+           (mss_commit_votes slot_state)) as [commit_cert |] eqn:Hcert;
+        simpl in Hhandler.
+      {
+        set (st_before_commit :=
+          put_slot_state (commit_vote_slot commit_vote) slot_state st).
+        fold st_before_commit in Hhandler.
+        destruct
+          (decidable.bool_decide
+             (valid_fast_commit_certificate
+                (commit_vote_slot commit_vote)
+                (commit_vote_entries commit_vote) commit_cert = true))
+          eqn:Hcert_valid;
+          simpl in Hhandler.
+        {
+          set (fast_mb :=
+            @mkMetaBlock Validator Root Sig
+              (commit_vote_slot commit_vote)
+              (List.map
+                 (fun entry =>
+                   (entry_proposer entry,
+                    EvidenceFastQC entry (@nil SignedEntry)))
+                 (commit_vote_entries commit_vote))
+              None).
+          destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               recover_proposals
+               (commit_vote_slot commit_vote) fast_mb st_before_commit)
+            as [outs_commit st_commit] eqn:Hemit.
+          inversion Hhandler; subst; clear Hhandler.
+          simpl in Hcompleted.
+          destruct Hcompleted as
+            [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+          {
+            discriminate.
+          }
+          {
+            discriminate.
+          }
+          inversion Hcompleted; subst slot_no; clear Hcompleted.
+          destruct
+            (@mcp_emit_commit_outputs_resolved_log_contains_from_prefix
+               (commit_vote_slot commit_vote) fast_mb st_before_commit
+               st_commit outs_commit Hemit)
+            as [pv [log [Hpv [Hfinalized [Hlog Hcontains]]]]].
+          {
+            subst fast_mb.
+            apply Hrecover_slot.
+          }
+          {
+            subst st_before_commit.
+            simpl.
+            exact Hnext.
+          }
+          {
+            subst st_before_commit.
+            simpl.
+            exact Hnot_skipped.
+          }
+          {
+            intros lower_slot Hlower_ge Hlower_lt.
+            subst st_before_commit.
+            simpl in *.
+            apply Hprefix; assumption.
+          }
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          exists
+            (recover_proposals
+               (commit_vote_slot commit_vote)
+               (metablock_entries fast_mb)).
+          exists log.
+          split.
+          {
+            subst fast_mb.
+            rewrite Hrecover_slot.
+            reflexivity.
+          }
+          split; [ exact Hfinalized | ].
+          split; [ exact Hlog | exact Hcontains ].
+        }
+        {
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_fast_commit_qc_completed_log_contains
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastCommitQC s entries cert) st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    S (last_log_slot_number (mls_log st)) <= slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    (forall lower_slot,
+      S (last_log_slot_number (mls_log st)) <= lower_slot ->
+      lower_slot < slot_no ->
+      slot_number_resolved lower_slot
+        (slot_no :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hhandler Hcompleted Hnext Hnot_skipped Hprefix.
+    simpl in Hhandler.
+    destruct
+      (decidable.bool_decide
+         (valid_fast_commit_certificate s entries cert = true /\
+          slot_finalized s st = false /\
+          slot_skipped s st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      set (fast_mb :=
+        @mkMetaBlock Validator Root Sig
+          s
+          (List.map
+             (fun entry =>
+               (entry_proposer entry,
+                EvidenceFastQC entry (@nil SignedEntry)))
+             entries)
+          None).
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s fast_mb st) as [outs_commit st_commit]
+        eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hcompleted.
+      destruct Hcompleted as
+        [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+      {
+        discriminate.
+      }
+      {
+        discriminate.
+      }
+      inversion Hcompleted; subst slot_no; clear Hcompleted.
+      destruct
+        (@mcp_emit_commit_outputs_resolved_log_contains_from_prefix
+           s fast_mb st st_commit outs_commit Hemit)
+        as [pv [log [Hpv [Hfinalized [Hlog Hcontains]]]]].
+      {
+        subst fast_mb.
+        apply Hrecover_slot.
+      }
+      {
+        exact Hnext.
+      }
+      {
+        exact Hnot_skipped.
+      }
+      {
+        exact Hprefix.
+      }
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      exists (recover_proposals s (metablock_entries fast_mb)).
+      exists log.
+      split.
+      {
+        subst fast_mb.
+        rewrite Hrecover_slot.
+        reflexivity.
+      }
+      split; [ exact Hfinalized | ].
+      split; [ exact Hlog | exact Hcontains ].
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
 End McpLivenessProofs.
