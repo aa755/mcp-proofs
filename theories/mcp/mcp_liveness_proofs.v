@@ -1057,7 +1057,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_honest_net_handler_completed_output_has_log_output
+  Lemma mcp_honest_net_handler_completed_output_has_finalized_log_output
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
@@ -1076,7 +1076,8 @@ Section McpLivenessProofs.
       try_fast_commit_certificate try_fallback_metablock
       now me src msg st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
-    exists log,
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
       In (MOutputLog log) outs.
   Proof.
     destruct msg as
@@ -1305,10 +1306,18 @@ Section McpLivenessProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             eexists.
+            eexists.
             simpl.
-            right.
-            left.
-            reflexivity.
+            split.
+            {
+              left.
+              reflexivity.
+            }
+            {
+              right.
+              left.
+              reflexivity.
+            }
           }
           {
             inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -1346,10 +1355,18 @@ Section McpLivenessProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         eexists.
+        eexists.
         simpl.
-        right.
-        left.
-        reflexivity.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        {
+          right.
+          left.
+          reflexivity.
+        }
       }
       {
         inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -1425,14 +1442,53 @@ Section McpLivenessProofs.
       unfold emit_commit_outputs in Hemit.
       inversion Hemit; subst; clear Hemit.
       eexists.
+      eexists.
       simpl.
-      right.
-      left.
-      reflexivity.
+      split.
+      {
+        left.
+        reflexivity.
+      }
+      {
+        right.
+        left.
+        reflexivity.
+      }
     }
     {
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
+  Qed.
+
+  Lemma mcp_honest_net_handler_completed_output_has_log_output
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists log,
+      In (MOutputLog log) outs.
+  Proof.
+    intros Hhandler Hcompleted.
+    destruct
+      (@mcp_honest_net_handler_completed_output_has_finalized_log_output
+         now me src msg st st' outs sent slot_no Hhandler Hcompleted)
+      as [pv [log [_Hfinalized Hlog]]].
+    exists log.
+    exact Hlog.
   Qed.
 
   Lemma mcp_liveness_log_contains_vector_app_left
