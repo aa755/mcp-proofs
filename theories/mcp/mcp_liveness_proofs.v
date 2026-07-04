@@ -3373,6 +3373,237 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_event_completed_output_has_log_output
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    exists log,
+      mcp_event_outputs v (MOutputLog log) ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted.
+    destruct ev as [event_time ev_kind].
+    destruct ev_kind as
+      [p outputs new_packets
+      | h inp outputs new_packets timer_commands
+      | h outputs new_packets timer_commands
+      | h tm outputs new_packets timer_commands
+      | p
+      | ];
+      simpl in Hcompleted; try contradiction.
+    {
+      destruct Hcompleted as [Hdst Hcompleted].
+      subst v.
+      destruct
+        (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           tr net p outputs new_packets
+           {| te_time := event_time;
+              te_kind :=
+                @TimedEventDeliver McpTimedParamsT
+                  p outputs new_packets |}
+           Hexec Hhonest Hin eq_refl)
+        as [pre Hbridge].
+      destruct Hbridge as [post Hbridge].
+      destruct Hbridge as [net_before Hbridge].
+      destruct Hbridge as [net_after Hbridge].
+      destruct Hbridge as [st_before Hbridge].
+      destruct Hbridge as [st_after Hbridge].
+      destruct Hbridge as [sent Hbridge].
+      destruct Hbridge as [next_id Hbridge].
+      destruct Hbridge as [next_id' Hbridge].
+      destruct Hbridge as
+        [_Htr [_Hprefix [_Hstep [_Hsuffix
+          [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+      destruct
+        (@mcp_honest_net_handler_completed_output_has_log_output
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p)
+           st_before st_after outputs sent slot_no
+           Hhandler Hcompleted)
+        as [log Hlog].
+      exists log.
+      simpl.
+      split; [ reflexivity | exact Hlog ].
+    }
+    {
+      destruct Hcompleted as [Heq Hcompleted].
+      subst h.
+      destruct
+        (@mcp_honest_input_event_runs_honest_handler
+           tr net v inp
+           {| te_time := event_time;
+              te_kind :=
+                @TimedEventInput McpTimedParamsT
+                  v inp outputs new_packets timer_commands |}
+           Hexec Hhonest Hin)
+        as [st_before [outputs' [st_after [sent
+          [new_packets' [timer_commands'
+            [Hev Hhandler]]]]]]].
+      {
+        simpl.
+        split; reflexivity.
+      }
+      simpl in Hev.
+      inversion Hev; subst; clear Hev.
+      destruct
+        (@mcp_honest_input_handler_completed_output_has_log_output
+           v inp st_before st_after outputs' sent slot_no
+           Hhandler Hcompleted)
+        as [log Hlog].
+      exists log.
+      simpl.
+      split; [ reflexivity | exact Hlog ].
+    }
+    {
+      destruct Hcompleted as [Heq Hcompleted].
+      subst h.
+      unfold initialized_timed_execution in Hexec.
+      remember
+        {| te_time := event_time;
+           te_kind :=
+             @TimedEventStartup McpTimedParamsT
+               v outputs new_packets timer_commands |}
+        as ev_start eqn:Hev_start.
+      pose proof
+        (@timed_step_star_event_step
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT) net tr ev_start
+           Hexec Hin)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      subst tr.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) v =
+          McpHonestState initial_mcp_local_state).
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) v)
+          with (@initial_node_state
+            Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+            node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        unfold honest_node in Hhonest.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (mcp_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           v (st:=initial_mcp_local_state)
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      destruct Hstep as
+        [ net0 event_time' pre_packets post_packets p outputs' d sent
+          new_packets' next_id' Htime Hpackets Hhandler Htag
+        | net0 event_time' h inp outputs' d sent new_packets' next_id'
+          Htime Hhandler Htimer_empty Htag
+        | net0 event_time' h inp outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time' h outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time' pre_timers post_timers scheduled outputs' d sent
+          timer_commands' new_packets' next_id'
+          Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time' pre_packets post_packets p Htime Hpackets
+        | net0 event_time' Htime ];
+        simpl in Hev_start; inversion Hev_start;
+        subst; clear Hev_start; try discriminate.
+      change
+        (mcp_startup_handler
+           byzantine_startup_handler v (tn_state net0 v) =
+         (outputs, d, sent, timer_commands)) in Hhandler.
+      assert
+        (Hhandler_honest :
+          mcp_startup_handler
+            byzantine_startup_handler v
+            (@McpHonestState
+               Validator Payload Root Chunk MerkleProof Share Sig
+               ByzantineData st_before) =
+          (outputs, d, sent, timer_commands)).
+      {
+        rewrite <- Hstate_before.
+        exact Hhandler.
+      }
+      cbn in Hhandler_honest.
+      inversion Hhandler_honest; subst; clear Hhandler_honest Hhandler.
+      simpl in Hcompleted.
+      contradiction.
+    }
+    {
+      destruct Hcompleted as [Heq Hcompleted].
+      subst h.
+      destruct
+        (@mcp_honest_timer_event_runs_honest_handler
+           tr net v tm
+           {| te_time := event_time;
+              te_kind :=
+                @TimedEventTimer McpTimedParamsT
+                  v tm outputs new_packets timer_commands |}
+           Hexec Hhonest Hin)
+        as [st_before [outputs' [st_after [sent
+          [timer_commands' [new_packets'
+            [Hev Hhandler]]]]]]].
+      {
+        simpl.
+        split; reflexivity.
+      }
+      simpl in Hev.
+      inversion Hev; subst; clear Hev.
+      cbn in Hhandler.
+      pose proof
+        (@mcp_timer_handler_honest_no_completed_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _
+           validators network_delta phase_gap proposal_root proposal_chunk
+           proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           byzantine_timer_handler
+           (local_clock v event_time) v tm st_before st_after
+           outputs' sent timer_commands' slot_no) as Hno_completed.
+      exfalso.
+      apply Hno_completed.
+      {
+        unfold mcp_timer_handler.
+        cbn.
+        rewrite Hhandler.
+        reflexivity.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+  Qed.
+
+  Lemma mcp_slot_completed_by_time_has_log_output_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (t : nat) (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_slot_completed_by_time tr t v slot_no ->
+    exists log,
+      mcp_log_output_by_time tr t v log.
+  Proof.
+    intros Hexec Hhonest Hcompleted_by_time.
+    destruct Hcompleted_by_time
+      as [ev [Hin [Htime Hcompleted]]].
+    destruct
+      (mcp_event_completed_output_has_log_output
+         (tr:=tr) (net:=net) (v:=v) ev slot_no
+         Hexec Hhonest Hin Hcompleted)
+      as [log Hlog].
+    exists log.
+    unfold mcp_log_output_by_time.
+    exists ev.
+    repeat split; assumption.
+  Qed.
+
   Lemma mcp_liveness_lookup_slot_state_upsert_eq
       (s : SlotT) (slot_state : McpSlotStateT) slots :
     lookup_slot_state s (upsert_slot_state s slot_state slots) =
