@@ -4884,6 +4884,38 @@ Section McpLivenessProofs.
       fast_metablock_from_evidence s evidence = Some mb ->
       valid_fast_metablock mb <> true \/ valid_mvba_input mb <> true.
 
+  Lemma mcp_liveness_fast_metablock_or_no_usable
+      (s : SlotT) (evidence : list (Validator * EvidenceT)) :
+    (exists mb,
+      fast_metablock_from_evidence s evidence = Some mb /\
+      valid_fast_metablock mb = true) \/
+    no_usable_fast_metablock s evidence.
+  Proof.
+    unfold no_usable_fast_metablock.
+    destruct (fast_metablock_from_evidence s evidence)
+      as [mb |] eqn:Hfast.
+    {
+      destruct (valid_fast_metablock mb) eqn:Hvalid.
+      {
+        left.
+        exists mb.
+        split; [ reflexivity | exact Hvalid ].
+      }
+      {
+        right.
+        intros mb' Hmb'.
+        inversion Hmb'; subst mb'; clear Hmb'.
+        left.
+        congruence.
+      }
+    }
+    {
+      right.
+      intros mb Hmb.
+      discriminate Hmb.
+    }
+  Qed.
+
   Lemma mcp_liveness_record_fallback_vote_preserves_valid
       (vote : FallbackVoteMessageT) (slot_state : McpSlotStateT) :
     fallback_votes_valid (mss_fallback_votes slot_state) ->
@@ -5102,6 +5134,47 @@ Section McpLivenessProofs.
       destruct Hsame as [_ Hvoter].
       apply decidable.bool_decide_eq_true_2.
       exact Hvoter.
+    }
+  Qed.
+
+  Lemma mcp_liveness_vote_from_voter_seen_exists
+      (v : Validator) (votes : list VoteMessageT) :
+    vote_from_voter_seen v votes = true ->
+    exists vote,
+      In vote votes /\
+      vote_message_voter vote = v.
+  Proof.
+    intros Hseen.
+    unfold vote_from_voter_seen in Hseen.
+    apply List.existsb_exists in Hseen.
+    destruct Hseen as [vote [Hin Hmatch]].
+    apply decidable.bool_decide_eq_true_1 in Hmatch.
+    exists vote.
+    split.
+    {
+      exact Hin.
+    }
+    {
+      exact Hmatch.
+    }
+  Qed.
+
+  Lemma mcp_liveness_vote_seen_from_in
+      (vote : VoteMessageT) (votes : list VoteMessageT) :
+    In vote votes ->
+    vote_seen vote votes = true.
+  Proof.
+    intros Hin.
+    unfold vote_seen.
+    apply List.existsb_exists.
+    exists vote.
+    split.
+    {
+      exact Hin.
+    }
+    {
+      apply decidable.bool_decide_eq_true_2.
+      split; reflexivity.
     }
   Qed.
 
@@ -21889,6 +21962,54 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_timed_step_star_preserves_vote_from_voter_seen
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (node voter : Validator) (target_slot : SlotT) :
+    @honest_node Validator node_is_honest node ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    (exists st,
+      tn_state net node = McpHonestState st /\
+      vote_from_voter_seen voter
+        (mss_votes (get_slot_state target_slot st)) = true) ->
+    exists st',
+      tn_state net' node = McpHonestState st' /\
+      vote_from_voter_seen voter
+        (mss_votes (get_slot_state target_slot st')) = true.
+  Proof.
+    intros Hhonest Hstar Hseen.
+    destruct Hseen as [st [Hstate Hseen]].
+    destruct
+      (mcp_liveness_vote_from_voter_seen_exists voter
+         (mss_votes (get_slot_state target_slot st)) Hseen)
+      as [vote [Hin_vote Hvoter]].
+    destruct
+      (mcp_liveness_timed_step_star_preserves_vote_seen
+         (net:=net) (net':=net') (tr:=tr) (v:=node)
+         target_slot vote Hhonest Hstar)
+      as [st' [Hstate' Hseen_vote]].
+    {
+      exists st.
+      split.
+      {
+        exact Hstate.
+      }
+      {
+        apply mcp_liveness_vote_seen_from_in.
+        exact Hin_vote.
+      }
+    }
+    exists st'.
+    split.
+    {
+      exact Hstate'.
+    }
+    {
+      rewrite <- Hvoter.
+      apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+      exact Hseen_vote.
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_preserves_own_vote_reflected
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v : Validator) (target_slot : SlotT) :
@@ -25409,6 +25530,120 @@ Section McpLivenessProofs.
     }
     inversion Heq_state; subst.
     exact Hseen_later.
+  Qed.
+
+  Lemma
+    mcp_liveness_delivered_vote_from_voter_seen_in_later_state_from_open_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open ev_later : McpEventT)
+      (vote : VoteMessageT) (bound : nat)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star
+      McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later (tp_dst p) = McpHonestState st_later ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (vote_message_slot vote)) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    te_time ev_delivery < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    te_time ev_delivery <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound (tp_dst p) (slot_number (vote_message_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound (tp_dst p) (slot_number (vote_message_slot vote)) ->
+    vote_from_voter_seen (vote_message_voter vote)
+      (mss_votes (get_slot_state (vote_message_slot vote) st_later)) =
+    true.
+  Proof.
+    intros Hexec Hhonest_dst Htr_later Hprefix_later Hlater_step
+      Hsuffix_later Hstate_later Hin_delivery Hdelivery Hbody Hmember
+      Hvalid Hopen_in Hopen_output Hopen_before_delivery
+      Hdelivery_before_later Hopened_schedule Hdelivery_bound
+      Hno_completed Hno_skipped.
+    apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+    eapply mcp_liveness_delivered_vote_seen_in_later_state_from_open_unresolved.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Htr_later.
+    }
+    {
+      exact Hprefix_later.
+    }
+    {
+      exact Hlater_step.
+    }
+    {
+      exact Hsuffix_later.
+    }
+    {
+      exact Hstate_later.
+    }
+    {
+      exact Hin_delivery.
+    }
+    {
+      exact Hdelivery.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hmember.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      exact Hopen_in.
+    }
+    {
+      exact Hopen_output.
+    }
+    {
+      exact Hopen_before_delivery.
+    }
+    {
+      exact Hdelivery_before_later.
+    }
+    {
+      exact Hopened_schedule.
+    }
+    {
+      exact Hdelivery_bound.
+    }
+    {
+      exact Hno_completed.
+    }
+    {
+      exact Hno_skipped.
+    }
   Qed.
 
   Lemma mcp_liveness_delivered_vote_seen_by_later_event_from_open_unresolved
