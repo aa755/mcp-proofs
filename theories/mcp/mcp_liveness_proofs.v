@@ -22828,4 +22828,63 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_flush_completed_log_from_contains_resolved_vector
+      (fuel next_slot target_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLog Validator Payload)
+      (pv : ProposalVectorT) :
+    next_slot <= target_slot ->
+    target_slot < next_slot + fuel ->
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot target_slot finalized = Some pv ->
+    slot_number_completed target_slot completed = true ->
+    slot_number_skipped target_slot skipped = false ->
+    (forall slot_no,
+      next_slot <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no completed skipped = true) ->
+    log_contains_vector pv
+      (flush_completed_log_from
+         fuel next_slot completed skipped finalized log).
+  Proof.
+    revert next_slot log.
+    induction fuel as [|fuel IH]; intros next_slot log Hle Hfuel
+      Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix; simpl in *.
+    {
+      lia.
+    }
+    destruct (PeanoNat.Nat.eq_dec next_slot target_slot) as [Heq|Hneq].
+    {
+      subst target_slot.
+      subst next_slot.
+      unfold slot_number_resolved.
+      rewrite Hcompleted.
+      simpl.
+      rewrite Hnot_skipped.
+      rewrite Hfound.
+      apply mcp_liveness_flush_completed_log_from_preserves_contains.
+      apply mcp_liveness_log_contains_vector_app_singleton.
+    }
+    {
+      assert (Hlt_next : next_slot < target_slot) by lia.
+      assert
+        (Hresolved :
+          slot_number_resolved next_slot completed skipped = true).
+      {
+        apply Hprefix; lia.
+      }
+      rewrite Hresolved.
+      destruct (slot_number_skipped next_slot skipped);
+        [|destruct (finalized_vector_for_slot next_slot finalized)];
+        eapply IH;
+        try exact Hpv_slot;
+        try exact Hfound;
+        try exact Hcompleted;
+        try exact Hnot_skipped;
+        try lia.
+      all: intros slot_no Hslot_ge Hslot_lt; apply Hprefix; lia.
+    }
+  Qed.
+
 End McpLivenessProofs.
