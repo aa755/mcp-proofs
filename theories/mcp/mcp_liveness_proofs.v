@@ -25199,6 +25199,265 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_emit_commit_outputs_resolved_log_contains
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpLocalStateT) (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    S (last_log_slot_number (mls_log st)) <= slot_number s ->
+    slot_number s <
+      S (last_log_slot_number (mls_log st)) +
+      (length (slot_number s :: mls_completed_slots st) +
+       length (mls_skipped_slots st)) ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st) = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved slot_no
+        (slot_number s :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hemit Hpv_slot Hnext Hfuel Hnot_skipped Hprefix.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst; clear Hemit.
+    exists (recover_proposals s (metablock_entries mb)).
+    exists
+      (flush_completed_log
+         (slot_number s :: mls_completed_slots st)
+         (mls_skipped_slots st)
+         (recover_proposals s (metablock_entries mb) ::
+          mls_finalized_vectors st)
+         (mls_log st)).
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      simpl.
+      left.
+      reflexivity.
+    }
+    split.
+    {
+      simpl.
+      right.
+      left.
+      reflexivity.
+    }
+    {
+      unfold flush_completed_log.
+      eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+      {
+        exact Hnext.
+      }
+      {
+        exact Hfuel.
+      }
+      {
+        rewrite Hpv_slot.
+        reflexivity.
+      }
+      {
+        simpl.
+        rewrite decidable.bool_decide_eq_true_2.
+        {
+          reflexivity.
+        }
+        {
+          rewrite Hpv_slot.
+          reflexivity.
+        }
+      }
+      {
+        apply slot_number_completed_cons_true.
+      }
+      {
+        exact Hnot_skipped.
+      }
+      {
+        exact Hprefix.
+      }
+    }
+  Qed.
+
+  Lemma mcp_emit_commit_outputs_resolved_log_contains_from_prefix
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpLocalStateT) (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    S (last_log_slot_number (mls_log st)) <= slot_number s ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st) = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved slot_no
+        (slot_number s :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hemit Hpv_slot Hnext Hnot_skipped Hprefix.
+    eapply mcp_emit_commit_outputs_resolved_log_contains.
+    {
+      exact Hemit.
+    }
+    {
+      exact Hpv_slot.
+    }
+    {
+      exact Hnext.
+    }
+    {
+      exact
+        (@mcp_liveness_resolved_prefix_cons_length_bound
+           (S (last_log_slot_number (mls_log st)))
+           (slot_number s)
+           (mls_completed_slots st)
+           (mls_skipped_slots st)
+           Hprefix).
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
+  Theorem mcp_honest_net_handler_commit_resolved_log_contains
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommit s mb cert) st = (outs, st', sent) ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    slot_finalized s st = false ->
+    slot_skipped s st = false ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    S (last_log_slot_number (mls_log st)) <= slot_number s ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < slot_number s ->
+      slot_number_resolved slot_no
+        (slot_number s :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      pv = recover_proposals s (metablock_entries mb) /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hhandler Hvalid Hcert Hslot Hnot_finalized Hnot_skipped
+      Hpv_slot Hnext Hprefix.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      exists (recover_proposals (metablock_slot mb) (metablock_entries mb)).
+      exists
+        (flush_completed_log
+           (slot_number (metablock_slot mb) :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           (recover_proposals (metablock_slot mb) (metablock_entries mb) ::
+            mls_finalized_vectors st)
+           (mls_log st)).
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      split.
+      {
+        simpl.
+        right.
+        left.
+        reflexivity.
+      }
+      {
+        unfold flush_completed_log.
+        eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+        {
+          exact Hnext.
+        }
+        {
+          exact
+            (@mcp_liveness_resolved_prefix_cons_length_bound
+               (S (last_log_slot_number (mls_log st)))
+               (slot_number (metablock_slot mb))
+               (mls_completed_slots st)
+               (mls_skipped_slots st)
+               Hprefix).
+        }
+        {
+          rewrite Hpv_slot.
+          reflexivity.
+        }
+        {
+          simpl.
+          rewrite decidable.bool_decide_eq_true_2.
+          {
+            reflexivity.
+          }
+          {
+            rewrite Hpv_slot.
+            reflexivity.
+          }
+        }
+        {
+          apply slot_number_completed_cons_true.
+        }
+        {
+          unfold slot_skipped in Hnot_skipped.
+          exact Hnot_skipped.
+        }
+        {
+          exact Hprefix.
+        }
+      }
+    }
+    {
+      repeat split; assumption.
+    }
+  Qed.
+
   Theorem mcp_honest_input_handler_mvba_decision_resolved_log_contains
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
