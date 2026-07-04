@@ -39446,6 +39446,156 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_record_chunk_preserves_mvba_invoked
+      (eligible_for_vote : bool) (chunk : ChunkMessageT)
+      (slot_state : McpSlotStateT) :
+    mss_mvba_invoked (record_chunk eligible_for_vote chunk slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    unfold record_chunk.
+    destruct (chunk_seen chunk (mss_chunks slot_state)).
+    {
+      reflexivity.
+    }
+    {
+      destruct eligible_for_vote.
+      {
+        destruct (chunk_seen chunk (mss_vote_chunks slot_state)); reflexivity.
+      }
+      {
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_record_vote_preserves_mvba_invoked
+      (vote : VoteMessageT) (slot_state : McpSlotStateT) :
+    mss_mvba_invoked (record_vote vote slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes slot_state)); reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_record_commit_vote_preserves_mvba_invoked
+      (vote : CommitVoteRecordT) (slot_state : McpSlotStateT) :
+    mss_mvba_invoked (record_commit_vote vote slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state));
+      reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_record_fallback_vote_preserves_mvba_invoked
+      (vote : FallbackVoteMessageT) (slot_state : McpSlotStateT) :
+    mss_mvba_invoked (record_fallback_vote vote slot_state) =
+    mss_mvba_invoked slot_state.
+  Proof.
+    unfold record_fallback_vote.
+    destruct (fallback_vote_seen vote (mss_fallback_votes slot_state));
+      reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_put_slot_state_mvba_invoked_back
+      (target updated : SlotT) (st : McpLocalStateT)
+      (updated_state : McpSlotStateT) :
+    (mss_mvba_invoked updated_state = true ->
+     mss_mvba_invoked (get_slot_state updated st) = true) ->
+    mss_mvba_invoked
+      (get_slot_state target (put_slot_state updated updated_state st)) = true ->
+    mss_mvba_invoked (get_slot_state target st) = true.
+  Proof.
+    intros Hupdated Hinvoked.
+    destruct (decide (target = updated)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq in Hinvoked.
+      exact (Hupdated Hinvoked).
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq in Hinvoked by exact Hneq.
+      exact Hinvoked.
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_source_put_slot_state_to_local
+      (target updated : SlotT)
+      (st : McpLocalStateT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) :
+    mcp_mvba_invoked_slot_source updated slot_state slot_state' outs ->
+    (mss_mvba_invoked slot_state = true ->
+     mss_mvba_invoked (get_slot_state updated st) = true) ->
+    mcp_mvba_invoked_local_source
+      target st (put_slot_state updated slot_state' st) outs.
+  Proof.
+    intros Hsource Hback Hinvoked.
+    unfold mcp_mvba_invoked_local_source in *.
+    destruct (decide (target = updated)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq in Hinvoked.
+      destruct (Hsource Hinvoked) as [Halready | [mb [Hslot [Hvalid Hin]]]].
+      {
+        left.
+        exact (Hback Halready).
+      }
+      {
+        right.
+        exists mb.
+        split.
+        {
+          exact Hslot.
+        }
+        split.
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq in Hinvoked by exact Hneq.
+      left.
+      exact Hinvoked.
+    }
+  Qed.
+
+  Lemma mcp_liveness_local_source_precompose_back
+      (target : SlotT) (st st0 st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    mcp_mvba_invoked_local_source target st0 st' outs ->
+    (mss_mvba_invoked (get_slot_state target st0) = true ->
+     mss_mvba_invoked (get_slot_state target st) = true) ->
+    mcp_mvba_invoked_local_source target st st' outs.
+  Proof.
+    intros Hsource Hback Hinvoked.
+    unfold mcp_mvba_invoked_local_source in *.
+    destruct (Hsource Hinvoked) as [Halready | [mb [Hslot [Hvalid Hin]]]].
+    {
+      left.
+      exact (Hback Halready).
+    }
+    {
+      right.
+      exists mb.
+      split.
+      {
+        exact Hslot.
+      }
+      split.
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_honest_startup_handler_invoked_source
       (me : Validator) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
