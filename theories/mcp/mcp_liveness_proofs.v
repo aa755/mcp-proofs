@@ -25458,6 +25458,136 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_commit_delivery_event_resolved_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = v ->
+    tp_body p = MMsgCommit s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    exists st_before : McpLocalStateT,
+      slot_finalized s st_before = false ->
+      slot_skipped s st_before = false ->
+      S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+      (forall slot_no,
+        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+        slot_no < slot_number s ->
+        slot_number_resolved slot_no
+          (slot_number s :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof using Type.
+    intros Hexec Hhonest Hlog_wf_property Hin Hdeliver Hdst Hbody Hvalid
+      Hcert Hslot Hpv_slot.
+    assert
+      (Hhonest_dst :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest.
+    }
+    destruct
+      (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         tr net p outputs new_packets ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [pre Hbridge].
+    destruct Hbridge as [post Hbridge].
+    destruct Hbridge as [net_before Hbridge].
+    destruct Hbridge as [net_after Hbridge].
+    destruct Hbridge as [st_before Hbridge].
+    destruct Hbridge as [st_after Hbridge].
+    destruct Hbridge as [sent Hbridge].
+    destruct Hbridge as [next_id Hbridge].
+    destruct Hbridge as [next_id' Hbridge].
+    destruct Hbridge as
+      [_Htr [_Hprefix [_Hstep [_Hsuffix
+        [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+    exists st_before.
+    intros Hnot_finalized Hnot_skipped Hnext Hprefix.
+    rewrite Hbody in Hhandler.
+    destruct
+      (@mcp_honest_net_handler_commit_resolved_log_contains
+         (local_clock (tp_dst p) (te_time ev))
+         (tp_dst p) (tp_src p) s mb cert
+         st_before st_after outputs sent
+         Hhandler Hvalid Hcert Hslot Hnot_finalized Hnot_skipped
+         Hpv_slot Hnext Hprefix)
+      as [pv [log [Hpv [Hfinalized [Hlog_output Hcontains]]]]].
+    exists pv.
+    split.
+    {
+      exact Hpv.
+    }
+    {
+      destruct ev as [event_time event_kind].
+      simpl in Hdeliver |- *.
+      subst event_kind.
+      assert
+        (Hlog_by_time :
+          mcp_log_output_by_time tr event_time v log).
+      {
+        unfold mcp_log_output_by_time.
+        exists
+          {|
+            te_time := event_time;
+            te_kind :=
+              @TimedEventDeliver McpTimedParamsT
+                p outputs new_packets;
+          |}.
+        split.
+        {
+          exact Hin.
+        }
+        split.
+        {
+          constructor.
+        }
+        {
+          unfold mcp_event_outputs.
+          simpl.
+          split.
+          {
+            exact Hdst.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+      }
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split.
+      {
+        exact Hlog_by_time.
+      }
+      split.
+      {
+        exact
+          (Hlog_wf_property v event_time log Hhonest Hlog_by_time).
+      }
+      {
+        exact Hcontains.
+      }
+    }
+  Qed.
+
   Theorem mcp_honest_input_handler_mvba_decision_resolved_log_contains
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
