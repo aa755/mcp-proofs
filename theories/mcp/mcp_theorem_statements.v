@@ -1184,6 +1184,22 @@ Section McpTheoremStatements.
         mcp_event_outputs v (MOutputOpened s) ev ->
         slot_start network_delta s <= te_time ev;
     (**
+      Conductor consistency for liveness: once an honest validator opens a
+      slot number, no honest validator may later classify that same number as
+      skipped.  This is the liveness-side analogue of the safety environment's
+      open/skip consistency field.  It is needed because the executable
+      handler treats opening a higher slot as an implicit skip of lower
+      unopened slots; without this interface condition, a higher-slot open can
+      abort the watched slot before its MVBA timer fires.
+    *)
+    mcp_liveness_conductor_no_honest_open_skip_conflict :
+      forall v_open v_skip t_open t_skip slot_no,
+        honest_node v_open ->
+        honest_node v_skip ->
+        mcp_slot_number_opened_by_time tr t_open v_open slot_no ->
+        mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False;
+    (**
       The Conductor/log layer resolves the earlier slot-number prefix needed to
       emit watched slots in log order.  Lower slot numbers are resolved either
       by slot-consensus completion output or by the paper's implicit skip rule

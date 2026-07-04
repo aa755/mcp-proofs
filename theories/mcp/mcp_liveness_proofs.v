@@ -22773,4 +22773,59 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_watched_slot_not_skipped_after_open
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (t : nat) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    ~ mcp_slot_skipped_by_time tr t v (slot_number s).
+  Proof.
+    intros Henv Hin Helig Hhonest Hskipped.
+    destruct
+      (mcp_liveness_conductor_opens_watched_slots
+         Henv (s:=s) (v:=v) Hin Helig Hhonest)
+      as [ev_open [Hopen_in [_Hinput [Hopened _Hopen_time]]]].
+    apply
+      (mcp_liveness_conductor_no_honest_open_skip_conflict
+         Henv
+         (v_open:=v) (v_skip:=v)
+         (t_open:=te_time ev_open) (t_skip:=t)
+         (slot_no:=slot_number s)).
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exists s.
+      split.
+      {
+        reflexivity.
+      }
+      exists ev_open.
+      split.
+      {
+        exact Hopen_in.
+      }
+      split.
+      {
+        lia.
+      }
+      {
+        exact Hopened.
+      }
+    }
+    {
+      exact Hskipped.
+    }
+  Qed.
+
 End McpLivenessProofs.
