@@ -937,6 +937,27 @@ Section McpTheoremStatements.
         mcp_slot_opened_by_time tr t v s ->
         mcp_slot_in_schedule s;
     (**
+      Fast commit certificates accepted during a liveness window refer only to
+      canonical paper slots.  This is a verifier well-formedness contract, not
+      a progress assumption: it prevents an abstract certificate oracle from
+      completing a non-scheduled slot record that happens to reuse a watched
+      slot number.
+    *)
+    mcp_liveness_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule s;
+    (**
+      MVBA certificates accepted during a liveness window likewise refer only
+      to canonical paper slots.  The executable completion output carries only
+      a slot number, so exact-slot liveness needs this contract to identify the
+      recovered proposal vector with the watched schedule slot.
+    *)
+    mcp_liveness_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        mcp_slot_in_schedule (metablock_slot mb);
+    (**
       The MVBA module has at least the two-network-delay budget required by
       the paper's fallback argument.
     *)
