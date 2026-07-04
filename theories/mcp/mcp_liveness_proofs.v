@@ -22996,4 +22996,125 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    mcp_mvba_decision_input_by_time tr t v s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    pv_slot (recover_proposals s (metablock_entries mb)) = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+      slot_number s <
+        S (last_log_slot_number (mls_log st_before)) +
+        (length (slot_number s :: mls_completed_slots st_before) +
+         length (mls_skipped_slots st_before)) ->
+      slot_number_skipped
+        (slot_number s) (mls_skipped_slots st_before) = false ->
+      (forall slot_no,
+        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+        slot_no < slot_number s ->
+        slot_number_resolved slot_no
+          (slot_number s :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_vector_in_log_by_time tr t v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+      Hpv_slot.
+    destruct Hdecision as [ev [Hin [Htime Hdecision]]].
+    assert
+      (Hinput :
+        @event_input
+          McpTimedParamsT v (MInputMvbaDecision s mb cert) ev).
+    {
+      unfold event_input.
+      destruct ev as [ev_time ev_kind].
+      simpl in Hdecision |- *.
+      destruct ev_kind
+        as [p outputs new_packets
+           | h inp outputs new_packets timer_commands
+           | h outputs new_packets timer_commands
+           | h timer outputs new_packets timer_commands
+           | p_drop
+           |];
+        simpl in Hdecision; try contradiction.
+      destruct inp as [proposal | opened_slot | s' mb' cert'];
+        try contradiction.
+      destruct Hdecision as [Hh [Hs [Hmb Hcert_eq]]].
+      subst h s' mb' cert'.
+      split; reflexivity.
+    }
+    destruct
+      (@mcp_honest_input_event_runs_honest_handler
+         tr net v (MInputMvbaDecision s mb cert) ev
+         Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent [new_packets
+        [timer_commands [Hkind Hhandler]]]]]]].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized Hnext Hfuel
+      Hnot_skipped Hprefix.
+    destruct
+      (@mcp_honest_input_handler_mvba_decision_resolved_log_contains
+         v s mb cert st_before st_after outputs sent
+         Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+         Hnot_finalized Hpv_slot Hnext Hfuel Hnot_skipped Hprefix)
+      as [pv [log [Hpv [Hlog_output Hcontains]]]].
+    destruct ev as [ev_time ev_kind].
+    simpl in Hkind.
+    assert
+      (Hlog_by_time :
+        mcp_log_output_by_time tr t v log).
+    {
+      unfold mcp_log_output_by_time.
+      exists {| te_time := ev_time; te_kind := ev_kind |}.
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      {
+        unfold mcp_event_outputs.
+        rewrite Hkind.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hlog_output.
+        }
+      }
+    }
+    pose proof
+      (Hlog_wf_property v t log Hhonest Hlog_by_time)
+      as Hlog_wf.
+    exists pv.
+    split.
+    {
+      exact Hpv.
+    }
+    {
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split; [ exact Hlog_by_time | ].
+      split; [ exact Hlog_wf | exact Hcontains ].
+    }
+  Qed.
+
 End McpLivenessProofs.
