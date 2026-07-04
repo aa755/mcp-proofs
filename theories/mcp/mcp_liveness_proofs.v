@@ -18028,6 +18028,30 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_put_slot_state_preserves_own_vote_reflected
+      (me : Validator) (updated_slot target_slot : SlotT)
+      (slot_state : McpSlotStateT) (st : McpLocalStateT) :
+    (target_slot = updated_slot ->
+     own_vote_reflected me slot_state) ->
+    own_vote_reflected me (get_slot_state target_slot st) ->
+    own_vote_reflected me
+      (get_slot_state target_slot
+         (put_slot_state updated_slot slot_state st)).
+  Proof.
+    intros Hupdated Hreflected.
+    destruct (decide (target_slot = updated_slot)) as [Heq | Hneq].
+    {
+      subst target_slot.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      apply Hupdated.
+      reflexivity.
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      exact Hreflected.
+    }
+  Qed.
+
   Lemma mcp_liveness_mark_slot_finalized_preserves_vote_seen
       (vote : VoteMessageT) (slot_state : McpSlotStateT) :
     vote_seen vote (mss_votes slot_state) = true ->
@@ -18061,6 +18085,17 @@ Section McpLivenessProofs.
     unfold mark_slot_finalized.
     simpl.
     exact Hvalid.
+  Qed.
+
+  Lemma mcp_liveness_mark_slot_finalized_preserves_own_vote_reflected
+      (me : Validator) (slot_state : McpSlotStateT) :
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me (mark_slot_finalized slot_state).
+  Proof.
+    intros Hreflected Hown.
+    unfold mark_slot_finalized in Hown |- *.
+    simpl in Hown |- *.
+    exact (Hreflected Hown).
   Qed.
 
   Lemma mcp_liveness_update_mark_finalized_preserves_vote_seen
@@ -18107,6 +18142,20 @@ Section McpLivenessProofs.
     rewrite mcp_liveness_get_put_slot_state_eq.
     apply mcp_liveness_mark_slot_finalized_preserves_fallback_votes_valid.
     exact Hvalid.
+  Qed.
+
+  Lemma mcp_liveness_update_mark_finalized_preserves_own_vote_reflected
+      (me : Validator) (s : SlotT) (st : McpLocalStateT) :
+    own_vote_reflected me (get_slot_state s st) ->
+    own_vote_reflected me
+      (get_slot_state s
+         (update_slot_state s mark_slot_finalized st)).
+  Proof.
+    intros Hreflected.
+    unfold update_slot_state.
+    rewrite mcp_liveness_get_put_slot_state_eq.
+    apply mcp_liveness_mark_slot_finalized_preserves_own_vote_reflected.
+    exact Hreflected.
   Qed.
 
   Lemma mcp_liveness_emit_update_mark_finalized_preserves_vote_seen
@@ -18226,6 +18275,43 @@ Section McpLivenessProofs.
       rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
       rewrite Hcommit_state.
       exact Hvalid.
+    }
+  Qed.
+
+  Lemma mcp_liveness_emit_update_mark_finalized_preserves_own_vote_reflected
+      (me : Validator) (target_slot commit_slot : SlotT) (mb : MetaBlockT)
+      (st commit_st : McpLocalStateT) (outs : list McpOutputT) :
+    emit_commit_outputs recover_proposals commit_slot mb st =
+      (outs, commit_st) ->
+    own_vote_reflected me (get_slot_state target_slot st) ->
+    own_vote_reflected me
+      (get_slot_state target_slot
+         (update_slot_state commit_slot mark_slot_finalized commit_st)).
+  Proof.
+    intros Hemit Hreflected.
+    assert
+      (Hcommit_state :
+        get_slot_state target_slot commit_st =
+        get_slot_state target_slot st).
+    {
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      unfold get_slot_state.
+      simpl.
+      reflexivity.
+    }
+    destruct (decide (target_slot = commit_slot)) as [Heq | Hneq].
+    {
+      subst target_slot.
+      apply mcp_liveness_update_mark_finalized_preserves_own_vote_reflected.
+      rewrite Hcommit_state.
+      exact Hreflected.
+    }
+    {
+      unfold update_slot_state.
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      rewrite Hcommit_state.
+      exact Hreflected.
     }
   Qed.
 
@@ -18979,6 +19065,89 @@ Section McpLivenessProofs.
       {
         inversion Hhandler; subst; clear Hhandler.
         exact Hvalid.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_input_handler_preserves_own_vote_reflected
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (s : SlotT) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    own_vote_reflected me (get_slot_state s st) ->
+    own_vote_reflected me (get_slot_state s st').
+  Proof.
+    intros Hhandler Hreflected.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | opened | decision_slot mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_add_pending_proposal_get_slot_state.
+        exact Hreflected.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hreflected.
+      }
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hreflected.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+        exact Hreflected.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = decision_slot /\
+            active_participating decision_slot st = true /\
+            mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+            slot_finalized decision_slot st = false)).
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals decision_slot mb st)
+          as [commit_outs commit_st] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        destruct (decide (s = decision_slot)) as [Heq | Hneq].
+        {
+          subst s.
+          apply mcp_liveness_update_mark_finalized_preserves_own_vote_reflected.
+          rewrite
+            (mcp_liveness_emit_commit_outputs_get_slot_state
+               decision_slot Hemit).
+          exact Hreflected.
+        }
+        {
+          unfold update_slot_state.
+          rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+          rewrite
+            (mcp_liveness_emit_commit_outputs_get_slot_state
+               s Hemit).
+          exact Hreflected.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hreflected.
       }
     }
   Qed.
