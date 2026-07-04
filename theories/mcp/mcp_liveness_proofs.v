@@ -40291,6 +40291,506 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_timed_step_mvba_invoked_source
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (v : Validator) (target : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net net' ev ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    mss_mvba_invoked (get_slot_state target st') = true ->
+    mss_mvba_invoked (get_slot_state target st) = true \/
+    exists mb,
+      metablock_slot mb = target /\
+      valid_mvba_input mb = true /\
+      mcp_event_outputs v (MOutputMvbaPropose target mb) ev.
+  Proof.
+    intros _Hhonest Hstep Hstate_before Hstate_after Hinvoked.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_mcp_liveness_timed_handlers;
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (@mcp_liveness_honest_net_handler_invoked_source
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p)
+             st st' outputs sent target
+             Hhonest_handler Hinvoked)
+          as [Halready | [mb [Hslot [Hvalid Hin]]]].
+        {
+          left.
+          exact Halready.
+        }
+        {
+          right.
+          exists mb.
+          split; [exact Hslot | ].
+          split; [exact Hvalid | ].
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | exact Hin].
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (@mcp_liveness_honest_input_handler_invoked_source
+             h inp st st' outputs sent target
+             Hhonest_handler Hinvoked)
+          as [Halready | [mb [Hslot [Hvalid Hin]]]].
+        {
+          left.
+          exact Halready.
+        }
+        {
+          right.
+          exists mb.
+          split; [exact Hslot | ].
+          split; [exact Hvalid | ].
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | exact Hin].
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (@mcp_liveness_honest_input_handler_invoked_source
+             h inp st st' outputs sent target
+             Hhonest_handler Hinvoked)
+          as [Halready | [mb [Hslot [Hvalid Hin]]]].
+        {
+          left.
+          exact Halready.
+        }
+        {
+          right.
+          exists mb.
+          split; [exact Hslot | ].
+          split; [exact Hvalid | ].
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | exact Hin].
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert
+             _ validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outputs' st_after] sent'] timer_commands']
+          eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (@mcp_liveness_honest_timer_handler_invoked_source
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled)
+             st st' outputs sent timer_commands target
+             Hhonest_handler Hinvoked)
+          as [Halready | [mb [Hslot [Hvalid Hin]]]].
+        {
+          left.
+          exact Halready.
+        }
+        {
+          right.
+          exists mb.
+          split; [exact Hslot | ].
+          split; [exact Hvalid | ].
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | exact Hin].
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hinvoked.
+      }
+    }
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hinvoked.
+    }
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hinvoked.
+    }
+  Qed.
+
+  Lemma mcp_liveness_timed_step_star_mvba_invoked_source
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (target : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    mss_mvba_invoked (get_slot_state target st') = true ->
+    mss_mvba_invoked (get_slot_state target st) = true \/
+    exists ev mb,
+      In ev tr /\
+      metablock_slot mb = target /\
+      valid_mvba_input mb = true /\
+      mcp_event_outputs v (MOutputMvbaPropose target mb) ev.
+  Proof using Type.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hinvoked.
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hinvoked.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (IH st_mid st' Hstate_mid Hstate_after Hinvoked)
+        as [Hmid_invoked | [ev_source [mb [Hin_source
+          [Hslot [Hvalid Houtput]]]]]].
+      {
+        destruct
+          (@mcp_liveness_timed_step_mvba_invoked_source
+             net1 net2 ev v target st st_mid
+             Hhonest Hstep Hstate_before Hstate_mid Hmid_invoked)
+          as [Hstart_invoked | [mb [Hslot [Hvalid Houtput]]]].
+        {
+          left.
+          exact Hstart_invoked.
+        }
+        {
+          right.
+          exists ev, mb.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          split; [exact Hslot | ].
+          split; [exact Hvalid | exact Houtput].
+        }
+      }
+      {
+        right.
+        exists ev_source, mb.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_source.
+        }
+        split; [exact Hslot | ].
+        split; [exact Hvalid | exact Houtput].
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_mvba_timer_intermediate_invoked_proposed_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before : McpLocalStateT)
+      (slot_state_after_vote slot_state_after_fallback : McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    @honest_node Validator node_is_honest v ->
+    tr = pre_timer ++ ev_mvba_timer :: post_timer ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_timer pre_timer ->
+    @timed_step McpTimedParamsT net_before_timer net_after_timer ev_mvba_timer ->
+    tn_state net_before_timer v = McpHonestState st_before ->
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators decrypt_share sign_entry
+      v (local_clock v (te_time ev_mvba_timer)) s
+      (get_slot_state s st_before) =
+    (slot_state_after_vote, sent_vote) ->
+    @slot_fallback_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      v (local_clock v (te_time ev_mvba_timer)) s slot_state_after_vote =
+    (slot_state_after_fallback, sent_fallback) ->
+    mss_mvba_invoked slot_state_after_fallback = true ->
+    exists mb,
+      metablock_slot mb = s /\
+      valid_mvba_input mb = true /\
+      mcp_mvba_proposed_by_time tr (te_time ev_mvba_timer) v s mb.
+  Proof using Type.
+    intros Hhonest Htr Hprefix Hstep_timer Hstate_timer Hvote_step
+      Hfallback_step Hinvoked_fallback.
+    assert
+      (Hinvoked_vote :
+        mss_mvba_invoked slot_state_after_vote = true).
+    {
+      rewrite <-
+        (mcp_liveness_slot_fallback_phase_step_preserves_mvba_invoked
+           v (local_clock v (te_time ev_mvba_timer)) s
+           slot_state_after_vote
+           (slot_state' := slot_state_after_fallback)
+           (sent := sent_fallback)
+           Hfallback_step).
+      exact Hinvoked_fallback.
+    }
+    assert
+      (Hinvoked_before :
+        mss_mvba_invoked (get_slot_state s st_before) = true).
+    {
+      rewrite <-
+        (mcp_liveness_slot_vote_phase_step_preserves_mvba_invoked
+           v (local_clock v (te_time ev_mvba_timer)) s
+           (get_slot_state s st_before)
+           (slot_state' := slot_state_after_vote)
+           (sent := sent_vote)
+           Hvote_step).
+      exact Hinvoked_vote.
+    }
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (@mcp_liveness_timed_step_star_mvba_invoked_source
+         (@timed_init_network McpTimedParamsT) net_before_timer pre_timer
+         v s initial_mcp_local_state st_before
+         Hhonest Hprefix Hinit_state Hstate_timer Hinvoked_before)
+      as [Hinitial_invoked | [ev_source [mb [Hin_source
+        [Hslot [Hvalid Houtput]]]]]].
+    {
+      simpl in Hinitial_invoked.
+      discriminate.
+    }
+    {
+      exists mb.
+      split; [exact Hslot | ].
+      split; [exact Hvalid | ].
+      unfold mcp_mvba_proposed_by_time.
+      exists ev_source.
+      split.
+      {
+        rewrite Htr.
+        apply List.in_or_app.
+        left.
+        exact Hin_source.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net_before_timer
+             pre_timer ev_source Hprefix Hin_source)
+          as [_ Hsource_time].
+        destruct (timed_step_time Hstep_timer) as [Htimer_start _].
+        eapply PeanoNat.Nat.le_trans.
+        {
+          exact Hsource_time.
+        }
+        {
+          apply PeanoNat.Nat.lt_le_incl.
+          exact Htimer_start.
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+  Qed.
+
   Lemma mcp_honest_net_handler_completed_output_message_source
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st st' : McpLocalStateT)
