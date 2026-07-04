@@ -17725,6 +17725,232 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_record_chunk_preserves_own_vote_reflected
+      (me : Validator) (eligible_for_vote : bool)
+      (chunk : ChunkMessageT) (slot_state : McpSlotStateT) :
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me (record_chunk eligible_for_vote chunk slot_state).
+  Proof.
+    intros Hreflected Hown.
+    unfold record_chunk in Hown |- *.
+    destruct (chunk_seen chunk (mss_chunks slot_state));
+      simpl in Hown |- *; exact (Hreflected Hown).
+  Qed.
+
+  Lemma mcp_liveness_record_vote_preserves_own_vote_reflected
+      (me : Validator) (vote : VoteMessageT) (slot_state : McpSlotStateT) :
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me (record_vote vote slot_state).
+  Proof.
+    intros Hreflected Hown.
+    unfold record_vote in Hown |- *.
+    destruct (vote_seen vote (mss_votes slot_state)).
+    {
+      exact (Hreflected Hown).
+    }
+    {
+      simpl in Hown |- *.
+      apply mcp_liveness_vote_from_voter_seen_cons_preserved.
+      exact (Hreflected Hown).
+    }
+  Qed.
+
+  Lemma mcp_liveness_record_commit_vote_preserves_own_vote_reflected
+      (me : Validator) (vote : CommitVoteRecordT)
+      (slot_state : McpSlotStateT) :
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me (record_commit_vote vote slot_state).
+  Proof.
+    intros Hreflected Hown.
+    unfold record_commit_vote in Hown |- *.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state));
+      simpl in Hown |- *; exact (Hreflected Hown).
+  Qed.
+
+  Lemma mcp_liveness_record_fallback_vote_preserves_own_vote_reflected
+      (me : Validator) (vote : FallbackVoteMessageT)
+      (slot_state : McpSlotStateT) :
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me (record_fallback_vote vote slot_state).
+  Proof.
+    intros Hreflected Hown.
+    unfold record_fallback_vote in Hown |- *.
+    destruct (fallback_vote_seen vote (mss_fallback_votes slot_state));
+      simpl in Hown |- *; exact (Hreflected Hown).
+  Qed.
+
+  Lemma mcp_liveness_record_commit_vote_preserves_own_vote_sent
+      (vote : CommitVoteRecordT) (slot_state : McpSlotStateT) :
+    mss_own_vote_sent (record_commit_vote vote slot_state) =
+    mss_own_vote_sent slot_state.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state));
+      reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_record_commit_vote_preserves_votes_eq
+      (vote : CommitVoteRecordT) (slot_state : McpSlotStateT) :
+    mss_votes (record_commit_vote vote slot_state) =
+    mss_votes slot_state.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state));
+      reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_set_path_vote_fast_preserves_own_vote_sent
+      (slot_state : McpSlotStateT) :
+    mss_own_vote_sent (set_path_vote_fast slot_state) =
+    mss_own_vote_sent slot_state.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_set_path_vote_fast_preserves_votes_eq
+      (slot_state : McpSlotStateT) :
+    mss_votes (set_path_vote_fast slot_state) =
+    mss_votes slot_state.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_preserves_own_vote_sent
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mss_own_vote_sent slot_state' = mss_own_vote_sent slot_state.
+  Proof.
+    intro Hstep.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct
+      (decidable.bool_decide
+         (mss_fast_block_sent slot_state = false)).
+    {
+      cbn in Hstep.
+      destruct
+        (decidable.bool_decide
+           (mss_path_vote slot_state = PathVoteNone)).
+      {
+        inversion Hstep; subst; clear Hstep.
+        rewrite mcp_liveness_set_path_vote_fast_preserves_own_vote_sent.
+        rewrite mcp_liveness_record_commit_vote_preserves_own_vote_sent.
+        reflexivity.
+      }
+      {
+        inversion Hstep; subst; clear Hstep.
+        reflexivity.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_preserves_votes_eq
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mss_votes slot_state' = mss_votes slot_state.
+  Proof.
+    intro Hstep.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct
+      (decidable.bool_decide
+         (mss_fast_block_sent slot_state = false)).
+    {
+      cbn in Hstep.
+      destruct
+        (decidable.bool_decide
+           (mss_path_vote slot_state = PathVoteNone)).
+      {
+        inversion Hstep; subst; clear Hstep.
+        rewrite mcp_liveness_set_path_vote_fast_preserves_votes_eq.
+        rewrite mcp_liveness_record_commit_vote_preserves_votes_eq.
+        reflexivity.
+      }
+      {
+        inversion Hstep; subst; clear Hstep.
+        reflexivity.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_preserves_own_vote_reflected
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me slot_state'.
+  Proof.
+    intros Hstep Hreflected Hown.
+    pose proof
+      (mcp_liveness_process_fast_metablock_preserves_own_vote_sent
+         me s mb slot_state Hstep) as Hown_eq.
+    pose proof
+      (mcp_liveness_process_fast_metablock_preserves_votes_eq
+         me s mb slot_state Hstep) as Hvotes_eq.
+    rewrite Hvotes_eq.
+    apply Hreflected.
+    rewrite <- Hown_eq.
+    exact Hown.
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_and_due_mvba_preserves_own_vote_reflected
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    own_vote_reflected me slot_state ->
+    own_vote_reflected me slot_state'.
+  Proof.
+    intros Hstep Hreflected.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    inversion Hstep; subst; clear Hstep.
+    eapply mcp_liveness_slot_mvba_phase_step_preserves_own_vote_reflected.
+    {
+      exact Hmvba.
+    }
+    {
+      eapply mcp_liveness_process_fast_metablock_preserves_own_vote_reflected.
+      {
+        exact Hfast.
+      }
+      {
+        exact Hreflected.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_put_slot_state_preserves_vote_seen
       (updated_slot target_slot : SlotT) (slot_state : McpSlotStateT)
       (st : McpLocalStateT) (vote : VoteMessageT) :
