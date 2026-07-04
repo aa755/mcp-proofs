@@ -751,6 +751,18 @@ Section McpLocalStateProofs.
     apply Bool.orb_true_r.
   Qed.
 
+  Lemma slot_number_skipped_app_true_l
+      (slot_no : nat) (new_skipped skipped : list nat) :
+    slot_number_skipped slot_no new_skipped = true ->
+    slot_number_skipped slot_no (new_skipped ++ skipped) = true.
+  Proof.
+    unfold slot_number_skipped.
+    rewrite List.existsb_app.
+    intros Hskipped.
+    rewrite Hskipped.
+    reflexivity.
+  Qed.
+
   Lemma slot_number_skipped_app_false
       (slot_no : nat) (new_skipped skipped : list nat) :
     slot_number_skipped slot_no new_skipped = false ->
@@ -989,6 +1001,69 @@ Section McpLocalStateProofs.
   Proof.
     unfold implicit_skipped_numbers.
     apply implicit_skipped_numbers_from_not_opened.
+  Qed.
+
+  Lemma implicit_skipped_numbers_from_contains
+      (fuel next_slot upper_slot : nat)
+      (opened : list SlotT) (completed : list nat)
+      (slot_no : nat) :
+    next_slot <= slot_no ->
+    slot_no < upper_slot ->
+    slot_no < next_slot + fuel ->
+    slot_number_opened slot_no opened = false ->
+    slot_number_completed slot_no completed = false ->
+    In slot_no
+      (implicit_skipped_numbers_from
+         fuel next_slot upper_slot opened completed).
+  Proof.
+    revert next_slot slot_no.
+    induction fuel as [|fuel IH]; intros next_slot slot_no Hge Hlt Hfuel
+      Hnot_opened Hnot_completed; simpl in *.
+    {
+      lia.
+    }
+    rewrite bool_decide_eq_true_2 by lia.
+    destruct
+      (slot_number_opened next_slot opened ||
+       slot_number_completed next_slot completed) eqn:Hresolved.
+    {
+      destruct (Nat.eq_dec slot_no next_slot) as [Heq | Hneq].
+      {
+        subst slot_no.
+        rewrite Hnot_opened, Hnot_completed in Hresolved.
+        discriminate.
+      }
+      apply IH; try exact Hnot_opened; try exact Hnot_completed; lia.
+    }
+    destruct (Nat.eq_dec slot_no next_slot) as [Heq | Hneq].
+    {
+      subst slot_no.
+      left.
+      reflexivity.
+    }
+    right.
+    apply IH; try exact Hnot_opened; try exact Hnot_completed; lia.
+  Qed.
+
+  Lemma implicit_skipped_numbers_contains
+      (opened_slot : SlotT)
+      (opened : list SlotT) (completed : list nat)
+      (slot_no : nat) :
+    1 <= slot_no ->
+    slot_no < slot_number opened_slot ->
+    slot_number_opened slot_no opened = false ->
+    slot_number_completed slot_no completed = false ->
+    In slot_no
+      (implicit_skipped_numbers opened_slot opened completed).
+  Proof.
+    unfold implicit_skipped_numbers.
+    intros Hlower Hupper Hnot_opened Hnot_completed.
+    eapply implicit_skipped_numbers_from_contains.
+    { exact Hlower. }
+    { exact Hupper. }
+    { lia. }
+    { exact Hnot_opened. }
+    { exact Hnot_completed. }
   Qed.
 
   Lemma slot_number_opened_cons_true
@@ -2205,6 +2280,26 @@ Section McpLocalStateProofs.
     exact Hopened.
   Qed.
 
+  Lemma slot_number_skipped_mark_skipped_many_of_in
+      (slot_no : nat) (slot_nos : list nat)
+      (st : McpLocalStateT) :
+    In slot_no slot_nos ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (mark_skipped_many slot_nos st)) = true.
+  Proof.
+    unfold mark_skipped_many.
+    simpl.
+    intros Hin.
+    apply slot_number_skipped_app_true_l.
+    unfold slot_number_skipped.
+    apply List.existsb_exists.
+    exists slot_no.
+    split.
+    { exact Hin. }
+    apply bool_decide_eq_true_2.
+    reflexivity.
+  Qed.
+
   Lemma open_slot_and_skip_lower_completed_slots_preserved
       (s : SlotT) (st : McpLocalStateT) :
     completed_slots_preserved st (open_slot_and_skip_lower s st).
@@ -2276,6 +2371,34 @@ Section McpLocalStateProofs.
     apply slot_number_opened_cons_true.
   Qed.
 
+  Lemma slot_number_opened_add_open_slot_lower_false
+      (s : SlotT) (st : McpLocalStateT) (slot_no : nat) :
+    slot_no < slot_number s ->
+    slot_number_opened slot_no (mls_open_slots st) = false ->
+    slot_number_opened
+      slot_no (mls_open_slots (add_open_slot s st)) = false.
+  Proof.
+    intros Hlt Hnot_opened.
+    unfold add_open_slot.
+    destruct (slot_opened s st).
+    { exact Hnot_opened. }
+    unfold slot_number_opened in Hnot_opened |- *.
+    simpl.
+    rewrite bool_decide_eq_false_2 by lia.
+    exact Hnot_opened.
+  Qed.
+
+  Lemma slot_number_completed_add_open_slot_false
+      (s : SlotT) (st : McpLocalStateT) (slot_no : nat) :
+    slot_number_completed slot_no (mls_completed_slots st) = false ->
+    slot_number_completed
+      slot_no (mls_completed_slots (add_open_slot s st)) = false.
+  Proof.
+    intros Hnot_completed.
+    unfold add_open_slot.
+    destruct (slot_opened s st); exact Hnot_completed.
+  Qed.
+
   Lemma slot_number_opened_mark_skipped_many
       (slot_no : nat) (slot_nos : list nat) (st : McpLocalStateT) :
     slot_number_opened slot_no (mls_open_slots st) = true ->
@@ -2296,6 +2419,37 @@ Section McpLocalStateProofs.
     unfold open_slot_and_skip_lower.
     apply slot_number_opened_mark_skipped_many.
     apply slot_number_opened_add_open_slot.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_skips_lower_unopened_uncompleted
+      (s : SlotT) (st : McpLocalStateT) (slot_no : nat) :
+    1 <= slot_no ->
+    slot_no < slot_number s ->
+    slot_number_opened slot_no (mls_open_slots st) = false ->
+    slot_number_completed slot_no (mls_completed_slots st) = false ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (open_slot_and_skip_lower s st)) = true.
+  Proof.
+    intros Hlower Hupper Hnot_opened Hnot_completed.
+    unfold open_slot_and_skip_lower.
+    set (st_open := add_open_slot s st).
+    apply slot_number_skipped_mark_skipped_many_of_in.
+    apply implicit_skipped_numbers_contains.
+    {
+      exact Hlower.
+    }
+    {
+      exact Hupper.
+    }
+    {
+      unfold st_open.
+      apply slot_number_opened_add_open_slot_lower_false; assumption.
+    }
+    {
+      unfold st_open.
+      apply slot_number_completed_add_open_slot_false.
+      exact Hnot_completed.
+    }
   Qed.
 
   Lemma put_slot_state_preserves_log
