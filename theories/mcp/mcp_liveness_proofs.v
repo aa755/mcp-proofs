@@ -38886,4 +38886,72 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_slot_completed_by_time_witness_after_open
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (t : nat)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    mcp_slot_completed_by_time tr t v (slot_number s) ->
+    exists ev_completed,
+      In ev_completed tr /\
+      mcp_event_outputs
+        v (MOutputCompleted (slot_number s)) ev_completed /\
+      te_time ev_open <= te_time ev_completed /\
+      te_time ev_completed <= t.
+  Proof using Type.
+    intros Hexec Hhonest Hopen_in Hinput Hopened Hcompleted.
+    destruct Hcompleted as [ev_completed
+      [Hcompleted_in [Hcompleted_time Hcompleted_output]]].
+    exists ev_completed.
+    split.
+    {
+      exact Hcompleted_in.
+    }
+    split.
+    {
+      exact Hcompleted_output.
+    }
+    split.
+    {
+      assert (~ te_time ev_completed < te_time ev_open) as Hnot_before.
+      {
+        intro Hbefore.
+        eapply mcp_open_slot_output_excludes_prior_completion.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hopen_in.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact Hopened.
+        }
+        {
+          exact Hcompleted_in.
+        }
+        {
+          exact Hcompleted_output.
+        }
+        {
+          exact Hbefore.
+        }
+      }
+      apply PeanoNat.Nat.nlt_ge.
+      exact Hnot_before.
+    }
+    {
+      exact Hcompleted_time.
+    }
+  Qed.
+
 End McpLivenessProofs.
