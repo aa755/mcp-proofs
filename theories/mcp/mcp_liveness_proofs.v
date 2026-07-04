@@ -5255,6 +5255,50 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_vote_phase_step_own_vote_from_voter_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    slot_deadline s <= now ->
+    own_vote_reflected me slot_state ->
+    vote_from_voter_seen me (mss_votes slot_state') = true.
+  Proof.
+    intros Hstep Hdeadline Hreflected.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false))
+      as [|] eqn:Hguard.
+    {
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      rewrite decidable.bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      destruct (mss_own_vote_sent slot_state') eqn:Hown.
+      {
+        exact (Hreflected Hown).
+      }
+      {
+        apply decidable.bool_decide_eq_false_1 in Hguard.
+        exfalso.
+        apply Hguard.
+        split.
+        {
+          exact Hdeadline.
+        }
+        {
+          reflexivity.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_slot_fallback_phase_step_preserves_own_vote_reflected
       (me : Validator) (now : LocalTime) (s : SlotT)
       (slot_state slot_state' : McpSlotStateT)
