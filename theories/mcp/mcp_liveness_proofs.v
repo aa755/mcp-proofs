@@ -7050,6 +7050,80 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_vote_phase_step_preserves_path_vote
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry me now s slot_state =
+    (slot_state', sent) ->
+    mss_path_vote slot_state' = mss_path_vote slot_state.
+  Proof.
+    intros Hstep.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst; clear Hstep; reflexivity.
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_phase_step_quorum_from_honest_voter_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    slot_deadline s <= now ->
+    mcp_honest_quorum validators node_is_honest ->
+    own_vote_reflected me slot_state ->
+    (forall v,
+      In v validators ->
+      node_is_honest v = true ->
+      v <> me ->
+      vote_from_voter_seen v (mss_votes slot_state) = true) ->
+    vote_quorum_reached validators (mss_votes slot_state') = true.
+  Proof.
+    intros Hstep Hdeadline Hquorum Hreflected Hseen.
+    apply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
+    {
+      exact Hquorum.
+    }
+    {
+      intros v Hin Hhonest.
+      destruct (decide (v = me)) as [Heq | Hneq].
+      {
+        subst v.
+        eapply mcp_liveness_slot_vote_phase_step_own_vote_from_voter_seen.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hdeadline.
+        }
+        {
+          exact Hreflected.
+        }
+      }
+      {
+        destruct
+          (mcp_liveness_vote_from_voter_seen_exists
+             v (mss_votes slot_state) (Hseen v Hin Hhonest Hneq))
+          as [vote [Hin_vote Hvoter]].
+        rewrite <- Hvoter.
+        apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+        eapply mcp_liveness_slot_vote_phase_step_preserves_vote_seen.
+        {
+          exact Hstep.
+        }
+        {
+          apply mcp_liveness_vote_seen_from_in.
+          exact Hin_vote.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_slot_mvba_phase_step_preserves_vote_seen
       (now : LocalTime) (s : SlotT)
       (slot_state slot_state' : McpSlotStateT)
@@ -23342,6 +23416,58 @@ Section McpLivenessProofs.
         exact Hreflected.
       }
     }
+  Qed.
+
+  Lemma mcp_liveness_initial_own_vote_reflected
+      (v : Validator) (s : SlotT) :
+    own_vote_reflected v
+      (@get_slot_state
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         s initial_mcp_local_state).
+  Proof.
+    unfold own_vote_reflected.
+    simpl.
+    discriminate.
+  Qed.
+
+  Lemma mcp_liveness_initialized_own_vote_reflected
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    tn_state net v = McpHonestState st ->
+    own_vote_reflected v
+      (@get_slot_state
+         Validator Payload Root Chunk MerkleProof Share Sig _ s st).
+  Proof.
+    intros Hhonest Hexec Hstate.
+    destruct
+      (mcp_liveness_timed_step_star_preserves_own_vote_reflected
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net) (tr:=tr) (v:=v) s
+         Hhonest Hexec)
+      as [st' [Hstate' Hreflected]].
+    {
+      exists initial_mcp_local_state.
+      split.
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) v)
+          with (@initial_node_state
+            Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+            node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        unfold honest_node in Hhonest.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      {
+        apply mcp_liveness_initial_own_vote_reflected.
+      }
+    }
+    rewrite Hstate in Hstate'.
+    inversion Hstate'; subst st'.
+    exact Hreflected.
   Qed.
 
   Lemma mcp_liveness_timed_step_star_preserves_fallback_vote_seen
