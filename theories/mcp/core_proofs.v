@@ -31,6 +31,50 @@ Section McpCoreProofs.
     reflexivity.
   Qed.
 
+  Lemma strictly_increasing_slot_numbers_from_in_wf
+      (previous : nat)
+      (log : McpLog Validator Payload)
+      (pv : ProposalVector Validator Payload) :
+    strictly_increasing_slot_numbers_from previous log ->
+    In pv log ->
+    proposal_vector_wf pv.
+  Proof.
+    revert previous.
+    induction log as [|head rest IH]; intros previous Hwf Hin.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hwf, Hin.
+      destruct Hwf as [_Hslot [Hhead_wf Hrest_wf]].
+      destruct Hin as [Heq | Hin].
+      {
+        subst head.
+        exact Hhead_wf.
+      }
+      {
+        eapply IH.
+        {
+          exact Hrest_wf.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+  Qed.
+
+  Lemma log_wf_in_proposal_vector_wf
+      (log : McpLog Validator Payload)
+      (pv : ProposalVector Validator Payload) :
+    log_wf log ->
+    In pv log ->
+    proposal_vector_wf pv.
+  Proof.
+    unfold log_wf.
+    eapply strictly_increasing_slot_numbers_from_in_wf.
+  Qed.
+
   Lemma proposal_vectors_identical_sym
       (left right : ProposalVector Validator Payload) :
     proposal_vectors_identical left right ->
