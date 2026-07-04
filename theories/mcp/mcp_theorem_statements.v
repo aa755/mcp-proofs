@@ -1179,6 +1179,16 @@ Section McpTheoremStatements.
       scheduled phase timers from the honest [MInputOpenSlot] handler.  The
       separate no-early-open field below prevents this from becoming a shortcut
       where slot consensus starts before the slot's official start time.
+
+      The [MOutputOpened] requirement is semantically important, not just an
+      observation convenience.  A raw open input after the slot was already
+      resolved would be ignored by the executable handler and would neither
+      schedule phase timers nor run the "skip lower unresolved slots" step used
+      to flush logs in slot-number order.  Requiring the actual opened output
+      rules out the liveness counterexample where a node accepts a transferable
+      commit for a watched slot before its local Conductor opening and later
+      receives an inert open input that cannot make the finalized vector visible
+      in its log by the observation deadline.
     *)
     mcp_liveness_conductor_opens_watched_slots :
       forall s v,
