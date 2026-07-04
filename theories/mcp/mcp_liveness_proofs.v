@@ -34445,6 +34445,75 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_completed_not_skipped_by_network_time_selects_finalized_vector
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (slot_no : nat) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    tn_state net v = McpHonestState st ->
+    mcp_slot_completed_by_time tr (tn_time net) v slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    exists pv,
+      slot_number (pv_slot pv) = slot_no /\
+      finalized_vector_for_slot slot_no (mls_finalized_vectors st) =
+        Some pv.
+  Proof.
+    intros Hexec Hhonest Hrecover_slot Hstate Hcompleted Hnot_skipped.
+    pose proof
+      (mcp_liveness_completed_by_network_time_reflected_in_state
+         Hexec Hhonest Hstate Hcompleted) as Hcompleted_state.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_honest_local_state_log_resolution_wf_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net) (tr:=tr)
+         (st:=initial_mcp_local_state) v
+         Hrecover_slot Hexec Hinit_state
+         initial_mcp_local_state_log_resolution_wf)
+      as [st_final [Hstate_final [_Hlog_resolved Hcover]]].
+    assert
+      (Hstate_eq :
+        McpHonestState st =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_final)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_final.
+    }
+    injection Hstate_eq as Hstate_eq.
+    subst st_final.
+    unfold finalized_vectors_cover_completed,
+      completed_slots_have_finalized_vectors in Hcover.
+    destruct (Hcover slot_no Hcompleted_state Hnot_skipped)
+      as [pv Hfound].
+    exists pv.
+    split.
+    {
+      apply (proj2 (finalized_vector_for_slot_some _ _ Hfound)).
+    }
+    {
+      exact Hfound.
+    }
+  Qed.
+
   Lemma mcp_liveness_emit_commit_outputs_retains_old_finalized_vector
       (pv : ProposalVectorT) (s : SlotT) (mb : MetaBlockT)
       (st st' : McpLocalStateT) (outs : list McpOutputT) :
