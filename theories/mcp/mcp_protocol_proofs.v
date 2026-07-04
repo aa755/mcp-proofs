@@ -8249,7 +8249,8 @@ Section McpNetHandlerProofs.
             (bool_decide
                (metablock_for_slot s fallback_mb = true /\
                 valid_mvba_input fallback_mb = true)); simpl.
-          { contradiction. }
+          { intros [Hin | []].
+            discriminate. }
           contradiction. }
         contradiction. }
       destruct
@@ -8300,7 +8301,8 @@ Section McpNetHandlerProofs.
             (bool_decide
                (metablock_for_slot s fallback_mb = true /\
                 valid_mvba_input fallback_mb = true)); simpl.
-          { contradiction. }
+          { intros [Hin | []].
+            discriminate. }
           contradiction. }
         contradiction. }
       destruct
@@ -8351,7 +8353,8 @@ Section McpNetHandlerProofs.
             (bool_decide
                (metablock_for_slot s fallback_mb = true /\
                 valid_mvba_input fallback_mb = true)); simpl.
-          { contradiction. }
+          { intros [Hin | []].
+            discriminate. }
           contradiction. }
         contradiction. }
       destruct

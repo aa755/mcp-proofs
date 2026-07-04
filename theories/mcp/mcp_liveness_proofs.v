@@ -49,6 +49,7 @@ Section McpLivenessProofs.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let EvidenceT : Type := @Evidence Validator Root Sig.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -4877,6 +4878,12 @@ Section McpLivenessProofs.
       In vote votes ->
       valid_fallback_vote (fallback_vote_voter vote) vote = true.
 
+  Definition no_usable_fast_metablock
+      (s : SlotT) (evidence : list (Validator * EvidenceT)) : Prop :=
+    forall mb,
+      fast_metablock_from_evidence s evidence = Some mb ->
+      valid_fast_metablock mb <> true \/ valid_mvba_input mb <> true.
+
   Lemma mcp_liveness_record_fallback_vote_preserves_valid
       (vote : FallbackVoteMessageT) (slot_state : McpSlotStateT) :
     fallback_votes_valid (mss_fallback_votes slot_state) ->
@@ -6587,7 +6594,7 @@ Section McpLivenessProofs.
     (slot_state', outs) ->
     slot_deadline s + 2 * phase_gap <= now ->
     mss_mvba_invoked slot_state = false ->
-    fast_metablock_from_evidence s (mss_evidence slot_state) = None ->
+    no_usable_fast_metablock s (mss_evidence slot_state) ->
     @mcp_contains_fallback_quorum_for_slot
       Validator Root Sig validators valid_fallback_vote
       s (mss_fallback_votes slot_state) ->
@@ -6599,7 +6606,7 @@ Section McpLivenessProofs.
       In (MOutputMvbaPropose s mb) outs /\
       mss_mvba_invoked slot_state' = true.
   Proof.
-    intros Hstep Htime Hnot_invoked Hno_fast Hquorum.
+    intros Hstep Htime Hnot_invoked Hno_usable_fast Hquorum.
     destruct
       (fallback_aggregation_complete
          s (mss_fallback_votes slot_state) Hquorum)
@@ -6611,44 +6618,103 @@ Section McpLivenessProofs.
           mss_mvba_invoked slot_state = false))
       as [|] eqn:Hguard.
     {
-      rewrite Hno_fast in Hstep.
-      rewrite Htry in Hstep.
       destruct
-        (decidable.bool_decide
-           (metablock_for_slot s mb = true /\
-            valid_mvba_input mb = true))
-        as [|] eqn:Hfallback_guard.
+        (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [fast_mb|] eqn:Hfast.
       {
-        inversion Hstep; subst; clear Hstep.
-        exists mb.
-        split.
+        destruct
+          (decidable.bool_decide
+             (valid_fast_metablock fast_mb = true /\
+              valid_mvba_input fast_mb = true))
+          eqn:Hfast_guard.
         {
-          rewrite Htry.
-          reflexivity.
-        }
-        split.
-        {
-          exact Hslot.
-        }
-        split.
-        {
-          exact Hvalid.
-        }
-        split.
-        {
-          simpl.
-          auto.
+          apply decidable.bool_decide_eq_true_1 in Hfast_guard.
+          exfalso.
+          destruct (Hno_usable_fast fast_mb Hfast)
+            as [Hnot_valid_fast | Hnot_valid_mvba];
+            apply Hnot_valid_fast || apply Hnot_valid_mvba;
+            exact (proj1 Hfast_guard) || exact (proj2 Hfast_guard).
         }
         {
-          simpl.
-          reflexivity.
+          rewrite Htry in Hstep.
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s mb = true /\
+                valid_mvba_input mb = true))
+            as [|] eqn:Hfallback_guard.
+          {
+            inversion Hstep; subst; clear Hstep.
+            exists mb.
+            split.
+            {
+              rewrite Htry.
+              reflexivity.
+            }
+            split.
+            {
+              exact Hslot.
+            }
+            split.
+            {
+              exact Hvalid.
+            }
+            split.
+            {
+              simpl.
+              auto.
+            }
+            {
+              simpl.
+              reflexivity.
+            }
+          }
+          {
+            apply decidable.bool_decide_eq_false_1 in Hfallback_guard.
+            exfalso.
+            apply Hfallback_guard.
+            split; assumption.
+          }
         }
       }
       {
-        apply decidable.bool_decide_eq_false_1 in Hfallback_guard.
-        exfalso.
-        apply Hfallback_guard.
-        split; assumption.
+        rewrite Htry in Hstep.
+        destruct
+          (decidable.bool_decide
+             (metablock_for_slot s mb = true /\
+              valid_mvba_input mb = true))
+          as [|] eqn:Hfallback_guard.
+        {
+          inversion Hstep; subst; clear Hstep.
+          exists mb.
+          split.
+          {
+            rewrite Htry.
+            reflexivity.
+          }
+          split.
+          {
+            exact Hslot.
+          }
+          split.
+          {
+            exact Hvalid.
+          }
+          split.
+          {
+            simpl.
+            auto.
+          }
+          {
+            simpl.
+            reflexivity.
+          }
+        }
+        {
+          apply decidable.bool_decide_eq_false_1 in Hfallback_guard.
+          exfalso.
+          apply Hfallback_guard.
+          split; assumption.
+        }
       }
     }
     {
@@ -11004,8 +11070,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        @mcp_contains_fallback_quorum_for_slot
          Validator Root Sig validators valid_fallback_vote
          s (mss_fallback_votes slot_state_after_fallback) ->
@@ -11395,8 +11461,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        @mcp_contains_fallback_quorum_for_slot
          Validator Root Sig validators valid_fallback_vote
          s (mss_fallback_votes slot_state_after_fallback) ->
@@ -11726,8 +11792,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        @mcp_contains_fallback_quorum_for_slot
          Validator Root Sig validators valid_fallback_vote
          s (mss_fallback_votes slot_state_after_fallback) ->
@@ -11879,8 +11945,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        (forall u,
          In u validators ->
          node_is_honest u = true ->
@@ -12002,8 +12068,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -12290,8 +12356,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -15184,8 +15250,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -23012,8 +23078,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -26590,8 +26656,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        @mcp_contains_fallback_quorum_for_slot
          Validator Root Sig validators valid_fallback_vote
          s (mss_fallback_votes slot_state_after_fallback) ->
@@ -26759,8 +26825,8 @@ Section McpLivenessProofs.
          s st_before = true ->
        slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
        mss_mvba_invoked slot_state_after_fallback = false ->
-       fast_metablock_from_evidence
-         s (mss_evidence slot_state_after_fallback) = None ->
+       no_usable_fast_metablock
+         s (mss_evidence slot_state_after_fallback) ->
        (forall u,
          In u validators ->
          node_is_honest u = true ->
@@ -26898,8 +26964,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -27201,8 +27267,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -27509,8 +27575,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -27837,8 +27903,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
@@ -27995,8 +28061,8 @@ Section McpLivenessProofs.
           fast_metablock_from_evidence
             s (mss_evidence slot_state_after_fallback) = Some mb /\
           valid_fast_metablock mb = true) \/
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state_after_fallback) = None /\
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
          (forall u,
            In u validators ->
            node_is_honest u = true ->
