@@ -3526,14 +3526,15 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_event_completed_output_has_log_output
+  Lemma mcp_event_completed_output_has_finalized_log_output
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT) (slot_no : nat) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     @honest_node Validator node_is_honest v ->
     In ev tr ->
     mcp_event_outputs v (MOutputCompleted slot_no) ev ->
-    exists log,
+    exists pv log,
+      mcp_event_outputs v (MOutputFinalized pv) ev /\
       mcp_event_outputs v (MOutputLog log) ev.
   Proof.
     intros Hexec Hhonest Hin Hcompleted.
@@ -3570,15 +3571,21 @@ Section McpLivenessProofs.
         [_Htr [_Hprefix [_Hstep [_Hsuffix
           [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
       destruct
-        (@mcp_honest_net_handler_completed_output_has_log_output
+        (@mcp_honest_net_handler_completed_output_has_finalized_log_output
            (local_clock (tp_dst p) event_time)
            (tp_dst p) (tp_src p) (tp_body p)
            st_before st_after outputs sent slot_no
            Hhandler Hcompleted)
-        as [log Hlog].
-      exists log.
+        as [pv [log [Hfinalized Hlog]]].
+      exists pv, log.
       simpl.
-      split; [ reflexivity | exact Hlog ].
+      split.
+      {
+        split; [ reflexivity | exact Hfinalized ].
+      }
+      {
+        split; [ reflexivity | exact Hlog ].
+      }
     }
     {
       destruct Hcompleted as [Heq Hcompleted].
@@ -3601,13 +3608,19 @@ Section McpLivenessProofs.
       simpl in Hev.
       inversion Hev; subst; clear Hev.
       destruct
-        (@mcp_honest_input_handler_completed_output_has_log_output
+        (@mcp_honest_input_handler_completed_output_has_finalized_log_output
            v inp st_before st_after outputs' sent slot_no
            Hhandler Hcompleted)
-        as [log Hlog].
-      exists log.
+        as [pv [log [Hfinalized Hlog]]].
+      exists pv, log.
       simpl.
-      split; [ reflexivity | exact Hlog ].
+      split.
+      {
+        split; [ reflexivity | exact Hfinalized ].
+      }
+      {
+        split; [ reflexivity | exact Hlog ].
+      }
     }
     {
       destruct Hcompleted as [Heq Hcompleted].
@@ -3731,6 +3744,56 @@ Section McpLivenessProofs.
       {
         exact Hcompleted.
       }
+    }
+  Qed.
+
+  Lemma mcp_event_completed_output_has_log_output
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    exists log,
+      mcp_event_outputs v (MOutputLog log) ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted.
+    destruct
+      (@mcp_event_completed_output_has_finalized_log_output
+         tr net v ev slot_no Hexec Hhonest Hin Hcompleted)
+      as [pv [log [_Hfinalized Hlog]]].
+    exists log.
+    exact Hlog.
+  Qed.
+
+  Lemma mcp_slot_completed_by_time_has_finalized_log_outputs_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (t : nat) (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_slot_completed_by_time tr t v slot_no ->
+    exists pv log,
+      mcp_finalized_by_time tr t v pv /\
+      mcp_log_output_by_time tr t v log.
+  Proof.
+    intros Hexec Hhonest Hcompleted_by_time.
+    destruct Hcompleted_by_time
+      as [ev [Hin [Htime Hcompleted]]].
+    destruct
+      (@mcp_event_completed_output_has_finalized_log_output
+         tr net v ev slot_no Hexec Hhonest Hin Hcompleted)
+      as [pv [log [Hfinalized Hlog]]].
+    exists pv, log.
+    split.
+    {
+      unfold mcp_finalized_by_time.
+      exists ev.
+      repeat split; assumption.
+    }
+    {
+      unfold mcp_log_output_by_time.
+      exists ev.
+      repeat split; assumption.
     }
   Qed.
 
