@@ -38139,6 +38139,61 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_completed_input_event_resolved_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    (exists inp,
+      @event_input McpTimedParamsT v inp ev) ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    exists st_before : McpLocalStateT,
+      S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+      slot_number_skipped slot_no (mls_skipped_slots st_before) = false ->
+      (forall lower_slot,
+        S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+        lower_slot < slot_no ->
+        slot_number_resolved lower_slot
+          (slot_no :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        slot_number (pv_slot pv) = slot_no /\
+        mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hin
+      [inp Hinput] Hcompleted.
+    eapply mcp_input_event_completed_resolved_vector_in_log_by_time.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hlog_wf_property.
+    }
+    {
+      exact Hrecover_slot.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hinput.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
   Lemma mcp_commit_delivery_event_completed_resolved_retained_vector_in_log_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator)
@@ -38821,6 +38876,143 @@ Section McpLivenessProofs.
     }
     {
       exact Hcontains.
+    }
+  Qed.
+
+  Lemma mcp_completed_commit_delivery_event_resolved_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = v ->
+    In (MOutputCompleted slot_no) outputs ->
+    ((exists s mb cert,
+        tp_body p = MMsgCommit s mb cert) \/
+     (exists commit_vote,
+        tp_body p = MMsgCommitVote commit_vote) \/
+     (exists s entries cert,
+        tp_body p = MMsgFastCommitQC s entries cert)) ->
+    exists st_before : McpLocalStateT,
+      S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+      slot_number_skipped slot_no (mls_skipped_slots st_before) = false ->
+      (forall lower_slot,
+        S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+        lower_slot < slot_no ->
+        slot_number_resolved lower_slot
+          (slot_no :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        slot_number (pv_slot pv) = slot_no /\
+        mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hin Hdeliver Hdst
+      Hcompleted Hsource.
+    destruct Hsource as [[s [mb [cert Hbody]]]
+      | [[commit_vote Hbody] | [s [entries [cert Hbody]]]]].
+    {
+      eapply mcp_commit_delivery_event_completed_resolved_vector_in_log_by_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_wf_property.
+      }
+      {
+        exact Hrecover_slot.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      eapply
+        mcp_commit_vote_delivery_event_completed_resolved_vector_in_log_by_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_wf_property.
+      }
+      {
+        exact Hrecover_slot.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      eapply
+        mcp_fast_commit_qc_delivery_event_completed_resolved_vector_in_log_by_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_wf_property.
+      }
+      {
+        exact Hrecover_slot.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hdeliver.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hcompleted.
+      }
     }
   Qed.
 
