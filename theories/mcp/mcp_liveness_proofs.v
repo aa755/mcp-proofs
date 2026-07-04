@@ -34822,6 +34822,57 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_completed_by_time_selects_wf_vector
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (slot_no t : nat) (st : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    tn_state net v = McpHonestState st ->
+    t <= tn_time net ->
+    mcp_slot_completed_by_time tr t v slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    exists pv,
+      slot_number (pv_slot pv) = slot_no /\
+      proposal_vector_wf pv /\
+      finalized_vector_for_slot slot_no (mls_finalized_vectors st) =
+        Some pv.
+  Proof.
+    intros Hexec Hhonest Hrecover_slot Hrecover_wf Hstate Htime
+      Hcompleted Hnot_skipped.
+    eapply mcp_liveness_completed_not_skipped_by_network_time_selects_wf_vector.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hrecover_slot.
+    }
+    {
+      exact Hrecover_wf.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      eapply mcp_slot_completed_by_time_monotone.
+      {
+        exact Htime.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      exact Hnot_skipped.
+    }
+  Qed.
+
   Lemma mcp_liveness_emit_commit_outputs_retains_old_finalized_vector
       (pv : ProposalVectorT) (s : SlotT) (mb : MetaBlockT)
       (st st' : McpLocalStateT) (outs : list McpOutputT) :
