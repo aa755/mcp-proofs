@@ -36636,6 +36636,61 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_mark_completed_resolved_log_contains_retained_vector
+      (completed_slot target_slot : nat) (pv : ProposalVectorT)
+      (st : McpLocalStateT) :
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot target_slot (mls_finalized_vectors st) =
+      Some pv ->
+    S (last_log_slot_number (mls_log st)) <= target_slot ->
+    slot_number_completed target_slot
+      (completed_slot :: mls_completed_slots st) = true ->
+    slot_number_skipped target_slot (mls_skipped_slots st) = false ->
+    (forall slot_no,
+      S (last_log_slot_number (mls_log st)) <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (completed_slot :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    log_contains_vector pv (mls_log (mark_completed completed_slot st)).
+  Proof.
+    intros Hpv_slot Hfound Hnext Hcompleted Hnot_skipped Hprefix.
+    unfold mark_completed.
+    simpl.
+    unfold flush_completed_log.
+    eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+    {
+      exact Hnext.
+    }
+    {
+      pose proof
+        (@mcp_liveness_resolved_prefix_with_target_length_bound
+           (S (last_log_slot_number (mls_log st)))
+           target_slot
+           (completed_slot :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           Hcompleted Hprefix) as Hlength.
+      rewrite List.app_length in Hlength.
+      simpl in Hlength.
+      exact Hlength.
+    }
+    {
+      exact Hpv_slot.
+    }
+    {
+      exact Hfound.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
   Lemma mcp_honest_input_handler_completed_output_resolved_log_contains
       (v : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
