@@ -36545,6 +36545,248 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_input_handler_completed_outputs_same_slot
+      (v : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (left_slot right_slot : nat) :
+    honest_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      v inp st = (outs, st', sent) ->
+    In (MOutputCompleted left_slot) outs ->
+    In (MOutputCompleted right_slot) outs ->
+    left_slot = right_slot.
+  Proof.
+    destruct inp as [proposal | opened | decision_slot mb cert];
+      simpl; intros Hhandler Hleft Hright.
+    {
+      destruct
+        (own_slot_proposal v proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hleft; contradiction.
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st);
+        inversion Hhandler; subst; simpl in Hleft.
+      {
+        contradiction.
+      }
+      destruct Hleft as [Hleft | [Hleft | []]];
+        discriminate.
+    }
+    destruct
+      (decidable.bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = decision_slot /\
+          active_participating decision_slot st = true /\
+          mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+          slot_finalized decision_slot st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      destruct (emit_commit_outputs recover_proposals decision_slot mb st)
+        as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      simpl in Hleft, Hright.
+      destruct Hleft as [Hleft | [Hleft | [Hleft | []]]];
+        try discriminate.
+      inversion Hleft; subst left_slot; clear Hleft.
+      destruct Hright as [Hright | [Hright | [Hright | []]]];
+        try discriminate.
+      inversion Hright; subst right_slot; reflexivity.
+    }
+    {
+      inversion Hhandler; subst; simpl in Hleft; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_commit_vote_completed_slot
+      (now : LocalTime) (me src : Validator)
+      (commit_vote : CommitVoteRecordT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommitVote commit_vote) st =
+      (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_no = slot_number (commit_vote_slot commit_vote).
+  Proof.
+    simpl.
+    intros Hhandler Hcompleted.
+    destruct
+      (decidable.bool_decide
+         (validator_member validators (commit_vote_voter commit_vote) =
+            true /\
+          valid_commit_vote
+            (commit_vote_voter commit_vote) commit_vote = true /\
+          active_participating (commit_vote_slot commit_vote) st = true /\
+          commit_vote_seen commit_vote
+            (mss_commit_votes
+               (get_slot_state (commit_vote_slot commit_vote) st)) =
+          false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      set (s := commit_vote_slot commit_vote).
+      set
+        (slot_state :=
+           record_commit_vote commit_vote (get_slot_state s st)).
+      fold s slot_state in Hhandler.
+      destruct
+        (try_fast_commit_certificate
+           s (commit_vote_entries commit_vote)
+           (mss_commit_votes slot_state)) as [cert |] eqn:Hcert;
+        simpl in Hhandler.
+      {
+        set (entries := commit_vote_entries commit_vote).
+        set (st_before_commit := put_slot_state s slot_state st).
+        fold entries st_before_commit in Hhandler.
+        destruct
+          (decidable.bool_decide
+             (valid_fast_commit_certificate s entries cert = true))
+          eqn:Hcert_valid;
+          simpl in Hhandler.
+        {
+          set (mb :=
+            @mkMetaBlock Validator Root Sig
+              s
+              (List.map
+                 (fun entry =>
+                    (entry_proposer entry, EvidenceFastQC entry []))
+                 entries)
+              None).
+          fold mb in Hhandler.
+          destruct (emit_commit_outputs recover_proposals s mb st_before_commit)
+            as [commit_outs commit_st] eqn:Hemit.
+          inversion Hhandler; subst; clear Hhandler.
+          simpl in Hcompleted.
+          destruct Hcompleted as
+            [Hcompleted | [Hcompleted | [Hcompleted | []]]];
+            try discriminate.
+          inversion Hcompleted; subst slot_no; reflexivity.
+        }
+        {
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_fast_commit_qc_completed_slot
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastCommitQC s entries cert) st =
+      (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_no = slot_number s.
+  Proof.
+    simpl.
+    intros Hhandler Hcompleted.
+    destruct
+      (decidable.bool_decide
+         (valid_fast_commit_certificate s entries cert = true /\
+          slot_finalized s st = false /\
+          slot_skipped s st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      set (mb :=
+        @mkMetaBlock Validator Root Sig
+          s
+          (List.map
+             (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
+             entries)
+          None).
+      fold mb in Hhandler.
+      destruct (emit_commit_outputs recover_proposals s mb st)
+        as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hcompleted.
+      destruct Hcompleted as
+        [Hcompleted | [Hcompleted | [Hcompleted | []]]];
+        try discriminate.
+      inversion Hcompleted; subst slot_no; reflexivity.
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_commit_completed_slot
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommit s mb cert) st =
+      (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_no = slot_number s.
+  Proof.
+    simpl.
+    intros Hhandler Hcompleted.
+    destruct
+      (decidable.bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          slot_finalized s st = false /\
+          slot_skipped s st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      destruct (emit_commit_outputs recover_proposals s mb st)
+        as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hcompleted.
+      destruct Hcompleted as
+        [Hcompleted | [Hcompleted | [Hcompleted | []]]];
+        try discriminate.
+      inversion Hcompleted; subst slot_no; reflexivity.
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
   Lemma
     mcp_liveness_completed_not_skipped_by_network_time_selects_finalized_vector
       (tr : list McpEventT) (net : McpNetworkT)
@@ -50131,11 +50373,15 @@ Section McpLivenessProofs.
           mcp_slot_resolution_event tr v slot_no ev) /\
       (forall ev,
         In ev all_events ->
-        ev = ev_completed \/
-        exists slot_no,
-          0 < slot_no /\
-          slot_no < slot_number s /\
-          mcp_slot_resolution_event tr v slot_no ev).
+        In ev tr /\
+        te_time ev <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s /\
+        (ev = ev_completed \/
+         exists slot_no,
+           0 < slot_no /\
+           slot_no < slot_number s /\
+           mcp_slot_resolution_event tr v slot_no ev)).
   Proof.
     intros Henv Hin Helig Hhonest Hcompleted.
     set
@@ -50231,18 +50477,34 @@ Section McpLivenessProofs.
       simpl in Hin_ev.
       destruct Hin_ev as [Heq | Hin_prefix].
       {
-        left.
-        symmetry.
-        exact Heq.
+        subst ev.
+        split; [ exact Hcompleted_in | ].
+        split.
+        {
+          subst deadline.
+          exact Hcompleted_time.
+        }
+        {
+          left.
+          reflexivity.
+        }
       }
       {
-        right.
         destruct (Hprefix_sources ev Hin_prefix) as
-          [_Hin_trace [_Htime [slot_no
+          [Hin_trace [Htime [slot_no
             [Hpositive [Hlt Hresolution]]]]].
-        exists slot_no.
-        split; [ exact Hpositive | ].
-        split; [ exact Hlt | exact Hresolution ].
+        split; [ exact Hin_trace | ].
+        split.
+        {
+          subst deadline.
+          exact Htime.
+        }
+        {
+          right.
+          exists slot_no.
+          split; [ exact Hpositive | ].
+          split; [ exact Hlt | exact Hresolution ].
+        }
       }
     }
   Qed.
@@ -50287,11 +50549,15 @@ Section McpLivenessProofs.
           mcp_slot_resolution_event tr v slot_no ev) /\
       (forall ev,
         In ev all_events ->
-        ev = ev_completed \/
-        exists slot_no,
-          0 < slot_no /\
-          slot_no < slot_number s /\
-          mcp_slot_resolution_event tr v slot_no ev) /\
+        In ev tr /\
+        te_time ev <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s /\
+        (ev = ev_completed \/
+         exists slot_no,
+           0 < slot_no /\
+           slot_no < slot_number s /\
+           mcp_slot_resolution_event tr v slot_no ev)) /\
       tr = pre ++ latest :: post /\
       @timed_step_star
         McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -50355,49 +50621,20 @@ Section McpLivenessProofs.
       as [st_before Hstate_before].
     exists latest, all_events, ev_completed, pre, post.
     exists net_before, net_after, st_before.
-    repeat split.
-    {
-      exact Hlatest_in_events.
-    }
-    {
-      exact Hlatest_in_trace.
-    }
-    {
-      exact Hlatest_time.
-    }
-    {
-      exact Hcompleted_in_events.
-    }
-    {
-      exact Hcompleted_in_trace.
-    }
-    {
-      exact Hcompleted_output.
-    }
-    {
-      exact Hlatest_max.
-    }
-    {
-      exact Hprefix_events.
-    }
-    {
-      exact Hsources.
-    }
-    {
-      exact Htr.
-    }
-    {
-      exact Hprefix.
-    }
-    {
-      exact Hstep.
-    }
-    {
-      exact Hsuffix.
-    }
-    {
-      exact Hstate_before.
-    }
+    split; [ exact Hlatest_in_events | ].
+    split; [ exact Hlatest_in_trace | ].
+    split; [ exact Hlatest_time | ].
+    split; [ exact Hcompleted_in_events | ].
+    split; [ exact Hcompleted_in_trace | ].
+    split; [ exact Hcompleted_output | ].
+    split; [ exact Hlatest_max | ].
+    split; [ exact Hprefix_events | ].
+    split; [ exact Hsources | ].
+    split; [ exact Htr | ].
+    split; [ exact Hprefix | ].
+    split; [ exact Hstep | ].
+    split; [ exact Hsuffix | ].
+    exact Hstate_before.
   Qed.
 
   Lemma
@@ -50654,6 +50891,95 @@ Section McpLivenessProofs.
       split; [ exact Hpv_slot | ].
       split; [ exact Hpv_wf | ].
       split; [ exact Hfound | exact Hnext ].
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_prefix_resolution_events_before_or_latest_reflected
+      (tr pre post all_events : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (latest : McpEventT)
+      (v : Validator) (target_slot : nat)
+      (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net_final ->
+    In latest tr ->
+    (forall ev,
+      In ev all_events ->
+      te_time ev <= te_time latest) ->
+    node_is_honest v = true ->
+    tr = pre ++ latest :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after latest ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    (forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      exists ev_resolution,
+        In ev_resolution all_events /\
+        mcp_slot_resolution_event tr v slot_no ev_resolution) ->
+    (forall ev,
+      In ev all_events ->
+      In ev tr) ->
+    forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true \/
+      mcp_slot_resolution_event tr v slot_no latest.
+  Proof using Type.
+    intros Hexec Hlatest_in Hlatest_max Hhonest Htr Hprefix Hstep
+      Hsuffix Hstate Hresolution_events Hall_events_trace
+      slot_no Hpositive Hlt.
+    destruct (Hresolution_events slot_no Hpositive Hlt) as
+      [ev_resolution [Hin_events Hresolution]].
+    pose proof (Hall_events_trace ev_resolution Hin_events) as Hin_trace.
+    destruct
+      (@mcp_liveness_latest_event_splits_resolver_events
+         tr all_events net_final latest ev_resolution
+         Hexec Hlatest_in Hlatest_max Hin_events Hin_trace)
+      as [Heq | Hstrict].
+    {
+      right.
+      subst ev_resolution.
+      exact Hresolution.
+    }
+    {
+      left.
+      eapply mcp_liveness_resolution_event_strictly_before_split_reflected.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        lia.
+      }
+      {
+        exact Hin_trace.
+      }
+      {
+        exact Hresolution.
+      }
+      {
+        exact Hstrict.
+      }
     }
   Qed.
 
