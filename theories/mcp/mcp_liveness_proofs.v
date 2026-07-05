@@ -24461,6 +24461,136 @@ Section McpLivenessProofs.
       discriminate.
   Qed.
 
+  Lemma mcp_liveness_timed_step_star_own_vote_sent_source_packet
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v dst : Validator) (s : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    In dst validators ->
+    mss_own_vote_sent (get_slot_state s st) = false ->
+    mss_own_vote_sent (get_slot_state s st') = true ->
+    exists ev p vote,
+      In ev tr /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgVote vote /\
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      tp_sent_at p = te_time ev.
+  Proof using All.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hdst Hnot_voted Hvoted_after.
+    {
+      rewrite Hstate_before in Hstate_after.
+      inversion Hstate_after; subst st'.
+      rewrite Hnot_voted in Hvoted_after.
+      discriminate.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (mss_own_vote_sent (get_slot_state s st_mid))
+        eqn:Hmid_voted.
+      {
+        destruct
+          (mcp_timed_step_false_to_true_sends_vote_packet
+             (net_before:=net1) (net_after:=net2) (ev:=ev)
+             (v:=v) dst s
+             (st_before:=st) (st_after:=st_mid)
+             Hhonest Hstep Hstate_before Hstate_mid Hdst
+             Hnot_voted Hmid_voted)
+          as [p [vote Hsource]].
+        exists ev, p, vote.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        exact Hsource.
+      }
+      {
+        destruct
+          (IH st_mid st' Hstate_mid Hstate_after Hdst
+             Hmid_voted Hvoted_after)
+          as [ev_source [p [vote [Hin_rest Hsource]]]].
+        exists ev_source, p, vote.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_rest.
+        }
+        exact Hsource.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_initialized_own_vote_sent_source_packet
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    tn_state net v = McpHonestState st ->
+    In dst validators ->
+    mss_own_vote_sent (get_slot_state s st) = true ->
+    exists ev p vote,
+      In ev tr /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgVote vote /\
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      tp_sent_at p = te_time ev.
+  Proof using All.
+    intros Hhonest Hexec Hstate Hdst Hvoted.
+    eapply mcp_liveness_timed_step_star_own_vote_sent_source_packet.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hdst.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hvoted.
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_preserves_vote_seen
       (net net' : McpNetworkT) (ev : McpEventT)
       (v : Validator) (target_slot : SlotT) (vote : VoteMessageT) :
