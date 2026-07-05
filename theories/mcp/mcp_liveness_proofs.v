@@ -48889,6 +48889,126 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_resolved_slots_event_witnesses_with_sources
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slots : list nat) :
+    (forall slot_no,
+      In slot_no slots ->
+      mcp_slot_resolved_by_time tr t v slot_no) ->
+    exists events,
+      (forall slot_no,
+        In slot_no slots ->
+        exists ev,
+          In ev events /\
+          mcp_slot_resolution_event tr v slot_no ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\
+        te_time ev <= t /\
+        exists slot_no,
+          In slot_no slots /\
+          mcp_slot_resolution_event tr v slot_no ev).
+  Proof.
+    induction slots as [|slot_no rest IH].
+    {
+      intros _.
+      exists [].
+      split.
+      {
+        intros slot_no Hin.
+        contradiction.
+      }
+      {
+        intros ev Hin.
+        contradiction.
+      }
+    }
+    intros Hresolved.
+    destruct
+      (mcp_liveness_slot_resolved_by_time_event_witness
+         (tr:=tr) (t:=t) (v:=v) (slot_no:=slot_no)
+         (Hresolved slot_no (or_introl eq_refl)))
+      as [ev [Hin_ev [Htime_ev Hresolution_ev]]].
+    destruct IH as [events [Hevents_witness Hevents_sources]].
+    {
+      intros lower Hin_lower.
+      apply Hresolved.
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros lower Hin_lower.
+      simpl in Hin_lower.
+      destruct Hin_lower as [Heq | Hin_lower].
+      {
+        subst lower.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hresolution_ev.
+        }
+      }
+      {
+        destruct (Hevents_witness lower Hin_lower) as
+          [ev_lower [Hin_event Hresolution]].
+        exists ev_lower.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_event.
+        }
+        {
+          exact Hresolution.
+        }
+      }
+    }
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        split; [ exact Hin_ev | ].
+        split; [ exact Htime_ev | ].
+        exists slot_no.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hresolution_ev.
+        }
+      }
+      {
+        destruct (Hevents_sources ev' Hin) as
+          [Hin_trace [Htime [lower [Hin_lower Hresolution]]]].
+        split; [ exact Hin_trace | ].
+        split; [ exact Htime | ].
+        exists lower.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_lower.
+        }
+        {
+          exact Hresolution.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_watched_slot_prefix_event_witnesses
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
