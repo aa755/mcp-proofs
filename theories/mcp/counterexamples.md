@@ -258,6 +258,48 @@ meta-block.  The timers remain the mechanism that guarantees progress when no
 message happens exactly at the phase boundary; message handlers cover the other
 edge of the same paper guard.
 
+## FastBlock validity must expose certificate causality
+
+The paper's fast-path algorithm accepts a received
+`<FastBlock, s, B>` as soon as `B` is a valid fast metablock and the receiver is
+actively participating.  There is no additional local-time guard in the
+receiver rule.  The executable Coq handler intentionally matches that rule:
+`MMsgFastBlock s mb` is accepted when `valid_fast_metablock mb = true`,
+`metablock_slot mb = s`, and the slot is active locally.
+
+This means the liveness proof cannot justify FastBlock delivery to every
+honest receiver merely from the sender being honest.  The timed network has no
+minimum message delay, and inactive-slot messages are ignored by the handler.
+If an honest sender can broadcast a valid FastBlock before the slot deadline,
+another honest validator whose Conductor opening is serialized slightly later
+can receive and drop that packet before it has opened the slot.  Later, that
+receiver may reach the MVBA timer without the usable FastQC evidence that the
+sender had already consumed its mutually exclusive second-phase vote for.
+
+In the paper, the reason a valid fast metablock should not arise too early is
+certificate causality: a FastQC contains `2f+1` first-round votes, and honest
+first-round votes are created at the slot deadline (or when a validator enters
+the slot later).  Thus every valid fast metablock contains vote evidence whose
+honest signatures originate from deadline vote actions.  The current Coq
+model keeps `valid_fast_metablock` abstract, so that causality is not available
+from the verifier contract.  The existing liveness proof therefore gets stuck
+exactly when trying to show that a sent `MMsgFastBlock` was sent at or after
+`slot_deadline s`.
+
+There are two honest ways to close this gap:
+
+1. refine the fast-metablock verifier model so validity exposes the underlying
+   FastQC vote quorum and prove, from signature authenticity and honest
+   handlers, that any honest signed entry in that quorum was produced by a
+   deadline vote event; or
+2. strengthen the executable protocol with a real buffering rule for valid
+   FastBlock messages that arrive before local slot opening.
+
+The second option changes the paper algorithm.  The first option matches the
+paper proof obligation: it is not a progress assumption that votes or
+FastBlocks appear, but a soundness/provenance property of the abstract
+certificate verifier.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are
