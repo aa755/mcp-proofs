@@ -1121,6 +1121,30 @@ Section McpTheoremStatements.
         valid_fast_metablock mb = true ->
         valid_mvba_input mb = true;
     (**
+      A fast meta-block accepted by the abstract verifier carries fast-path
+      evidence in the concrete format consumed by the executable handler.
+      After the handler merges that evidence into any local evidence store,
+      [fast_metablock_from_evidence] can reconstruct some valid fast
+      meta-block for the same slot.
+
+      This is a verifier/encoding consistency condition, not a progress
+      assumption: it does not say that any [FastBlock] message is sent or
+      delivered.  Without it, a degenerate abstract [valid_fast_metablock]
+      could accept a message whose evidence is unusable by the later MVBA
+      timer.  An honest node would then consume its one path vote on the fast
+      branch while the timer cannot actually invoke fast MVBA from the merged
+      evidence.
+    *)
+    mcp_liveness_valid_fast_metablock_merge_usable :
+      forall s mb evidence,
+        valid_fast_metablock mb = true ->
+        metablock_slot mb = s ->
+        exists reconstructed,
+          fast_metablock_from_evidence
+            s (merge_evidence s (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+          valid_fast_metablock reconstructed = true;
+    (**
       The fallback aggregation hook is complete for any local vote list
       containing a quorum of valid fallback votes for the slot.  It returns a
       metablock for that slot that satisfies MVBA's external-validity predicate,

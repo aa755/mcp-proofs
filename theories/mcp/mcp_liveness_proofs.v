@@ -7815,6 +7815,276 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_mvba_phase_step_preserves_evidence
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outs) ->
+    mss_evidence slot_state' = mss_evidence slot_state.
+  Proof.
+    intros Hstep.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    {
+      destruct (try_fallback_metablock s (mss_fallback_votes slot_state))
+        as [fallback_mb |].
+      {
+        destruct
+          (decidable.bool_decide
+             (metablock_for_slot s fallback_mb = true /\
+              valid_mvba_input fallback_mb = true)).
+        {
+          destruct
+            (fast_metablock_from_evidence s (mss_evidence slot_state))
+            as [fast_mb |].
+          {
+            destruct
+              (decidable.bool_decide
+                 (valid_fast_metablock fast_mb = true /\
+                  valid_mvba_input fast_mb = true));
+              inversion Hstep; subst; clear Hstep; reflexivity.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            reflexivity.
+          }
+        }
+        {
+          destruct
+            (fast_metablock_from_evidence s (mss_evidence slot_state))
+            as [fast_mb |].
+          {
+            destruct
+              (decidable.bool_decide
+                 (valid_fast_metablock fast_mb = true /\
+                  valid_mvba_input fast_mb = true));
+              inversion Hstep; subst; clear Hstep; reflexivity.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            reflexivity.
+          }
+        }
+      }
+      {
+        destruct
+          (fast_metablock_from_evidence s (mss_evidence slot_state))
+          as [fast_mb |].
+        {
+          destruct
+            (decidable.bool_decide
+               (valid_fast_metablock fast_mb = true /\
+                valid_mvba_input fast_mb = true));
+            inversion Hstep; subst; clear Hstep; reflexivity.
+        }
+        {
+          inversion Hstep; subst; clear Hstep.
+          reflexivity.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_merge_usable
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists reconstructed,
+      fast_metablock_from_evidence s (mss_evidence slot_state') =
+        Some reconstructed /\
+      valid_fast_metablock reconstructed = true.
+  Proof.
+    intros Hstep Hvalid Hslot.
+    destruct
+      (fast_metablock_merge_usable
+         s mb (mss_evidence slot_state) Hvalid Hslot)
+      as [reconstructed [Hfast Hvalid_reconstructed]].
+    exists reconstructed.
+    unfold process_fast_metablock in Hstep.
+    simpl in Hstep.
+    destruct
+      (decidable.bool_decide
+         (mss_fast_block_sent slot_state = false)).
+    {
+      destruct
+        (decidable.bool_decide
+           (mss_path_vote slot_state = PathVoteNone)).
+      {
+        inversion Hstep; subst; clear Hstep.
+        unfold record_commit_vote.
+        destruct (commit_vote_seen _ _).
+        {
+          simpl.
+          split; [ exact Hfast | exact Hvalid_reconstructed ].
+        }
+        {
+          simpl.
+          split; [ exact Hfast | exact Hvalid_reconstructed ].
+        }
+      }
+      {
+        inversion Hstep; subst; clear Hstep.
+        simpl.
+        split; [ exact Hfast | exact Hvalid_reconstructed ].
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      split; [ exact Hfast | exact Hvalid_reconstructed ].
+    }
+  Qed.
+
+  Lemma mcp_liveness_process_fast_metablock_and_due_mvba_merge_usable
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists reconstructed,
+      fast_metablock_from_evidence s (mss_evidence slot_state') =
+        Some reconstructed /\
+      valid_fast_metablock reconstructed = true.
+  Proof.
+    intros Hstep Hvalid Hslot.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    destruct
+      (mcp_liveness_process_fast_metablock_merge_usable
+         fast_metablock_merge_usable
+         me slot_state
+         (s:=s) (mb:=mb) (slot_state':=slot_state1)
+         (outs:=outs_fast) (sent:=sent_fast)
+         Hfast Hvalid Hslot)
+      as [reconstructed [Husable Hvalid_reconstructed]].
+    pose proof
+      (mcp_liveness_slot_mvba_phase_step_preserves_evidence
+         now s slot_state1
+         (slot_state':=slot_state2) (outs:=outs_mvba) Hmvba)
+      as Hevidence_preserved.
+    inversion Hstep; subst; clear Hstep.
+    exists reconstructed.
+    rewrite Hevidence_preserved.
+    split; [ exact Husable | exact Hvalid_reconstructed ].
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_fast_block_merge_usable
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (now : LocalTime) (me src : Validator) (s : SlotT)
+      (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastBlock s mb) st = (outs, st', sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    exists reconstructed,
+      fast_metablock_from_evidence
+        s (mss_evidence (get_slot_state s st')) =
+        Some reconstructed /\
+      valid_fast_metablock reconstructed = true.
+  Proof.
+    intros Hhandler Hvalid Hslot Hactive.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    destruct
+      (process_fast_metablock_and_due_mvba
+         validators phase_gap recover_proposals sign_commit_entries
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         me now s mb (get_slot_state s st))
+      as [[slot_state_after outs_after] sent_after] eqn:Hfast.
+    assert
+      (Husable_after :
+        exists reconstructed,
+          fast_metablock_from_evidence
+            s (mss_evidence slot_state_after) = Some reconstructed /\
+          valid_fast_metablock reconstructed = true).
+    {
+      eapply mcp_liveness_process_fast_metablock_and_due_mvba_merge_usable.
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hfast.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+    }
+    destruct Husable_after as [reconstructed Husable_after].
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite mcp_liveness_get_put_slot_state_eq.
+    exists reconstructed.
+    exact Husable_after.
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_preserves_vote_seen
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
