@@ -52821,4 +52821,630 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_completed_watched_slot_vector_in_log_by_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    mcp_slot_completed_by_time
+      tr
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency s)
+      v (slot_number s) ->
+    exists pv,
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      mcp_vector_in_log_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v pv.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Helig Hhonest Hcompleted.
+    set
+      (deadline :=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    assert
+      (Hlog_wf_property :
+        forall v0 t log,
+          @honest_node Validator node_is_honest v0 ->
+          mcp_log_output_by_time tr t v0 log ->
+          log_wf log).
+    {
+      intros v0 t log Hhonest0 Hlog.
+      eapply mcp_liveness_log_wf_property_from_environment.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest0.
+      }
+      {
+        exact Hlog.
+      }
+    }
+    assert (Hslot_positive : 0 < slot_number s).
+    {
+      pose proof (mcp_liveness_watched_slots_scheduled Henv s Hin)
+        as Hscheduled.
+      unfold mcp_slot_in_schedule, slot_in_schedule in Hscheduled.
+      exact (proj1 Hscheduled).
+    }
+    subst deadline.
+    destruct
+      (@mcp_liveness_completed_by_deadline_latest_split_with_sources
+         GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity watched_slots tr net s v
+         Hexec Henv Hin Helig Hhonest Hcompleted)
+      as [latest [all_events [ev_completed [pre [post
+        [net_before [net_after [st_before Hsplit]]]]]]]].
+    destruct Hsplit as
+      [Hlatest_in_events [Hlatest_in_trace [Hlatest_time
+      [Hcompleted_in_events [Hcompleted_in_trace [Hcompleted_output
+      [Hlatest_max [Hprefix_events [Hsources [Htr [Hprefix
+      [Hstep [Hsuffix Hstate]]]]]]]]]]]]].
+    assert
+      (Hall_events_trace :
+        forall ev,
+          In ev all_events ->
+          In ev tr).
+    {
+      intros ev Hin_events.
+      destruct (Hsources ev Hin_events) as [Hin_trace _].
+      exact Hin_trace.
+    }
+    assert
+      (Hreflected :
+        forall slot_no,
+          0 < slot_no ->
+          slot_no < slot_number s ->
+          slot_number_resolved slot_no
+            (mls_completed_slots st_before)
+            (mls_skipped_slots st_before) = true \/
+          mcp_slot_resolution_event tr v slot_no latest).
+    {
+      eapply mcp_liveness_prefix_resolution_events_before_or_latest_reflected.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hlatest_in_trace.
+      }
+      {
+        exact Hlatest_max.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hprefix_events.
+      }
+      {
+        exact Hall_events_trace.
+      }
+    }
+    assert
+      (Hnot_skipped_pre :
+        slot_number_skipped
+          (slot_number s) (mls_skipped_slots st_before) = false).
+    {
+      eapply mcp_liveness_watched_slot_not_skipped_in_event_pre_state.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    destruct
+      (@mcp_liveness_latest_event_splits_resolver_events
+         tr all_events net latest ev_completed
+         Hexec Hlatest_in_trace Hlatest_max Hcompleted_in_events
+         Hcompleted_in_trace)
+      as [Hcompleted_latest | Hcompleted_strict].
+    {
+      subst ev_completed.
+      destruct
+        (PeanoNat.Nat.leb
+           (S (last_log_slot_number (mls_log st_before)))
+           (slot_number s)) eqn:Hnext_dec.
+      {
+        apply PeanoNat.Nat.leb_le in Hnext_dec.
+        assert
+          (Hprefix_resolved :
+            forall lower_slot,
+              S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+              lower_slot < slot_number s ->
+              slot_number_resolved lower_slot
+                (slot_number s :: mls_completed_slots st_before)
+                (mls_skipped_slots st_before) = true).
+        {
+          eapply mcp_liveness_prefix_resolution_before_or_completion_latest_cons.
+          {
+            exact Hexec.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hlatest_in_trace.
+          }
+          {
+            exact Hcompleted_output.
+          }
+          {
+            exact Hreflected.
+          }
+        }
+        destruct
+          (@mcp_completion_event_at_split_resolved_watched_vector_in_log_by_time
+             GST ell conductor_open_lag timer_lag mvba_latency
+             active_slot_bound queue_capacity watched_slots
+             tr pre post net_before net_after net latest s v st_before
+             Hexec Henv Hin Hhonest Htr Hprefix Hstep Hsuffix Hstate
+             Hcompleted_output Hnext_dec Hnot_skipped_pre Hprefix_resolved)
+          as [pv [Hpv_slot [Hpv_wf Hlog_latest]]].
+        exists pv.
+        split; [ exact Hpv_slot | ].
+        split; [ exact Hpv_wf | ].
+        eapply mcp_vector_in_log_by_time_monotone.
+        {
+          exact Hlatest_time.
+        }
+        {
+          exact Hlog_latest.
+        }
+      }
+      {
+        apply PeanoNat.Nat.leb_gt in Hnext_dec.
+        assert
+          (Hcompleted_pre :
+            slot_number_completed
+              (slot_number s) (mls_completed_slots st_before) = true).
+        {
+          eapply
+            mcp_liveness_target_le_log_not_skipped_completed_in_pre_state.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hslot_positive.
+          }
+          {
+            lia.
+          }
+          {
+            exact Hnot_skipped_pre.
+          }
+        }
+        destruct
+          (@mcp_liveness_prestate_log_or_next_watched_vector_by_split_time
+             GST ell conductor_open_lag timer_lag mvba_latency
+             active_slot_bound queue_capacity watched_slots
+             tr pre post net_before net_after net latest
+             s v st_before Hexec Henv Hin Hhonest Htr Hprefix Hstep
+             Hstate Hcompleted_pre Hnot_skipped_pre)
+          as [Hlogged | Hnext].
+        {
+          destruct Hlogged as [pv [Hpv_slot [Hpv_wf Hlog_latest]]].
+          exists pv.
+          split; [ exact Hpv_slot | ].
+          split; [ exact Hpv_wf | ].
+          eapply mcp_vector_in_log_by_time_monotone.
+          {
+            exact Hlatest_time.
+          }
+          {
+            exact Hlog_latest.
+          }
+        }
+        {
+          lia.
+        }
+      }
+    }
+    assert
+      (Hcompleted_pre :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_before) = true).
+    {
+      eapply mcp_liveness_completed_strictly_before_split_reflected_in_pre_state.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hcompleted_in_trace.
+      }
+      {
+        exact Hcompleted_output.
+      }
+      {
+        exact Hcompleted_strict.
+      }
+    }
+    destruct
+      (@mcp_liveness_completed_watched_slot_strictly_before_split_log_or_retained_next
+         GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity watched_slots
+         tr pre post net_before net_after net latest ev_completed
+         s v st_before Hexec Henv Hin Helig Hhonest Htr Hprefix
+         Hstep Hsuffix Hstate Hcompleted_in_trace Hcompleted_output
+         Hcompleted_strict)
+      as [Hlogged | Hretained].
+    {
+      destruct Hlogged as [pv [Hpv_slot [Hpv_wf Hlog_latest]]].
+      exists pv.
+      split; [ exact Hpv_slot | ].
+      split; [ exact Hpv_wf | ].
+      eapply mcp_vector_in_log_by_time_monotone.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hlog_latest.
+      }
+    }
+    destruct Hretained as [pv [Hpv_slot [Hpv_wf [Hfound Hnext]]]].
+    destruct (Hsources latest Hlatest_in_events) as
+      [_Hlatest_trace_source [_Hlatest_time_source Hlatest_source]].
+    destruct Hlatest_source as [Hlatest_completed | Hlatest_resolution].
+    {
+      subst latest.
+      lia.
+    }
+    destruct Hlatest_resolution as [lower_slot [Hlower_positive
+      [Hlower_lt Hresolution_latest]]].
+    unfold mcp_slot_resolution_event in Hresolution_latest.
+    destruct Hresolution_latest as [Hcompleted_lower | Hopened_lower].
+    {
+      assert
+        (Hcompleted_target :
+          slot_number_completed
+            (slot_number s)
+            (lower_slot :: mls_completed_slots st_before) = true).
+      {
+        apply mcp_liveness_slot_number_completed_cons_preserved.
+        exact Hcompleted_pre.
+      }
+      assert
+        (Hprefix_resolved :
+          forall slot_no,
+            S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+            slot_no < slot_number s ->
+            slot_number_resolved slot_no
+              (lower_slot :: mls_completed_slots st_before)
+              (mls_skipped_slots st_before) = true).
+      {
+        intros slot_no Hfrom_log Hslot_lt.
+        destruct (PeanoNat.Nat.eq_dec slot_no lower_slot)
+          as [Heq | Hneq].
+        {
+          subst slot_no.
+          unfold slot_number_resolved.
+          apply Bool.orb_true_iff.
+          left.
+          apply slot_number_completed_cons_true.
+        }
+        destruct (Hreflected slot_no) as [Hresolved_pre | Hresolved_latest].
+        {
+          lia.
+        }
+        {
+          exact Hslot_lt.
+        }
+        {
+          apply mcp_liveness_slot_number_resolved_cons_preserved.
+          exact Hresolved_pre.
+        }
+        {
+          exfalso.
+          eapply
+            (@mcp_completion_event_not_other_resolution_event
+               tr net v latest slot_no lower_slot).
+          {
+            exact Hexec.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hlatest_in_trace.
+          }
+          {
+            exact Hcompleted_lower.
+          }
+          {
+            lia.
+          }
+          {
+            exact Hresolved_latest.
+          }
+        }
+      }
+      pose proof
+        (@mcp_completion_event_at_split_resolved_retained_vector_in_log_by_time
+           GST ell conductor_open_lag timer_lag mvba_latency
+           active_slot_bound queue_capacity watched_slots
+           tr pre post net_before net_after net latest
+           lower_slot (slot_number s) v st_before pv
+           Hexec Henv Hhonest Htr Hprefix Hstep Hsuffix Hstate
+           Hcompleted_lower)
+        as Hbridge.
+      assert (Hlog_latest : mcp_vector_in_log_by_time tr (te_time latest) v pv).
+      {
+        eapply Hbridge.
+        {
+          lia.
+        }
+        {
+          exact Hpv_slot.
+        }
+        {
+          exact Hfound.
+        }
+        {
+          exact Hnext.
+        }
+        {
+          exact Hcompleted_target.
+        }
+        {
+          exact Hnot_skipped_pre.
+        }
+        {
+          exact Hprefix_resolved.
+        }
+      }
+      exists pv.
+      split.
+      {
+        eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_latest.
+        }
+        {
+          exact Hpv_slot.
+        }
+      }
+      split; [ exact Hpv_wf | ].
+      eapply mcp_vector_in_log_by_time_monotone.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hlog_latest.
+      }
+    }
+    destruct Hopened_lower as [opened [Hlower_opened
+      [Hopened_latest [_Hnot_opened _Hnot_completed]]]].
+    pose proof
+      (@mcp_opened_event_source
+         tr net v opened latest Hexec Hhonest Hlatest_in_trace
+         Hopened_latest) as Hinput.
+    destruct
+      (@mcp_open_slot_input_event_at_split_resolved_vector_in_log_by_time_from_prefix
+         tr pre post net_before net_after net v opened latest
+         st_before (slot_number s) pv Hexec Hhonest Hlog_wf_property
+         Htr Hprefix Hstep Hsuffix Hstate Hinput Hopened_latest)
+      as [st_after [Hcompleted_preserved [Hskipped_preserved
+        [Hskip_lower [Hcompleted_not_skipped [Hselected_preserved
+          Hopen_bridge]]]]]].
+    assert
+      (Hcompleted_target :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_after) = true).
+    {
+      apply Hcompleted_preserved.
+      exact Hcompleted_pre.
+    }
+    assert
+      (Hnot_skipped_after :
+        slot_number_skipped
+          (slot_number s) (mls_skipped_slots st_after) = false).
+    {
+      eapply Hcompleted_not_skipped.
+      {
+        exact Hcompleted_pre.
+      }
+      {
+        exact Hnot_skipped_pre.
+      }
+    }
+    assert
+      (Hfound_after :
+        finalized_vector_for_slot
+          (slot_number s) (mls_finalized_vectors st_after) = Some pv).
+    {
+      eapply Hselected_preserved.
+      exact Hfound.
+    }
+    assert
+      (Hprefix_resolved_after :
+        forall slot_no,
+          S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+          slot_no < slot_number s ->
+          slot_number_resolved slot_no
+            (mls_completed_slots st_after)
+            (mls_skipped_slots st_after) = true).
+    {
+      eapply mcp_liveness_prefix_resolution_before_or_open_latest_preserved.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlatest_in_trace.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact Hopened_latest.
+      }
+      {
+        exact Hcompleted_preserved.
+      }
+      {
+        exact Hskipped_preserved.
+      }
+      {
+        exact Hskip_lower.
+      }
+      {
+        exact Hreflected.
+      }
+    }
+    assert (Hlog_latest : mcp_vector_in_log_by_time tr (te_time latest) v pv).
+    {
+      eapply Hopen_bridge.
+      {
+        exact Hnext.
+      }
+      {
+        exact Hpv_slot.
+      }
+      {
+        exact Hfound_after.
+      }
+      {
+        exact Hcompleted_target.
+      }
+      {
+        exact Hnot_skipped_after.
+      }
+      {
+        exact Hprefix_resolved_after.
+      }
+    }
+    exists pv.
+    split.
+    {
+      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_latest.
+      }
+      {
+        exact Hpv_slot.
+      }
+    }
+    split; [ exact Hpv_wf | ].
+    eapply mcp_vector_in_log_by_time_monotone.
+    {
+      exact Hlatest_time.
+    }
+    {
+      exact Hlog_latest.
+    }
+  Qed.
+
 End McpLivenessProofs.
