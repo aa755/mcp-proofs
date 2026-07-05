@@ -61569,6 +61569,8 @@ Section McpLivenessProofs.
       In ev_fallback_timer tr /\
       @event_timer McpTimedParamsT
         sender (MTimerFallback s) ev_fallback_timer /\
+      te_time ev_fallback_timer <=
+        slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag /\
       tr = pre_fallback_timer ++ ev_fallback_timer :: post_fallback_timer /\
       @timed_step_star
         McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -61672,6 +61674,7 @@ Section McpLivenessProofs.
     exists sender_st_before, slot_state_after_vote, sent_vote.
     split; [ exact Hfallback_in | ].
     split; [ exact Hfallback_timer_event | ].
+    split; [ exact Hfallback_upper | ].
     split; [ exact Htr_fallback | ].
     split; [ exact Hprefix_fallback | ].
     split; [ exact Hstep_fallback | ].
@@ -61964,6 +61967,8 @@ Section McpLivenessProofs.
       In ev_fallback_timer tr /\
       @event_timer McpTimedParamsT
         sender (MTimerFallback s) ev_fallback_timer /\
+      te_time ev_fallback_timer <=
+        slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag /\
       tr = pre_fallback_timer ++ ev_fallback_timer :: post_fallback_timer /\
       @timed_step_star
         McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -62034,10 +62039,12 @@ Section McpLivenessProofs.
     exists net_before_fallback_timer, net_after_fallback_timer.
     exists sender_st_before, sender_slot_state_after_vote, sender_sent_vote.
     destruct Hseen_state as [Hfallback_in [Hfallback_timer
-      [Htr_fallback [Hprefix_fallback [Hstep_fallback [Hsuffix_fallback
-        [Hstate_fallback [Hsender_vote_step Hseen_state]]]]]]]].
+      [Hfallback_upper [Htr_fallback [Hprefix_fallback [Hstep_fallback
+      [Hsuffix_fallback [Hstate_fallback [Hsender_vote_step
+      Hseen_state]]]]]]]]].
     split; [ exact Hfallback_in | ].
     split; [ exact Hfallback_timer | ].
+    split; [ exact Hfallback_upper | ].
     split; [ exact Htr_fallback | ].
     split; [ exact Hprefix_fallback | ].
     split; [ exact Hstep_fallback | ].
@@ -72818,9 +72825,9 @@ Section McpLivenessProofs.
           [sender_st_before [sender_slot_state_after_vote
             [sender_sent_vote Hvisible]]]]]]]].
     destruct Hvisible as [Hfallback_in [Hfallback_timer
-      [Htr_fallback [Hprefix_fallback [Hstep_fallback
+      [Hfallback_upper [Htr_fallback [Hprefix_fallback [Hstep_fallback
       [Hsuffix_fallback [Hstate_fallback [Hsender_vote_step
-      Hvisible]]]]]]]].
+      Hvisible]]]]]]]]].
     destruct
       (Hsender_preconditions
          u ev_fallback_timer pre_fallback_timer post_fallback_timer
