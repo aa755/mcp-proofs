@@ -48755,6 +48755,47 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_latest_event_splits_resolver_events
+      (tr events : list McpEventT) (net : McpNetworkT)
+      (latest ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In latest tr ->
+    (forall ev',
+      In ev' events ->
+      te_time ev' <= te_time latest) ->
+    In ev events ->
+    In ev tr ->
+    ev = latest \/ te_time ev < te_time latest.
+  Proof.
+    intros Hexec Hlatest_in Hlatest_max Hin_events Hin_trace.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT) net tr
+         latest Hexec Hlatest_in)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    eapply mcp_liveness_event_before_or_at_split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hin_trace.
+    }
+    {
+      apply Hlatest_max.
+      exact Hin_events.
+    }
+  Qed.
+
   Lemma mcp_liveness_resolved_slots_event_witnesses
       (tr : list McpEventT) (t : nat)
       (v : Validator) (slots : list nat) :
