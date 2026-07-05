@@ -17434,6 +17434,30 @@ Section McpLivenessProofs.
     lia.
   Qed.
 
+  Lemma mcp_liveness_vote_source_delivery_before_fallback_timer_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (ev_source ev_delivery ev_fallback_timer : McpEventT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    GST <= te_time ev_source ->
+    te_time ev_source <= slot_deadline s + 2 * clock_epsilon + timer_lag ->
+    te_time ev_delivery <=
+      gst_delivery_deadline GST network_delta (te_time ev_source) ->
+    slot_deadline s + phase_gap <= te_time ev_fallback_timer ->
+    te_time ev_delivery < te_time ev_fallback_timer.
+  Proof using Type.
+    intros Henv Hpost_gst Hsource_upper Hdeliver_time Hfallback_lower.
+    unfold gst_delivery_deadline in Hdeliver_time.
+    rewrite PeanoNat.Nat.max_r in Hdeliver_time by lia.
+    pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+    unfold mcp_timer_reaction_lag in Hphase_gap.
+    lia.
+  Qed.
+
   Lemma mcp_liveness_fallback_delivery_before_mvba_timer_time
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)

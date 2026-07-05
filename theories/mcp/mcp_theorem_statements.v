@@ -1005,6 +1005,16 @@ Section McpTheoremStatements.
     mcp_liveness_clock_skew_within_gst_grace :
       clock_epsilon <= ell + network_delta;
     (**
+      Even with a fast local clock, an honest vote for an eligible slot should
+      not be deliverable to another honest validator before that receiver's
+      serialized Conductor opening has happened.  The handlers intentionally
+      ignore votes for inactive slots, so this clock/opening budget is needed
+      to use message-triggered early votes in liveness without assuming that
+      such votes are magically buffered by the network.
+    *)
+    mcp_liveness_fast_clock_votes_after_open :
+      conductor_open_lag + clock_epsilon <= network_delta;
+    (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim
       that any particular vote is present in the trace.
