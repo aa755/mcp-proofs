@@ -48615,6 +48615,76 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_resolution_event_strictly_before_split_reflected
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle ev_resolution : McpEventT)
+      (v : Validator) (slot_no : nat) (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    1 <= slot_no ->
+    In ev_resolution tr ->
+    mcp_slot_resolution_event tr v slot_no ev_resolution ->
+    te_time ev_resolution < te_time ev_middle ->
+    slot_number_resolved slot_no
+      (mls_completed_slots st_before)
+      (mls_skipped_slots st_before) = true.
+  Proof.
+    intros Hhonest Htr Hprefix Hstep Hsuffix Hstate Hslot_positive
+      Hresolution_in Hresolution Hresolution_before.
+    eapply
+      mcp_liveness_resolved_witness_strictly_before_split_reflected_in_pre_state.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      unfold mcp_slot_resolution_event in Hresolution.
+      destruct Hresolution as [Hcompleted | Hskipped].
+      {
+        left.
+        exists ev_resolution.
+        split; [ exact Hresolution_in | ].
+        split; [ exact Hcompleted | exact Hresolution_before ].
+      }
+      {
+        destruct Hskipped as [opened [Hlower [Hopened
+          [Hnot_opened Hnot_completed]]]].
+        right.
+        exists opened, ev_resolution.
+        split; [ exact Hlower | ].
+        split; [ exact Hresolution_in | ].
+        split; [ exact Hopened | ].
+        split; [ exact Hresolution_before | ].
+        split; [ exact Hnot_opened | exact Hnot_completed ].
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_resolved_slots_event_witnesses
       (tr : list McpEventT) (t : nat)
       (v : Validator) (slots : list nat) :
