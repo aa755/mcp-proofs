@@ -5425,6 +5425,262 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition own_fallback_vote_seen
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) : Prop :=
+    exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = me /\
+      fallback_vote_seen vote (mss_fallback_votes slot_state) = true.
+
+  Lemma mcp_liveness_slot_vote_phase_step_reflects_own_fallback_vote_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    own_fallback_vote_seen me s slot_state' ->
+    own_fallback_vote_seen me s slot_state.
+  Proof.
+    intros Hstep Hown.
+    destruct Hown as [vote [Hslot [Hvoter Hseen]]].
+    exists vote.
+    split; [ exact Hslot | ].
+    split; [ exact Hvoter | ].
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst; clear Hstep; simpl in Hseen; exact Hseen.
+  Qed.
+
+  Lemma mcp_liveness_slot_mvba_phase_step_reflects_own_fallback_vote_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outs) ->
+    own_fallback_vote_seen me s slot_state' ->
+    own_fallback_vote_seen me s slot_state.
+  Proof.
+    intros Hstep Hown.
+    destruct Hown as [vote [Hslot [Hvoter Hseen]]].
+    exists vote.
+    split; [ exact Hslot | ].
+    split; [ exact Hvoter | ].
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    {
+      destruct
+        (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [fast_mb |].
+      {
+        destruct
+          (decidable.bool_decide
+             (valid_fast_metablock fast_mb = true /\
+              valid_mvba_input fast_mb = true)).
+        {
+          inversion Hstep; subst; clear Hstep.
+          simpl in Hseen.
+          exact Hseen.
+        }
+        {
+          destruct
+            (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb |].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              inversion Hstep; subst; clear Hstep; simpl in Hseen;
+              exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
+        }
+      }
+      {
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb |].
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)).
+          {
+            inversion Hstep; subst; clear Hstep.
+            simpl in Hseen.
+            exact Hseen.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hseen.
+          }
+        }
+        {
+          inversion Hstep; subst; clear Hstep.
+          exact Hseen.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hseen.
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_fallback_phase_step_new_own_fallback_sends
+      (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state =
+    (slot_state', sent) ->
+    In dst validators ->
+    ~ own_fallback_vote_seen me s slot_state ->
+    own_fallback_vote_seen me s slot_state' ->
+    exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = me /\
+      In (dst, MMsgFallbackVote vote) sent.
+  Proof.
+    intros Hstep Hdst Hnot_own Hown.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root sign_fallback_entry sign_fallback_slot
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback_for.
+      inversion Hstep; subst; clear Hstep.
+      exists fallback_vote.
+      destruct
+        (mcp_liveness_fallback_vote_and_messages_for_slot_voter
+           me s slot_state
+           (fallback_vote:=fallback_vote) (sent_chunks:=sent_chunks)
+           Hfallback_for)
+        as [Hslot Hvoter].
+      split; [ exact Hslot | ].
+      split; [ exact Hvoter | ].
+      apply in_or_app.
+      right.
+      unfold broadcast.
+      apply in_map_iff.
+      exists dst.
+      split; [ reflexivity | exact Hdst ].
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_phase_step_new_own_fallback_sends
+      (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    In dst validators ->
+    ~ own_fallback_vote_seen me s (get_slot_state s st) ->
+    own_fallback_vote_seen me s (get_slot_state s st') ->
+    exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = me /\
+      In (dst, MMsgFallbackVote vote) sent.
+  Proof.
+    intros Hstep Hdst Hnot_own Hown.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step validators decrypt_share sign_entry
+           me now s (get_slot_state s st))
+        as [slot_state_after_vote sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me now s slot_state_after_vote)
+        as [slot_state_after_fallback sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state_after_fallback)
+        as [slot_state_after_mvba outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      rewrite mcp_liveness_get_put_slot_state_eq in Hown.
+      assert
+        (Hown_after_fallback :
+          own_fallback_vote_seen me s slot_state_after_fallback).
+      {
+        eapply mcp_liveness_slot_mvba_phase_step_reflects_own_fallback_vote_seen.
+        {
+          exact Hmvba.
+        }
+        {
+          exact Hown.
+        }
+      }
+      assert
+        (Hnot_after_vote :
+          ~ own_fallback_vote_seen me s slot_state_after_vote).
+      {
+        intro Hown_after_vote.
+        apply Hnot_own.
+        eapply
+          mcp_liveness_slot_vote_phase_step_reflects_own_fallback_vote_seen.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hown_after_vote.
+        }
+      }
+      destruct
+        (mcp_liveness_slot_fallback_phase_step_new_own_fallback_sends
+           (me:=me) (s:=s)
+           (slot_state:=slot_state_after_vote)
+           (slot_state':=slot_state_after_fallback)
+           (sent:=sent_fallback)
+           dst now Hfallback Hdst Hnot_after_vote Hown_after_fallback)
+        as [vote [Hslot [Hvoter Hin_sent_fallback]]].
+      exists vote.
+      split; [ exact Hslot | ].
+      split; [ exact Hvoter | ].
+      apply in_or_app.
+      right.
+      exact Hin_sent_fallback.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      contradiction.
+    }
+  Qed.
+
   Definition fallback_votes_valid
       (votes : list FallbackVoteMessageT) : Prop :=
     forall vote,
@@ -27873,6 +28129,161 @@ Section McpLivenessProofs.
       {
         apply mcp_liveness_initial_fallback_votes_valid_state.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_timed_step_packet_after_from_before_or_sent
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (p : @timed_packet McpTimedParamsT) :
+    @timed_step McpTimedParamsT net net' ev ->
+    In p (tn_packets net') ->
+    In p (tn_packets net) \/ In p (@event_sent_packets McpTimedParamsT ev).
+  Proof.
+    intros Hstep Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin |- *.
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        right.
+        exact Hin_new.
+      }
+      {
+        left.
+        rewrite Hpackets.
+        apply in_app_iff in Hin_old.
+        apply in_app_iff.
+        destruct Hin_old as [Hin_pre | Hin_post].
+        {
+          left.
+          exact Hin_pre.
+        }
+        {
+          right.
+          simpl.
+          right.
+          exact Hin_post.
+        }
+      }
+    }
+    all:
+      try
+        (apply in_app_iff in Hin;
+         destruct Hin as [Hin_new | Hin_old];
+         [ right; exact Hin_new | left; exact Hin_old ]).
+    {
+      left.
+      rewrite Hpackets.
+      apply in_app_iff in Hin.
+      apply in_app_iff.
+      destruct Hin as [Hin_pre | Hin_post].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl.
+        right.
+        exact Hin_post.
+      }
+    }
+    {
+      left.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_timed_step_star_packet_after_from_before_or_sent
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (p : @timed_packet McpTimedParamsT) :
+    @timed_step_star McpTimedParamsT net net' tr ->
+    In p (tn_packets net') ->
+    In p (tn_packets net) \/ @sent_in_trace McpTimedParamsT p tr.
+  Proof.
+    intros Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev rest Hstep Hsuffix IH];
+      intro Hin.
+    {
+      left.
+      exact Hin.
+    }
+    {
+      destruct (IH Hin) as [Hin_mid | Hsent_rest].
+      {
+        destruct
+          (@mcp_liveness_timed_step_packet_after_from_before_or_sent
+             net1 net2 ev p Hstep Hin_mid)
+          as [Hin_before | Hsent_ev].
+        {
+          left.
+          exact Hin_before.
+        }
+        {
+          right.
+          unfold sent_in_trace.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hsent_ev.
+          }
+        }
+      }
+      {
+        right.
+        destruct Hsent_rest as [ev_sent [Hin_sent Hp_sent]].
+        exists ev_sent.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_sent.
+        }
+        {
+          exact Hp_sent.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_initialized_packet_in_queue_sent_in_trace
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In p (tn_packets net) ->
+    @sent_in_trace McpTimedParamsT p tr.
+  Proof.
+    intros Hexec Hin.
+    destruct
+      (@mcp_liveness_timed_step_star_packet_after_from_before_or_sent
+         (@timed_init_network McpTimedParamsT) net tr p Hexec Hin)
+      as [Hin_initial | Hsent].
+    {
+      simpl in Hin_initial.
+      contradiction.
+    }
+    {
+      exact Hsent.
     }
   Qed.
 
