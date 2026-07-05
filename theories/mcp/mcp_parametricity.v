@@ -779,5 +779,701 @@ Section McpParametricity.
                valid_fast_metablockB valid_commit_voteB valid_fallback_voteB
                valid_mvba_inputB valid_mvba_certificateB me timer stB);
     }.
+
+    Section SafetyPreservation.
+      Variable PrivateKey Sig : Type.
+      Variable KeySafe : PrivateKey -> Prop.
+      Variable SignatureSafe : Sig -> Prop.
+      Variable sign_proposal_root :
+        PrivateKey -> SlotT -> Root -> Sig.
+      Variable sign_entry :
+        PrivateKey -> EntryT -> Sig.
+      Variable sign_fallback_entry :
+        PrivateKey -> EntryT -> Sig.
+      Variable sign_fallback_slot :
+        PrivateKey -> SlotT -> Sig.
+      Variable sign_commit_entries :
+        PrivateKey -> SlotT -> list EntryT -> Sig.
+
+      Variable valid_chunk_message : ChunkMessageT Sig -> bool.
+      Variable valid_vote_message : Validator -> VoteMessageT Sig -> bool.
+      Variable valid_fast_metablock : MetaBlockT Sig -> bool.
+      Variable valid_commit_vote : Validator -> CommitVoteRecordT Sig -> bool.
+      Variable valid_fallback_vote :
+        Validator -> FallbackVoteMessageT Sig -> bool.
+      Variable valid_mvba_input : MetaBlockT Sig -> bool.
+      Variable valid_mvba_certificate :
+        MetaBlockT Sig -> MvbaCert -> bool.
+
+      Hypothesis sign_proposal_root_safe :
+        forall key slot root,
+          KeySafe key ->
+          SignatureSafe (sign_proposal_root key slot root).
+      Hypothesis sign_entry_safe :
+        forall key entry,
+          KeySafe key ->
+          SignatureSafe (sign_entry key entry).
+      Hypothesis sign_fallback_entry_safe :
+        forall key entry,
+          KeySafe key ->
+          SignatureSafe (sign_fallback_entry key entry).
+      Hypothesis sign_fallback_slot_safe :
+        forall key slot,
+          KeySafe key ->
+          SignatureSafe (sign_fallback_slot key slot).
+      Hypothesis sign_commit_entries_safe :
+        forall key slot entries,
+          KeySafe key ->
+          SignatureSafe (sign_commit_entries key slot entries).
+
+      Definition KeySafe_R (keyA keyB : PrivateKey) : Prop :=
+        keyA = keyB /\ KeySafe keyB.
+
+      Definition SignatureSafe_R (sigA sigB : Sig) : Prop :=
+        sigA = sigB /\ SignatureSafe sigB.
+
+      Definition ByzantineStateSafe
+          (st : McpByzantineData PrivateKey Sig) : Prop :=
+        @McpByzantineData_R
+          PrivateKey PrivateKey Sig Sig KeySafe_R SignatureSafe_R st st.
+
+      Definition MessageSigsSafe (msg : McpMessageT Sig) : Prop :=
+        @McpMessage_R Sig Sig SignatureSafe_R msg msg.
+
+      Definition InputSigsSafe (inp : McpInputT Sig) : Prop :=
+        @McpInput_R Sig Sig SignatureSafe_R inp inp.
+
+      Definition SentMessagesSigsSafe
+          (sent : list (Validator * McpMessageT Sig)) : Prop :=
+        Forall2
+          (@SentMessage_R Sig Sig SignatureSafe_R)
+          sent sent.
+
+      Lemma forall_key_safe_forall2_key_safe_R :
+        forall keys,
+          Forall KeySafe keys ->
+          Forall2 KeySafe_R keys keys.
+      Proof.
+        induction 1 as [| key keys Hkey _ IH].
+        {
+          constructor.
+        }
+        {
+          constructor.
+          {
+            split; reflexivity || exact Hkey.
+          }
+          {
+            exact IH.
+          }
+        }
+      Qed.
+
+      Lemma forall2_eq_from_rel_eq {A : Type} (R : A -> A -> Prop) :
+        (forall x y, R x y -> x = y) ->
+        forall xs ys,
+          Forall2 R xs ys ->
+          xs = ys.
+      Proof.
+        intros Hrel_eq xs ys Hforall.
+        induction Hforall as [| x y xs ys Hxy _ IH].
+        {
+          reflexivity.
+        }
+        {
+          f_equal.
+          {
+            apply Hrel_eq.
+            exact Hxy.
+          }
+          {
+            exact IH.
+          }
+        }
+      Qed.
+
+      Lemma option_sig_R_eq_safe :
+        forall sigA sigB,
+          option_sig_R SignatureSafe_R sigA sigB ->
+          sigA = sigB.
+      Proof.
+        intros [sigA |] [sigB |] Hrel; simpl in Hrel;
+          try contradiction;
+          try reflexivity.
+        destruct Hrel as [Heq _].
+        subst sigA.
+        reflexivity.
+      Qed.
+
+      Lemma signed_entry_R_eq_safe :
+        forall signedA signedB,
+          @SignedEntry_R Sig Sig SignatureSafe_R signedA signedB ->
+          signedA = signedB.
+      Proof.
+        intros [entryA voterA sigA] [entryB voterB sigB] Hrel.
+        destruct Hrel as [Hentry Hvoter Hsig].
+        simpl in *.
+        destruct Hsig as [Hsig _].
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma chunk_header_R_eq_safe :
+        forall headerA headerB,
+          @ChunkHeader_R Sig Sig SignatureSafe_R headerA headerB ->
+          headerA = headerB.
+      Proof.
+        intros [slotA proposerA rootA sigA]
+          [slotB proposerB rootB sigB] Hrel.
+        destruct Hrel as [Hslot Hproposer Hroot Hsig].
+        simpl in *.
+        destruct Hsig as [Hsig _].
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma chunk_message_R_eq_safe :
+        forall chunkA chunkB,
+          @ChunkMessage_R Sig Sig SignatureSafe_R chunkA chunkB ->
+          chunkA = chunkB.
+      Proof.
+        intros [headerA recipientA chunkA proofA]
+          [headerB recipientB chunkB proofB] Hrel.
+        destruct Hrel as [Hheader Hrecipient Hchunk Hproof].
+        simpl in *.
+        apply chunk_header_R_eq_safe in Hheader.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma vote_message_R_eq_safe :
+        forall voteA voteB,
+          @VoteMessage_R Sig Sig SignatureSafe_R voteA voteB ->
+          voteA = voteB.
+      Proof.
+        intros [slotA voterA entriesA chunksA shareA]
+          [slotB voterB entriesB chunksB shareB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hentries Hchunks Hshare].
+        simpl in *.
+        pose proof
+          (@forall2_eq_from_rel_eq
+             (@SignedEntry Validator Root Sig)
+             (@SignedEntry_R Sig Sig SignatureSafe_R)
+             signed_entry_R_eq_safe entriesA entriesB Hentries)
+          as Hentries_eq.
+        pose proof
+          (@forall2_eq_from_rel_eq
+             (@ChunkMessage Validator Root Chunk MerkleProof Sig)
+             (@ChunkMessage_R Sig Sig SignatureSafe_R)
+             chunk_message_R_eq_safe chunksA chunksB Hchunks)
+          as Hchunks_eq.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma evidence_R_eq_safe :
+        forall evidenceA evidenceB,
+          @Evidence_R Sig Sig SignatureSafe_R evidenceA evidenceB ->
+          evidenceA = evidenceB.
+      Proof.
+        intros evidenceA evidenceB Hrel.
+        destruct Hrel as
+          [entry votesA votesB Hvotes
+          | entry voter sigA sigB proposer_sigA proposer_sigB Hsig Hprop_sig
+          | entry votesA votesB Hvotes
+          | slot proposer root1 sig1A sig1B root2 sig2A sig2B Hsig1 Hsig2].
+        {
+          pose proof
+            (@forall2_eq_from_rel_eq
+               (@SignedEntry Validator Root Sig)
+               (@SignedEntry_R Sig Sig SignatureSafe_R)
+               signed_entry_R_eq_safe votesA votesB Hvotes)
+            as Hvotes_eq.
+          subst.
+          reflexivity.
+        }
+        {
+          destruct Hsig as [Hsig _].
+          apply option_sig_R_eq_safe in Hprop_sig.
+          subst.
+          reflexivity.
+        }
+        {
+          pose proof
+            (@forall2_eq_from_rel_eq
+               (@SignedEntry Validator Root Sig)
+               (@SignedEntry_R Sig Sig SignatureSafe_R)
+               signed_entry_R_eq_safe votesA votesB Hvotes)
+            as Hvotes_eq.
+          subst.
+          reflexivity.
+        }
+        {
+          destruct Hsig1 as [Hsig1 _].
+          destruct Hsig2 as [Hsig2 _].
+          subst.
+          reflexivity.
+        }
+      Qed.
+
+      Lemma evidence_item_R_eq_safe :
+        forall itemA itemB,
+          @EvidenceItem_R Sig Sig SignatureSafe_R itemA itemB ->
+          itemA = itemB.
+      Proof.
+        intros [proposerA evidenceA] [proposerB evidenceB] [Hprop Hev].
+        simpl in *.
+        apply evidence_R_eq_safe in Hev.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma metablock_R_eq_safe :
+        forall mbA mbB,
+          @MetaBlock_R Sig Sig SignatureSafe_R mbA mbB ->
+          mbA = mbB.
+      Proof.
+        intros [slotA evidenceA certA] [slotB evidenceB certB] Hrel.
+        destruct Hrel as [Hslot Hevidence Hcert].
+        simpl in *.
+        pose proof
+          (@forall2_eq_from_rel_eq
+             (Validator * @Evidence Validator Root Sig)
+             (@EvidenceItem_R Sig Sig SignatureSafe_R)
+             evidence_item_R_eq_safe evidenceA evidenceB Hevidence)
+          as Hevidence_eq.
+        apply option_sig_R_eq_safe in Hcert.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma commit_vote_record_R_eq_safe :
+        forall voteA voteB,
+          @CommitVoteRecord_R Sig Sig SignatureSafe_R voteA voteB ->
+          voteA = voteB.
+      Proof.
+        intros [slotA voterA entriesA sigA]
+          [slotB voterB entriesB sigB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hentries Hsig].
+        simpl in *.
+        destruct Hsig as [Hsig _].
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma fallback_vote_message_R_eq_safe :
+        forall voteA voteB,
+          @FallbackVoteMessage_R Sig Sig SignatureSafe_R voteA voteB ->
+          voteA = voteB.
+      Proof.
+        intros [slotA voterA sigA evidenceA]
+          [slotB voterB sigB evidenceB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hsig Hevidence].
+        simpl in *.
+        destruct Hsig as [Hsig _].
+        pose proof
+          (@forall2_eq_from_rel_eq
+             (Validator * @Evidence Validator Root Sig)
+             (@EvidenceItem_R Sig Sig SignatureSafe_R)
+             evidence_item_R_eq_safe evidenceA evidenceB Hevidence)
+          as Hevidence_eq.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma sign_proposal_root_R_safe :
+        @SignProposalRoot_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_proposal_root sign_proposal_root.
+      Proof.
+        intros keyA keyB slot root [Heq Hsafe].
+        subst keyA.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply sign_proposal_root_safe.
+          exact Hsafe.
+        }
+      Qed.
+
+      Lemma sign_entry_R_safe :
+        @SignEntry_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_entry sign_entry.
+      Proof.
+        intros keyA keyB entry [Heq Hsafe].
+        subst keyA.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply sign_entry_safe.
+          exact Hsafe.
+        }
+      Qed.
+
+      Lemma sign_fallback_entry_R_safe :
+        @SignEntry_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_fallback_entry sign_fallback_entry.
+      Proof.
+        intros keyA keyB entry [Heq Hsafe].
+        subst keyA.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply sign_fallback_entry_safe.
+          exact Hsafe.
+        }
+      Qed.
+
+      Lemma sign_fallback_slot_R_safe :
+        @SignFallbackSlot_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_fallback_slot sign_fallback_slot.
+      Proof.
+        intros keyA keyB slot [Heq Hsafe].
+        subst keyA.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply sign_fallback_slot_safe.
+          exact Hsafe.
+        }
+      Qed.
+
+      Lemma sign_commit_entries_R_safe :
+        @SignCommitEntries_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_commit_entries sign_commit_entries.
+      Proof.
+        intros keyA keyB slot entries [Heq Hsafe].
+        subst keyA.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply sign_commit_entries_safe.
+          exact Hsafe.
+        }
+      Qed.
+
+      Lemma mcp_signing_hooks_R_safe :
+        @McpSigningHooks_R
+          PrivateKey PrivateKey Sig Sig
+          KeySafe_R SignatureSafe_R
+          sign_proposal_root sign_proposal_root
+          sign_entry sign_entry
+          sign_fallback_entry sign_fallback_entry
+          sign_fallback_slot sign_fallback_slot
+          sign_commit_entries sign_commit_entries.
+      Proof.
+        constructor.
+        {
+          exact sign_proposal_root_R_safe.
+        }
+        {
+          exact sign_entry_R_safe.
+        }
+        {
+          exact sign_fallback_entry_R_safe.
+        }
+        {
+          exact sign_fallback_slot_R_safe.
+        }
+        {
+          exact sign_commit_entries_R_safe.
+        }
+      Qed.
+
+      Lemma mcp_verifier_hooks_R_safe :
+        @McpVerifierHooks_R
+          Sig Sig SignatureSafe_R
+          valid_chunk_message valid_chunk_message
+          valid_vote_message valid_vote_message
+          valid_fast_metablock valid_fast_metablock
+          valid_commit_vote valid_commit_vote
+          valid_fallback_vote valid_fallback_vote
+          valid_mvba_input valid_mvba_input
+          valid_mvba_certificate valid_mvba_certificate.
+      Proof.
+        constructor.
+        {
+          intros chunkA chunkB Hchunk.
+          apply chunk_message_R_eq_safe in Hchunk.
+          subst.
+          reflexivity.
+        }
+        {
+          intros voter voteA voteB Hvote.
+          apply vote_message_R_eq_safe in Hvote.
+          subst.
+          reflexivity.
+        }
+        {
+          intros mbA mbB Hmb.
+          apply metablock_R_eq_safe in Hmb.
+          subst.
+          reflexivity.
+        }
+        {
+          intros voter voteA voteB Hvote.
+          apply commit_vote_record_R_eq_safe in Hvote.
+          subst.
+          reflexivity.
+        }
+        {
+          intros voter voteA voteB Hvote.
+          apply fallback_vote_message_R_eq_safe in Hvote.
+          subst.
+          reflexivity.
+        }
+        {
+          intros mbA mbB Hmb.
+          apply metablock_R_eq_safe in Hmb.
+          subst.
+          reflexivity.
+        }
+        {
+          intros mbA mbB cert Hmb.
+          apply metablock_R_eq_safe in Hmb.
+          subst.
+          reflexivity.
+        }
+      Qed.
+
+      Lemma byzantine_init_safe :
+        McpByzantineHandlerRelParametricity ->
+        forall keys v,
+          Forall KeySafe keys ->
+          ByzantineStateSafe (@byzantine_init PrivateKey Sig keys v).
+      Proof.
+        intros Hparam keys v Hkeys.
+        exact
+          (mcp_byzantine_init_R Hparam
+            (Key_R:=KeySafe_R) SignatureSafe_R
+            (keysA:=keys) (keysB:=keys) v
+            (forall_key_safe_forall2_key_safe_R Hkeys)).
+      Qed.
+
+      Lemma byzantine_net_handler_preserves_safe :
+        McpByzantineHandlerRelParametricity ->
+        forall me src msg st outputs st' sent,
+          MessageSigsSafe msg ->
+          ByzantineStateSafe st ->
+          @byzantine_net_handler
+            PrivateKey Sig
+            sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot sign_commit_entries
+            valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            me src msg st = (outputs, st', sent) ->
+          ByzantineStateSafe st' /\
+          SentMessagesSigsSafe sent.
+      Proof.
+        intros Hparam me src msg st outputs st' sent Hmsg Hst Hhandler.
+        pose proof
+          (mcp_byzantine_net_handler_R Hparam
+            (Key_R:=KeySafe_R) (Sig_R:=SignatureSafe_R)
+            (sign_proposal_rootA:=sign_proposal_root)
+            (sign_proposal_rootB:=sign_proposal_root)
+            (sign_entryA:=sign_entry) (sign_entryB:=sign_entry)
+            (sign_fallback_entryA:=sign_fallback_entry)
+            (sign_fallback_entryB:=sign_fallback_entry)
+            (sign_fallback_slotA:=sign_fallback_slot)
+            (sign_fallback_slotB:=sign_fallback_slot)
+            (sign_commit_entriesA:=sign_commit_entries)
+            (sign_commit_entriesB:=sign_commit_entries)
+            (valid_chunk_messageA:=valid_chunk_message)
+            (valid_chunk_messageB:=valid_chunk_message)
+            (valid_vote_messageA:=valid_vote_message)
+            (valid_vote_messageB:=valid_vote_message)
+            (valid_fast_metablockA:=valid_fast_metablock)
+            (valid_fast_metablockB:=valid_fast_metablock)
+            (valid_commit_voteA:=valid_commit_vote)
+            (valid_commit_voteB:=valid_commit_vote)
+            (valid_fallback_voteA:=valid_fallback_vote)
+            (valid_fallback_voteB:=valid_fallback_vote)
+            (valid_mvba_inputA:=valid_mvba_input)
+            (valid_mvba_inputB:=valid_mvba_input)
+            (valid_mvba_certificateA:=valid_mvba_certificate)
+            (valid_mvba_certificateB:=valid_mvba_certificate)
+            me src (msgA:=msg) (msgB:=msg) (stA:=st) (stB:=st)
+            mcp_signing_hooks_R_safe mcp_verifier_hooks_R_safe Hmsg Hst)
+          as Hrel.
+        rewrite Hhandler in Hrel.
+        unfold McpHandlerResult_R in Hrel.
+        simpl in Hrel.
+        tauto.
+      Qed.
+
+      Lemma byzantine_input_handler_preserves_safe :
+        McpByzantineHandlerRelParametricity ->
+        forall me inp st outputs st' sent,
+          InputSigsSafe inp ->
+          ByzantineStateSafe st ->
+          @byzantine_input_handler
+            PrivateKey Sig
+            sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot sign_commit_entries
+            valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            me inp st = (outputs, st', sent) ->
+          ByzantineStateSafe st' /\
+          SentMessagesSigsSafe sent.
+      Proof.
+        intros Hparam me inp st outputs st' sent Hinp Hst Hhandler.
+        pose proof
+          (mcp_byzantine_input_handler_R Hparam
+            (Key_R:=KeySafe_R) (Sig_R:=SignatureSafe_R)
+            (sign_proposal_rootA:=sign_proposal_root)
+            (sign_proposal_rootB:=sign_proposal_root)
+            (sign_entryA:=sign_entry) (sign_entryB:=sign_entry)
+            (sign_fallback_entryA:=sign_fallback_entry)
+            (sign_fallback_entryB:=sign_fallback_entry)
+            (sign_fallback_slotA:=sign_fallback_slot)
+            (sign_fallback_slotB:=sign_fallback_slot)
+            (sign_commit_entriesA:=sign_commit_entries)
+            (sign_commit_entriesB:=sign_commit_entries)
+            (valid_chunk_messageA:=valid_chunk_message)
+            (valid_chunk_messageB:=valid_chunk_message)
+            (valid_vote_messageA:=valid_vote_message)
+            (valid_vote_messageB:=valid_vote_message)
+            (valid_fast_metablockA:=valid_fast_metablock)
+            (valid_fast_metablockB:=valid_fast_metablock)
+            (valid_commit_voteA:=valid_commit_vote)
+            (valid_commit_voteB:=valid_commit_vote)
+            (valid_fallback_voteA:=valid_fallback_vote)
+            (valid_fallback_voteB:=valid_fallback_vote)
+            (valid_mvba_inputA:=valid_mvba_input)
+            (valid_mvba_inputB:=valid_mvba_input)
+            (valid_mvba_certificateA:=valid_mvba_certificate)
+            (valid_mvba_certificateB:=valid_mvba_certificate)
+            me (inpA:=inp) (inpB:=inp) (stA:=st) (stB:=st)
+            mcp_signing_hooks_R_safe mcp_verifier_hooks_R_safe Hinp Hst)
+          as Hrel.
+        rewrite Hhandler in Hrel.
+        unfold McpHandlerResult_R in Hrel.
+        simpl in Hrel.
+        tauto.
+      Qed.
+
+      Lemma byzantine_startup_handler_preserves_safe :
+        McpByzantineHandlerRelParametricity ->
+        forall me st outputs st' sent timer_commands,
+          ByzantineStateSafe st ->
+          @byzantine_startup_handler
+            PrivateKey Sig
+            sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot sign_commit_entries
+            valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            me st = (outputs, st', sent, timer_commands) ->
+          ByzantineStateSafe st' /\
+          SentMessagesSigsSafe sent.
+      Proof.
+        intros Hparam me st outputs st' sent timer_commands Hst Hhandler.
+        pose proof
+          (mcp_byzantine_startup_handler_R Hparam
+            (Key_R:=KeySafe_R) (Sig_R:=SignatureSafe_R)
+            (sign_proposal_rootA:=sign_proposal_root)
+            (sign_proposal_rootB:=sign_proposal_root)
+            (sign_entryA:=sign_entry) (sign_entryB:=sign_entry)
+            (sign_fallback_entryA:=sign_fallback_entry)
+            (sign_fallback_entryB:=sign_fallback_entry)
+            (sign_fallback_slotA:=sign_fallback_slot)
+            (sign_fallback_slotB:=sign_fallback_slot)
+            (sign_commit_entriesA:=sign_commit_entries)
+            (sign_commit_entriesB:=sign_commit_entries)
+            (valid_chunk_messageA:=valid_chunk_message)
+            (valid_chunk_messageB:=valid_chunk_message)
+            (valid_vote_messageA:=valid_vote_message)
+            (valid_vote_messageB:=valid_vote_message)
+            (valid_fast_metablockA:=valid_fast_metablock)
+            (valid_fast_metablockB:=valid_fast_metablock)
+            (valid_commit_voteA:=valid_commit_vote)
+            (valid_commit_voteB:=valid_commit_vote)
+            (valid_fallback_voteA:=valid_fallback_vote)
+            (valid_fallback_voteB:=valid_fallback_vote)
+            (valid_mvba_inputA:=valid_mvba_input)
+            (valid_mvba_inputB:=valid_mvba_input)
+            (valid_mvba_certificateA:=valid_mvba_certificate)
+            (valid_mvba_certificateB:=valid_mvba_certificate)
+            me (stA:=st) (stB:=st)
+            mcp_signing_hooks_R_safe mcp_verifier_hooks_R_safe Hst)
+          as Hrel.
+        rewrite Hhandler in Hrel.
+        unfold McpTimerHandlerResult_R in Hrel.
+        simpl in Hrel.
+        tauto.
+      Qed.
+
+      Lemma byzantine_timer_handler_preserves_safe :
+        McpByzantineHandlerRelParametricity ->
+        forall me tm st outputs st' sent timer_commands,
+          ByzantineStateSafe st ->
+          @byzantine_timer_handler
+            PrivateKey Sig
+            sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot sign_commit_entries
+            valid_chunk_message valid_vote_message
+            valid_fast_metablock valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            me tm st = (outputs, st', sent, timer_commands) ->
+          ByzantineStateSafe st' /\
+          SentMessagesSigsSafe sent.
+      Proof.
+        intros Hparam me tm st outputs st' sent timer_commands Hst Hhandler.
+        pose proof
+          (mcp_byzantine_timer_handler_R Hparam
+            (Key_R:=KeySafe_R) (Sig_R:=SignatureSafe_R)
+            (sign_proposal_rootA:=sign_proposal_root)
+            (sign_proposal_rootB:=sign_proposal_root)
+            (sign_entryA:=sign_entry) (sign_entryB:=sign_entry)
+            (sign_fallback_entryA:=sign_fallback_entry)
+            (sign_fallback_entryB:=sign_fallback_entry)
+            (sign_fallback_slotA:=sign_fallback_slot)
+            (sign_fallback_slotB:=sign_fallback_slot)
+            (sign_commit_entriesA:=sign_commit_entries)
+            (sign_commit_entriesB:=sign_commit_entries)
+            (valid_chunk_messageA:=valid_chunk_message)
+            (valid_chunk_messageB:=valid_chunk_message)
+            (valid_vote_messageA:=valid_vote_message)
+            (valid_vote_messageB:=valid_vote_message)
+            (valid_fast_metablockA:=valid_fast_metablock)
+            (valid_fast_metablockB:=valid_fast_metablock)
+            (valid_commit_voteA:=valid_commit_vote)
+            (valid_commit_voteB:=valid_commit_vote)
+            (valid_fallback_voteA:=valid_fallback_vote)
+            (valid_fallback_voteB:=valid_fallback_vote)
+            (valid_mvba_inputA:=valid_mvba_input)
+            (valid_mvba_inputB:=valid_mvba_input)
+            (valid_mvba_certificateA:=valid_mvba_certificate)
+            (valid_mvba_certificateB:=valid_mvba_certificate)
+            me tm (stA:=st) (stB:=st)
+            mcp_signing_hooks_R_safe mcp_verifier_hooks_R_safe Hst)
+          as Hrel.
+        rewrite Hhandler in Hrel.
+        unfold McpTimerHandlerResult_R in Hrel.
+        simpl in Hrel.
+        tauto.
+      Qed.
+    End SafetyPreservation.
   End HandlerTheorems.
 End McpParametricity.
