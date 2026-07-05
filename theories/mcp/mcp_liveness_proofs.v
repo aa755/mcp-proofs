@@ -5469,6 +5469,61 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_no_usable_fast_metablock_contradicts_fast
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (s : SlotT) (evidence : list (Validator * EvidenceT))
+      (mb : MetaBlockT) :
+    no_usable_fast_metablock s evidence ->
+    fast_metablock_from_evidence s evidence = Some mb ->
+    valid_fast_metablock mb = true ->
+    False.
+  Proof.
+    intros Hno_usable Hfast Hvalid_fast.
+    destruct (Hno_usable mb Hfast)
+      as [Hinvalid_fast | Hinvalid_mvba].
+    {
+      apply Hinvalid_fast.
+      exact Hvalid_fast.
+    }
+    {
+      apply Hinvalid_mvba.
+      exact (fast_metablock_mvba_valid mb Hvalid_fast).
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_no_usable_fast_metablock_contradicts_fast_branch
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (s : SlotT) (evidence : list (Validator * EvidenceT)) :
+    no_usable_fast_metablock s evidence ->
+    (exists mb,
+      fast_metablock_from_evidence s evidence = Some mb /\
+      valid_fast_metablock mb = true) ->
+    False.
+  Proof.
+    intros Hno_usable Hfast_branch.
+    destruct Hfast_branch as [mb [Hfast Hvalid_fast]].
+    eapply mcp_liveness_no_usable_fast_metablock_contradicts_fast.
+    {
+      exact fast_metablock_mvba_valid.
+    }
+    {
+      exact Hno_usable.
+    }
+    {
+      exact Hfast.
+    }
+    {
+      exact Hvalid_fast.
+    }
+  Qed.
+
   Lemma mcp_liveness_record_fallback_vote_preserves_valid
       (vote : FallbackVoteMessageT) (slot_state : McpSlotStateT) :
     fallback_votes_valid (mss_fallback_votes slot_state) ->
@@ -7432,6 +7487,57 @@ Section McpLivenessProofs.
     }
     rewrite <- Hevidence.
     exact Hno_usable.
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_fallback_steps_no_usable_contradicts_pre_fast
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state_after_vote slot_state_after_fallback :
+        McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state_after_vote, sent_vote) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    mss_path_vote slot_state <> PathVoteNone ->
+    no_usable_fast_metablock s (mss_evidence slot_state_after_fallback) ->
+    (exists mb,
+      fast_metablock_from_evidence s (mss_evidence slot_state) = Some mb /\
+      valid_fast_metablock mb = true) ->
+    False.
+  Proof.
+    intros Hvote_step Hfallback_step Hpath_voted Hno_usable Hfast_branch.
+    eapply mcp_liveness_no_usable_fast_metablock_contradicts_fast_branch.
+    {
+      exact fast_metablock_mvba_valid.
+    }
+    {
+      eapply
+        mcp_liveness_slot_vote_fallback_steps_reflect_no_usable_if_path_voted.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hpath_voted.
+      }
+      {
+        exact Hno_usable.
+      }
+    }
+    {
+      exact Hfast_branch.
+    }
   Qed.
 
   Lemma
