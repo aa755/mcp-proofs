@@ -143,8 +143,9 @@ Section McpLivenessProofs.
   (**
     Causal FastQC bridge needed by the fast-path liveness proof.  Once the
     trace-level certificate-causality fact exposes an honest signed entry in a
-    FastQC, the only remaining timing fact needed for a received FastBlock is
-    the generic honest-vote deadline lemma for that signed entry.
+    FastQC, the remaining timing fact is skew-aware: an honest vote can be
+    emitted as soon as the local clock reaches the slot deadline, so globally
+    the event is only guaranteed to be within [clock_epsilon] of the deadline.
   *)
   Lemma mcp_liveness_fast_block_source_after_deadline_from_causality
       (tr : list McpEventT) (ev : McpEventT)
@@ -164,8 +165,8 @@ Section McpLivenessProofs.
     (forall t signed0,
       @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t) ->
-    slot_deadline s <= te_time ev.
+      slot_deadline s <= t + clock_epsilon) ->
+    slot_deadline s <= te_time ev + clock_epsilon.
   Proof.
     intros Hcausal Hev Hp Hsender Hbody Hvalid Hqc Hsigned_in
       Hsigned_honest Hsigned_deadline.
@@ -339,8 +340,8 @@ Section McpLivenessProofs.
     (forall t signed0,
       @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t) ->
-    slot_deadline s <= te_time ev.
+      slot_deadline s <= t + clock_epsilon) ->
+    slot_deadline s <= te_time ev + clock_epsilon.
   Proof.
     intros Henv Hcausal Hproposer Hev Hp Hsender Hbody Hvalid Hslot
       Hsigned_deadline.
@@ -415,8 +416,8 @@ Section McpLivenessProofs.
     (forall t signed0,
       @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t) ->
-    slot_deadline s <= te_time ev.
+      slot_deadline s <= t + clock_epsilon) ->
+    slot_deadline s <= te_time ev + clock_epsilon.
   Proof.
     intros Henv Hcausal Hin Hev Hp Hsender Hbody Hvalid Hslot
       Hsigned_deadline.
@@ -64190,7 +64191,7 @@ Section McpLivenessProofs.
     valid_fast_metablock mb = true ->
     tp_sent_at p = te_time ev_source ->
     GST <= te_time ev_source ->
-    slot_deadline s <= te_time ev_source ->
+    slot_deadline s <= te_time ev_source + clock_epsilon ->
     te_time ev_source <=
       slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag ->
     In ev_mvba_timer tr ->
@@ -64212,7 +64213,7 @@ Section McpLivenessProofs.
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst
       Hsource_in Hp_event Hsender Hsrc Hdst_packet Hbody Hslot Hvalid
-      Hsent_at Hpost_gst Hsource_lower Hsource_upper Hmvba_in
+      Hsent_at Hpost_gst Hsource_lower_skew Hsource_upper Hmvba_in
       _Hmvba_timer Hmvba_lower Htr_mvba Hprefix_mvba Hstep_mvba
       Hsuffix_mvba Hstate_mvba Hno_completed Hno_skipped.
     assert (Hsent_trace : @sent_in_trace McpTimedParamsT p tr).
@@ -64381,17 +64382,10 @@ Section McpLivenessProofs.
       exact Hkind.
     }
     destruct
-      (mcp_liveness_conductor_open_before_vote_time
-         (GST:=GST) (ell:=ell)
-         (conductor_open_lag:=conductor_open_lag)
-         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
-         (active_slot_bound:=active_slot_bound)
-         (queue_capacity:=queue_capacity)
-         (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (s:=s) (v:=dst)
-         Hexec Henv Hin Helig Hhonest_dst)
+      (mcp_liveness_conductor_opens_watched_slots
+         Henv (s:=s) (v:=dst) Hin Helig Hhonest_dst)
       as [ev_open_dst [Hopen_dst_in [_Hinput_dst
-        [Hopened_dst Hopen_dst_before_vote]]]].
+        [Hopened_dst Hopen_dst_time]]]].
     assert (Hsend_before_delivery : tp_sent_at p < te_time deliver_ev).
     {
       eapply mcp_liveness_delivery_event_after_packet_sent.
@@ -64407,9 +64401,27 @@ Section McpLivenessProofs.
     }
     assert (Hopen_before_delivery : te_time ev_open_dst < te_time deliver_ev).
     {
-      pose proof (Hopen_dst_before_vote ev_source Hsource_lower)
-        as Hopen_before_source.
+      assert (Hdeadline_start :
+        slot_deadline s = slot_start network_delta s + network_delta).
+      {
+        pose proof
+          (mcp_liveness_network_delta_le_watched_slot_deadline
+             (GST:=GST) (ell:=ell)
+             (conductor_open_lag:=conductor_open_lag)
+             (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+             (active_slot_bound:=active_slot_bound)
+             (queue_capacity:=queue_capacity)
+             (watched_slots:=watched_slots)
+             (tr:=tr) (net:=net) s Henv Hin)
+          as Hdeadline.
+        unfold slot_start.
+        rewrite PeanoNat.Nat.sub_add by exact Hdeadline.
+        reflexivity.
+      }
+      pose proof (mcp_liveness_fast_clock_votes_after_open Henv)
+        as Hfast_clock_open.
       rewrite Hsent_at in Hsend_before_delivery.
+      rewrite Hdeadline_start in Hsource_lower_skew.
       lia.
     }
     assert
@@ -64552,7 +64564,7 @@ Section McpLivenessProofs.
     (forall t signed0,
       @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t) ->
+      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -64591,7 +64603,8 @@ Section McpLivenessProofs.
       Hdst_packet Hbody Hslot Hvalid Hsent_at Hpost_gst Hsource_upper
       Hmvba_in Hmvba_timer Hmvba_lower Htr_mvba Hprefix_mvba Hstep_mvba
       Hsuffix_mvba Hstate_mvba Hno_completed Hno_skipped.
-    assert (Hsource_lower : slot_deadline s <= te_time ev_source).
+    assert (Hsource_lower_skew :
+      slot_deadline s <= te_time ev_source + clock_epsilon).
     {
       eapply mcp_liveness_watched_fast_block_source_after_deadline_from_causality.
       {
@@ -64675,7 +64688,7 @@ Section McpLivenessProofs.
       exact Hpost_gst.
     }
     {
-      exact Hsource_lower.
+      exact Hsource_lower_skew.
     }
     {
       exact Hsource_upper.
@@ -64735,7 +64748,7 @@ Section McpLivenessProofs.
     (forall t signed0,
       @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t) ->
+      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -64813,7 +64826,8 @@ Section McpLivenessProofs.
       left.
       exact Hsource_in_pre.
     }
-    assert (Hsource_lower : slot_deadline s <= te_time ev_source).
+    assert (Hsource_lower_skew :
+      slot_deadline s <= te_time ev_source + clock_epsilon).
     {
       eapply
         mcp_liveness_watched_fast_block_source_after_deadline_from_causality.
@@ -64860,6 +64874,8 @@ Section McpLivenessProofs.
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) s Henv Hin)
         as Hdelta_le_deadline.
+      pose proof (mcp_liveness_clock_skew_within_gst_grace Henv)
+        as Hskew_grace.
       unfold mcp_liveness_slot_eligible in Helig.
       unfold slot_start in Helig.
       lia.
@@ -77525,6 +77541,11 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_fast_block_honest_vote_causality tr ->
+    (forall t signed0,
+      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
+      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
+      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     @honest_node Validator node_is_honest v ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -77612,7 +77633,9 @@ Section McpLivenessProofs.
          vote_from_voter_seen u
            (mss_votes (get_slot_state s sender_st_before)) = true)) \/
       mss_path_vote (get_slot_state s sender_st_before) =
-        PathVoteFallback) ->
+        PathVoteFallback \/
+      mss_path_vote (get_slot_state s sender_st_before) =
+        PathVoteFast) ->
     forall u,
       In u validators ->
       node_is_honest u = true ->
@@ -77622,10 +77645,11 @@ Section McpLivenessProofs.
         fallback_vote_seen expected
           (mss_fallback_votes slot_state_after_fallback) = true.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hin Hhonest_v Helig _Hopen_in _Hinput _Hopened
+    intros Hexec Henv Hcausal Hsigned_deadline
+      Hin Hhonest_v Helig _Hopen_in _Hinput _Hopened
       Hmvba_in Htimer Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_global _Hmvba_local _Hmvba_time Hvote_step
-      Hfallback_step Hnot_completed Hnot_skipped _Hnot_invoked _Hno_fast
+      Hfallback_step Hnot_completed Hnot_skipped _Hnot_invoked Hno_fast
       Hsender_preconditions u Hu_in Hu_honest.
     assert (Hhonest_u : @honest_node Validator node_is_honest u).
     {
@@ -77671,7 +77695,7 @@ Section McpLivenessProofs.
          Hprefix_fallback Hstep_fallback Hsuffix_fallback Hstate_fallback
          Hsender_vote_step)
       as [[Hactive_sender [Hpath_sender Hseen_sender]]
-        | Hpath_sender_fallback].
+        | [Hpath_sender_fallback | Hpath_sender_fast]].
     {
       destruct
         (@fallback_vote_and_messages_for
@@ -77772,6 +77796,95 @@ Section McpLivenessProofs.
       }
       {
         exact Hpath_sender_fallback.
+      }
+    }
+    {
+      exfalso.
+      eapply
+        mcp_liveness_sender_fast_path_contradicts_receiver_no_fast_from_causality.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hcausal.
+      }
+      {
+        exact Hsigned_deadline.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest_u.
+      }
+      {
+        exact Hhonest_v.
+      }
+      {
+        apply validators_all.
+      }
+      {
+        exact Htr_timer.
+      }
+      {
+        exact Hprefix_timer.
+      }
+      {
+        exact Hstep_timer.
+      }
+      {
+        exact Hsuffix_timer.
+      }
+      {
+        exact Hstate_timer.
+      }
+      {
+        exact Hmvba_in.
+      }
+      {
+        exact Htimer.
+      }
+      {
+        exact Hmvba_global.
+      }
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hnot_completed.
+      }
+      {
+        exact Hnot_skipped.
+      }
+      {
+        exact Hno_fast.
+      }
+      {
+        exact Htr_fallback.
+      }
+      {
+        exact Hprefix_fallback.
+      }
+      {
+        exact Hstep_fallback.
+      }
+      {
+        exact Hstate_fallback.
+      }
+      {
+        exact Hfallback_upper.
+      }
+      {
+        exact Hpath_sender_fast.
       }
     }
   Qed.
