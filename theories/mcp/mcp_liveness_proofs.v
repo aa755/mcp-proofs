@@ -48489,6 +48489,24 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Definition mcp_slot_resolution_event
+      (tr : list McpEventT)
+      (v : Validator) (slot_no : nat) (ev : McpEventT) : Prop :=
+    (mcp_event_outputs v (MOutputCompleted slot_no) ev) \/
+    (exists opened,
+      slot_no < slot_number opened /\
+      mcp_event_outputs v (MOutputOpened opened) ev /\
+      ( ~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower < te_time ev /\
+          mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+      ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed < te_time ev /\
+          mcp_event_outputs
+            v (MOutputCompleted slot_no) ev_completed).
+
   Lemma mcp_liveness_slot_resolved_by_time_event_witness
       (tr : list McpEventT) (t : nat)
       (v : Validator) (slot_no : nat) :
@@ -48496,20 +48514,7 @@ Section McpLivenessProofs.
     exists ev,
       In ev tr /\
       te_time ev <= t /\
-      ((mcp_event_outputs v (MOutputCompleted slot_no) ev) \/
-       (exists opened,
-          slot_no < slot_number opened /\
-          mcp_event_outputs v (MOutputOpened opened) ev /\
-          ( ~ exists lower ev_lower,
-              slot_number lower = slot_no /\
-              In ev_lower tr /\
-              te_time ev_lower < te_time ev /\
-              mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
-          ~ exists ev_completed,
-              In ev_completed tr /\
-              te_time ev_completed < te_time ev /\
-              mcp_event_outputs
-                v (MOutputCompleted slot_no) ev_completed)).
+      mcp_slot_resolution_event tr v slot_no ev.
   Proof.
     intros Hresolved.
     destruct Hresolved as [Hcompleted | Hskipped].
@@ -48518,6 +48523,7 @@ Section McpLivenessProofs.
       exists ev.
       split; [ exact Hin | ].
       split; [ exact Htime | ].
+      unfold mcp_slot_resolution_event.
       left.
       exact Hout.
     }
@@ -48527,11 +48533,105 @@ Section McpLivenessProofs.
       exists ev.
       split; [ exact Hin | ].
       split; [ exact Htime | ].
+      unfold mcp_slot_resolution_event.
       right.
       exists opened.
       split; [ exact Hlower | ].
       split; [ exact Hopened | ].
       split; [ exact Hnot_opened | exact Hnot_completed ].
+    }
+  Qed.
+
+  Lemma mcp_liveness_resolved_slots_event_witnesses
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slots : list nat) :
+    (forall slot_no,
+      In slot_no slots ->
+      mcp_slot_resolved_by_time tr t v slot_no) ->
+    exists events,
+      (forall slot_no,
+        In slot_no slots ->
+        exists ev,
+          In ev events /\
+          mcp_slot_resolution_event tr v slot_no ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\ te_time ev <= t).
+  Proof.
+    induction slots as [|slot_no rest IH].
+    {
+      intros _.
+      exists [].
+      split.
+      {
+        intros slot_no Hin.
+        contradiction.
+      }
+      {
+        intros ev Hin.
+        contradiction.
+      }
+    }
+    intros Hresolved.
+    destruct
+      (mcp_liveness_slot_resolved_by_time_event_witness
+         (tr:=tr) (t:=t) (v:=v) (slot_no:=slot_no)
+         (Hresolved slot_no (or_introl eq_refl)))
+      as [ev [Hin_ev [Htime_ev Hresolution_ev]]].
+    destruct IH as [events [Hevents_witness Hevents_time]].
+    {
+      intros lower Hin_lower.
+      apply Hresolved.
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros lower Hin_lower.
+      simpl in Hin_lower.
+      destruct Hin_lower as [Heq | Hin_lower].
+      {
+        subst lower.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hresolution_ev.
+        }
+      }
+      {
+        destruct (Hevents_witness lower Hin_lower) as
+          [ev_lower [Hin_event Hresolution]].
+        exists ev_lower.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_event.
+        }
+        {
+          exact Hresolution.
+        }
+      }
+    }
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        split; [ exact Hin_ev | exact Htime_ev ].
+      }
+      {
+        apply Hevents_time.
+        exact Hin.
+      }
     }
   Qed.
 
