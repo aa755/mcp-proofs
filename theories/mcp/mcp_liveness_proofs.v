@@ -10532,6 +10532,65 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_process_fast_metablock_new_fast_path_sends_fast_block
+      (me dst : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outs, sent) ->
+    In dst validators ->
+    mss_path_vote slot_state <> PathVoteFast ->
+    mss_path_vote slot_state' = PathVoteFast ->
+    In (dst, MMsgFastBlock s mb) sent.
+  Proof.
+    intros Hstep Hdst Hnot_fast Hfast_after.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct (decidable.bool_decide (mss_fast_block_sent slot_state = false))
+      eqn:Hfast_block_unsent.
+    {
+      cbn in Hstep.
+      destruct (decidable.bool_decide (mss_path_vote slot_state = PathVoteNone))
+        eqn:Hpath_none.
+      {
+        change
+          (In (dst, MMsgFastBlock s mb)
+             (snd (slot_state', outs, sent))).
+        rewrite <- Hstep.
+        simpl.
+        try rewrite Hfast_block_unsent.
+        try rewrite Hpath_none.
+        simpl.
+        apply in_or_app.
+        left.
+        apply mcp_liveness_broadcast_in.
+        exact Hdst.
+      }
+      {
+        change
+          (mss_path_vote (fst (fst (slot_state', outs, sent))) =
+           PathVoteFast) in Hfast_after.
+        rewrite <- Hstep in Hfast_after.
+        simpl in Hfast_after.
+        try rewrite Hfast_block_unsent in Hfast_after.
+        try rewrite Hpath_none in Hfast_after.
+        simpl in Hfast_after.
+        contradiction.
+      }
+    }
+    {
+      change
+        (mss_path_vote (fst (fst (slot_state', outs, sent))) =
+         PathVoteFast) in Hfast_after.
+      rewrite <- Hstep in Hfast_after.
+      simpl in Hfast_after.
+      try rewrite Hfast_block_unsent in Hfast_after.
+      simpl in Hfast_after.
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_and_due_mvba_preserves_vote_seen
       (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
