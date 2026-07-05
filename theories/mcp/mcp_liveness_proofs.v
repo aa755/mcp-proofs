@@ -392,6 +392,70 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_watched_fast_block_source_after_deadline_from_causality
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (slot_at0 : nat -> SlotT)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev : McpEventT) (p : @timed_packet McpTimedParamsT)
+      (sender : Validator) (s : SlotT) (mb : MetaBlockT) :
+    McpLivenessEnvironment
+      slot_at0 GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_fast_block_honest_vote_causality tr ->
+    In s watched_slots ->
+    In ev tr ->
+    In p (@event_sent_packets McpTimedParamsT ev) ->
+    tp_sender p = sender ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    (forall t signed0,
+      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
+      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
+      slot_deadline s <= t) ->
+    slot_deadline s <= te_time ev.
+  Proof.
+    intros Henv Hcausal Hin Hev Hp Hsender Hbody Hvalid Hslot
+      Hsigned_deadline.
+    destruct (mcp_liveness_watched_slots_have_proposers Henv s Hin)
+      as [proposer Hproposer].
+    eapply
+      mcp_liveness_valid_fast_block_source_after_deadline_from_shape_and_causality.
+    {
+      exact Henv.
+    }
+    {
+      exact Hcausal.
+    }
+    {
+      exact Hproposer.
+    }
+    {
+      exact Hev.
+    }
+    {
+      exact Hp.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      exact Hslot.
+    }
+    {
+      exact Hsigned_deadline.
+    }
+  Qed.
+
   Lemma mcp_mvba_decision_input_between_by_time
       (tr : list McpEventT) (start deadline : nat)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :

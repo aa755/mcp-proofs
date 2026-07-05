@@ -1071,6 +1071,18 @@ Section McpTheoremStatements.
         In s watched_slots ->
         mcp_slot_in_schedule s;
     (**
+      Watched liveness slots have at least one scheduled proposer.  This is a
+      slot-configuration fact, not a statement that any proposal or vote has
+      happened.  The fast-path causality proof needs a concrete proposer whose
+      FastQC can expose an honest signed entry; for an empty proposer set,
+      that FastQC evidence is vacuous.
+    *)
+    mcp_liveness_watched_slots_have_proposers :
+      forall s,
+        In s watched_slots ->
+        exists proposer,
+          In proposer (slot_proposers s);
+    (**
       Honest Conductor openings are for canonical paper slots.  The event
       sender-budget proof must account for all active slots in an honest local
       state, not only the slots watched by a particular liveness conclusion.
