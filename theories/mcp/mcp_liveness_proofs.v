@@ -46496,6 +46496,96 @@ Section McpLivenessProofs.
     exact Hin.
   Qed.
 
+  Lemma mcp_liveness_output_log_contains_watched_vector_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (t : nat)
+      (ev : McpEventT) (log : McpLogT) (raw_pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    te_time ev <= t ->
+    mcp_event_outputs v (MOutputLog log) ev ->
+    log_contains_vector raw_pv log ->
+    slot_number (pv_slot raw_pv) = slot_number s ->
+    exists pv,
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      mcp_vector_in_log_by_time tr t v pv.
+  Proof.
+    intros Hexec Henv Hin Hhonest Hev_in Hev_time Hlog_output
+      Hcontains Hraw_slot.
+    assert (Hlog_by_time : mcp_log_output_by_time tr t v log).
+    {
+      unfold mcp_log_output_by_time.
+      exists ev.
+      split; [ exact Hev_in | ].
+      split; [ exact Hev_time | exact Hlog_output ].
+    }
+    assert
+      (Hraw_vector : mcp_vector_in_log_by_time tr t v raw_pv).
+    {
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split; [ exact Hlog_by_time | ].
+      split.
+      {
+        eapply mcp_liveness_log_wf_property_from_environment.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_by_time.
+        }
+      }
+      {
+        exact Hcontains.
+      }
+    }
+    destruct
+      (mcp_vector_in_log_by_time_wf_witness
+         (tr:=tr) (t:=t) (v:=v) (pv:=raw_pv) Hraw_vector)
+      as [pv [Hidentical [Hwf Hvector]]].
+    exists pv.
+    split.
+    {
+      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvector.
+      }
+      {
+        destruct Hidentical as [Hslot_eq _].
+        rewrite <- Hslot_eq.
+        exact Hraw_slot.
+      }
+    }
+    split; [ exact Hwf | exact Hvector ].
+  Qed.
+
   Lemma mcp_liveness_honest_input_handler_opened_output_source
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -46552,6 +46642,448 @@ Section McpLivenessProofs.
       }
       {
         contradiction.
+      }
+    }
+  Qed.
+
+  Lemma mcp_event_outputs_from_deliver_kind
+      (ev : McpEventT) (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (out : McpOutputT) :
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    In out outputs ->
+    mcp_event_outputs (tp_dst p) out ev.
+  Proof.
+    intros Hdeliver Hout.
+    destruct ev as [event_time event_kind].
+    simpl in Hdeliver |- *.
+    destruct event_kind.
+    {
+      simpl in Hdeliver |- *.
+      inversion Hdeliver; subst; clear Hdeliver.
+      split; [ reflexivity | exact Hout ].
+    }
+    {
+      simpl in Hdeliver.
+      discriminate.
+    }
+    {
+      simpl in Hdeliver.
+      discriminate.
+    }
+    {
+      simpl in Hdeliver.
+      discriminate.
+    }
+    {
+      simpl in Hdeliver.
+      discriminate.
+    }
+    {
+      simpl in Hdeliver.
+      discriminate.
+    }
+  Qed.
+
+  Lemma mcp_honest_input_step_runs_honest_handler
+      (net_before net_after : McpNetworkT)
+      (v : Validator) (inp : McpInputT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (timer_commands : list (@timer_command McpTimerT))
+      (ev : McpEventT) (st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before v = McpHonestState st_before ->
+    te_kind ev =
+      @TimedEventInput McpTimedParamsT
+        v inp outputs new_packets timer_commands ->
+    exists st_after sent,
+      tn_state net_after v = McpHonestState st_after /\
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input valid_mvba_certificate
+        v inp st_before = (outputs, st_after, sent).
+  Proof using Type.
+    intros _Hhonest Hstep Hstate_before Hinput.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp' outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_empty Htag
+      | net0 event_time h inp' outputs' d sent timer_commands'
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs' d sent timer_commands'
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands' new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput; inversion Hinput; subst; clear Hinput;
+      try discriminate.
+    {
+      change
+        (@mcp_input_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_after, sent.
+      split.
+      {
+        autorewrite with timed_network_state.
+        reflexivity.
+      }
+      {
+        reflexivity.
+      }
+    }
+    {
+      change
+        (@mcp_input_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_after, sent.
+      split.
+      {
+        autorewrite with timed_network_state.
+        reflexivity.
+      }
+      {
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma
+    mcp_completion_event_at_split_resolved_watched_vector_in_log_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev : McpEventT)
+      (s : SlotT) (v : Validator) (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net_final ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net_final ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre ++ ev :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    mcp_event_outputs v (MOutputCompleted (slot_number s)) ev ->
+    S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st_before) = false ->
+    (forall lower_slot,
+      S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+      lower_slot < slot_number s ->
+      slot_number_resolved lower_slot
+        (slot_number s :: mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true) ->
+    exists pv,
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Hhonest Htr Hprefix Hstep _Hsuffix Hstate
+      Hcompleted Hnext Hnot_skipped Hprefix_resolved.
+    assert (Hev_in : In ev tr).
+    {
+      rewrite Htr.
+      apply List.in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    destruct
+      (@mcp_completion_event_source
+         tr net_final v ev (slot_number s)
+         Hexec Hhonest Hev_in Hcompleted)
+      as [[inp Hinput]
+        | [p [outputs [new_packets
+            [Hdeliver [Hdst [Hcompleted_output Hbody]]]]]]].
+    {
+      destruct ev as [event_time event_kind].
+      destruct event_kind as
+        [p outputs new_packets
+        | h inp' outputs new_packets timer_commands
+        | h outputs new_packets timer_commands
+        | h tm outputs new_packets timer_commands
+        | p_drop
+        | ];
+        simpl in Hinput; try contradiction.
+      destruct Hinput as [Hkind_v Hkind_inp].
+      subst h inp'.
+      destruct
+        (@mcp_honest_input_step_runs_honest_handler
+           net_before net_after v inp outputs new_packets timer_commands
+           {|
+             te_time := event_time;
+             te_kind :=
+               @TimedEventInput McpTimedParamsT
+                 v inp outputs new_packets timer_commands;
+           |}
+           st_before Hhonest Hstep Hstate eq_refl)
+        as [st_after [sent [_Hstate_after Hhandler]]].
+      destruct Hcompleted as [_ Hcompleted_output_in].
+      destruct
+        (@mcp_honest_input_handler_completed_output_resolved_log_contains
+           v inp st_before st_after outputs sent (slot_number s)
+           (mcp_liveness_da_recovery_available Henv)
+           Hhandler Hcompleted_output_in Hnext Hnot_skipped
+           Hprefix_resolved)
+        as [raw_pv [log [Hraw_slot [_Hfinalized
+          [Hlog_output Hcontains]]]]].
+      eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        rewrite Htr.
+        apply List.in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        simpl.
+        lia.
+      }
+      {
+        unfold mcp_event_outputs.
+        simpl.
+        split; [ reflexivity | exact Hlog_output ].
+      }
+      {
+        exact Hcontains.
+      }
+      {
+        exact Hraw_slot.
+      }
+    }
+    {
+      assert (Hhonest_dst : @honest_node Validator node_is_honest (tp_dst p)).
+      {
+        rewrite Hdst.
+        exact Hhonest.
+      }
+      assert
+        (Hstate_dst :
+          tn_state net_before (tp_dst p) =
+          McpHonestState st_before).
+      {
+        rewrite Hdst.
+        exact Hstate.
+      }
+      pose proof Hdeliver as Hdeliver_kind.
+      destruct
+        (@mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           net_before net_after p outputs new_packets ev st_before
+           Hhonest_dst Hstep Hstate_dst Hdeliver)
+        as [st_after [sent [next_id'
+          [_Hstate_after [Hhandler _Htag]]]]].
+      destruct Hbody as [[commit_slot [mb [cert Hbody]]]
+        | [[commit_vote Hbody]
+          | [fast_slot [entries [cert Hbody]]]]].
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_commit_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_slot mb cert
+             st_before st_after outputs sent (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hev_in.
+        }
+        {
+          lia.
+        }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        {
+          exact Hcontains.
+        }
+        {
+          exact Hraw_slot.
+        }
+      }
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_commit_vote_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_vote
+             st_before st_after outputs sent (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hev_in.
+        }
+        {
+          lia.
+        }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        {
+          exact Hcontains.
+        }
+        {
+          exact Hraw_slot.
+        }
+      }
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_fast_commit_qc_completed_log_contains
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) fast_slot entries cert
+             st_before st_after outputs sent (slot_number s)
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Hnext Hnot_skipped
+             Hprefix_resolved)
+          as [raw_pv [log [Hraw_slot [_Hfinalized
+            [Hlog_output Hcontains]]]]].
+        eapply mcp_liveness_output_log_contains_watched_vector_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hev_in.
+        }
+        {
+          lia.
+        }
+        {
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        {
+          exact Hcontains.
+        }
+        {
+          exact Hraw_slot.
+        }
       }
     }
   Qed.
