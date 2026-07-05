@@ -47855,6 +47855,201 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_event_completed_outputs_same_slot
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (left_slot right_slot : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted left_slot) ev ->
+    mcp_event_outputs v (MOutputCompleted right_slot) ev ->
+    left_slot = right_slot.
+  Proof.
+    intros Hexec Hhonest Hin Hleft Hright.
+    pose proof
+      (@mcp_completion_event_source
+         tr net v ev left_slot Hexec Hhonest Hin Hleft)
+      as Hsource.
+    destruct Hsource as [[inp Hinput]
+      | [p [outputs [new_packets
+          [Hdeliver [Hdst [Hleft_output Hbody]]]]]]].
+    {
+      destruct
+        (mcp_honest_input_event_runs_honest_handler
+           (tr:=tr) (net:=net) (v:=v) inp ev
+           Hexec Hhonest Hin Hinput)
+        as [st_before [outputs [st_after [sent
+          [new_packets [timer_commands [Hkind Hhandler]]]]]]].
+      change (@event_outputs McpTimedParamsT
+                v (MOutputCompleted left_slot) ev) in Hleft.
+      change (@event_outputs McpTimedParamsT
+                v (MOutputCompleted right_slot) ev) in Hright.
+      unfold event_outputs in Hleft, Hright.
+      rewrite Hkind in Hleft, Hright.
+      simpl in Hleft, Hright.
+      destruct Hleft as [_ Hleft_output].
+      destruct Hright as [_ Hright_output].
+      eapply mcp_liveness_honest_input_handler_completed_outputs_same_slot.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hleft_output.
+      }
+      {
+        exact Hright_output.
+      }
+    }
+    {
+      assert
+        (Hhonest_dst : @honest_node Validator node_is_honest (tp_dst p)).
+      {
+        rewrite Hdst.
+        exact Hhonest.
+      }
+      destruct
+        (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           tr net p outputs new_packets ev
+           Hexec Hhonest_dst Hin Hdeliver)
+        as [pre [post [net_before [net_after [st_before [st_after
+          [sent [next_id [next_id' Hbridge]]]]]]]]].
+      destruct Hbridge as
+        [_Htr [_Hprefix [_Hstep [_Hsuffix
+          [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+      change (@event_outputs McpTimedParamsT
+                v (MOutputCompleted right_slot) ev) in Hright.
+      unfold event_outputs in Hright.
+      rewrite Hdeliver in Hright.
+      simpl in Hright.
+      destruct Hright as [_ Hright_output].
+      destruct Hbody as [[s [mb [cert Hbody]]]
+        | [[commit_vote Hbody]
+          | [s [entries [cert Hbody]]]]].
+      {
+        rewrite Hbody in Hhandler.
+        pose proof
+          (@mcp_liveness_honest_net_handler_commit_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) s mb cert
+             st_before st_after outputs sent left_slot
+             Hhandler Hleft_output) as Hleft_eq.
+        pose proof
+          (@mcp_liveness_honest_net_handler_commit_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) s mb cert
+             st_before st_after outputs sent right_slot
+             Hhandler Hright_output) as Hright_eq.
+        lia.
+      }
+      {
+        rewrite Hbody in Hhandler.
+        pose proof
+          (@mcp_liveness_honest_net_handler_commit_vote_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_vote
+             st_before st_after outputs sent left_slot
+             Hhandler Hleft_output) as Hleft_eq.
+        pose proof
+          (@mcp_liveness_honest_net_handler_commit_vote_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_vote
+             st_before st_after outputs sent right_slot
+             Hhandler Hright_output) as Hright_eq.
+        lia.
+      }
+      {
+        rewrite Hbody in Hhandler.
+        pose proof
+          (@mcp_liveness_honest_net_handler_fast_commit_qc_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) s entries cert
+             st_before st_after outputs sent left_slot
+             Hhandler Hleft_output) as Hleft_eq.
+        pose proof
+          (@mcp_liveness_honest_net_handler_fast_commit_qc_completed_slot
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) s entries cert
+             st_before st_after outputs sent right_slot
+             Hhandler Hright_output) as Hright_eq.
+        lia.
+      }
+    }
+  Qed.
+
+  Lemma mcp_open_slot_input_event_no_completed_output
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (opened : SlotT) (ev : McpEventT)
+      (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_open_slot_input_event v opened ev ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    False.
+  Proof.
+    intros Hexec Hhonest Hin Hinput Hcompleted.
+    destruct
+      (mcp_honest_input_event_runs_honest_handler
+         (tr:=tr) (net:=net) (v:=v)
+         (MInputOpenSlot opened) ev Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent
+        [new_packets [timer_commands [Hkind Hhandler]]]]]]].
+    change (@event_outputs McpTimedParamsT
+              v (MOutputCompleted slot_no) ev) in Hcompleted.
+    unfold event_outputs in Hcompleted.
+    rewrite Hkind in Hcompleted.
+    simpl in Hcompleted.
+    destruct Hcompleted as [_ Hcompleted_output].
+    simpl in Hhandler.
+    destruct (slot_opened opened st_before || slot_resolved opened st_before)
+      eqn:Hguard;
+      inversion Hhandler; subst; clear Hhandler;
+      simpl in Hcompleted_output.
+    {
+      contradiction.
+    }
+    {
+      destruct Hcompleted_output as
+        [Hcompleted_output | [Hcompleted_output | []]];
+        discriminate.
+    }
+  Qed.
+
+  Lemma mcp_event_completed_output_not_opened
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (slot_no : nat) (opened : SlotT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    mcp_event_outputs v (MOutputOpened opened) ev ->
+    False.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted Hopened.
+    pose proof
+      (@mcp_opened_event_source
+         tr net v opened ev Hexec Hhonest Hin Hopened)
+      as Hinput.
+    eapply mcp_open_slot_input_event_no_completed_output.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hinput.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
   Lemma
     mcp_slot_skipped_by_time_open_resolved_vector_in_log_by_time_from_prefix
       (tr : list McpEventT) (net : McpNetworkT)
@@ -49612,6 +49807,109 @@ Section McpLivenessProofs.
           te_time ev_completed < te_time ev /\
           mcp_event_outputs
             v (MOutputCompleted slot_no) ev_completed).
+
+  Lemma mcp_completion_event_not_lower_resolution_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (lower_slot target_slot : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted target_slot) ev ->
+    lower_slot < target_slot ->
+    ~ mcp_slot_resolution_event tr v lower_slot ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted Hlower Hresolution.
+    unfold mcp_slot_resolution_event in Hresolution.
+    destruct Hresolution as [Hcompleted_lower
+      | [opened [_Hopened_higher [Hopened _Hminimal]]]].
+    {
+      pose proof
+        (@mcp_event_completed_outputs_same_slot
+           tr net v ev target_slot lower_slot
+           Hexec Hhonest Hin Hcompleted Hcompleted_lower)
+        as Heq.
+      lia.
+    }
+    {
+      eapply mcp_event_completed_output_not_opened.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hcompleted.
+      }
+      {
+        exact Hopened.
+      }
+    }
+  Qed.
+
+  Lemma mcp_completion_event_not_other_resolution_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (resolved_slot completed_slot : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted completed_slot) ev ->
+    resolved_slot <> completed_slot ->
+    ~ mcp_slot_resolution_event tr v resolved_slot ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted Hneq Hresolution.
+    unfold mcp_slot_resolution_event in Hresolution.
+    destruct Hresolution as [Hcompleted_resolved
+      | [opened [_Hopened_higher [Hopened _Hminimal]]]].
+    {
+      pose proof
+        (@mcp_event_completed_outputs_same_slot
+           tr net v ev completed_slot resolved_slot
+           Hexec Hhonest Hin Hcompleted Hcompleted_resolved)
+        as Heq.
+      lia.
+    }
+    {
+      eapply mcp_event_completed_output_not_opened.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hcompleted.
+      }
+      {
+        exact Hopened.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_number_resolved_cons_preserved
+      (slot_no completed_head : nat)
+      (completed skipped : list nat) :
+    slot_number_resolved slot_no completed skipped = true ->
+    slot_number_resolved slot_no (completed_head :: completed) skipped = true.
+  Proof.
+    unfold slot_number_resolved, slot_number_completed.
+    simpl.
+    destruct (decidable.bool_decide (completed_head = slot_no)).
+    {
+      reflexivity.
+    }
+    {
+      exact (fun Hresolved => Hresolved).
+    }
+  Qed.
 
   Lemma mcp_liveness_slot_resolved_by_time_event_witness
       (tr : list McpEventT) (t : nat)
