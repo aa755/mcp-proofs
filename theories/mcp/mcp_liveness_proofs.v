@@ -47550,6 +47550,309 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
+    mcp_completion_event_at_split_resolved_retained_vector_in_log_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev : McpEventT)
+      (completed_slot target_slot : nat)
+      (v : Validator) (st_before : McpLocalStateT)
+      (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net_final ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net_final ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre ++ ev :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    mcp_event_outputs v (MOutputCompleted completed_slot) ev ->
+    target_slot <> completed_slot ->
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot target_slot
+      (mls_finalized_vectors st_before) = Some pv ->
+    S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+    slot_number_completed target_slot
+      (completed_slot :: mls_completed_slots st_before) = true ->
+    slot_number_skipped target_slot (mls_skipped_slots st_before) = false ->
+    (forall lower_slot,
+      S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+      lower_slot < target_slot ->
+      slot_number_resolved lower_slot
+        (completed_slot :: mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true) ->
+    mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hhonest Htr Hprefix Hstep _Hsuffix Hstate
+      Hcompleted Htarget_neq Hpv_slot Hfound Hnext Hcompleted_target
+      Hnot_skipped Hprefix_resolved.
+    assert (Hev_in : In ev tr).
+    {
+      rewrite Htr.
+      apply List.in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    assert
+      (Hlog_wf_property :
+        forall v0 t log,
+          @honest_node Validator node_is_honest v0 ->
+          mcp_log_output_by_time tr t v0 log ->
+          log_wf log).
+    {
+      intros v0 t log Hhonest0 Hlog.
+      eapply mcp_liveness_log_wf_property_from_environment.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest0.
+      }
+      {
+        exact Hlog.
+      }
+    }
+    destruct
+      (@mcp_completion_event_source
+         tr net_final v ev completed_slot
+         Hexec Hhonest Hev_in Hcompleted)
+      as [[inp Hinput]
+        | [p [outputs [new_packets
+            [Hdeliver [Hdst [Hcompleted_output Hbody]]]]]]].
+    {
+      destruct ev as [event_time event_kind].
+      destruct event_kind as
+        [p outputs new_packets
+        | h inp' outputs new_packets timer_commands
+        | h outputs new_packets timer_commands
+        | h tm outputs new_packets timer_commands
+        | p_drop
+        | ];
+        simpl in Hinput; try contradiction.
+      destruct Hinput as [Hkind_v Hkind_inp].
+      subst h inp'.
+      destruct
+        (@mcp_honest_input_step_runs_honest_handler
+           net_before net_after v inp outputs new_packets timer_commands
+           {|
+             te_time := event_time;
+             te_kind :=
+               @TimedEventInput McpTimedParamsT
+                 v inp outputs new_packets timer_commands;
+           |}
+           st_before Hhonest Hstep Hstate eq_refl)
+        as [st_after [sent [_Hstate_after Hhandler]]].
+      destruct Hcompleted as [_ Hcompleted_output_in].
+      destruct
+        (@mcp_honest_input_handler_completed_output_resolved_log_contains_retained_vector
+           v inp st_before st_after outputs sent completed_slot target_slot pv
+           (mcp_liveness_da_recovery_available Henv)
+           Hhandler Hcompleted_output_in Htarget_neq Hpv_slot
+           Hfound Hnext Hcompleted_target Hnot_skipped
+           Hprefix_resolved)
+        as [log [Hlog_output Hcontains]].
+      assert (Hlog_by_time : mcp_log_output_by_time tr event_time v log).
+      {
+        unfold mcp_log_output_by_time.
+        exists
+          {|
+            te_time := event_time;
+            te_kind :=
+              @TimedEventInput McpTimedParamsT
+                v inp outputs new_packets timer_commands;
+          |}.
+        split.
+        {
+          rewrite Htr.
+          apply List.in_app_iff.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        split.
+        {
+          simpl.
+          lia.
+        }
+        {
+          unfold mcp_event_outputs.
+          simpl.
+          split; [ reflexivity | exact Hlog_output ].
+        }
+      }
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      repeat split.
+      {
+        exact Hlog_by_time.
+      }
+      {
+        exact (Hlog_wf_property v event_time log Hhonest Hlog_by_time).
+      }
+      {
+        exact Hcontains.
+      }
+    }
+    {
+      assert (Hhonest_dst : @honest_node Validator node_is_honest (tp_dst p)).
+      {
+        rewrite Hdst.
+        exact Hhonest.
+      }
+      assert
+        (Hstate_dst :
+          tn_state net_before (tp_dst p) =
+          McpHonestState st_before).
+      {
+        rewrite Hdst.
+        exact Hstate.
+      }
+      pose proof Hdeliver as Hdeliver_kind.
+      destruct
+        (@mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           net_before net_after p outputs new_packets ev st_before
+           Hhonest_dst Hstep Hstate_dst Hdeliver)
+        as [st_after [sent [next_id'
+          [_Hstate_after [Hhandler _Htag]]]]].
+      destruct Hbody as [[commit_slot [mb [cert Hbody]]]
+        | [[commit_vote Hbody]
+          | [fast_slot [entries [cert Hbody]]]]].
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_commit_completed_log_contains_retained_vector
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_slot mb cert
+             st_before st_after outputs sent completed_slot target_slot pv
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Htarget_neq Hpv_slot
+             Hfound Hnext Hcompleted_target Hnot_skipped
+             Hprefix_resolved)
+          as [log [Hlog_output Hcontains]].
+        assert (Hlog_by_time : mcp_log_output_by_time tr (te_time ev) v log).
+        {
+          unfold mcp_log_output_by_time.
+          exists ev.
+          split; [ exact Hev_in | ].
+          split; [ constructor | ].
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        unfold mcp_vector_in_log_by_time.
+        exists log.
+        repeat split.
+        {
+          exact Hlog_by_time.
+        }
+        {
+          exact (Hlog_wf_property v (te_time ev) log Hhonest Hlog_by_time).
+        }
+        {
+          exact Hcontains.
+        }
+      }
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_commit_vote_completed_log_contains_retained_vector
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) commit_vote
+             st_before st_after outputs sent completed_slot target_slot pv
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Htarget_neq Hpv_slot
+             Hfound Hnext Hcompleted_target Hnot_skipped
+             Hprefix_resolved)
+          as [log [Hlog_output Hcontains]].
+        assert (Hlog_by_time : mcp_log_output_by_time tr (te_time ev) v log).
+        {
+          unfold mcp_log_output_by_time.
+          exists ev.
+          split; [ exact Hev_in | ].
+          split; [ constructor | ].
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        unfold mcp_vector_in_log_by_time.
+        exists log.
+        repeat split.
+        {
+          exact Hlog_by_time.
+        }
+        {
+          exact (Hlog_wf_property v (te_time ev) log Hhonest Hlog_by_time).
+        }
+        {
+          exact Hcontains.
+        }
+      }
+      {
+        rewrite Hbody in Hhandler.
+        destruct
+          (@mcp_honest_net_handler_fast_commit_qc_completed_log_contains_retained_vector
+             (local_clock (tp_dst p) (te_time ev))
+             (tp_dst p) (tp_src p) fast_slot entries cert
+             st_before st_after outputs sent completed_slot target_slot pv
+             (mcp_liveness_da_recovery_available Henv)
+             Hhandler Hcompleted_output Htarget_neq Hpv_slot
+             Hfound Hnext Hcompleted_target Hnot_skipped
+             Hprefix_resolved)
+          as [log [Hlog_output Hcontains]].
+        assert (Hlog_by_time : mcp_log_output_by_time tr (te_time ev) v log).
+        {
+          unfold mcp_log_output_by_time.
+          exists ev.
+          split; [ exact Hev_in | ].
+          split; [ constructor | ].
+          rewrite <- Hdst.
+          eapply mcp_event_outputs_from_deliver_kind.
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hlog_output.
+          }
+        }
+        unfold mcp_vector_in_log_by_time.
+        exists log.
+        repeat split.
+        {
+          exact Hlog_by_time.
+        }
+        {
+          exact (Hlog_wf_property v (te_time ev) log Hhonest Hlog_by_time).
+        }
+        {
+          exact Hcontains.
+        }
+      }
+    }
+  Qed.
+
+  Lemma
     mcp_completion_event_with_source_resolved_retained_vector_in_log_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT)
