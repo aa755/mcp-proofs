@@ -44202,4 +44202,64 @@ Section McpLivenessProofs.
     exact Hvote_seen.
   Qed.
 
+  Lemma mcp_liveness_vote_phase_fallback_preconditions_from_honest_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st_before : McpLocalStateT)
+      (slot_state_after_vote : McpSlotStateT)
+      (sent_vote : list (Validator * McpMessageT)) :
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators decrypt_share sign_entry
+      me now s (get_slot_state s st_before) =
+      (slot_state_after_vote, sent_vote) ->
+    active_participating s st_before = true ->
+    slot_deadline s <= now ->
+    mss_path_vote (get_slot_state s st_before) = PathVoteNone ->
+    own_vote_reflected me (get_slot_state s st_before) ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall u,
+      In u validators ->
+      node_is_honest u = true ->
+      u <> me ->
+      vote_from_voter_seen u
+        (mss_votes (get_slot_state s st_before)) = true) ->
+    active_participating s st_before = true /\
+    mss_path_vote slot_state_after_vote = PathVoteNone /\
+    vote_quorum_reached
+      validators (mss_votes slot_state_after_vote) = true.
+  Proof using Type.
+    intros Hvote_step Hactive Hdeadline Hpath Hreflected Hquorum Hseen.
+    split; [ exact Hactive | ].
+    split.
+    {
+      pose proof
+        (@mcp_liveness_slot_vote_phase_step_preserves_path_vote
+           me now s (get_slot_state s st_before) slot_state_after_vote
+           sent_vote Hvote_step)
+        as Hpath_eq.
+      rewrite Hpath_eq.
+      exact Hpath.
+    }
+    {
+      eapply
+        mcp_liveness_slot_vote_phase_step_quorum_from_honest_voter_seen.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hdeadline.
+      }
+      {
+        exact Hquorum.
+      }
+      {
+        exact Hreflected.
+      }
+      {
+        exact Hseen.
+      }
+    }
+  Qed.
+
 End McpLivenessProofs.
