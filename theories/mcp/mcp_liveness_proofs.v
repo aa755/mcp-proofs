@@ -46617,6 +46617,167 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_mvba_output_reflected_in_later_state
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (target : SlotT) (mb : MetaBlockT)
+      (ev_output ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev_output tr ->
+    mcp_event_outputs v (MOutputMvbaPropose target mb) ev_output ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    te_time ev_output < te_time ev_later ->
+    mss_mvba_invoked (get_slot_state target st_later) = true.
+  Proof using Type.
+    intros Hexec Hhonest Houtput_in Houtput Htr Hprefix_later
+      Hstep_later Hsuffix_later Hstate_later Hbefore.
+    assert (Houtput_in_prefix : In ev_output pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep_later.
+      }
+      {
+        exact Hsuffix_later.
+      }
+      {
+        exact Houtput_in.
+      }
+      {
+        exact Hbefore.
+      }
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net_before_later pre_later ev_output
+         Hprefix_later Houtput_in_prefix)
+      as [pre_output [between [net_before_output [net_after_output
+        [Hpre_later [Hprefix_output [Hstep_output Hsuffix_output]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_output) (tr:=pre_output)
+         v (st:=initial_mcp_local_state)
+         Hprefix_output Hinit_state)
+      as [st_before_output Hstate_before_output].
+    destruct
+      (mcp_timed_step_preserves_honest_state_shape_for_node
+         (net:=net_before_output) (net':=net_after_output)
+         (ev:=ev_output) (st:=st_before_output)
+         v Hstep_output Hstate_before_output)
+      as [st_after_output Hstate_after_output].
+    eapply mcp_liveness_mvba_output_invoked_persists_through_suffix.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstep_output.
+    }
+    {
+      exact Hsuffix_output.
+    }
+    {
+      exact Hstate_before_output.
+    }
+    {
+      exact Hstate_after_output.
+    }
+    {
+      exact Hstate_later.
+    }
+    {
+      exact Houtput.
+    }
+  Qed.
+
+  Lemma mcp_liveness_mvba_proposal_reflected_in_later_state
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (target : SlotT) (mb : MetaBlockT)
+      (proposal_time : nat) (ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_mvba_proposed_by_time tr proposal_time v target mb ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later v = McpHonestState st_later ->
+    proposal_time < te_time ev_later ->
+    mss_mvba_invoked (get_slot_state target st_later) = true.
+  Proof using Type.
+    intros Hexec Hhonest Hproposed Htr Hprefix_later Hstep_later
+      Hsuffix_later Hstate_later Hproposal_before.
+    destruct Hproposed as [ev_output
+      [Houtput_in [Houtput_time Houtput]]].
+    assert (Houtput_before : te_time ev_output < te_time ev_later) by lia.
+    eapply mcp_liveness_mvba_output_reflected_in_later_state.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Houtput_in.
+    }
+    {
+      exact Houtput.
+    }
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix_later.
+    }
+    {
+      exact Hstep_later.
+    }
+    {
+      exact Hsuffix_later.
+    }
+    {
+      exact Hstate_later.
+    }
+    {
+      exact Houtput_before.
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_mvba_invoked_source
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v : Validator) (target : SlotT)
