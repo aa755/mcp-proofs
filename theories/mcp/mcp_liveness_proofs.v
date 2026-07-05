@@ -72405,6 +72405,10 @@ Section McpLivenessProofs.
         v (local_clock v (te_time ev_mvba_timer)) s
         slot_state_after_vote =
         (slot_state_after_fallback, sent_fallback) ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_mvba_timer) v (slot_number s) ->
+      ~ mcp_slot_skipped_by_time
+          tr (te_time ev_mvba_timer) v (slot_number s) ->
       mss_mvba_invoked slot_state_after_fallback = false ->
       no_usable_fast_metablock
         s (mss_evidence slot_state_after_fallback) ->
@@ -72492,6 +72496,25 @@ Section McpLivenessProofs.
       }
       {
         left.
+        assert
+          (Hno_skipped :
+            ~ mcp_slot_skipped_by_time
+                tr (te_time ev_mvba_timer) v (slot_number s)).
+        {
+          eapply mcp_liveness_watched_slot_not_skipped_after_open.
+          {
+            exact Henv.
+          }
+          {
+            exact Hin.
+          }
+          {
+            exact Helig.
+          }
+          {
+            exact Hhonest.
+          }
+        }
         apply
           (Hunresolved_bridge eq_refl).
         destruct
@@ -72559,6 +72582,12 @@ Section McpLivenessProofs.
           }
           {
             exact Hfallback_step.
+          }
+          {
+            exact Hnot_completed.
+          }
+          {
+            exact Hno_skipped.
           }
           {
             exact Hinvoked.
