@@ -33860,6 +33860,80 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_sender_fast_path_prefix_source_packet_with_split
+      (pre : list McpEventT)
+      (net_before : McpNetworkT)
+      (sender dst : Validator) (s : SlotT)
+      (sender_st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest sender ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    tn_state net_before sender = McpHonestState sender_st_before ->
+    In dst validators ->
+    mss_path_vote (get_slot_state s sender_st_before) = PathVoteFast ->
+    exists pre_source ev_source post_source
+      net_source net_after_source
+      (st_source st_after_source : McpLocalStateT)
+      mb p,
+      pre = pre_source ++ ev_source :: post_source /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_source pre_source /\
+      @timed_step McpTimedParamsT net_source net_after_source ev_source /\
+      @timed_step_star
+        McpTimedParamsT net_after_source net_before post_source /\
+      tn_state net_source sender = McpHonestState st_source /\
+      tn_state net_after_source sender = McpHonestState st_after_source /\
+      mss_path_vote (get_slot_state s st_source) <> PathVoteFast /\
+      mss_path_vote (get_slot_state s st_after_source) = PathVoteFast /\
+      active_participating s st_source = true /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFastBlock s mb /\
+      metablock_slot mb = s /\
+      valid_fast_metablock mb = true /\
+      tp_sent_at p = te_time ev_source.
+  Proof using All.
+    intros Hhonest_sender Hprefix Hstate_sender Hdst Hpath_fast.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) sender =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) sender)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init sender)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest_sender.
+      rewrite Hhonest_sender.
+      reflexivity.
+    }
+    assert
+      (Hinitial_not_fast :
+        mss_path_vote
+          (get_slot_state s
+             (initial_mcp_local_state : McpLocalStateT)) <>
+        PathVoteFast).
+    {
+      unfold initial_mcp_local_state, get_slot_state.
+      simpl.
+      discriminate.
+    }
+    exact
+      (mcp_liveness_timed_step_star_fast_path_source_packet_with_split
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (v:=sender) (st:=initial_mcp_local_state)
+         (st':=sender_st_before) dst s
+         Hhonest_sender Hprefix Hinit_state Hstate_sender Hdst
+         Hinitial_not_fast Hpath_fast).
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_fallback_path_source_packet_guard
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v dst : Validator) (s : SlotT)
