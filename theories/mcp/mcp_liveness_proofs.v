@@ -72770,15 +72770,17 @@ Section McpLivenessProofs.
         sender (local_clock sender (te_time ev_fallback_timer)) s
         (get_slot_state s sender_st_before) =
         (sender_slot_state_after_vote, sender_sent_vote) ->
-      active_participating s sender_st_before = true /\
+      (active_participating s sender_st_before = true /\
+       mss_path_vote (get_slot_state s sender_st_before) =
+         PathVoteNone /\
+       (forall u,
+         In u validators ->
+         node_is_honest u = true ->
+         u <> sender ->
+         vote_from_voter_seen u
+           (mss_votes (get_slot_state s sender_st_before)) = true)) \/
       mss_path_vote (get_slot_state s sender_st_before) =
-        PathVoteNone /\
-      (forall u,
-        In u validators ->
-        node_is_honest u = true ->
-        u <> sender ->
-        vote_from_voter_seen u
-          (mss_votes (get_slot_state s sender_st_before)) = true)) ->
+        PathVoteFallback) ->
     forall u,
       In u validators ->
       node_is_honest u = true ->
@@ -72836,19 +72838,110 @@ Section McpLivenessProofs.
          Hu_in Hhonest_u Hfallback_in Hfallback_timer Htr_fallback
          Hprefix_fallback Hstep_fallback Hsuffix_fallback Hstate_fallback
          Hsender_vote_step)
-      as [Hactive_sender [Hpath_sender Hseen_sender]].
-    destruct
-      (@fallback_vote_and_messages_for
-         Validator Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators fallback_reencoded_chunk
-         fallback_reencoded_merkle_proof fallback_decoded_root
-         sign_fallback_entry sign_fallback_slot
-         u s sender_slot_state_after_vote)
-      as [fallback_vote sent_chunks] eqn:Hfallback_for.
-    exact
-      (Hvisible fallback_vote sent_chunks eq_refl
-         Hactive_sender Hpath_sender Hseen_sender).
+      as [[Hactive_sender [Hpath_sender Hseen_sender]]
+        | Hpath_sender_fallback].
+    {
+      destruct
+        (@fallback_vote_and_messages_for
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           u s sender_slot_state_after_vote)
+        as [fallback_vote sent_chunks] eqn:Hfallback_for.
+      exact
+        (Hvisible fallback_vote sent_chunks eq_refl
+           Hactive_sender Hpath_sender Hseen_sender).
+    }
+    {
+      eapply
+        mcp_liveness_honest_existing_fallback_path_visible_after_receiver_mvba_steps_from_sender_split.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest_u.
+      }
+      {
+        exact Hhonest_v.
+      }
+      {
+        apply validators_all.
+      }
+      {
+        exact Htr_timer.
+      }
+      {
+        exact Hprefix_timer.
+      }
+      {
+        exact Hstep_timer.
+      }
+      {
+        exact Hsuffix_timer.
+      }
+      {
+        exact Hstate_timer.
+      }
+      {
+        exact Hmvba_in.
+      }
+      {
+        exact Htimer.
+      }
+      {
+        exact Hmvba_global.
+      }
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hnot_completed.
+      }
+      {
+        exact Hnot_skipped.
+      }
+      {
+        exact Hfallback_in.
+      }
+      {
+        exact Hfallback_timer.
+      }
+      {
+        exact Htr_fallback.
+      }
+      {
+        exact Hprefix_fallback.
+      }
+      {
+        exact Hstep_fallback.
+      }
+      {
+        exact Hsuffix_fallback.
+      }
+      {
+        exact Hstate_fallback.
+      }
+      {
+        exact Hfallback_upper.
+      }
+      {
+        exact Hpath_sender_fallback.
+      }
+    }
   Qed.
 
   Lemma mcp_liveness_watched_slot_progress_by_deadline_from_mvba_fallback_visibility
