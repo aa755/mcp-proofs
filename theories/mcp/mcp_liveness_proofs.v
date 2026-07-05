@@ -29114,6 +29114,7 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_path_vote (get_slot_state s st) <> PathVoteFast ->
     mss_path_vote (get_slot_state s st') = PathVoteFast ->
+    active_participating s st = true /\
     exists mb,
       metablock_slot mb = s /\
       valid_fast_metablock mb = true /\
@@ -29192,6 +29193,10 @@ Section McpLivenessProofs.
         destruct (decide (s = msg_slot)) as [Heq | Hneq].
         {
           subst s.
+          split.
+          {
+            exact Hactive.
+          }
           eapply mcp_liveness_honest_net_handler_vote_new_fast_path_sends_fast_block.
           {
             exact Hhandler_full.
@@ -29300,6 +29305,10 @@ Section McpLivenessProofs.
         destruct (decide (s = fast_slot)) as [Heq | Hneq].
         {
           subst s.
+          split.
+          {
+            exact Hactive.
+          }
           exists mb.
           repeat split.
           {
@@ -30932,6 +30941,7 @@ Section McpLivenessProofs.
     mss_path_vote (get_slot_state s st_before) <> PathVoteFast ->
     mss_path_vote (get_slot_state s st_after) = PathVoteFast ->
     exists mb p,
+      active_participating s st_before = true /\
       metablock_slot mb = s /\
       valid_fast_metablock mb = true /\
       In p (@event_sent_packets McpTimedParamsT ev) /\
@@ -30961,7 +30971,7 @@ Section McpLivenessProofs.
          (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
          st_before s
          Hhandler Hdst Hnot_fast Hpath_after)
-      as [mb [Hslot [Hvalid Hsent]]].
+      as [Hactive [mb [Hslot [Hvalid Hsent]]]].
     pose (fast_msg := (MMsgFastBlock s mb : McpMessageT)).
     destruct
       (@tag_packets_from_out McpTimedParamsT
@@ -30975,6 +30985,9 @@ Section McpLivenessProofs.
       as Hsender.
     exists mb, p.
     repeat split.
+    {
+      exact Hactive.
+    }
     {
       exact Hslot.
     }
@@ -32663,6 +32676,7 @@ Section McpLivenessProofs.
     mss_path_vote (get_slot_state s st_before) <> PathVoteFast ->
     mss_path_vote (get_slot_state s st_after) = PathVoteFast ->
     exists mb p,
+      active_participating s st_before = true /\
       metablock_slot mb = s /\
       valid_fast_metablock mb = true /\
       In p (@event_sent_packets McpTimedParamsT ev) /\
@@ -33504,8 +33518,8 @@ Section McpLivenessProofs.
           as [mb [p Hpacket]].
         exists ev, mb, p.
         split; [ left; reflexivity | ].
-        destruct Hpacket as [Hslot [Hvalid [Hp_in [Hsender
-          [Hsrc [Hdst_packet [Hbody Hsent_at]]]]]]].
+        destruct Hpacket as [Hactive [Hslot [Hvalid [Hp_in [Hsender
+          [Hsrc [Hdst_packet [Hbody Hsent_at]]]]]]]].
         repeat split.
         {
           exact Hp_in.
