@@ -47843,6 +47843,73 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_final_state_log_contains_vector_in_log_by_network_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (st : McpLocalStateT)
+      (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    tn_state net v = McpHonestState st ->
+    log_contains_vector pv (mls_log st) ->
+    mcp_vector_in_log_by_time tr (tn_time net) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hstate Hcontains.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (@mcp_timed_step_star_log_contains_source
+         (@timed_init_network McpTimedParamsT) net tr
+         v initial_mcp_local_state st pv
+         Hhonest Hexec Hinit_state Hstate Hcontains)
+      as [Hinitial_contains | [ev [log [Hin [Htime [Hout Hlog]]]]]].
+    {
+      simpl in Hinitial_contains.
+      contradiction.
+    }
+    {
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split.
+      {
+        exists ev.
+        split; [ exact Hin | ].
+        split; [ exact Htime | exact Hout ].
+      }
+      split.
+      {
+        eapply Hlog_wf_property.
+        {
+          exact Hhonest.
+        }
+        {
+          exists ev.
+          split; [ exact Hin | ].
+          split; [ exact Htime | exact Hout ].
+        }
+      }
+      {
+        exact Hlog.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_watched_slot_not_skipped_in_event_pre_state
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
