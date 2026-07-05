@@ -48086,6 +48086,78 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_completed_strictly_before_split_reflected_in_pre_state
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle ev_completed : McpEventT)
+      (v : Validator) (slot_no : nat) (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    In ev_completed tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev_completed ->
+    te_time ev_completed < te_time ev_middle ->
+    slot_number_completed slot_no (mls_completed_slots st_before) = true.
+  Proof using Type.
+    intros Hhonest Htr Hprefix Hstep Hsuffix Hstate
+      Hcompleted_in Hcompleted_output Hcompleted_before.
+    assert (Hcompleted_in_prefix : In ev_completed pre).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hcompleted_in.
+      }
+      {
+        exact Hcompleted_before.
+      }
+    }
+    eapply mcp_liveness_completed_by_network_time_reflected_in_state.
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exists ev_completed.
+      split.
+      {
+        exact Hcompleted_in_prefix.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_before pre ev_completed Hprefix Hcompleted_in_prefix)
+          as [_ Hcompleted_time].
+        exact Hcompleted_time.
+      }
+      {
+        exact Hcompleted_output.
+      }
+    }
+  Qed.
+
   Lemma mcp_slot_resolved_by_time_retained_vector_flush_event
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (lower_slot target_slot : nat)
