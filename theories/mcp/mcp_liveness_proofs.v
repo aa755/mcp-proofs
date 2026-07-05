@@ -7247,6 +7247,106 @@ Section McpLivenessProofs.
       inversion Hstep; subst; clear Hstep; reflexivity.
   Qed.
 
+  Lemma mcp_liveness_slot_vote_phase_step_preserves_evidence
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry me now s slot_state =
+    (slot_state', sent) ->
+    mss_evidence slot_state' = mss_evidence slot_state.
+  Proof.
+    intros Hstep.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst; clear Hstep; reflexivity.
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_fallback_phase_step_preserves_evidence_if_path_voted
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state = (slot_state', sent) ->
+    mss_path_vote slot_state <> PathVoteNone ->
+    mss_evidence slot_state' = mss_evidence slot_state.
+  Proof.
+    intros Hstep Hpath_voted.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators
+            (mss_votes slot_state) = true)) eqn:Hguard_dec.
+    {
+      apply decidable.bool_decide_eq_true_1 in Hguard_dec.
+      destruct Hguard_dec as [_ [Hpath _]].
+      exfalso.
+      exact (Hpath_voted Hpath).
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_fallback_steps_preserve_evidence_if_path_voted
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state_after_vote slot_state_after_fallback :
+        McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state_after_vote, sent_vote) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    mss_path_vote slot_state <> PathVoteNone ->
+    mss_evidence slot_state_after_fallback = mss_evidence slot_state.
+  Proof.
+    intros Hvote_step Hfallback_step Hpath_voted.
+    assert
+      (Hpath_preserved :
+        mss_path_vote slot_state_after_vote =
+        mss_path_vote slot_state).
+    {
+      eapply mcp_liveness_slot_vote_phase_step_preserves_path_vote.
+      exact Hvote_step.
+    }
+    assert
+      (Hevidence_preserved :
+        mss_evidence slot_state_after_vote =
+        mss_evidence slot_state).
+    {
+      eapply mcp_liveness_slot_vote_phase_step_preserves_evidence.
+      exact Hvote_step.
+    }
+    transitivity (mss_evidence slot_state_after_vote).
+    {
+      eapply mcp_liveness_slot_fallback_phase_step_preserves_evidence_if_path_voted.
+      {
+        exact Hfallback_step.
+      }
+      {
+        rewrite Hpath_preserved.
+        exact Hpath_voted.
+      }
+    }
+    {
+      exact Hevidence_preserved.
+    }
+  Qed.
+
   Lemma
     mcp_liveness_slot_vote_phase_step_quorum_from_honest_voter_seen
       (me : Validator) (now : LocalTime) (s : SlotT)
