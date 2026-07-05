@@ -50294,6 +50294,205 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_no_prior_open_output_split_not_opened
+      (tr pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (latest : McpEventT)
+      (v : Validator) (slot_no : nat) (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ latest :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after latest ->
+    tn_state net_before v = McpHonestState st_before ->
+    (~ exists lower ev_lower,
+        slot_number lower = slot_no /\
+        In ev_lower tr /\
+        te_time ev_lower < te_time latest /\
+        mcp_event_outputs v (MOutputOpened lower) ev_lower) ->
+    slot_number_opened slot_no (mls_open_slots st_before) = false.
+  Proof.
+    intros Hhonest Htr Hprefix Hstep Hstate Hnot_opened.
+    destruct (slot_number_opened slot_no (mls_open_slots st_before))
+      eqn:Hopened_state.
+    {
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) v =
+          McpHonestState initial_mcp_local_state).
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) v)
+          with (@initial_node_state
+            Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+            node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (@mcp_timed_step_star_opened_slots_source_for_node
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+           validators validators_all validators_nodup node_is_honest
+           network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries valid_chunk_message
+           valid_vote_message valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate try_fast_metablock
+           try_fast_commit_certificate try_fallback_metablock
+           byzantine_init byzantine_net_handler byzantine_input_handler
+           byzantine_startup_handler byzantine_timer_handler local_clock
+           (@timed_init_network McpTimedParamsT) net_before pre v
+           initial_mcp_local_state st_before Hprefix Hinit_state
+           Hstate slot_no Hopened_state)
+        as [Hinitial_opened | [ev_lower [opened_lower
+          [Hin_lower [Hopened_number Hout_lower]]]]].
+      {
+        simpl in Hinitial_opened.
+        discriminate.
+      }
+      exfalso.
+      apply Hnot_opened.
+      exists opened_lower, ev_lower.
+      split.
+      {
+        exact Hopened_number.
+      }
+      split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_lower.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net_before
+             pre ev_lower Hprefix Hin_lower) as [_ Hlower_upper].
+        destruct (timed_step_time Hstep) as [Hstep_time _].
+        eapply PeanoNat.Nat.le_lt_trans.
+        {
+          exact Hlower_upper.
+        }
+        {
+          exact Hstep_time.
+        }
+      }
+      {
+        exact Hout_lower.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_no_prior_completion_output_split_not_completed
+      (tr pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (latest : McpEventT)
+      (v : Validator) (slot_no : nat) (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ latest :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after latest ->
+    tn_state net_before v = McpHonestState st_before ->
+    (~ exists ev_completed,
+        In ev_completed tr /\
+        te_time ev_completed < te_time latest /\
+        mcp_event_outputs v (MOutputCompleted slot_no) ev_completed) ->
+    slot_number_completed slot_no (mls_completed_slots st_before) = false.
+  Proof.
+    intros Hhonest Htr Hprefix Hstep Hstate Hnot_completed.
+    destruct (slot_number_completed slot_no (mls_completed_slots st_before))
+      eqn:Hcompleted_state.
+    {
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) v =
+          McpHonestState initial_mcp_local_state).
+      {
+        replace (tn_state (@timed_init_network McpTimedParamsT) v)
+          with (@initial_node_state
+            Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+            node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (@mcp_timed_step_star_completed_slots_source_for_node
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+           validators validators_all validators_nodup node_is_honest
+           network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries valid_chunk_message
+           valid_vote_message valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate try_fast_metablock
+           try_fast_commit_certificate try_fallback_metablock
+           byzantine_init byzantine_net_handler byzantine_input_handler
+           byzantine_startup_handler byzantine_timer_handler local_clock
+           (@timed_init_network McpTimedParamsT) net_before pre v
+           initial_mcp_local_state st_before Hprefix Hinit_state
+           Hstate slot_no Hcompleted_state)
+        as [Hinitial_completed | [ev_completed
+          [Hin_completed Hout_completed]]].
+      {
+        simpl in Hinitial_completed.
+        discriminate.
+      }
+      exfalso.
+      apply Hnot_completed.
+      exists ev_completed.
+      split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_completed.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT) net_before
+             pre ev_completed Hprefix Hin_completed) as [_ Hcompleted_upper].
+        destruct (timed_step_time Hstep) as [Hstep_time _].
+        eapply PeanoNat.Nat.le_lt_trans.
+        {
+          exact Hcompleted_upper.
+        }
+        {
+          exact Hstep_time.
+        }
+      }
+      {
+        exact Hout_completed.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
   Lemma
     mcp_liveness_skipped_strictly_before_split_reflected_in_pre_state
       (tr pre post : list McpEventT)
