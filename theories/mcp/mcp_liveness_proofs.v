@@ -21642,6 +21642,89 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_input_handler_preserves_own_vote_sent
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (s : SlotT) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    mss_own_vote_sent (get_slot_state s st') =
+    mss_own_vote_sent (get_slot_state s st).
+  Proof.
+    intros Hhandler.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | opened | decision_slot mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_add_pending_proposal_get_slot_state.
+        reflexivity.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        reflexivity.
+      }
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        reflexivity.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+        reflexivity.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = decision_slot /\
+            active_participating decision_slot st = true /\
+            mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+            slot_finalized decision_slot st = false)).
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals decision_slot mb st)
+          as [commit_outs commit_st] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        destruct (decide (s = decision_slot)) as [Heq | Hneq].
+        {
+          subst s.
+          rewrite mcp_liveness_update_mark_finalized_preserves_own_vote_sent.
+          rewrite
+            (mcp_liveness_emit_commit_outputs_get_slot_state
+               decision_slot Hemit).
+          reflexivity.
+        }
+        {
+          unfold update_slot_state.
+          rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+          rewrite
+            (mcp_liveness_emit_commit_outputs_get_slot_state
+               s Hemit).
+          reflexivity.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        reflexivity.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_honest_net_handler_preserves_vote_seen
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (st st' : McpLocalStateT)
@@ -24134,6 +24217,249 @@ Section McpLivenessProofs.
        timed_protocol_params timed_environment_params
        McpTimedParamsT McpTimedProtocolParams McpTimedEnvironmentParams]
       in *.
+
+  Theorem mcp_timed_step_false_to_true_sends_vote_packet
+      (net_before net_after : McpNetworkT)
+      (ev : McpEventT)
+      (v dst : Validator) (s : SlotT)
+      (st_before st_after : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before v = McpHonestState st_before ->
+    tn_state net_after v = McpHonestState st_after ->
+    In dst validators ->
+    mss_own_vote_sent (get_slot_state s st_before) = false ->
+    mss_own_vote_sent (get_slot_state s st_after) = true ->
+    exists p vote,
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgVote vote /\
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      tp_sent_at p = te_time ev.
+  Proof using All.
+    intros Hhonest Hstep Hstate_before Hstate_after Hdst
+      Hnot_voted Hvoted_after.
+    pose proof Hstep as Hstep_original.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p_in outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p_dropped Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_mcp_liveness_timed_handlers.
+    {
+      destruct (decide (v = tp_dst p_in)) as [Heq | Hneq].
+      {
+        subst v.
+        destruct
+          (mcp_deliver_step_false_to_true_sends_vote_packet
+             (p_in:=p_in) (outputs:=outputs)
+             (new_packets:=new_packets)
+             (st_before:=st_before) (st_after:=st_after)
+             dst s
+             Hhonest Hstep_original Hstate_before Hstate_after
+             eq_refl Hdst Hnot_voted Hvoted_after)
+          as [p_vote [vote Hvote]].
+        exists p_vote, vote.
+        exact Hvote.
+      }
+      {
+        autorewrite with timed_network_state in *.
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        inversion Hstate_after; subst st_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    {
+      autorewrite with timed_network_state in *.
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st_before)
+          as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst outputs' d sent';
+          clear Hhandler.
+        match goal with
+        | H : McpHonestState st_after' = McpHonestState st_after |- _ =>
+            inversion H; subst st_after'; clear H
+        end.
+        assert
+          (Hpres :
+            mss_own_vote_sent (get_slot_state s st_after) =
+            mss_own_vote_sent (get_slot_state s st_before)).
+        {
+          eapply mcp_liveness_honest_input_handler_preserves_own_vote_sent.
+          exact Hhonest_handler.
+        }
+        rewrite Hpres in Hvoted_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+      {
+        autorewrite with timed_network_state in *.
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        inversion Hstate_after; subst st_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    {
+      autorewrite with timed_network_state in *.
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st_before)
+          as [[outputs' st_after'] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst outputs' d sent';
+          clear Hhandler.
+        match goal with
+        | H : McpHonestState st_after' = McpHonestState st_after |- _ =>
+            inversion H; subst st_after'; clear H
+        end.
+        assert
+          (Hpres :
+            mss_own_vote_sent (get_slot_state s st_after) =
+            mss_own_vote_sent (get_slot_state s st_before)).
+        {
+          eapply mcp_liveness_honest_input_handler_preserves_own_vote_sent.
+          exact Hhonest_handler.
+        }
+        rewrite Hpres in Hvoted_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        inversion Hstate_after; subst st_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    {
+      autorewrite with timed_network_state in *.
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        inversion Hhandler; subst d; clear Hhandler.
+        match goal with
+        | H : McpHonestState st_before = McpHonestState st_after |- _ =>
+            inversion H; subst st_after; clear H
+        end.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+      {
+        autorewrite with timed_network_state in *.
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        inversion Hstate_after; subst st_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        assert
+          (Htimer_event :
+            @event_timer
+              McpTimedParamsT (st_owner scheduled) (st_timer scheduled)
+              {|
+                te_time := event_time;
+                te_kind :=
+                  @TimedEventTimer
+                    McpTimedParamsT
+                    (st_owner scheduled) (st_timer scheduled)
+                    outputs new_packets timer_commands;
+              |}).
+        {
+          unfold event_timer.
+          simpl.
+          split; reflexivity.
+        }
+        destruct
+          (mcp_timer_step_false_to_true_sends_vote_packet
+             (v:=st_owner scheduled) dst s (st_timer scheduled)
+             (st_before:=st_before) (st_after:=st_after)
+             Hhonest Hstep_original Hstate_before Hstate_after
+             Htimer_event Hdst Hnot_voted Hvoted_after)
+          as [p_vote [Hp_in [Hsender [Hsrc [Hdst_packet
+            [Hbody Hsent_at]]]]]].
+        exists p_vote,
+          (vote_message_for decrypt_share sign_entry
+             (st_owner scheduled) s (get_slot_state s st_before)).
+        repeat split.
+        {
+          exact Hp_in.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hdst_packet.
+        }
+        {
+          exact Hbody.
+        }
+        all: try reflexivity.
+        {
+          exact Hsent_at.
+        }
+      }
+      {
+        autorewrite with timed_network_state in *.
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        inversion Hstate_after; subst st_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    all:
+      autorewrite with timed_network_state in *;
+      rewrite Hstate_before in Hstate_after;
+      inversion Hstate_after; subst st_after;
+      rewrite Hnot_voted in Hvoted_after;
+      discriminate.
+  Qed.
 
   Lemma mcp_liveness_timed_step_preserves_vote_seen
       (net net' : McpNetworkT) (ev : McpEventT)
