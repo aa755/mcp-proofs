@@ -46998,4 +46998,108 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_slot_resolved_by_time_retained_vector_flush_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (lower_slot target_slot : nat)
+      (pv : ProposalVectorT) (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    mcp_slot_resolved_by_time tr t v lower_slot ->
+    target_slot <> lower_slot ->
+    slot_number (pv_slot pv) = target_slot ->
+    (exists (ev_completed : McpEventT) (st_before : McpLocalStateT),
+      In ev_completed tr /\
+      te_time ev_completed <= t /\
+      mcp_event_outputs v (MOutputCompleted lower_slot) ev_completed /\
+      (finalized_vector_for_slot target_slot
+         (mls_finalized_vectors st_before) = Some pv ->
+       S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+       slot_number_completed target_slot
+         (lower_slot :: mls_completed_slots st_before) = true ->
+       slot_number_skipped target_slot
+         (mls_skipped_slots st_before) = false ->
+       (forall slot_no,
+         S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+         slot_no < target_slot ->
+         slot_number_resolved slot_no
+           (lower_slot :: mls_completed_slots st_before)
+           (mls_skipped_slots st_before) = true) ->
+       mcp_vector_in_log_by_time tr t v pv)) \/
+    (exists (ev_open : McpEventT) (opened : SlotT)
+       (st_before st_after : McpLocalStateT),
+      In ev_open tr /\
+      te_time ev_open <= t /\
+      lower_slot < slot_number opened /\
+      mcp_open_slot_input_event v opened ev_open /\
+      mcp_event_outputs v (MOutputOpened opened) ev_open /\
+      (S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+       finalized_vector_for_slot target_slot
+         (mls_finalized_vectors st_after) = Some pv ->
+       slot_number_completed target_slot
+         (mls_completed_slots st_after) = true ->
+       slot_number_skipped target_slot
+         (mls_skipped_slots st_after) = false ->
+       (forall slot_no,
+         S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+         slot_no < target_slot ->
+         slot_number_resolved slot_no
+           (mls_completed_slots st_after)
+           (mls_skipped_slots st_after) = true) ->
+       mcp_vector_in_log_by_time tr t v pv)).
+  Proof using Type EqDecision1.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hresolved
+      Htarget_neq Hpv_slot.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      destruct Hcompleted as [ev_completed
+        [Hin [Htime Hcompleted]]].
+      destruct
+        (@mcp_completion_event_resolved_retained_vector_in_log_by_time
+           tr net v ev_completed lower_slot target_slot pv
+           Hexec Hhonest Hlog_wf_property Hrecover_slot
+           Hin Hcompleted Htarget_neq Hpv_slot)
+        as [st_before Hbridge].
+      left.
+      exists ev_completed, st_before.
+      split; [ exact Hin | ].
+      split; [ exact Htime | ].
+      split; [ exact Hcompleted | ].
+      intros Hfound Hnext Hcompleted_target Hnot_skipped Hprefix.
+      eapply (mcp_vector_in_log_by_time_monotone (t:=te_time ev_completed)).
+      {
+        exact Htime.
+      }
+      {
+        exact
+          (Hbridge Hfound Hnext Hcompleted_target Hnot_skipped Hprefix).
+      }
+    }
+    {
+      destruct
+        (@mcp_slot_skipped_by_time_open_resolved_vector_in_log_by_time_from_prefix
+           tr net v lower_slot target_slot pv t
+           Hexec Hhonest Hlog_wf_property Hskipped)
+        as [ev_open [opened [st_before [st_after Hbridge]]]].
+      right.
+      exists ev_open, opened, st_before, st_after.
+      destruct Hbridge as [Hopen_in [Hopen_time [Hlower
+        [Hinput [Hopened Hbridge]]]]].
+      split; [ exact Hopen_in | ].
+      split; [ exact Hopen_time | ].
+      split; [ exact Hlower | ].
+      split; [ exact Hinput | ].
+      split; [ exact Hopened | ].
+      intros Hnext Hfound Hcompleted_target Hnot_skipped Hprefix.
+      exact
+        (Hbridge Hnext Hpv_slot Hfound Hcompleted_target
+           Hnot_skipped Hprefix).
+    }
+  Qed.
+
 End McpLivenessProofs.
