@@ -46567,6 +46567,56 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_mvba_output_invoked_persists_through_suffix
+      (net_before net_after net_final : McpNetworkT)
+      (ev : McpEventT) (suffix : list McpEventT)
+      (v : Validator) (target : SlotT) (mb : MetaBlockT)
+      (st_before st_after st_final : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    @timed_step_star McpTimedParamsT net_after net_final suffix ->
+    tn_state net_before v = McpHonestState st_before ->
+    tn_state net_after v = McpHonestState st_after ->
+    tn_state net_final v = McpHonestState st_final ->
+    mcp_event_outputs v (MOutputMvbaPropose target mb) ev ->
+    mss_mvba_invoked (get_slot_state target st_final) = true.
+  Proof using Type.
+    intros Hhonest Hstep Hsuffix Hstate_before Hstate_after
+      Hstate_final Houtput.
+    eapply mcp_liveness_timed_step_star_preserves_existing_mvba_invoked.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_after.
+    }
+    {
+      exact Hstate_final.
+    }
+    {
+      eapply mcp_liveness_timed_step_mvba_output_sets_invoked.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Houtput.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_mvba_invoked_source
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v : Validator) (target : SlotT)
