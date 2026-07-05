@@ -40942,6 +40942,227 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
+    mcp_liveness_delivered_fast_block_usable_in_later_state_from_open_unresolved
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open ev_later : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) (bound : nat)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star
+      McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later (tp_dst p) = McpHonestState st_later ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In ev_open tr ->
+    mcp_event_outputs (tp_dst p) (MOutputOpened s) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    te_time ev_delivery < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    te_time ev_delivery <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound (tp_dst p) (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound (tp_dst p) (slot_number s) ->
+    usable_fast_metablock_state s (get_slot_state s st_later).
+  Proof.
+    intros Hexec Hhonest_dst Htr_later Hprefix_later Hlater_step
+      Hsuffix_later Hstate_later Hin_delivery Hdelivery Hbody Hvalid
+      Hslot Hopen_in Hopen_output Hopen_before_delivery
+      Hdelivery_before_later Hopened_schedule Hdelivery_bound
+      Hno_completed Hno_skipped.
+    assert (Hin_delivery_prefix : In ev_delivery pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr_later.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix_later.
+      }
+      {
+        exact Hin_delivery.
+      }
+      {
+        exact Hdelivery_before_later.
+      }
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net_before_later pre_later ev_delivery
+         Hprefix_later Hin_delivery_prefix)
+      as [pre_delivery [between [net_before_delivery
+        [net_after_delivery
+          [Hpre_later [Hprefix_delivery
+            [Hstep_delivery Hbetween]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) (tp_dst p) =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) (tp_dst p))
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init (tp_dst p))
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest_dst.
+      rewrite Hhonest_dst.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_delivery)
+         (tr:=pre_delivery) (tp_dst p)
+         (st:=initial_mcp_local_state)
+         Hprefix_delivery Hinit_state)
+      as [receiver_st_before Hstate_before_delivery].
+    destruct
+      (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+         (net_before:=net_before_delivery)
+         (net_after:=net_after_delivery)
+         (p:=p) (outputs:=outputs) (new_packets:=new_packets)
+         (ev:=ev_delivery) (st_before:=receiver_st_before)
+         Hhonest_dst Hstep_delivery Hstate_before_delivery Hdelivery)
+      as [receiver_st_after [sent [next_id'
+        [Hstate_after_delivery [Hhandler _Htag]]]]].
+    assert
+      (Htr_delivery :
+        tr =
+        pre_delivery ++ ev_delivery :: between ++ ev_later :: post_later).
+    {
+      rewrite Htr_later.
+      rewrite Hpre_later.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    assert
+      (Hsuffix_delivery :
+        @timed_step_star McpTimedParamsT
+          net_after_delivery net (between ++ ev_later :: post_later)).
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hbetween.
+      }
+      {
+        econstructor.
+        {
+          exact Hlater_step.
+        }
+        {
+          exact Hsuffix_later.
+        }
+      }
+    }
+    destruct
+      (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+         (tr:=tr) (pre_later:=pre_delivery)
+         (post_later:=between ++ ev_later :: post_later)
+         (ev_later:=ev_delivery)
+         (net_before_later:=net_before_delivery)
+         (net_after_later:=net_after_delivery) (net_final:=net)
+         (v:=tp_dst p) (st_later:=receiver_st_before) (bound:=bound)
+         ev_open s Hhonest_dst Hopen_in Hopen_output Htr_delivery
+         Hprefix_delivery Hstep_delivery Hsuffix_delivery
+         Hstate_before_delivery Hopen_before_delivery Hopened_schedule
+         Hdelivery_bound Hno_completed Hno_skipped)
+      as [_Hcompleted_false [_Hfinalized_false
+        [_Hskipped_false Hactive_receiver]]].
+    assert
+      (Husable_after :
+        usable_fast_metablock_state s
+          (get_slot_state s receiver_st_after)).
+    {
+      rewrite Hbody in Hhandler.
+      unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
+      eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hactive_receiver.
+      }
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_usable_fast_state
+         (net:=net_after_delivery) (net':=net_before_later)
+         (tr:=between) (v:=tp_dst p) (target_slot:=s)
+         Hhonest_dst Hbetween)
+      as [st_later' [Hstate_later' Husable_later]].
+    {
+      exists receiver_st_after.
+      split.
+      {
+        exact Hstate_after_delivery.
+      }
+      {
+        exact Husable_after.
+      }
+    }
+    assert
+      (Heq_state :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          st_later).
+    {
+      transitivity (tn_state net_before_later (tp_dst p)).
+      {
+        symmetry.
+        exact Hstate_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Heq_state; subst.
+    exact Husable_later.
+  Qed.
+
+  Lemma
     mcp_liveness_delivered_vote_from_voter_seen_in_later_state_from_open_unresolved
       (tr : list McpEventT) (net : McpNetworkT)
       (p : @timed_packet McpTimedParamsT)
