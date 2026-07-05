@@ -48404,6 +48404,126 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_completed_watched_slot_strictly_before_split_selects_vector
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle ev_completed : McpEventT)
+      (s : SlotT) (v : Validator) (st_before : McpLocalStateT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net_final ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    In ev_completed tr ->
+    mcp_event_outputs v (MOutputCompleted (slot_number s)) ev_completed ->
+    te_time ev_completed < te_time ev_middle ->
+    exists pv,
+      slot_number (pv_slot pv) = slot_number s /\
+      proposal_vector_wf pv /\
+      finalized_vector_for_slot
+        (slot_number s) (mls_finalized_vectors st_before) = Some pv.
+  Proof using Type.
+    intros Henv Hin Helig Hhonest Htr Hprefix Hstep Hsuffix Hstate
+      Hcompleted_in Hcompleted_output Hcompleted_before.
+    assert (Hcompleted_in_prefix : In ev_completed pre).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hcompleted_in.
+      }
+      {
+        exact Hcompleted_before.
+      }
+    }
+    eapply mcp_liveness_completed_not_skipped_by_network_time_selects_wf_vector.
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact (mcp_liveness_da_recovery_available Henv).
+    }
+    {
+      exact (mcp_liveness_da_recovery_wf Henv).
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exists ev_completed.
+      split.
+      {
+        exact Hcompleted_in_prefix.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_before pre ev_completed Hprefix Hcompleted_in_prefix)
+          as [_ Hcompleted_time].
+        exact Hcompleted_time.
+      }
+      {
+        exact Hcompleted_output.
+      }
+    }
+    {
+      eapply mcp_liveness_watched_slot_not_skipped_in_event_pre_state.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+    }
+  Qed.
+
   Lemma mcp_slot_resolved_by_time_retained_vector_flush_event
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (lower_slot target_slot : nat)
