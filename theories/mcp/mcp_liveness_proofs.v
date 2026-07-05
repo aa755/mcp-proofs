@@ -48711,6 +48711,132 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_watched_slot_completed_prefix_latest_event
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    mcp_slot_completed_by_time
+      tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+      v (slot_number s) ->
+    exists latest all_events ev_completed,
+      In latest all_events /\
+      In latest tr /\
+      te_time latest <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s /\
+      In ev_completed all_events /\
+      In ev_completed tr /\
+      mcp_event_outputs
+        v (MOutputCompleted (slot_number s)) ev_completed /\
+      (forall ev,
+        In ev all_events ->
+        te_time ev <= te_time latest) /\
+      (forall slot_no,
+        0 < slot_no ->
+        slot_no < slot_number s ->
+        exists ev,
+          In ev all_events /\
+          mcp_slot_resolution_event tr v slot_no ev).
+  Proof.
+    intros Henv Hin Helig Hhonest Hcompleted.
+    set
+      (deadline :=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    destruct Hcompleted as [ev_completed
+      [Hcompleted_in [Hcompleted_time Hcompleted_output]]].
+    destruct
+      (mcp_liveness_watched_slot_prefix_event_witnesses
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Henv Hin Helig Hhonest)
+      as [prefix_events [Hprefix_witness Hprefix_time]].
+    destruct
+      (mcp_liveness_event_list_latest
+         (events:=ev_completed :: prefix_events))
+      as [latest [Hlatest_in Hlatest_max]].
+    {
+      discriminate.
+    }
+    exists latest, (ev_completed :: prefix_events), ev_completed.
+    split.
+    {
+      exact Hlatest_in.
+    }
+    assert
+      (Hlatest_trace_time :
+        In latest tr /\ te_time latest <= deadline).
+    {
+      simpl in Hlatest_in.
+      destruct Hlatest_in as [Heq | Hin_prefix].
+      {
+        subst latest.
+        split; [ exact Hcompleted_in | exact Hcompleted_time ].
+      }
+      {
+        apply Hprefix_time.
+        exact Hin_prefix.
+      }
+    }
+    split.
+    {
+      exact (proj1 Hlatest_trace_time).
+    }
+    split.
+    {
+      subst deadline.
+      exact (proj2 Hlatest_trace_time).
+    }
+    split.
+    {
+      simpl.
+      left.
+      reflexivity.
+    }
+    split.
+    {
+      exact Hcompleted_in.
+    }
+    split.
+    {
+      exact Hcompleted_output.
+    }
+    split.
+    {
+      exact Hlatest_max.
+    }
+    {
+      intros slot_no Hpositive Hlt.
+      destruct (Hprefix_witness slot_no Hpositive Hlt) as
+        [ev [Hin_ev Hresolution]].
+      exists ev.
+      split.
+      {
+        simpl.
+        right.
+        exact Hin_ev.
+      }
+      {
+        exact Hresolution.
+      }
+    }
+  Qed.
+
   Lemma
     mcp_liveness_completed_watched_slot_strictly_before_split_selects_vector
       (GST ell conductor_open_lag timer_lag mvba_latency
