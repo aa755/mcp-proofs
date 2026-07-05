@@ -7348,6 +7348,93 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
+    mcp_liveness_slot_vote_fallback_steps_preserve_fast_branch_if_path_voted
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state_after_vote slot_state_after_fallback :
+        McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state_after_vote, sent_vote) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    mss_path_vote slot_state <> PathVoteNone ->
+    (exists mb,
+      fast_metablock_from_evidence s (mss_evidence slot_state) = Some mb /\
+      valid_fast_metablock mb = true) ->
+    exists mb,
+      fast_metablock_from_evidence
+        s (mss_evidence slot_state_after_fallback) = Some mb /\
+      valid_fast_metablock mb = true.
+  Proof.
+    intros Hvote_step Hfallback_step Hpath_voted Hfast.
+    destruct Hfast as [mb [Hfast Hvalid]].
+    exists mb.
+    assert
+      (Hevidence :
+        mss_evidence slot_state_after_fallback =
+        mss_evidence slot_state).
+    {
+      eapply
+        mcp_liveness_slot_vote_fallback_steps_preserve_evidence_if_path_voted.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hpath_voted.
+      }
+    }
+    rewrite Hevidence.
+    split; [ exact Hfast | exact Hvalid ].
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_fallback_steps_reflect_no_usable_if_path_voted
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state_after_vote slot_state_after_fallback :
+        McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state_after_vote, sent_vote) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    mss_path_vote slot_state <> PathVoteNone ->
+    no_usable_fast_metablock s (mss_evidence slot_state_after_fallback) ->
+    no_usable_fast_metablock s (mss_evidence slot_state).
+  Proof.
+    intros Hvote_step Hfallback_step Hpath_voted Hno_usable.
+    assert
+      (Hevidence :
+        mss_evidence slot_state_after_fallback =
+        mss_evidence slot_state).
+    {
+      eapply
+        mcp_liveness_slot_vote_fallback_steps_preserve_evidence_if_path_voted.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hpath_voted.
+      }
+    }
+    rewrite <- Hevidence.
+    exact Hno_usable.
+  Qed.
+
+  Lemma
     mcp_liveness_slot_vote_phase_step_quorum_from_honest_voter_seen
       (me : Validator) (now : LocalTime) (s : SlotT)
       (slot_state slot_state' : McpSlotStateT)
