@@ -47276,21 +47276,29 @@ Section McpLivenessProofs.
     mcp_open_slot_input_event v opened ev ->
     mcp_event_outputs v (MOutputOpened opened) ev ->
     exists st_after : McpLocalStateT,
-      S (last_log_slot_number (mls_log st_before)) <= target_slot ->
-      slot_number (pv_slot pv) = target_slot ->
-      finalized_vector_for_slot
-        target_slot (mls_finalized_vectors st_after) = Some pv ->
-      slot_number_completed
-        target_slot (mls_completed_slots st_after) = true ->
-      slot_number_skipped
-        target_slot (mls_skipped_slots st_after) = false ->
+      completed_slots_preserved st_before st_after /\
+      skipped_slots_preserved st_before st_after /\
       (forall slot_no,
-        S (last_log_slot_number (mls_log st_before)) <= slot_no ->
-        slot_no < target_slot ->
-        slot_number_resolved slot_no
-          (mls_completed_slots st_after)
-          (mls_skipped_slots st_after) = true) ->
-      mcp_vector_in_log_by_time tr (te_time ev) v pv.
+        1 <= slot_no ->
+        slot_no < slot_number opened ->
+        slot_number_opened slot_no (mls_open_slots st_before) = false ->
+        slot_number_completed slot_no (mls_completed_slots st_before) = false ->
+        slot_number_skipped slot_no (mls_skipped_slots st_after) = true) /\
+      (S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+       slot_number (pv_slot pv) = target_slot ->
+       finalized_vector_for_slot
+         target_slot (mls_finalized_vectors st_after) = Some pv ->
+       slot_number_completed
+         target_slot (mls_completed_slots st_after) = true ->
+       slot_number_skipped
+         target_slot (mls_skipped_slots st_after) = false ->
+       (forall slot_no,
+         S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+         slot_no < target_slot ->
+         slot_number_resolved slot_no
+           (mls_completed_slots st_after)
+           (mls_skipped_slots st_after) = true) ->
+       mcp_vector_in_log_by_time tr (te_time ev) v pv).
   Proof using Type.
     intros _Hexec Hhonest Hlog_wf_property Htr _Hprefix Hstep _Hsuffix
       Hstate Hinput Hopened.
@@ -47319,10 +47327,61 @@ Section McpLivenessProofs.
          |}
          st_before Hhonest Hstep Hstate eq_refl)
       as [st_after [sent [_Hstate_after Hhandler]]].
-    exists st_after.
-    intros Hnext Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix.
     simpl in Hopened.
     destruct Hopened as [_ Hopened_output].
+    exists st_after.
+    split.
+    {
+      pose proof Hhandler as Hhandler_open.
+      cbn in Hhandler_open.
+      destruct (slot_opened opened st_before || slot_resolved opened st_before);
+        inversion Hhandler_open; subst; clear Hhandler_open.
+      {
+        simpl in Hopened_output.
+        contradiction.
+      }
+      {
+        apply open_slot_and_skip_lower_completed_slots_preserved.
+      }
+    }
+    split.
+    {
+      pose proof Hhandler as Hhandler_open.
+      cbn in Hhandler_open.
+      destruct (slot_opened opened st_before || slot_resolved opened st_before);
+        inversion Hhandler_open; subst; clear Hhandler_open.
+      {
+        simpl in Hopened_output.
+        contradiction.
+      }
+      {
+        apply open_slot_and_skip_lower_skipped_slots_preserved.
+      }
+    }
+    split.
+    {
+      intros slot_no Hlower Hupper Hnot_opened Hnot_completed.
+      eapply honest_input_handler_opened_output_skips_lower_unresolved.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hopened_output.
+      }
+      {
+        exact Hlower.
+      }
+      {
+        exact Hupper.
+      }
+      {
+        exact Hnot_opened.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    intros Hnext Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix.
     pose proof
       (@mcp_honest_input_handler_open_log_output
          v opened st_before st_after outputs sent
