@@ -48812,6 +48812,29 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_open_slot_input_event_same_opened
+      (v : Validator) (left right : SlotT) (ev : McpEventT) :
+    mcp_open_slot_input_event v left ev ->
+    mcp_open_slot_input_event v right ev ->
+    left = right.
+  Proof.
+    unfold mcp_open_slot_input_event, event_input.
+    destruct ev as [event_time event_kind].
+    destruct event_kind as
+      [p outputs new_packets
+      | h inp outputs new_packets timer_commands
+      | h outputs new_packets timer_commands
+      | h tm outputs new_packets timer_commands
+      | p
+      | ];
+      simpl; intros Hleft Hright; try contradiction.
+    destruct Hleft as [_ Hleft].
+    destruct Hright as [_ Hright].
+    inversion Hleft; subst inp.
+    inversion Hright; subst right.
+    reflexivity.
+  Qed.
+
   Lemma mcp_open_slot_input_event_no_completed_output
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (opened : SlotT) (ev : McpEventT)
@@ -50159,6 +50182,128 @@ Section McpLivenessProofs.
       }
     }
     split; [ exact Hpv_wf | exact Hvector ].
+  Qed.
+
+  Lemma mcp_liveness_target_le_log_not_skipped_completed_in_pre_state
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net_final : McpNetworkT)
+      (pre : list McpEventT) (net_before : McpNetworkT)
+      (target_slot : nat) (v : Validator) (st_before : McpLocalStateT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net_final ->
+    node_is_honest v = true ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    tn_state net_before v = McpHonestState st_before ->
+    0 < target_slot ->
+    target_slot <= last_log_slot_number (mls_log st_before) ->
+    slot_number_skipped target_slot (mls_skipped_slots st_before) = false ->
+    slot_number_completed target_slot (mls_completed_slots st_before) = true.
+  Proof using Type.
+    intros Henv Hhonest Hprefix Hstate Hpositive Htarget_le_log
+      Hnot_skipped.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (@mcp_timed_step_star_honest_local_state_log_resolution_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state
+         (mcp_liveness_da_recovery_available Henv)
+         Hprefix Hinit_state initial_mcp_local_state_log_resolution_wf)
+      as [st_resolution [Hstate_resolution Hresolution_wf]].
+    assert
+      (Hstate_resolution_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_resolution)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_resolution.
+    }
+    inversion Hstate_resolution_eq; subst st_resolution;
+      clear Hstate_resolution_eq.
+    destruct Hresolution_wf as [Hlog_resolved _Hcover].
+    destruct
+      (@mcp_timed_step_star_honest_local_state_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state
+         (mcp_liveness_da_recovery_wf Henv)
+         Hprefix Hinit_state initial_mcp_local_state_wf)
+      as [st_wf [Hstate_wf Hlocal_wf]].
+    assert
+      (Hstate_wf_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_wf)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_wf.
+    }
+    inversion Hstate_wf_eq; subst st_wf; clear Hstate_wf_eq.
+    destruct Hlocal_wf as [Hlog_wf _Hfinalized_wf].
+    destruct
+      (@mcp_log_slots_resolved_completed_or_skipped
+         target_slot (mls_log st_before)
+         (mls_completed_slots st_before) (mls_skipped_slots st_before)
+         Hpositive Htarget_le_log Hlog_resolved Hlog_wf)
+      as [Hcompleted | Hskipped].
+    {
+      exact Hcompleted.
+    }
+    {
+      rewrite Hnot_skipped in Hskipped.
+      discriminate.
+    }
   Qed.
 
   Lemma mcp_liveness_watched_slot_not_skipped_in_event_pre_state
@@ -52401,6 +52546,174 @@ Section McpLivenessProofs.
       {
         exact Hstrict.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_prefix_resolution_before_or_open_latest_preserved
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (latest : McpEventT)
+      (v : Validator) (opened : SlotT)
+      (target_slot : nat)
+      (st_before st_after : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net_final ->
+    @honest_node Validator node_is_honest v ->
+    In latest tr ->
+    tr = pre ++ latest :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after latest ->
+    tn_state net_before v = McpHonestState st_before ->
+    mcp_open_slot_input_event v opened latest ->
+    mcp_event_outputs v (MOutputOpened opened) latest ->
+    completed_slots_preserved st_before st_after ->
+    skipped_slots_preserved st_before st_after ->
+    (forall slot_no,
+      1 <= slot_no ->
+      slot_no < slot_number opened ->
+      slot_number_opened slot_no (mls_open_slots st_before) = false ->
+      slot_number_completed slot_no (mls_completed_slots st_before) =
+        false ->
+      slot_number_skipped slot_no (mls_skipped_slots st_after) = true) ->
+    (forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true \/
+      mcp_slot_resolution_event tr v slot_no latest) ->
+    forall slot_no,
+      S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st_after)
+        (mls_skipped_slots st_after) = true.
+  Proof using Type.
+    intros Hexec Hhonest Hlatest_in Htr Hprefix Hstep Hstate Hinput
+      Hopened Hcompleted_preserved Hskipped_preserved Hskip_lower
+      Hreflected slot_no Hfrom_log Hlt.
+    destruct (Hreflected slot_no) as [Hresolved_pre | Hresolution_latest].
+    {
+      lia.
+    }
+    {
+      exact Hlt.
+    }
+    {
+      eapply mcp_liveness_slot_number_resolved_preserved.
+      {
+        exact Hcompleted_preserved.
+      }
+      {
+        exact Hskipped_preserved.
+      }
+      {
+        exact Hresolved_pre.
+      }
+    }
+    unfold mcp_slot_resolution_event in Hresolution_latest.
+    destruct Hresolution_latest as [Hcompleted_latest | Hopened_latest].
+    {
+      exfalso.
+      eapply mcp_open_slot_input_event_no_completed_output.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlatest_in.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact Hcompleted_latest.
+      }
+    }
+    destruct Hopened_latest as [opened_latest [Hlower
+      [Hopened_latest [Hnot_opened Hnot_completed]]]].
+    pose proof
+      (@mcp_opened_event_source
+         tr net_final v opened_latest latest
+         Hexec Hhonest Hlatest_in Hopened_latest) as Hinput_latest.
+    assert (Hopened_eq : opened_latest = opened).
+    {
+      eapply mcp_open_slot_input_event_same_opened.
+      {
+        exact Hinput_latest.
+      }
+      {
+        exact Hinput.
+      }
+    }
+    subst opened_latest.
+    assert
+      (Hnot_opened_state :
+        slot_number_opened slot_no (mls_open_slots st_before) = false).
+    {
+      eapply mcp_liveness_no_prior_open_output_split_not_opened.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hnot_opened.
+      }
+    }
+    assert
+      (Hnot_completed_state :
+        slot_number_completed slot_no (mls_completed_slots st_before) =
+        false).
+    {
+      eapply mcp_liveness_no_prior_completion_output_split_not_completed.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    unfold slot_number_resolved.
+    apply Bool.orb_true_iff.
+    right.
+    eapply Hskip_lower.
+    {
+      lia.
+    }
+    {
+      exact Hlower.
+    }
+    {
+      exact Hnot_opened_state.
+    }
+    {
+      exact Hnot_completed_state.
     }
   Qed.
 
