@@ -140,6 +140,47 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  (**
+    Causal FastQC bridge needed by the fast-path liveness proof.  Once the
+    trace-level certificate-causality fact exposes an honest signed entry in a
+    FastQC, the only remaining timing fact needed for a received FastBlock is
+    the generic honest-vote deadline lemma for that signed entry.
+  *)
+  Lemma mcp_liveness_fast_block_source_after_deadline_from_causality
+      (tr : list McpEventT) (ev : McpEventT)
+      (p : @timed_packet McpTimedParamsT)
+      (sender proposer : Validator) (s : SlotT) (mb : MetaBlockT)
+      (entry : EntryT) (votes : list (@SignedEntry Validator Root Sig))
+      (signed : @SignedEntry Validator Root Sig) :
+    mcp_fast_block_honest_vote_causality tr ->
+    In ev tr ->
+    In p (@event_sent_packets McpTimedParamsT ev) ->
+    tp_sender p = sender ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    mcp_fast_metablock_has_fast_qc validators s mb proposer entry votes ->
+    In signed votes ->
+    @honest_node Validator node_is_honest (signed_entry_voter signed) ->
+    (forall t signed0,
+      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
+      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
+      slot_deadline s <= t) ->
+    slot_deadline s <= te_time ev.
+  Proof.
+    intros Hcausal Hev Hp Hsender Hbody Hvalid Hqc Hsigned_in
+      Hsigned_honest Hsigned_deadline.
+    apply Hsigned_deadline with (signed0 := signed).
+    {
+      exact Hsigned_honest.
+    }
+    {
+      exact
+        (Hcausal ev p sender s mb proposer entry votes signed
+           Hev Hp Hsender Hbody Hvalid Hqc Hsigned_in
+           Hsigned_honest).
+    }
+  Qed.
+
   Lemma mcp_mvba_decision_input_between_by_time
       (tr : list McpEventT) (start deadline : nat)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
