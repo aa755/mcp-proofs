@@ -49085,6 +49085,97 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_watched_slot_prefix_event_witnesses_with_sources
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    exists events,
+      (forall slot_no,
+        0 < slot_no ->
+        slot_no < slot_number s ->
+        exists ev,
+          In ev events /\
+          mcp_slot_resolution_event tr v slot_no ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\
+        te_time ev <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s /\
+        exists slot_no,
+          0 < slot_no /\
+          slot_no < slot_number s /\
+          mcp_slot_resolution_event tr v slot_no ev).
+  Proof.
+    intros Henv Hin Helig Hhonest.
+    set
+      (deadline :=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    destruct
+      (mcp_liveness_resolved_slots_event_witnesses_with_sources
+         (tr:=tr) (t:=deadline) (v:=v)
+         (seq 1 (slot_number s - 1)))
+      as [events [Hevents_witness Hevents_sources]].
+    {
+      intros slot_no Hin_seq.
+      apply List.in_seq in Hin_seq.
+      subst deadline.
+      eapply mcp_liveness_conductor_resolves_prefix.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        lia.
+      }
+      {
+        lia.
+      }
+    }
+    exists events.
+    split.
+    {
+      intros slot_no Hpositive Hlt.
+      apply Hevents_witness.
+      apply List.in_seq.
+      lia.
+    }
+    {
+      intros ev Hin_event.
+      destruct (Hevents_sources ev Hin_event) as
+        [Hin_trace [Htime [slot_no [Hin_seq Hresolution]]]].
+      split; [ exact Hin_trace | ].
+      split.
+      {
+        subst deadline.
+        exact Htime.
+      }
+      {
+        apply List.in_seq in Hin_seq.
+        exists slot_no.
+        split; [ lia | ].
+        split; [ lia | exact Hresolution ].
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_watched_slot_completed_prefix_latest_event
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
