@@ -46651,6 +46651,213 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_all_other_honest_votes_seen_in_given_receiver_fallback_state_from_vote_timer_preconditions
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator) (s : SlotT)
+      (ev_fallback_timer : McpEventT)
+      (pre_fallback post_fallback : list McpEventT)
+      (net_before_fallback net_after_fallback : McpNetworkT)
+      (dst_st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest dst ->
+    In dst validators ->
+    In ev_fallback_timer tr ->
+    @event_timer McpTimedParamsT dst (MTimerFallback s) ev_fallback_timer ->
+    slot_deadline s + phase_gap <= te_time ev_fallback_timer ->
+    tr = pre_fallback ++ ev_fallback_timer :: post_fallback ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_fallback pre_fallback ->
+    @timed_step McpTimedParamsT
+      net_before_fallback net_after_fallback ev_fallback_timer ->
+    @timed_step_star McpTimedParamsT net_after_fallback net post_fallback ->
+    tn_state net_before_fallback dst = McpHonestState dst_st_before ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_fallback_timer) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_fallback_timer) dst (slot_number s) ->
+    (forall voter ev_vote_timer pre_vote post_vote
+       net_before_vote net_after_vote
+       (voter_st_before : McpLocalStateT),
+      In voter validators ->
+      @honest_node Validator node_is_honest voter ->
+      voter <> dst ->
+      In ev_vote_timer tr ->
+      @event_timer McpTimedParamsT
+        voter (MTimerVote s) ev_vote_timer ->
+      tr = pre_vote ++ ev_vote_timer :: post_vote ->
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_vote pre_vote ->
+      @timed_step
+        McpTimedParamsT net_before_vote net_after_vote ev_vote_timer ->
+      @timed_step_star McpTimedParamsT net_after_vote net post_vote ->
+      tn_state net_before_vote voter = McpHonestState voter_st_before ->
+      slot_deadline s <= te_time ev_vote_timer ->
+      te_time ev_vote_timer <=
+        slot_deadline s + 2 * clock_epsilon + timer_lag ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_vote_timer) voter (slot_number s) /\
+      ~ mcp_slot_skipped_by_time
+          tr (te_time ev_vote_timer) voter (slot_number s) /\
+      mss_own_vote_sent (get_slot_state s voter_st_before) = false) ->
+    forall voter,
+      In voter validators ->
+      node_is_honest voter = true ->
+      voter <> dst ->
+      vote_from_voter_seen voter
+        (mss_votes (get_slot_state s dst_st_before)) = true.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Helig Hhonest_dst Hdst_in
+      Hfallback_in Hfallback_timer Hfallback_lower Htr_fallback
+      Hprefix_fallback Hstep_fallback Hsuffix_fallback Hstate_fallback
+      Hno_completed Hno_skipped Hvote_preconditions.
+    eapply
+      mcp_liveness_all_other_honest_votes_seen_in_given_receiver_fallback_state_from_supplied_vote_timers.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Helig.
+    }
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hdst_in.
+    }
+    {
+      exact Hfallback_in.
+    }
+    {
+      exact Hfallback_timer.
+    }
+    {
+      exact Hfallback_lower.
+    }
+    {
+      exact Htr_fallback.
+    }
+    {
+      exact Hprefix_fallback.
+    }
+    {
+      exact Hstep_fallback.
+    }
+    {
+      exact Hsuffix_fallback.
+    }
+    {
+      exact Hstate_fallback.
+    }
+    {
+      exact Hno_completed.
+    }
+    {
+      exact Hno_skipped.
+    }
+    {
+      intros voter Hvoter_in Hhonest_voter Hneq.
+      destruct
+        (mcp_liveness_open_vote_timer_split_tight
+           (GST:=GST) (ell:=ell)
+           (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (active_slot_bound:=active_slot_bound)
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) (s:=s) (v:=voter)
+           Hexec Henv Hin Helig Hhonest_voter)
+        as [ev_vote_timer [pre_vote [post_vote [net_before_vote
+          [net_after_vote [voter_st_before Hvote]]]]]].
+      destruct Hvote as [Hvote_in [Hvote_timer [Htr_vote
+        [Hprefix_vote [Hstep_vote [Hsuffix_vote [Hstate_vote
+        [Hvote_lower Hvote_upper]]]]]]]].
+      destruct
+        (Hvote_preconditions voter ev_vote_timer pre_vote post_vote
+           net_before_vote net_after_vote voter_st_before
+           Hvoter_in Hhonest_voter Hneq Hvote_in Hvote_timer Htr_vote
+           Hprefix_vote Hstep_vote Hsuffix_vote Hstate_vote
+           Hvote_lower Hvote_upper)
+        as [Hvote_not_completed [Hvote_not_skipped Hnot_voted]].
+      exists ev_vote_timer, pre_vote, post_vote.
+      exists net_before_vote, net_after_vote, voter_st_before.
+      split; [ exact Hvote_in | ].
+      split; [ exact Hvote_timer | ].
+      split; [ exact Htr_vote | ].
+      split; [ exact Hprefix_vote | ].
+      split; [ exact Hstep_vote | ].
+      split; [ exact Hsuffix_vote | ].
+      split; [ exact Hstate_vote | ].
+      split.
+      {
+        eapply mcp_liveness_vote_timer_prestate_active_from_unresolved.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest_voter.
+        }
+        {
+          exact Htr_vote.
+        }
+        {
+          exact Hprefix_vote.
+        }
+        {
+          exact Hstep_vote.
+        }
+        {
+          exact Hsuffix_vote.
+        }
+        {
+          exact Hstate_vote.
+        }
+        {
+          exact Hvote_in.
+        }
+        {
+          exact Hvote_timer.
+        }
+        {
+          exact Hvote_lower.
+        }
+        {
+          exact Hvote_not_completed.
+        }
+        {
+          exact Hvote_not_skipped.
+        }
+      }
+      split; [ exact Hnot_voted | ].
+      split; [ exact Hvote_lower | exact Hvote_upper ].
+    }
+  Qed.
+
   Lemma mcp_liveness_vote_phase_fallback_preconditions_from_honest_seen
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st_before : McpLocalStateT)
