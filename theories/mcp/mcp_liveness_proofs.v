@@ -8085,6 +8085,78 @@ Section McpLivenessProofs.
     exact Husable_after.
   Qed.
 
+  Lemma mcp_liveness_honest_net_handler_fast_block_not_no_usable
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (now : LocalTime) (me src : Validator) (s : SlotT)
+      (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastBlock s mb) st = (outs, st', sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    ~ no_usable_fast_metablock
+        s (mss_evidence (get_slot_state s st')).
+  Proof.
+    intros Hhandler Hvalid Hslot Hactive Hno_usable.
+    assert
+      (Husable :
+        exists reconstructed,
+          fast_metablock_from_evidence
+            s (mss_evidence (get_slot_state s st')) = Some reconstructed /\
+          valid_fast_metablock reconstructed = true).
+    {
+      eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    destruct Husable as [reconstructed [Hfast Hvalid_reconstructed]].
+    destruct (Hno_usable reconstructed Hfast)
+      as [Hinvalid_fast | Hinvalid_mvba].
+    {
+      apply Hinvalid_fast.
+      exact Hvalid_reconstructed.
+    }
+    {
+      apply Hinvalid_mvba.
+      exact (fast_metablock_mvba_valid reconstructed Hvalid_reconstructed).
+    }
+  Qed.
+
   Lemma mcp_liveness_process_fast_metablock_preserves_vote_seen
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
       (slot_state slot_state' : McpSlotStateT)
@@ -9527,6 +9599,97 @@ Section McpLivenessProofs.
       }
       {
         exact Hvalid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_deliver_fast_block_not_no_usable_if_active
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (fast_metablock_merge_usable :
+        forall s mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = s ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              s (merge_evidence s (metablock_evidence mb) evidence) =
+                Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists st_before st_after sent next_id next_id',
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (local_clock (tp_dst p) (te_time ev))
+        (tp_dst p) (tp_src p) (tp_body p) st_before =
+      (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id (tp_dst p) sent =
+      (new_packets, next_id') /\
+      (active_participating s st_before = true ->
+       ~ no_usable_fast_metablock
+           s (mss_evidence (get_slot_state s st_after))).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hvalid Hslot.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after
+        [st_before [st_after [sent [next_id [next_id'
+          [_ [_ [_ [_ [_ [_ [Hhandler Htag]]]]]]]]]]]]]]]].
+    exists st_before, st_after, sent, next_id, next_id'.
+    split.
+    {
+      exact Hhandler.
+    }
+    split.
+    {
+      exact Htag.
+    }
+    {
+      intro Hactive.
+      rewrite Hbody in Hhandler.
+      eapply mcp_liveness_honest_net_handler_fast_block_not_no_usable.
+      {
+        exact fast_metablock_mvba_valid.
+      }
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
       }
       {
         exact Hactive.
