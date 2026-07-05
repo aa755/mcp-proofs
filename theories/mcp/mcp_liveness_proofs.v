@@ -8627,7 +8627,9 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st) = false ->
     mss_own_vote_sent (get_slot_state s st') = true ->
-    exists vote,
+    exists vote slot_state,
+      vote = vote_message_for decrypt_share sign_entry
+        me s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = me /\
       In (dst, MMsgVote vote) sent /\
@@ -8635,6 +8637,11 @@ Section McpLivenessProofs.
   Proof.
     intros Hstep Hdst Hnot_voted Hvoted_after.
     exists (vote_message_for decrypt_share sign_entry me s (get_slot_state s st)).
+    exists (get_slot_state s st).
+    split.
+    {
+      reflexivity.
+    }
     split.
     {
       reflexivity.
@@ -22780,7 +22787,8 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st) = false ->
     mss_own_vote_sent (get_slot_state s st') = true ->
-    exists vote,
+    exists vote slot_state,
+      vote = vote_message_for decrypt_share sign_entry me s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = me /\
       In (dst, MMsgVote vote) sent /\
@@ -23384,12 +23392,14 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st_before) = false ->
     mss_own_vote_sent (get_slot_state s st_after) = true ->
-    exists p_vote vote,
+    exists p_vote vote slot_state,
       In p_vote (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p_vote = tp_dst p_in /\
       tp_src p_vote = tp_dst p_in /\
       tp_dst p_vote = dst /\
       tp_body p_vote = MMsgVote vote /\
+      vote = vote_message_for decrypt_share sign_entry
+        (tp_dst p_in) s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = tp_dst p_in /\
       tp_sent_at p_vote = te_time ev /\
@@ -23414,7 +23424,8 @@ Section McpLivenessProofs.
          (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
          st_before s
          Hhandler Hdst Hnot_voted Hvoted_after)
-      as [vote [Hslot [Hvoter [Hsent Hlocal_deadline]]]].
+      as [vote [slot_state [Hvote_for
+        [Hslot [Hvoter [Hsent Hlocal_deadline]]]]]].
     destruct
       (@tag_packets_from_out McpTimedParamsT
          (te_time ev) (tn_next_id net_before) (tp_dst p_in)
@@ -23425,7 +23436,7 @@ Section McpLivenessProofs.
          (te_time ev) (tn_next_id net_before) (tp_dst p_in)
          sent new_packets next_id' p_vote Htag Hp_in)
       as Hsender.
-    exists p_vote, vote.
+    exists p_vote, vote, slot_state.
     repeat split.
     {
       unfold event_sent_packets.
@@ -23444,6 +23455,9 @@ Section McpLivenessProofs.
     }
     {
       exact Hbody.
+    }
+    {
+      exact Hvote_for.
     }
     {
       exact Hslot.
@@ -24395,12 +24409,14 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st_before) = false ->
     mss_own_vote_sent (get_slot_state s st_after) = true ->
-    exists p vote,
+    exists p vote slot_state,
       In p (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p = v /\
       tp_src p = v /\
       tp_dst p = dst /\
       tp_body p = MMsgVote vote /\
+      vote = vote_message_for decrypt_share sign_entry
+        v s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
@@ -24437,7 +24453,8 @@ Section McpLivenessProofs.
              Hhonest Hstep_original Hstate_before Hstate_after
              eq_refl Hdst Hnot_voted Hvoted_after)
           as [p_vote [vote Hvote]].
-        exists p_vote, vote.
+        destruct Hvote as [slot_state Hvote].
+        exists p_vote, vote, slot_state.
         exact Hvote.
       }
       {
@@ -24589,30 +24606,18 @@ Section McpLivenessProofs.
           [Hbody [Hsent_at Hlocal_deadline]]]]]].
         exists p_vote,
           (vote_message_for decrypt_share sign_entry
-             (st_owner scheduled) s (get_slot_state s st_before)).
-        repeat split.
-        {
-          exact Hp_in.
-        }
-        {
-          exact Hsender.
-        }
-        {
-          exact Hsrc.
-        }
-        {
-          exact Hdst_packet.
-        }
-        {
-          exact Hbody.
-        }
-        all: try reflexivity.
-        {
-          exact Hsent_at.
-        }
-        {
-          exact Hlocal_deadline.
-        }
+             (st_owner scheduled) s (get_slot_state s st_before)),
+          (get_slot_state s st_before).
+        split; [ exact Hp_in | ].
+        split; [ exact Hsender | ].
+        split; [ exact Hsrc | ].
+        split; [ exact Hdst_packet | ].
+        split; [ exact Hbody | ].
+        split; [ reflexivity | ].
+        split; [ reflexivity | ].
+        split; [ reflexivity | ].
+        split; [ exact Hsent_at | ].
+        exact Hlocal_deadline.
       }
       {
         autorewrite with timed_network_state in *.
@@ -24642,13 +24647,15 @@ Section McpLivenessProofs.
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st) = false ->
     mss_own_vote_sent (get_slot_state s st') = true ->
-    exists ev p vote,
+    exists ev p vote slot_state,
       In ev tr /\
       In p (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p = v /\
       tp_src p = v /\
       tp_dst p = dst /\
       tp_body p = MMsgVote vote /\
+      vote = vote_message_for decrypt_share sign_entry
+        v s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
@@ -24684,7 +24691,8 @@ Section McpLivenessProofs.
              Hhonest Hstep Hstate_before Hstate_mid Hdst
              Hnot_voted Hmid_voted)
           as [p [vote Hsource]].
-        exists ev, p, vote.
+        destruct Hsource as [slot_state Hsource].
+        exists ev, p, vote, slot_state.
         split.
         {
           simpl.
@@ -24697,8 +24705,8 @@ Section McpLivenessProofs.
         destruct
           (IH st_mid st' Hstate_mid Hstate_after Hdst
              Hmid_voted Hvoted_after)
-          as [ev_source [p [vote [Hin_rest Hsource]]]].
-        exists ev_source, p, vote.
+          as [ev_source [p [vote [slot_state [Hin_rest Hsource]]]]].
+        exists ev_source, p, vote, slot_state.
         split.
         {
           simpl.
@@ -24718,13 +24726,15 @@ Section McpLivenessProofs.
     tn_state net v = McpHonestState st ->
     In dst validators ->
     mss_own_vote_sent (get_slot_state s st) = true ->
-    exists ev p vote,
+    exists ev p vote slot_state,
       In ev tr /\
       In p (@event_sent_packets McpTimedParamsT ev) /\
       tp_sender p = v /\
       tp_src p = v /\
       tp_dst p = dst /\
       tp_body p = MMsgVote vote /\
+      vote = vote_message_for decrypt_share sign_entry
+        v s slot_state /\
       vote_message_slot vote = s /\
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
