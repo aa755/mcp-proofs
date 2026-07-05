@@ -36860,6 +36860,121 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_log_slots_resolved_from_contains_completed_not_skipped
+      (previous target_slot : nat)
+      (log : McpLogT) (completed skipped : list nat) :
+    previous < target_slot ->
+    target_slot <= log_last_slot_number_from previous log ->
+    log_slots_resolved_from previous log completed skipped ->
+    strictly_increasing_slot_numbers_from previous log ->
+    slot_number_completed target_slot completed = true ->
+    slot_number_skipped target_slot skipped = false ->
+    exists pv,
+      In pv log /\
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv.
+  Proof.
+    revert previous target_slot.
+    induction log as [|head rest IH]; intros previous target_slot
+      Hprevious Hlast Hresolved Hwf Hcompleted Hnot_skipped; simpl in *.
+    {
+      lia.
+    }
+    destruct Hresolved as [Hbetween [Hhead_completed
+      [Hhead_not_skipped Htail_resolved]]].
+    destruct Hwf as [Hhead_gt [Hhead_wf Htail_wf]].
+    destruct
+      (PeanoNat.Nat.eq_dec target_slot (slot_number (pv_slot head)))
+      as [Hat_head | Hnot_head].
+    {
+      subst target_slot.
+      exists head.
+      split.
+      {
+        left.
+        reflexivity.
+      }
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hhead_wf.
+      }
+    }
+    destruct
+      (Nat.ltb target_slot (slot_number (pv_slot head))) eqn:Hlt.
+    {
+      apply PeanoNat.Nat.ltb_lt in Hlt.
+      exfalso.
+      unfold skipped_between in Hbetween.
+      pose proof (Hbetween target_slot Hprevious Hlt) as Hskipped.
+      rewrite Hnot_skipped in Hskipped.
+      discriminate.
+    }
+    {
+      apply PeanoNat.Nat.ltb_ge in Hlt.
+      assert (Hafter : slot_number (pv_slot head) < target_slot) by lia.
+      destruct
+        (IH (slot_number (pv_slot head)) target_slot Hafter Hlast
+           Htail_resolved Htail_wf Hcompleted Hnot_skipped)
+        as [pv [Hin [Hslot Hpv_wf]]].
+      exists pv.
+      split.
+      {
+        right.
+        exact Hin.
+      }
+      split.
+      {
+        exact Hslot.
+      }
+      {
+        exact Hpv_wf.
+      }
+    }
+  Qed.
+
+  Lemma mcp_log_slots_resolved_contains_completed_not_skipped
+      (target_slot : nat)
+      (log : McpLogT) (completed skipped : list nat) :
+    0 < target_slot ->
+    target_slot <= last_log_slot_number log ->
+    log_slots_resolved log completed skipped ->
+    log_wf log ->
+    slot_number_completed target_slot completed = true ->
+    slot_number_skipped target_slot skipped = false ->
+    exists pv,
+      In pv log /\
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv.
+  Proof.
+    intros Hpositive Hlast Hresolved Hwf Hcompleted Hnot_skipped.
+    unfold log_slots_resolved in Hresolved.
+    unfold log_wf in Hwf.
+    eapply mcp_log_slots_resolved_from_contains_completed_not_skipped
+      with (previous:=0).
+    {
+      exact Hpositive.
+    }
+    {
+      rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
+      exact Hlast.
+    }
+    {
+      exact Hresolved.
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      exact Hnot_skipped.
+    }
+  Qed.
+
   Lemma mcp_liveness_completed_by_deadline_selects_wf_vector_for_watched_slot
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
