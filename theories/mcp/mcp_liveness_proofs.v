@@ -24824,7 +24824,6 @@ Section McpLivenessProofs.
         Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time pre_packets post_packets p Htime Hpackets
       | net0 event_time Htime ];
-      reduce_mcp_liveness_timed_handlers;
       autorewrite with timed_network_state in *.
     {
       destruct (decide (v = tp_dst p)) as [Heq | Hneq].
@@ -46057,6 +46056,216 @@ Section McpLivenessProofs.
       end.
       left.
       exact Hinvoked.
+    }
+  Qed.
+
+  Lemma mcp_liveness_timed_step_mvba_output_sets_invoked
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (v : Validator) (target : SlotT) (mb : MetaBlockT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net net' ev ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    mcp_event_outputs v (MOutputMvbaPropose target mb) ev ->
+    mss_mvba_invoked (get_slot_state target st') = true.
+  Proof.
+    intros Hhonest Hstep Hstate_before Hstate_after Hout.
+    unfold mcp_event_outputs in Hout.
+    destruct ev as [event_time ev_kind].
+    simpl in Hout.
+    destruct ev_kind as
+      [p outputs new_packets
+      | h inp outputs new_packets timer_commands
+      | h outputs new_packets timer_commands
+      | h tm outputs new_packets timer_commands
+      | p
+      |];
+      simpl in Hout.
+    {
+      destruct Hout as [Hdst Hin].
+      subst v.
+      destruct
+        (@mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           net net' p outputs new_packets
+           {|
+             te_time := event_time;
+             te_kind :=
+               @TimedEventDeliver McpTimedParamsT p outputs new_packets;
+           |}
+           st Hhonest Hstep Hstate_before eq_refl)
+        as [st_after [sent [next_id'
+          [Hstate_after' [Hhandler _Htag]]]]].
+      pose proof (eq_trans (eq_sym Hstate_after') Hstate_after)
+        as Hsame_state.
+      inversion Hsame_state; subst; clear Hsame_state Hstate_after Hstate_after'.
+      eapply mcp_liveness_honest_net_handler_output_sets_invoked.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      destruct Hout as [Hnode Hin].
+      subst h.
+      remember
+        {|
+          te_time := event_time;
+          te_kind :=
+            @TimedEventInput McpTimedParamsT
+              v inp outputs new_packets timer_commands;
+        |}
+        as ev_input eqn:Hev_input.
+      change (@timed_step McpTimedParamsT net net' ev_input) in Hstep.
+      destruct Hstep as
+        [ net0 event_time' pre_packets post_packets p outputs' d sent
+          new_packets' next_id' Htime Hpackets Hhandler Htag
+        | net0 event_time' h inp' outputs' d sent new_packets' next_id'
+          Htime Hhandler Htimer_empty Htag
+        | net0 event_time' h inp' outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time' h outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time' pre_timers post_timers scheduled outputs' d sent
+          timer_commands' new_packets' next_id'
+          Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time' pre_packets post_packets p Htime Hpackets
+        | net0 event_time' Htime ];
+        simpl in Hev_input; inversion Hev_input; subst; clear Hev_input;
+        try discriminate.
+      {
+        change
+          (@mcp_input_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert ByzantineData
+            _ validators recover_proposals valid_mvba_input
+            valid_mvba_certificate byzantine_input_handler
+            v inp (tn_state net0 v) =
+          (outputs, d, sent)) in Hhandler.
+        replace (tn_state net0 v) with
+          (@McpHonestState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData st)
+          in Hhandler by (symmetry; exact Hstate_before).
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate v inp st)
+          as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exfalso.
+        eapply mcp_liveness_honest_input_handler_no_mvba_output.
+        {
+          exact Hhonest_handler.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        change
+          (@mcp_input_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert ByzantineData
+            _ validators recover_proposals valid_mvba_input
+            valid_mvba_certificate byzantine_input_handler
+            v inp (tn_state net0 v) =
+          (outputs, d, sent)) in Hhandler.
+        replace (tn_state net0 v) with
+          (@McpHonestState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ByzantineData st)
+          in Hhandler by (symmetry; exact Hstate_before).
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate v inp st)
+          as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exfalso.
+        eapply mcp_liveness_honest_input_handler_no_mvba_output.
+        {
+          exact Hhonest_handler.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      destruct Hout as [Hnode Hin].
+      subst h.
+      remember
+        {|
+          te_time := event_time;
+          te_kind :=
+            @TimedEventStartup McpTimedParamsT
+              v outputs new_packets timer_commands;
+        |}
+        as ev_start eqn:Hev_start.
+      change (@timed_step McpTimedParamsT net net' ev_start) in Hstep.
+      destruct Hstep as
+        [ net0 event_time' pre_packets post_packets p outputs' d sent
+          new_packets' next_id' Htime Hpackets Hhandler Htag
+        | net0 event_time' h inp outputs' d sent new_packets' next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time' h inp outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time' h outputs' d sent timer_commands'
+          new_packets' next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time' pre_timers post_timers scheduled outputs' d sent
+          timer_commands' new_packets' next_id'
+          Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time' pre_packets post_packets p Htime Hpackets
+        | net0 event_time' Htime ];
+        simpl in Hev_start; inversion Hev_start;
+        subst; clear Hev_start; try discriminate.
+      cbn
+        [startup_handler timed_protocol_params McpTimedParamsT
+         McpTimedProtocolParams] in Hhandler.
+      rewrite Hstate_before in Hhandler.
+      cbn in Hhandler.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      destruct Hout as [Hnode Hin].
+      subst h.
+      destruct
+        (@mcp_honest_timer_step_runs_honest_handler
+           net net' v tm outputs new_packets timer_commands
+           {|
+             te_time := event_time;
+             te_kind :=
+               @TimedEventTimer McpTimedParamsT
+                 v tm outputs new_packets timer_commands;
+           |}
+           st Hhonest Hstep Hstate_before eq_refl)
+        as [st_after [sent [Hstate_after' Hhandler]]].
+      assert (Hsame_state : st_after = st') by congruence.
+      subst st_after.
+      eapply mcp_liveness_honest_timer_handler_output_sets_invoked.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      contradiction.
+    }
+    {
+      contradiction.
     }
   Qed.
 
