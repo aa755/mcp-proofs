@@ -46937,4 +46937,65 @@ Section McpLivenessProofs.
     split; [ exact Hwf | exact Hlog ].
   Qed.
 
+  Lemma mcp_liveness_watched_slot_not_skipped_in_event_pre_state
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre post : list McpEventT)
+      (net_before net_after net : McpNetworkT)
+      (s : SlotT) (v : Validator) (ev : McpEventT)
+      (st_before : McpLocalStateT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre ++ ev :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    tn_state net_before v = McpHonestState st_before ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st_before) =
+      false.
+  Proof using Type.
+    intros Henv Hin Helig Hhonest Htr Hprefix Hstep Hsuffix Hstate.
+    eapply mcp_liveness_skipped_state_false_from_no_skipped_by_later_time.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      eapply mcp_liveness_watched_slot_not_skipped_after_open.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+    }
+  Qed.
+
 End McpLivenessProofs.
