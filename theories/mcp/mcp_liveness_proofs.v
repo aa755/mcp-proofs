@@ -44075,4 +44075,51 @@ Section McpLivenessProofs.
     repeat split; assumption.
   Qed.
 
+  Lemma mcp_slot_completed_by_time_has_matching_outputs_by_time_after_open
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (t : nat)
+      (ev_open : McpEventT) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    mcp_slot_completed_by_time tr t v (slot_number s) ->
+    exists ev_completed pv log,
+      In ev_completed tr /\
+      te_time ev_open <= te_time ev_completed /\
+      te_time ev_completed <= t /\
+      slot_number (pv_slot pv) = slot_number s /\
+      mcp_finalized_by_time tr t v pv /\
+      mcp_log_output_by_time tr t v log.
+  Proof using Type.
+    intros Hrecover_slot Hexec Hhonest Hopen_in Hinput Hopened
+      Hcompleted_by_time.
+    destruct
+      (@mcp_slot_completed_by_time_has_matching_outputs_after_open
+         tr net v s t ev_open Hrecover_slot Hexec Hhonest Hopen_in
+         Hinput Hopened Hcompleted_by_time)
+      as [ev_completed [pv [log [Hcompleted_in
+        [Hcompleted_after_open [Hcompleted_before_deadline
+          [Hpv_slot [_Hcompleted_output [Hfinalized Hlog]]]]]]]]].
+    exists ev_completed, pv, log.
+    split; [ exact Hcompleted_in | ].
+    split; [ exact Hcompleted_after_open | ].
+    split; [ exact Hcompleted_before_deadline | ].
+    split; [ exact Hpv_slot | ].
+    split.
+    {
+      unfold mcp_finalized_by_time.
+      exists ev_completed.
+      repeat split; assumption.
+    }
+    {
+      unfold mcp_log_output_by_time.
+      exists ev_completed.
+      repeat split; assumption.
+    }
+  Qed.
+
 End McpLivenessProofs.
