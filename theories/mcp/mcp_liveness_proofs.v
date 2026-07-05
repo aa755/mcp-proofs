@@ -47285,6 +47285,22 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_open_slot_and_skip_lower_preserves_selected_finalized_vector
+      (opened : SlotT) (st : McpLocalStateT)
+      (slot_no : nat) (pv : ProposalVectorT) :
+    finalized_vector_for_slot slot_no (mls_finalized_vectors st) =
+      Some pv ->
+    finalized_vector_for_slot
+      slot_no
+      (mls_finalized_vectors (open_slot_and_skip_lower opened st)) =
+      Some pv.
+  Proof.
+    intros Hselected.
+    unfold open_slot_and_skip_lower, mark_skipped_many, add_open_slot.
+    destruct (slot_opened opened st);
+      exact Hselected.
+  Qed.
+
   Theorem mcp_open_slot_input_event_at_split_resolved_vector_in_log_by_time_from_prefix
       (tr pre post : list McpEventT)
       (net_before net_after net_final : McpNetworkT)
@@ -47319,6 +47335,11 @@ Section McpLivenessProofs.
         slot_number_completed slot_no (mls_completed_slots st_before) = true ->
         slot_number_skipped slot_no (mls_skipped_slots st_before) = false ->
         slot_number_skipped slot_no (mls_skipped_slots st_after) = false) /\
+      (forall slot_no pv,
+        finalized_vector_for_slot slot_no (mls_finalized_vectors st_before) =
+          Some pv ->
+        finalized_vector_for_slot slot_no (mls_finalized_vectors st_after) =
+          Some pv) /\
       (S (last_log_slot_number (mls_log st_before)) <= target_slot ->
        slot_number (pv_slot pv) = target_slot ->
        finalized_vector_for_slot
@@ -47430,6 +47451,23 @@ Section McpLivenessProofs.
       {
         eapply mcp_open_slot_and_skip_lower_completed_slot_not_skipped;
           eassumption.
+      }
+    }
+    split.
+    {
+      intros slot_no pv0 Hselected.
+      pose proof Hhandler as Hhandler_open.
+      cbn in Hhandler_open.
+      destruct (slot_opened opened st_before || slot_resolved opened st_before);
+        inversion Hhandler_open; subst; clear Hhandler_open.
+      {
+        simpl in Hopened_output.
+        contradiction.
+      }
+      {
+        eapply
+          mcp_open_slot_and_skip_lower_preserves_selected_finalized_vector.
+        exact Hselected.
       }
     }
     intros Hnext Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix.
