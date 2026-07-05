@@ -46252,6 +46252,280 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_completion_event_with_source_resolved_retained_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (completed_slot target_slot : nat) (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted completed_slot) ev ->
+    ((exists inp,
+        @event_input McpTimedParamsT v inp ev) \/
+     (exists (p : @timed_packet McpTimedParamsT)
+        (outputs : list McpOutputT)
+        (new_packets : list (@timed_packet McpTimedParamsT)),
+        te_kind ev =
+          @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+        tp_dst p = v /\
+        In (MOutputCompleted completed_slot) outputs /\
+        ((exists s mb cert,
+            tp_body p = MMsgCommit s mb cert) \/
+         (exists commit_vote,
+            tp_body p = MMsgCommitVote commit_vote) \/
+         (exists s entries cert,
+            tp_body p = MMsgFastCommitQC s entries cert)))) ->
+    target_slot <> completed_slot ->
+    slot_number (pv_slot pv) = target_slot ->
+    exists st_before : McpLocalStateT,
+      finalized_vector_for_slot target_slot
+        (mls_finalized_vectors st_before) = Some pv ->
+      S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+      slot_number_completed target_slot
+        (completed_slot :: mls_completed_slots st_before) = true ->
+      slot_number_skipped target_slot
+        (mls_skipped_slots st_before) = false ->
+      (forall lower_slot,
+        S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+        lower_slot < target_slot ->
+        slot_number_resolved lower_slot
+          (completed_slot :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hin Hcompleted
+      Hsource Htarget_neq Hpv_slot.
+    destruct Hsource as [[inp Hinput]
+      | [p [outputs [new_packets
+          [Hdeliver [Hdst [Hcompleted_output Hbody]]]]]]].
+    {
+      eapply mcp_input_event_completed_resolved_retained_vector_in_log_by_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog_wf_property.
+      }
+      {
+        exact Hrecover_slot.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact Hcompleted.
+      }
+      {
+        exact Htarget_neq.
+      }
+      {
+        exact Hpv_slot.
+      }
+    }
+    {
+      destruct Hbody as [[s [mb [cert Hbody]]]
+        | [[commit_vote Hbody] | [s [entries [cert Hbody]]]]].
+      {
+        eapply mcp_commit_delivery_event_completed_resolved_retained_vector_in_log_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_wf_property.
+        }
+        {
+          exact Hrecover_slot.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hdeliver.
+        }
+        {
+          exact Hdst.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hcompleted_output.
+        }
+        {
+          exact Htarget_neq.
+        }
+        {
+          exact Hpv_slot.
+        }
+      }
+      {
+        eapply mcp_commit_vote_delivery_event_completed_resolved_retained_vector_in_log_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_wf_property.
+        }
+        {
+          exact Hrecover_slot.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hdeliver.
+        }
+        {
+          exact Hdst.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hcompleted_output.
+        }
+        {
+          exact Htarget_neq.
+        }
+        {
+          exact Hpv_slot.
+        }
+      }
+      {
+        eapply mcp_fast_commit_qc_delivery_event_completed_resolved_retained_vector_in_log_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_wf_property.
+        }
+        {
+          exact Hrecover_slot.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hdeliver.
+        }
+        {
+          exact Hdst.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hcompleted_output.
+        }
+        {
+          exact Htarget_neq.
+        }
+        {
+          exact Hpv_slot.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_completion_event_resolved_retained_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT)
+      (completed_slot target_slot : nat) (pv : ProposalVectorT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted completed_slot) ev ->
+    target_slot <> completed_slot ->
+    slot_number (pv_slot pv) = target_slot ->
+    exists st_before : McpLocalStateT,
+      finalized_vector_for_slot target_slot
+        (mls_finalized_vectors st_before) = Some pv ->
+      S (last_log_slot_number (mls_log st_before)) <= target_slot ->
+      slot_number_completed target_slot
+        (completed_slot :: mls_completed_slots st_before) = true ->
+      slot_number_skipped target_slot
+        (mls_skipped_slots st_before) = false ->
+      (forall lower_slot,
+        S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+        lower_slot < target_slot ->
+        slot_number_resolved lower_slot
+          (completed_slot :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hin Hcompleted
+      Htarget_neq Hpv_slot.
+    eapply
+      mcp_completion_event_with_source_resolved_retained_vector_in_log_by_time.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hlog_wf_property.
+    }
+    {
+      exact Hrecover_slot.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      eapply mcp_completion_event_source.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      exact Htarget_neq.
+    }
+    {
+      exact Hpv_slot.
+    }
+  Qed.
+
   Lemma mcp_opened_event_source
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (opened : SlotT) (ev : McpEventT) :
