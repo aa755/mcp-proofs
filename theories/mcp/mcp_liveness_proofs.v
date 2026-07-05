@@ -30779,6 +30779,97 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_deliver_step_new_fast_path_sends_fast_block
+      (net_before net_after : McpNetworkT)
+      (p_in : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (dst : Validator) (s : SlotT)
+      (st_before st_after : McpLocalStateT) :
+    @honest_node Validator node_is_honest (tp_dst p_in) ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before (tp_dst p_in) = McpHonestState st_before ->
+    tn_state net_after (tp_dst p_in) = McpHonestState st_after ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p_in outputs new_packets ->
+    In dst validators ->
+    mss_path_vote (get_slot_state s st_before) <> PathVoteFast ->
+    mss_path_vote (get_slot_state s st_after) = PathVoteFast ->
+    exists mb p,
+      metablock_slot mb = s /\
+      valid_fast_metablock mb = true /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = tp_dst p_in /\
+      tp_src p = tp_dst p_in /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFastBlock s mb /\
+      tp_sent_at p = te_time ev.
+  Proof using All.
+    intros Hhonest Hstep Hstate_before Hstate_after Hdeliver Hdst
+      Hnot_fast Hpath_after.
+    destruct
+      (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+         (net_before:=net_before) (net_after:=net_after)
+         (p:=p_in) (outputs:=outputs) (new_packets:=new_packets)
+         (ev:=ev) (st_before:=st_before)
+         Hhonest Hstep Hstate_before Hdeliver)
+      as [handler_st_after [sent [next_id'
+        [Hhandler_state_after [Hhandler Htag]]]]].
+    rewrite Hstate_after in Hhandler_state_after.
+    inversion Hhandler_state_after; subst handler_st_after;
+      clear Hhandler_state_after.
+    destruct
+      (mcp_liveness_honest_net_handler_new_fast_path_sends_fast_block
+         (st':=st_after) (outs:=outputs) (sent:=sent)
+         (local_clock (tp_dst p_in) (te_time ev))
+         (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
+         st_before s
+         Hhandler Hdst Hnot_fast Hpath_after)
+      as [mb [Hslot [Hvalid Hsent]]].
+    pose (fast_msg := (MMsgFastBlock s mb : McpMessageT)).
+    destruct
+      (@tag_packets_from_out McpTimedParamsT
+         (te_time ev) (tn_next_id net_before) (tp_dst p_in)
+         sent new_packets next_id' dst fast_msg Htag Hsent)
+      as [p [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+    pose proof
+      (@tag_packets_from_sender McpTimedParamsT
+         (te_time ev) (tn_next_id net_before) (tp_dst p_in)
+         sent new_packets next_id' p Htag Hp_in)
+      as Hsender.
+    exists mb, p.
+    repeat split.
+    {
+      exact Hslot.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      unfold event_sent_packets.
+      rewrite Hdeliver.
+      simpl.
+      exact Hp_in.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      unfold fast_msg in Hbody.
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
+    }
+  Qed.
+
   Theorem mcp_deliver_step_new_fallback_path_sends_packet_guard
       (net_before net_after : McpNetworkT)
       (p_in : @timed_packet McpTimedParamsT)
