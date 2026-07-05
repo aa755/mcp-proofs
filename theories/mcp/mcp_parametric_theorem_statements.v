@@ -1,0 +1,372 @@
+(**
+  Key-parametric public MCP/Cadence theorem statements.
+
+  [mcp_theorem_statements.v] states MCP safety and liveness for an already
+  instantiated timed network whose Byzantine handlers are monomorphic in the
+  concrete signature type.  That is convenient for local handler proofs, but
+  it is not the adversary model we ultimately want: Byzantine code should be
+  parametric in private keys and signatures, and should initially receive only
+  Byzantine validators' configured keys.
+
+  This file gives the corresponding public statement surface.  It does not
+  duplicate the protocol.  Instead, it instantiates the existing MCP timed
+  model with:
+
+  - honest signing functions that call the abstract signing hooks on
+    [validator_private_key v];
+  - a Byzantine state of type [McpByzantineData PrivateKey Sig];
+  - Byzantine initial state containing only keys of validators classified as
+    Byzantine by [node_is_honest];
+  - Byzantine handlers obtained by instantiating polymorphic handlers at the
+    concrete [PrivateKey] and [Sig] types.
+
+  The [McpParametricAdversaryEnvironment] field is the ParamCoq-style
+  relational theorem from [mcp_parametricity.v].  Later safety/liveness proofs
+  should use that theorem to derive the signature-provenance facts needed for
+  FastQC/FastBlock reasoning, rather than assuming trace-level non-forgery.
+*)
+
+From Stdlib Require Import List.
+From stdpp Require Import base.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_parametricity.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpParametricTheoremStatements.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert PrivateKey : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+
+  Let SlotT : Type := Slot Validator.
+  Let ProposalT : Type := Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let VoteMessageT (Sig0 : Type) : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig0.
+  Let ChunkMessageT (Sig0 : Type) : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig0.
+  Let CommitVoteRecordT (Sig0 : Type) : Type :=
+    @CommitVoteRecord Validator Root Sig0.
+  Let FallbackVoteMessageT (Sig0 : Type) : Type :=
+    @FallbackVoteMessage Validator Root Sig0.
+  Let MetaBlockT (Sig0 : Type) : Type :=
+    @MetaBlock Validator Root Sig0.
+  Let McpMessageT (Sig0 : Type) : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig0
+      FastCommitCert MvbaCert.
+  Let McpInputT (Sig0 : Type) : Type :=
+    @McpInput Validator Payload Root Sig0 MvbaCert.
+  Let McpOutputT (Sig0 : Type) : Type :=
+    @McpOutput Validator Payload Root Sig0.
+  Let McpTimerT : Type := @McpTimer Validator.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable slot_at : nat -> SlotT.
+
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list (VoteMessageT Sig) -> list (ChunkMessageT Sig) -> option (Root * Sig).
+
+  Variable validator_private_key : Validator -> PrivateKey.
+  Variable sign_proposal_root_with_key :
+    PrivateKey -> SlotT -> Root -> Sig.
+  Variable sign_entry_with_key :
+    PrivateKey -> EntryT -> Sig.
+  Variable sign_fallback_entry_with_key :
+    PrivateKey -> EntryT -> Sig.
+  Variable sign_fallback_slot_with_key :
+    PrivateKey -> SlotT -> Sig.
+  Variable sign_commit_entries_with_key :
+    PrivateKey -> SlotT -> list EntryT -> Sig.
+
+  Variable valid_chunk_message : ChunkMessageT Sig -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT Sig -> bool.
+  Variable valid_fast_metablock : MetaBlockT Sig -> bool.
+  Variable valid_commit_vote : Validator -> CommitVoteRecordT Sig -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT Sig -> bool.
+  Variable valid_mvba_input : MetaBlockT Sig -> bool.
+  Variable valid_mvba_certificate : MetaBlockT Sig -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    SlotT -> list (VoteMessageT Sig) -> option (MetaBlockT Sig).
+  Variable try_fast_commit_certificate :
+    SlotT -> list EntryT -> list (CommitVoteRecordT Sig) ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT -> list (FallbackVoteMessageT Sig) -> option (MetaBlockT Sig).
+
+  Variable byzantine_init :
+    forall PrivateKey0 Sig0 : Type,
+      list PrivateKey0 -> Validator -> McpByzantineData PrivateKey0 Sig0.
+  Variable byzantine_net_handler :
+    forall PrivateKey0 Sig0 : Type,
+      (PrivateKey0 -> SlotT -> Root -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> list EntryT -> Sig0) ->
+      (ChunkMessageT Sig0 -> bool) ->
+      (Validator -> VoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (Validator -> CommitVoteRecordT Sig0 -> bool) ->
+      (Validator -> FallbackVoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> MvbaCert -> bool) ->
+      Validator -> Validator -> McpMessageT Sig0 ->
+      McpByzantineData PrivateKey0 Sig0 ->
+      list (McpOutputT Sig0) * McpByzantineData PrivateKey0 Sig0 *
+        list (Validator * McpMessageT Sig0).
+  Variable byzantine_input_handler :
+    forall PrivateKey0 Sig0 : Type,
+      (PrivateKey0 -> SlotT -> Root -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> list EntryT -> Sig0) ->
+      (ChunkMessageT Sig0 -> bool) ->
+      (Validator -> VoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (Validator -> CommitVoteRecordT Sig0 -> bool) ->
+      (Validator -> FallbackVoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> MvbaCert -> bool) ->
+      Validator -> McpInputT Sig0 ->
+      McpByzantineData PrivateKey0 Sig0 ->
+      list (McpOutputT Sig0) * McpByzantineData PrivateKey0 Sig0 *
+        list (Validator * McpMessageT Sig0).
+  Variable byzantine_startup_handler :
+    forall PrivateKey0 Sig0 : Type,
+      (PrivateKey0 -> SlotT -> Root -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> list EntryT -> Sig0) ->
+      (ChunkMessageT Sig0 -> bool) ->
+      (Validator -> VoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (Validator -> CommitVoteRecordT Sig0 -> bool) ->
+      (Validator -> FallbackVoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> MvbaCert -> bool) ->
+      Validator -> McpByzantineData PrivateKey0 Sig0 ->
+      list (McpOutputT Sig0) * McpByzantineData PrivateKey0 Sig0 *
+        list (Validator * McpMessageT Sig0) *
+        list (timer_command McpTimerT).
+  Variable byzantine_timer_handler :
+    forall PrivateKey0 Sig0 : Type,
+      (PrivateKey0 -> SlotT -> Root -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> EntryT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> Sig0) ->
+      (PrivateKey0 -> SlotT -> list EntryT -> Sig0) ->
+      (ChunkMessageT Sig0 -> bool) ->
+      (Validator -> VoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (Validator -> CommitVoteRecordT Sig0 -> bool) ->
+      (Validator -> FallbackVoteMessageT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> bool) ->
+      (MetaBlockT Sig0 -> MvbaCert -> bool) ->
+      Validator -> McpTimerT ->
+      McpByzantineData PrivateKey0 Sig0 ->
+      list (McpOutputT Sig0) * McpByzantineData PrivateKey0 Sig0 *
+        list (Validator * McpMessageT Sig0) *
+        list (timer_command McpTimerT).
+
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Definition mcp_validator_sign_proposal_root
+      (v : Validator) (s : SlotT) (root : Root) : Sig :=
+    sign_proposal_root_with_key (validator_private_key v) s root.
+
+  Definition mcp_validator_sign_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    sign_entry_with_key (validator_private_key v) entry.
+
+  Definition mcp_validator_sign_fallback_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    sign_fallback_entry_with_key (validator_private_key v) entry.
+
+  Definition mcp_validator_sign_fallback_slot
+      (v : Validator) (s : SlotT) : Sig :=
+    sign_fallback_slot_with_key (validator_private_key v) s.
+
+  Definition mcp_validator_sign_commit_entries
+      (v : Validator) (s : SlotT) (entries : list EntryT) : Sig :=
+    sign_commit_entries_with_key (validator_private_key v) s entries.
+
+  Definition mcp_byzantine_initial_keys : list PrivateKey :=
+    List.map validator_private_key
+      (List.filter (fun v => negb (node_is_honest v)) validators).
+
+  Definition mcp_parametric_byzantine_init
+      (v : Validator) : McpByzantineData PrivateKey Sig :=
+    @byzantine_init PrivateKey Sig mcp_byzantine_initial_keys v.
+
+  Definition mcp_parametric_byzantine_net_handler
+      (me src : Validator) (msg : McpMessageT Sig)
+      (st : McpByzantineData PrivateKey Sig)
+      : list (McpOutputT Sig) * McpByzantineData PrivateKey Sig *
+        list (Validator * McpMessageT Sig) :=
+    @byzantine_net_handler PrivateKey Sig
+      sign_proposal_root_with_key
+      sign_entry_with_key sign_fallback_entry_with_key
+      sign_fallback_slot_with_key sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      me src msg st.
+
+  Definition mcp_parametric_byzantine_input_handler
+      (me : Validator) (inp : McpInputT Sig)
+      (st : McpByzantineData PrivateKey Sig)
+      : list (McpOutputT Sig) * McpByzantineData PrivateKey Sig *
+        list (Validator * McpMessageT Sig) :=
+    @byzantine_input_handler PrivateKey Sig
+      sign_proposal_root_with_key
+      sign_entry_with_key sign_fallback_entry_with_key
+      sign_fallback_slot_with_key sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      me inp st.
+
+  Definition mcp_parametric_byzantine_startup_handler
+      (me : Validator) (st : McpByzantineData PrivateKey Sig)
+      : list (McpOutputT Sig) * McpByzantineData PrivateKey Sig *
+        list (Validator * McpMessageT Sig) *
+        list (timer_command McpTimerT) :=
+    @byzantine_startup_handler PrivateKey Sig
+      sign_proposal_root_with_key
+      sign_entry_with_key sign_fallback_entry_with_key
+      sign_fallback_slot_with_key sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      me st.
+
+  Definition mcp_parametric_byzantine_timer_handler
+      (me : Validator) (tm : McpTimerT)
+      (st : McpByzantineData PrivateKey Sig)
+      : list (McpOutputT Sig) * McpByzantineData PrivateKey Sig *
+        list (Validator * McpMessageT Sig) *
+        list (timer_command McpTimerT) :=
+    @byzantine_timer_handler PrivateKey Sig
+      sign_proposal_root_with_key
+      sign_entry_with_key sign_fallback_entry_with_key
+      sign_fallback_slot_with_key sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      me tm st.
+
+  Definition mcp_parametric_byzantine_handler_rel_parametricity : Prop :=
+    @McpByzantineHandlerRelParametricity
+      Validator Payload Root Chunk MerkleProof Share
+      FastCommitCert MvbaCert
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler.
+
+  Record McpParametricAdversaryEnvironment : Prop := {
+    (**
+      The Byzantine handler package satisfies the relational abstraction
+      theorem expected from ParamCoq.  This is the assumption that Byzantine
+      code cannot inspect or manufacture abstract private keys and signatures
+      except by using keys present in its state or signatures present in its
+      inputs/state.
+    *)
+    mcp_parametric_byzantine_handlers :
+      mcp_parametric_byzantine_handler_rel_parametricity
+  }.
+
+  Definition mcp_parametric_safety_statement : Prop :=
+    McpParametricAdversaryEnvironment ->
+    @mcp_safety_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      mcp_validator_sign_proposal_root
+      mcp_validator_sign_entry
+      mcp_validator_sign_fallback_entry
+      mcp_validator_sign_fallback_slot
+      mcp_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      mcp_parametric_byzantine_init
+      mcp_parametric_byzantine_net_handler
+      mcp_parametric_byzantine_input_handler
+      mcp_parametric_byzantine_startup_handler
+      mcp_parametric_byzantine_timer_handler
+      local_clock.
+
+  Definition mcp_parametric_liveness_statement : Prop :=
+    McpParametricAdversaryEnvironment ->
+    @mcp_liveness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      mcp_validator_sign_proposal_root
+      mcp_validator_sign_entry
+      mcp_validator_sign_fallback_entry
+      mcp_validator_sign_fallback_slot
+      mcp_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      mcp_parametric_byzantine_init
+      mcp_parametric_byzantine_net_handler
+      mcp_parametric_byzantine_input_handler
+      mcp_parametric_byzantine_startup_handler
+      mcp_parametric_byzantine_timer_handler
+      local_clock.
+
+  Definition mcp_parametric_correctness_statement : Prop :=
+    mcp_parametric_safety_statement /\
+    mcp_parametric_liveness_statement.
+End McpParametricTheoremStatements.
