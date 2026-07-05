@@ -24809,6 +24809,30 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_put_slot_state_preserves_usable_fast_state
+      (updated_slot target_slot : SlotT)
+      (slot_state : McpSlotStateT) (st : McpLocalStateT) :
+    (target_slot = updated_slot ->
+     usable_fast_metablock_state target_slot slot_state) ->
+    usable_fast_metablock_state target_slot (get_slot_state target_slot st) ->
+    usable_fast_metablock_state target_slot
+      (get_slot_state target_slot
+         (put_slot_state updated_slot slot_state st)).
+  Proof.
+    intros Hupdated Husable.
+    destruct (decide (target_slot = updated_slot)) as [Heq | Hneq].
+    {
+      subst target_slot.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      apply Hupdated.
+      reflexivity.
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      exact Husable.
+    }
+  Qed.
+
   Lemma mcp_liveness_mark_slot_finalized_preserves_own_vote_sent
       (slot_state : McpSlotStateT) :
     mss_own_vote_sent (mark_slot_finalized slot_state) =
@@ -24954,6 +24978,20 @@ Section McpLivenessProofs.
     rewrite mcp_liveness_get_put_slot_state_eq.
     apply mcp_liveness_mark_slot_finalized_preserves_fallback_path_has_own_vote.
     exact Hfallback_path.
+  Qed.
+
+  Lemma mcp_liveness_update_mark_finalized_preserves_usable_fast_state
+      (s : SlotT) (st : McpLocalStateT) :
+    usable_fast_metablock_state s (get_slot_state s st) ->
+    usable_fast_metablock_state s
+      (get_slot_state s
+         (update_slot_state s mark_slot_finalized st)).
+  Proof.
+    intros Husable.
+    unfold update_slot_state.
+    rewrite mcp_liveness_get_put_slot_state_eq.
+    apply mcp_liveness_mark_slot_finalized_preserves_usable_fast_state.
+    exact Husable.
   Qed.
 
   Lemma mcp_liveness_update_mark_finalized_preserves_own_vote_sent
@@ -25271,6 +25309,44 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
+  Lemma mcp_liveness_emit_update_mark_finalized_preserves_usable_fast_state
+      (target_slot commit_slot : SlotT) (mb : MetaBlockT)
+      (st commit_st : McpLocalStateT) (outs : list McpOutputT) :
+    emit_commit_outputs recover_proposals commit_slot mb st =
+      (outs, commit_st) ->
+    usable_fast_metablock_state target_slot
+      (get_slot_state target_slot st) ->
+    usable_fast_metablock_state target_slot
+      (get_slot_state target_slot
+         (update_slot_state commit_slot mark_slot_finalized commit_st)).
+  Proof.
+    intros Hemit Husable.
+    assert
+      (Hcommit_state :
+        get_slot_state target_slot commit_st =
+        get_slot_state target_slot st).
+    {
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      unfold get_slot_state.
+      simpl.
+      reflexivity.
+    }
+    destruct (decide (target_slot = commit_slot)) as [Heq | Hneq].
+    {
+      subst target_slot.
+      apply mcp_liveness_update_mark_finalized_preserves_usable_fast_state.
+      rewrite Hcommit_state.
+      exact Husable.
+    }
+    {
+      unfold update_slot_state.
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      rewrite Hcommit_state.
+      exact Husable.
+    }
+  Qed.
+
   Lemma mcp_liveness_set_pending_proposals_get_slot_state
       (s : SlotT) (pending : list ProposalT) (st : McpLocalStateT) :
     get_slot_state s (set_pending_proposals pending st) =
@@ -25508,6 +25584,41 @@ Section McpLivenessProofs.
         as Hstate.
       rewrite Hstate.
       exact Hreflected.
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_phase_step_preserves_usable_fast_state_any_slot
+      (me : Validator) (now : LocalTime) (phase_slot s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now phase_slot st = (outs, st', sent) ->
+    usable_fast_metablock_state s (get_slot_state s st) ->
+    usable_fast_metablock_state s (get_slot_state s st').
+  Proof.
+    intros Hstep Husable.
+    destruct (decide (s = phase_slot)) as [Heq | Hneq].
+    {
+      subst phase_slot.
+      eapply mcp_liveness_slot_phase_step_preserves_usable_fast_state.
+      {
+        exact Hstep.
+      }
+      {
+        exact Husable.
+      }
+    }
+    {
+      pose proof
+        (@mcp_liveness_slot_phase_step_other_slot_state
+           me now phase_slot s st st' outs sent Hneq Hstep)
+        as Hstate.
+      rewrite Hstate.
+      exact Husable.
     }
   Qed.
 
@@ -25795,6 +25906,56 @@ Section McpLivenessProofs.
       inversion Hhandler; subst; clear Hhandler;
       eapply
         mcp_liveness_slot_phase_step_preserves_fallback_path_has_own_vote_any_slot;
+      eauto.
+  Qed.
+
+  Lemma mcp_liveness_honest_timer_handler_preserves_usable_fast_state
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (s : SlotT) :
+    @honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+      sign_fallback_entry sign_fallback_slot valid_fast_metablock
+      valid_mvba_input try_fallback_metablock now me tm st =
+    (outs, st', sent, timer_commands) ->
+    usable_fast_metablock_state s (get_slot_state s st) ->
+    usable_fast_metablock_state s (get_slot_state s st').
+  Proof.
+    intros Hhandler Husable.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [phase_slot | phase_slot | phase_slot | phase_slot].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (@partition_due_proposals
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root
+           me now st (mls_pending_proposals st)).
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite mcp_liveness_set_pending_proposals_get_slot_state.
+      exact Husable.
+    }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now phase_slot st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      inversion Hhandler; subst; clear Hhandler;
+      eapply
+        mcp_liveness_slot_phase_step_preserves_usable_fast_state_any_slot;
       eauto.
   Qed.
 
@@ -27224,6 +27385,79 @@ Section McpLivenessProofs.
       {
         inversion Hhandler; subst; clear Hhandler.
         exact Hfallback_path.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_input_handler_preserves_usable_fast_state
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (s : SlotT) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    usable_fast_metablock_state s (get_slot_state s st) ->
+    usable_fast_metablock_state s (get_slot_state s st').
+  Proof.
+    intros Hhandler Husable.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | opened | decision_slot mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_add_pending_proposal_get_slot_state.
+        exact Husable.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Husable.
+      }
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st).
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Husable.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+        exact Husable.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = decision_slot /\
+            active_participating decision_slot st = true /\
+            mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+            slot_finalized decision_slot st = false)).
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals decision_slot mb st)
+          as [commit_outs commit_st] eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply mcp_liveness_emit_update_mark_finalized_preserves_usable_fast_state.
+        {
+          exact Hemit.
+        }
+        {
+          exact Husable.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        exact Husable.
       }
     }
   Qed.
