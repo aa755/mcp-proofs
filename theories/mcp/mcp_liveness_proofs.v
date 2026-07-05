@@ -140,6 +140,27 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_mvba_decision_input_between_by_time
+      (tr : list McpEventT) (start deadline : nat)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
+    mcp_mvba_decision_input_between tr start deadline v s mb cert ->
+    mcp_mvba_decision_input_by_time tr deadline v s mb cert.
+  Proof.
+    intros [ev [Hev_in [_ [Htime Hkind]]]].
+    exists ev.
+    split.
+    {
+      exact Hev_in.
+    }
+    split.
+    {
+      exact Htime.
+    }
+    {
+      exact Hkind.
+    }
+  Qed.
+
   Lemma mcp_event_outputs_decision
       (v : Validator) (out : McpOutputT) (ev : McpEventT) :
     Decision (mcp_event_outputs v out ev).
@@ -12800,7 +12821,7 @@ Section McpLivenessProofs.
       exact Houtput.
     }
     {
-      exact Hdecision.
+      exact (mcp_mvba_decision_input_between_by_time Hdecision).
     }
   Qed.
 
@@ -12929,7 +12950,7 @@ Section McpLivenessProofs.
       exact Houtput.
     }
     {
-      exact Hdecision.
+      exact (mcp_mvba_decision_input_between_by_time Hdecision).
     }
   Qed.
 
@@ -12972,7 +12993,9 @@ Section McpLivenessProofs.
     destruct
       (@mcp_mvba_decision_input_by_time_vector_in_log_by_time_adjacent
          tr net v s mb cert (t + mvba_latency)
-         Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+         Hexec Hhonest Hlog_wf_property
+         (mcp_mvba_decision_input_between_by_time Hdecision)
+         Hvalid Hcert Hslot
          (mcp_liveness_da_recovery_available
             Henv s (metablock_entries mb)))
       as [st_before Hlog_bridge].
@@ -35718,7 +35741,9 @@ Section McpLivenessProofs.
     destruct
       (@mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved
          tr net v s mb cert (t + mvba_latency)
-         Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+         Hexec Hhonest Hlog_wf_property
+         (mcp_mvba_decision_input_between_by_time Hdecision)
+         Hvalid Hcert Hslot
          (mcp_liveness_da_recovery_available
             Henv s (metablock_entries mb)))
       as [st_before Hlog_bridge].
@@ -35795,7 +35820,9 @@ Section McpLivenessProofs.
     destruct
       (@mcp_mvba_decision_input_by_time_vector_in_log_by_time_resolved_from_prefix
          tr net v s mb cert (t + mvba_latency)
-         Hexec Hhonest Hlog_wf_property Hdecision Hvalid Hcert Hslot
+         Hexec Hhonest Hlog_wf_property
+         (mcp_mvba_decision_input_between_by_time Hdecision)
+         Hvalid Hcert Hslot
          (mcp_liveness_da_recovery_available
             Henv s (metablock_entries mb)))
       as [st_before Hlog_bridge].

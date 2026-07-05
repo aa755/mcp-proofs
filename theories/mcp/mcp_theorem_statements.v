@@ -500,6 +500,28 @@ Section McpTheoremStatements.
       end.
 
   (**
+    Causal form of an MVBA decision callback.  The callback must occur no
+    earlier than the proposal time whose progress it witnesses, and no later
+    than the advertised MVBA latency bound.  The lower bound is semantically
+    important: a callback delivered before the protocol emits
+    [MOutputMvbaPropose] can be ignored by the handler because the slot has not
+    invoked MVBA yet, and therefore cannot justify liveness.
+  *)
+  Definition mcp_mvba_decision_input_between
+      (tr : list McpEventT) (start deadline : nat)
+      (v : Validator) (s : SlotT)
+      (mb : @MetaBlock Validator Root Sig) (cert : MvbaCert) : Prop :=
+    exists ev,
+      In ev tr /\
+      start <= te_time ev /\
+      te_time ev <= deadline /\
+      match te_kind ev with
+      | TimedEventInput h (MInputMvbaDecision s' mb' cert') _ _ _ =>
+          h = v /\ s' = s /\ mb' = mb /\ cert' = cert
+      | _ => False
+      end.
+
+  (**
     Validator [v] has emitted a well-formed log snapshot by time [t] that
     contains the paper vector [pv].  The contained vector is compared
     extensionally, but the log snapshot itself must still satisfy [log_wf], so
@@ -1295,10 +1317,11 @@ Section McpTheoremStatements.
     (**
       When an honest validator invokes MVBA for a watched slot with an
       externally valid meta-block, the black-box MVBA module eventually calls
-      back with a certificate accepted by the protocol verifier.  This is still
-      an assumption about an unmodeled module, but it is a concrete trace-level
-      interface assumption rather than an arbitrary [Prop].  Invalid proposals
-      are intentionally outside this progress guarantee.
+      back after that invocation and within [mvba_latency], with a certificate
+      accepted by the protocol verifier.  This is still an assumption about an
+      unmodeled module, but it is a concrete trace-level interface assumption
+      rather than an arbitrary [Prop].  Invalid proposals are intentionally
+      outside this progress guarantee.
     *)
     mcp_liveness_mvba_decisions :
       forall s v mb t,
@@ -1309,8 +1332,8 @@ Section McpTheoremStatements.
         valid_mvba_input mb = true ->
         exists cert,
           valid_mvba_certificate mb cert = true /\
-          mcp_mvba_decision_input_by_time
-            tr (t + mvba_latency) v s mb cert
+          mcp_mvba_decision_input_between
+            tr t (t + mvba_latency) v s mb cert
   }.
 
   Definition mcp_liveness_statement : Prop :=
