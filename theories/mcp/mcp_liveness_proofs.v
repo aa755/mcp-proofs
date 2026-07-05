@@ -46707,8 +46707,6 @@ Section McpLivenessProofs.
         slot_deadline s + 2 * clock_epsilon + timer_lag ->
       ~ mcp_slot_completed_by_time
           tr (te_time ev_vote_timer) voter (slot_number s) /\
-      ~ mcp_slot_skipped_by_time
-          tr (te_time ev_vote_timer) voter (slot_number s) /\
       mss_own_vote_sent (get_slot_state s voter_st_before) = false) ->
     forall voter,
       In voter validators ->
@@ -46794,7 +46792,26 @@ Section McpLivenessProofs.
            Hvoter_in Hhonest_voter Hneq Hvote_in Hvote_timer Htr_vote
            Hprefix_vote Hstep_vote Hsuffix_vote Hstate_vote
            Hvote_lower Hvote_upper)
-        as [Hvote_not_completed [Hvote_not_skipped Hnot_voted]].
+        as [Hvote_not_completed Hnot_voted].
+      assert
+        (Hvote_not_skipped :
+          ~ mcp_slot_skipped_by_time
+              tr (te_time ev_vote_timer) voter (slot_number s)).
+      {
+        eapply mcp_liveness_watched_slot_not_skipped_after_open.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest_voter.
+        }
+      }
       exists ev_vote_timer, pre_vote, post_vote.
       exists net_before_vote, net_after_vote, voter_st_before.
       split; [ exact Hvote_in | ].
