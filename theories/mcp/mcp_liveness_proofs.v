@@ -5531,6 +5531,35 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_no_usable_fast_metablock_contradicts_fast_path_state
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (s : SlotT) (slot_state : McpSlotStateT) :
+    no_usable_fast_metablock s (mss_evidence slot_state) ->
+    fast_path_has_usable_evidence s slot_state ->
+    mss_path_vote slot_state = PathVoteFast ->
+    False.
+  Proof.
+    intros Hno_usable Hfast_path Hpath.
+    destruct (Hfast_path Hpath) as [mb [Hfast Hvalid_fast]].
+    eapply mcp_liveness_no_usable_fast_metablock_contradicts_fast.
+    {
+      exact fast_metablock_mvba_valid.
+    }
+    {
+      exact Hno_usable.
+    }
+    {
+      exact Hfast.
+    }
+    {
+      exact Hvalid_fast.
+    }
+  Qed.
+
   Lemma mcp_liveness_record_fallback_vote_preserves_valid
       (vote : FallbackVoteMessageT) (slot_state : McpSlotStateT) :
     fallback_votes_valid (mss_fallback_votes slot_state) ->
@@ -7544,6 +7573,64 @@ Section McpLivenessProofs.
     }
     {
       exact Hfast_branch.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_fallback_steps_no_usable_contradicts_pre_fast_path_state
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state_after_vote slot_state_after_fallback :
+        McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state_after_vote, sent_vote) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    no_usable_fast_metablock s (mss_evidence slot_state_after_fallback) ->
+    fast_path_has_usable_evidence s slot_state ->
+    mss_path_vote slot_state = PathVoteFast ->
+    False.
+  Proof.
+    intros Hvote_step Hfallback_step Hno_usable Hfast_path Hpath_fast.
+    assert
+      (Hno_usable_pre :
+        no_usable_fast_metablock s (mss_evidence slot_state)).
+    {
+      eapply mcp_liveness_slot_vote_fallback_steps_reflect_no_usable_if_path_voted.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        rewrite Hpath_fast.
+        discriminate.
+      }
+      {
+        exact Hno_usable.
+      }
+    }
+    eapply mcp_liveness_no_usable_fast_metablock_contradicts_fast_path_state.
+    {
+      exact fast_metablock_mvba_valid.
+    }
+    {
+      exact Hno_usable_pre.
+    }
+    {
+      exact Hfast_path.
+    }
+    {
+      exact Hpath_fast.
     }
   Qed.
 
