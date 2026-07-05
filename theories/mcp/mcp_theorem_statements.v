@@ -996,6 +996,15 @@ Section McpTheoremStatements.
     mcp_liveness_open_lag_within_network_delta :
       conductor_open_lag <= network_delta;
     (**
+      The grace period [ell] before a watched slot becomes eligible, together
+      with the pre-deadline network window, covers local-clock skew.  This
+      ensures that a vote triggered by a fast local clock for an eligible
+      post-GST slot is still sent after GST, so bounded post-GST delivery can
+      apply to that vote packet.
+    *)
+    mcp_liveness_clock_skew_within_gst_grace :
+      clock_epsilon <= ell + network_delta;
+    (**
       Honest validators are numerous enough to form a quorum without Byzantine
       help.  This is a validator-set/fault-threshold assumption, not a claim
       that any particular vote is present in the trace.
