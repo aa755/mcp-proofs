@@ -862,6 +862,131 @@ Section McpTheoremStatements.
     valid_vote_message (vote_message_voter vote) vote = true.
 
   (**
+    Structural content of one FastQC in a fast meta-block.  The predicate says
+    that [votes] are a quorum of distinct validator identities, all signing the
+    same [entry] for slot [s].  It intentionally does not say that those
+    signatures have already been observed in the execution trace; that causal
+    provenance is separated below so the liveness proof can distinguish
+    verifier well-formedness from message-delivery facts.
+  *)
+  Definition mcp_fast_qc_for_entry
+      (s : SlotT) (entry : @Entry Validator Root)
+      (votes : list (@SignedEntry Validator Root Sig)) : Prop :=
+    entry_slot entry = s /\
+    In (entry_proposer entry) (slot_proposers s) /\
+    mcp_quorum_size validators <= length votes /\
+    List.NoDup (List.map signed_entry_voter votes) /\
+    forall signed,
+      In signed votes ->
+      signed_entry_entry signed = entry /\
+      In (signed_entry_voter signed) validators.
+
+  (**
+    [mb] carries FastQC evidence for proposer [proposer] in slot [s].  The
+    executable representation stores meta-block evidence as an association
+    list from proposer identity to evidence payload, so this predicate exposes
+    the concrete list member the verifier must justify.
+  *)
+  Definition mcp_fast_metablock_has_fast_qc
+      (s : SlotT) (mb : @MetaBlock Validator Root Sig)
+      (proposer : Validator)
+      (entry : @Entry Validator Root)
+      (votes : list (@SignedEntry Validator Root Sig)) : Prop :=
+    metablock_slot mb = s /\
+    In proposer (slot_proposers s) /\
+    In (proposer, EvidenceFastQC entry votes) (metablock_evidence mb) /\
+    entry_proposer entry = proposer /\
+    mcp_fast_qc_for_entry s entry votes.
+
+  (**
+    A valid fast meta-block should be made entirely from FastQC evidence and
+    should have one FastQC carrier for each scheduled proposer.  This is the
+    certificate-shape part of the paper's "valid fast metablock" condition.
+    The current executable verifier is abstract, so this predicate records the
+    structure that a later verifier-soundness lemma must expose.
+  *)
+  Definition mcp_fast_metablock_fast_qc_shape
+      (s : SlotT) (mb : @MetaBlock Validator Root Sig) : Prop :=
+    metablock_slot mb = s /\
+    metablock_fallback_certificate mb = None /\
+    forall proposer,
+      In proposer (slot_proposers s) ->
+      exists entry votes,
+        mcp_fast_metablock_has_fast_qc s mb proposer entry votes.
+
+  (**
+    A vote message sent by an honest validator can carry several signed
+    entries, one per proposer.  This predicate names the relation between one
+    signed entry and the vote message that carries it.
+  *)
+  Definition mcp_vote_message_carries_signed_entry
+      (s : SlotT)
+      (signed : @SignedEntry Validator Root Sig)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      : Prop :=
+    vote_message_slot vote = s /\
+    In signed (vote_message_entries vote) /\
+    signed_entry_voter signed = vote_message_voter vote.
+
+  (**
+    A concrete [MMsgVote] packet was emitted by [sender] no later than [t].
+    Packet source is recorded separately from the signer identity because
+    forwarded messages are possible elsewhere in the model; for the deadline
+    causality argument we care about votes emitted by the signer itself.
+  *)
+  Definition mcp_vote_message_sent_by_time
+      (tr : list McpEventT) (t : nat) (sender : Validator)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      : Prop :=
+    vote_message_voter vote = sender /\
+    exists ev p,
+      In ev tr /\
+      te_time ev <= t /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_body p = MMsgVote vote /\
+      tp_sent_at p = te_time ev.
+
+  (**
+    Trace-level provenance for one signed entry: the signer emitted a vote
+    message carrying that signed entry by time [t].  This is the missing
+    causal fact needed to turn an abstract valid FastQC into a timing fact.
+    It should ultimately be derived from signature authenticity, FastQC
+    verifier soundness, and the honest vote handler, not assumed as protocol
+    progress.
+  *)
+  Definition mcp_signed_entry_sent_by_signer_by_time
+      (tr : list McpEventT) (t : nat) (s : SlotT)
+      (signed : @SignedEntry Validator Root Sig) : Prop :=
+    exists vote,
+      mcp_vote_message_carries_signed_entry s signed vote /\
+      mcp_vote_message_sent_by_time
+        tr t (signed_entry_voter signed) vote.
+
+  (**
+    Certificate causality obligation for FastBlock messages.  If a valid
+    FastBlock packet is sent at event time [te_time ev], then every honest
+    signed entry in any FastQC carried by that meta-block has already been
+    emitted by its signer by that time.  This is not a network-delivery
+    assumption: it is the trace form of the cryptographic/verifier fact that a
+    FastQC cannot contain fresh honest signatures that were never cast.
+  *)
+  Definition mcp_fast_block_honest_vote_causality
+      (tr : list McpEventT) : Prop :=
+    forall ev p sender s mb proposer entry votes signed,
+      In ev tr ->
+      In p (@event_sent_packets McpTimedParamsT ev) ->
+      tp_sender p = sender ->
+      tp_body p = MMsgFastBlock s mb ->
+      valid_fast_metablock mb = true ->
+      mcp_fast_metablock_has_fast_qc s mb proposer entry votes ->
+      In signed votes ->
+      honest_node (signed_entry_voter signed) ->
+      mcp_signed_entry_sent_by_signer_by_time
+        tr (te_time ev) s signed.
+
+  (**
     A fast commit vote is usable for committing [entries] in slot [s] when the
     payload names exactly that slot and entry list, and verifies under a
     validator identity named inside the payload.
