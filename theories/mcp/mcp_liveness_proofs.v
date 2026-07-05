@@ -33644,6 +33644,222 @@ Section McpLivenessProofs.
          Hinitial_not_fast Hpath_fast).
   Qed.
 
+  Lemma mcp_liveness_timed_step_star_fast_path_source_packet_with_split
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v dst : Validator) (s : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    In dst validators ->
+    mss_path_vote (get_slot_state s st) <> PathVoteFast ->
+    mss_path_vote (get_slot_state s st') = PathVoteFast ->
+    exists pre_source ev_source post_source
+      net_source net_after_source
+      (st_source st_after_source : McpLocalStateT)
+      mb p,
+      tr = pre_source ++ ev_source :: post_source /\
+      @timed_step_star McpTimedParamsT net net_source pre_source /\
+      @timed_step McpTimedParamsT net_source net_after_source ev_source /\
+      @timed_step_star
+        McpTimedParamsT net_after_source net' post_source /\
+      tn_state net_source v = McpHonestState st_source /\
+      tn_state net_after_source v = McpHonestState st_after_source /\
+      mss_path_vote (get_slot_state s st_source) <> PathVoteFast /\
+      mss_path_vote (get_slot_state s st_after_source) = PathVoteFast /\
+      active_participating s st_source = true /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFastBlock s mb /\
+      metablock_slot mb = s /\
+      valid_fast_metablock mb = true /\
+      tp_sent_at p = te_time ev_source.
+  Proof using All.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hdst Hnot_fast
+        Hpath_after.
+    {
+      rewrite Hstate_before in Hstate_after.
+      inversion Hstate_after; subst st'.
+      contradiction.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (decide
+           (mss_path_vote (get_slot_state s st_mid) =
+            PathVoteFast))
+        as [Hmid_fast | Hmid_not_fast].
+      {
+        pose proof
+          (mcp_timed_step_new_fast_path_sends_fast_block
+             (net_before:=net1) (net_after:=net2) (ev:=ev)
+             (v:=v) dst s
+             (st_before:=st) (st_after:=st_mid)
+             Hhonest Hstep Hstate_before Hstate_mid Hdst
+             Hnot_fast Hmid_fast)
+          as Hsource.
+        destruct Hsource as [mb [p Hsource]].
+        destruct Hsource as [Hactive Hsource].
+        destruct Hsource as [Hslot Hsource].
+        destruct Hsource as [Hvalid Hsource].
+        destruct Hsource as [Hp_in Hsource].
+        destruct Hsource as [Hsender Hsource].
+        destruct Hsource as [Hsrc Hsource].
+        destruct Hsource as [Hdst_packet Hsource].
+        destruct Hsource as [Hbody Hsent_at].
+        exists [], ev, rest, net1, net2, st, st_mid, mb, p.
+        simpl.
+        repeat split.
+        {
+          constructor.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hstate_mid.
+        }
+        {
+          exact Hnot_fast.
+        }
+        {
+          exact Hmid_fast.
+        }
+        {
+          exact Hactive.
+        }
+        {
+          exact Hp_in.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hdst_packet.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hsent_at.
+        }
+      }
+      {
+        destruct
+          (IH st_mid st' Hstate_mid Hstate_after Hdst
+             Hmid_not_fast Hpath_after)
+          as [pre_source [ev_source [post_source
+            [net_source [net_after_source [st_source [st_after_source
+            [mb [p Hsource]]]]]]]]].
+        destruct Hsource as [Hrest Hsource].
+        destruct Hsource as [Hprefix Hsource].
+        destruct Hsource as [Hsource_step Hsource].
+        destruct Hsource as [Hpost Hsource].
+        destruct Hsource as [Hstate_source Hsource].
+        destruct Hsource as [Hstate_after_source Hsource].
+        destruct Hsource as [Hsource_not_fast Hsource].
+        destruct Hsource as [Hsource_fast Hsource].
+        destruct Hsource as [Hactive Hsource].
+        destruct Hsource as [Hp_in Hsource].
+        destruct Hsource as [Hsender Hsource].
+        destruct Hsource as [Hsrc Hsource].
+        destruct Hsource as [Hdst_packet Hsource].
+        destruct Hsource as [Hbody Hsource].
+        destruct Hsource as [Hslot Hsource].
+        destruct Hsource as [Hvalid Hsent_at].
+        exists (ev :: pre_source), ev_source, post_source.
+        exists net_source, net_after_source, st_source, st_after_source, mb, p.
+        repeat split.
+        {
+          simpl.
+          rewrite Hrest.
+          reflexivity.
+        }
+        {
+          econstructor.
+          {
+            exact Hstep.
+          }
+          {
+            exact Hprefix.
+          }
+        }
+        {
+          exact Hsource_step.
+        }
+        {
+          exact Hpost.
+        }
+        {
+          exact Hstate_source.
+        }
+        {
+          exact Hstate_after_source.
+        }
+        {
+          exact Hsource_not_fast.
+        }
+        {
+          exact Hsource_fast.
+        }
+        {
+          exact Hactive.
+        }
+        {
+          exact Hp_in.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hdst_packet.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hsent_at.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_fallback_path_source_packet_guard
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v dst : Validator) (s : SlotT)
