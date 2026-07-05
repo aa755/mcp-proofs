@@ -45729,4 +45729,341 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_completion_event_resolved_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    exists st_before : McpLocalStateT,
+      S (last_log_slot_number (mls_log st_before)) <= slot_no ->
+      slot_number_skipped slot_no (mls_skipped_slots st_before) = false ->
+      (forall lower_slot,
+        S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+        lower_slot < slot_no ->
+        slot_number_resolved lower_slot
+          (slot_no :: mls_completed_slots st_before)
+          (mls_skipped_slots st_before) = true) ->
+      exists pv,
+        slot_number (pv_slot pv) = slot_no /\
+        mcp_vector_in_log_by_time tr (te_time ev) v pv.
+  Proof.
+    intros Hexec Hhonest Hlog_wf_property Hrecover_slot Hin Hcompleted.
+    eapply mcp_completion_event_with_source_resolved_vector_in_log_by_time.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hlog_wf_property.
+    }
+    {
+      exact Hrecover_slot.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hcompleted.
+    }
+    {
+      eapply mcp_completion_event_source.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+  Qed.
+
+  Lemma
+    mcp_slot_completed_by_time_after_open_resolved_vector_in_log_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (t : nat)
+      (ev_open : McpEventT) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    (forall v t log,
+      @honest_node Validator node_is_honest v ->
+      mcp_log_output_by_time tr t v log ->
+      log_wf log) ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    mcp_slot_completed_by_time tr t v (slot_number s) ->
+    exists (ev_completed : McpEventT) (st_before : McpLocalStateT),
+      In ev_completed tr /\
+      te_time ev_open <= te_time ev_completed /\
+      te_time ev_completed <= t /\
+      (S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+       slot_number_skipped
+         (slot_number s) (mls_skipped_slots st_before) = false ->
+       (forall lower_slot,
+         S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+         lower_slot < slot_number s ->
+         slot_number_resolved lower_slot
+           (slot_number s :: mls_completed_slots st_before)
+           (mls_skipped_slots st_before) = true) ->
+       exists pv,
+         slot_number (pv_slot pv) = slot_number s /\
+         mcp_vector_in_log_by_time tr t v pv).
+  Proof using Type EqDecision1.
+    intros Hrecover_slot Hexec Hhonest Hlog_wf_property Hopen_in
+      Hinput Hopened Hcompleted_by_time.
+    destruct
+      (@mcp_slot_completed_by_time_witness_after_open
+         tr net v s t ev_open Hexec Hhonest Hopen_in Hinput
+         Hopened Hcompleted_by_time)
+      as [ev_completed [Hcompleted_in [Hcompleted_output
+        [Hcompleted_after_open Hcompleted_before_deadline]]]].
+    destruct
+      (@mcp_completion_event_resolved_vector_in_log_by_time
+         tr net v ev_completed (slot_number s)
+         Hexec Hhonest Hlog_wf_property Hrecover_slot
+         Hcompleted_in Hcompleted_output)
+      as [st_before Hlog_bridge].
+    exists ev_completed, st_before.
+    split; [ exact Hcompleted_in | ].
+    split; [ exact Hcompleted_after_open | ].
+    split; [ exact Hcompleted_before_deadline | ].
+    intros Hnext Hnot_skipped Hprefix.
+    destruct (Hlog_bridge Hnext Hnot_skipped Hprefix)
+      as [pv [Hpv_slot Hlog]].
+    exists pv.
+    split; [ exact Hpv_slot | ].
+    eapply mcp_vector_in_log_by_time_monotone.
+    {
+      exact Hcompleted_before_deadline.
+    }
+    {
+      exact Hlog.
+    }
+  Qed.
+
+  Lemma mcp_log_contains_vector_in
+      (pv : ProposalVectorT) (log : McpLogT) :
+    In pv log ->
+    log_contains_vector pv log.
+  Proof.
+    induction log as [|head rest IH].
+    {
+      simpl.
+      intros [].
+    }
+    {
+      simpl.
+      intros [Heq | Hin].
+      {
+        subst head.
+        left.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          intros p _.
+          reflexivity.
+        }
+      }
+      {
+        right.
+        apply IH.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_log_wf_contains_vector_wf
+      (log : McpLogT) (pv : ProposalVectorT) :
+    log_wf log ->
+    log_contains_vector pv log ->
+    exists pv',
+      In pv' log /\
+      proposal_vectors_identical pv pv' /\
+      proposal_vector_wf pv'.
+  Proof.
+    unfold log_wf.
+    generalize 0 as previous.
+    induction log as [|head rest IH]; intros previous Hwf Hcontains.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hwf, Hcontains.
+      destruct Hwf as [_Hslot [Hhead_wf Hrest_wf]].
+      destruct Hcontains as [Hcontains | Hcontains].
+      {
+        exists head.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        split.
+        {
+          exact Hcontains.
+        }
+        {
+          exact Hhead_wf.
+        }
+      }
+      {
+        destruct (IH (slot_number (pv_slot head)) Hrest_wf Hcontains)
+          as [pv' [Hin [Hidentical Hwf]]].
+        exists pv'.
+        split.
+        {
+          right.
+          exact Hin.
+        }
+        split.
+        {
+          exact Hidentical.
+        }
+        {
+          exact Hwf.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_vector_in_log_by_time_wf_witness
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (pv : ProposalVectorT) :
+    mcp_vector_in_log_by_time tr t v pv ->
+    exists pv',
+      proposal_vectors_identical pv pv' /\
+      proposal_vector_wf pv' /\
+      mcp_vector_in_log_by_time tr t v pv'.
+  Proof.
+    intros Hvector.
+    destruct Hvector as [log [Hlog_by_time [Hlog_wf Hcontains]]].
+    destruct
+      (mcp_liveness_log_wf_contains_vector_wf log pv Hlog_wf Hcontains)
+      as [pv' [Hin [Hidentical Hwf]]].
+    exists pv'.
+    split; [ exact Hidentical | ].
+    split; [ exact Hwf | ].
+    unfold mcp_vector_in_log_by_time.
+    exists log.
+    split; [ exact Hlog_by_time | ].
+    split; [ exact Hlog_wf | ].
+    apply mcp_log_contains_vector_in.
+    exact Hin.
+  Qed.
+
+  Lemma
+    mcp_slot_completed_by_time_after_open_resolved_watched_vector_in_log_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (t : nat)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    mcp_slot_completed_by_time tr t v (slot_number s) ->
+    exists (ev_completed : McpEventT) (st_before : McpLocalStateT),
+      In ev_completed tr /\
+      te_time ev_open <= te_time ev_completed /\
+      te_time ev_completed <= t /\
+      (S (last_log_slot_number (mls_log st_before)) <= slot_number s ->
+       slot_number_skipped
+         (slot_number s) (mls_skipped_slots st_before) = false ->
+       (forall lower_slot,
+         S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+         lower_slot < slot_number s ->
+         slot_number_resolved lower_slot
+           (slot_number s :: mls_completed_slots st_before)
+           (mls_skipped_slots st_before) = true) ->
+       exists pv,
+         pv_slot pv = s /\
+         proposal_vector_wf pv /\
+         mcp_vector_in_log_by_time tr t v pv).
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Hhonest Hopen_in Hinput Hopened
+      Hcompleted_by_time.
+    pose proof
+      (mcp_liveness_log_wf_property_from_environment
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) Hexec Henv)
+      as Hlog_wf_property.
+    destruct
+      (@mcp_slot_completed_by_time_after_open_resolved_vector_in_log_by_time
+         tr net v s t ev_open
+         (mcp_liveness_da_recovery_available Henv)
+         Hexec Hhonest Hlog_wf_property Hopen_in Hinput Hopened
+         Hcompleted_by_time)
+      as [ev_completed [st_before Hbridge]].
+    exists ev_completed, st_before.
+    destruct Hbridge as [Hcompleted_in [Hafter_open
+      [Hbefore_deadline Hbridge]]].
+    split; [ exact Hcompleted_in | ].
+    split; [ exact Hafter_open | ].
+    split; [ exact Hbefore_deadline | ].
+    intros Hnext Hnot_skipped Hprefix.
+    destruct (Hbridge Hnext Hnot_skipped Hprefix)
+      as [raw_pv [Hraw_slot Hraw_log]].
+    destruct
+      (mcp_vector_in_log_by_time_wf_witness
+         (tr:=tr) (t:=t) (v:=v) (pv:=raw_pv) Hraw_log)
+      as [pv [Hidentical [Hwf Hlog]]].
+    exists pv.
+    split.
+    {
+      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlog.
+      }
+      {
+        destruct Hidentical as [Hslot_eq _].
+        rewrite <- Hslot_eq.
+        exact Hraw_slot.
+      }
+    }
+    split; [ exact Hwf | exact Hlog ].
+  Qed.
+
 End McpLivenessProofs.
