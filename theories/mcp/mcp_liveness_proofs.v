@@ -72027,4 +72027,63 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_property_from_watched_slot_progress_by_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    (forall s v,
+      In s watched_slots ->
+      @honest_node Validator node_is_honest v ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      mcp_slot_completed_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v (slot_number s) \/
+      exists pv,
+        pv_slot pv = s /\
+        proposal_vector_wf pv /\
+        mcp_vector_in_log_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v pv) ->
+    mcp_liveness_property
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hprogress.
+    unfold mcp_liveness_property.
+    intros s v Hin Hhonest Helig.
+    destruct (Hprogress s v Hin Hhonest Helig) as [Hcompleted | Hvector].
+    {
+      eapply mcp_liveness_completed_watched_slot_vector_in_log_by_deadline.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      exact Hvector.
+    }
+  Qed.
+
 End McpLivenessProofs.
