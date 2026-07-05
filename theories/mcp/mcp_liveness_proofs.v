@@ -48489,6 +48489,52 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_resolved_by_time_event_witness
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (slot_no : nat) :
+    mcp_slot_resolved_by_time tr t v slot_no ->
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      ((mcp_event_outputs v (MOutputCompleted slot_no) ev) \/
+       (exists opened,
+          slot_no < slot_number opened /\
+          mcp_event_outputs v (MOutputOpened opened) ev /\
+          ( ~ exists lower ev_lower,
+              slot_number lower = slot_no /\
+              In ev_lower tr /\
+              te_time ev_lower < te_time ev /\
+              mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+          ~ exists ev_completed,
+              In ev_completed tr /\
+              te_time ev_completed < te_time ev /\
+              mcp_event_outputs
+                v (MOutputCompleted slot_no) ev_completed)).
+  Proof.
+    intros Hresolved.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      destruct Hcompleted as [ev [Hin [Htime Hout]]].
+      exists ev.
+      split; [ exact Hin | ].
+      split; [ exact Htime | ].
+      left.
+      exact Hout.
+    }
+    {
+      destruct Hskipped as [opened [ev [Hlower [Hin [Htime
+        [Hopened [Hnot_opened Hnot_completed]]]]]]].
+      exists ev.
+      split; [ exact Hin | ].
+      split; [ exact Htime | ].
+      right.
+      exists opened.
+      split; [ exact Hlower | ].
+      split; [ exact Hopened | ].
+      split; [ exact Hnot_opened | exact Hnot_completed ].
+    }
+  Qed.
+
   Lemma
     mcp_liveness_completed_watched_slot_strictly_before_split_selects_vector
       (GST ell conductor_open_lag timer_lag mvba_latency
