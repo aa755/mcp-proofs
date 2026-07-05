@@ -30448,6 +30448,135 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_timed_step_star_fallback_path_source_packet_guard
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v dst : Validator) (s : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    In dst validators ->
+    mss_path_vote (get_slot_state s st) <> PathVoteFallback ->
+    mss_path_vote (get_slot_state s st') = PathVoteFallback ->
+    exists ev vote p,
+      In ev tr /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFallbackVote vote /\
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = v /\
+      tp_sent_at p = te_time ev /\
+      slot_deadline s + phase_gap <= local_clock v (te_time ev).
+  Proof using All.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hdst Hnot_fallback
+        Hpath_after.
+    {
+      rewrite Hstate_before in Hstate_after.
+      inversion Hstate_after; subst st'.
+      contradiction.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (decide
+           (mss_path_vote (get_slot_state s st_mid) =
+            PathVoteFallback))
+        as [Hmid_fallback | Hmid_not_fallback].
+      {
+        destruct
+          (mcp_timed_step_new_fallback_path_sends_packet_guard
+             (net_before:=net1) (net_after:=net2) (ev:=ev)
+             (v:=v) dst s
+             (st_before:=st) (st_after:=st_mid)
+             Hhonest Hstep Hstate_before Hstate_mid Hdst
+             Hnot_fallback Hmid_fallback)
+          as [vote [p Hpacket]].
+        exists ev, vote, p.
+        split; [ left; reflexivity | ].
+        destruct Hpacket as [Hslot [Hvoter [Hp_in [Hsender
+          [Hsrc [Hdst_packet [Hbody [Hsent_at Hlocal_deadline]]]]]]]].
+        repeat split.
+        {
+          exact Hp_in.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hdst_packet.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvoter.
+        }
+        {
+          exact Hsent_at.
+        }
+        {
+          exact Hlocal_deadline.
+        }
+      }
+      {
+        destruct
+          (IH st_mid st' Hstate_mid Hstate_after Hdst
+             Hmid_not_fallback Hpath_after)
+          as [ev' [vote [p Hsource]]].
+        exists ev', vote, p.
+        destruct Hsource as [Hin [Hp_in [Hsender [Hsrc [Hdst_packet
+          [Hbody [Hslot [Hvoter [Hsent_at Hlocal_deadline]]]]]]]]].
+        split; [ right; exact Hin | ].
+        repeat split.
+        {
+          exact Hp_in.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hdst_packet.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvoter.
+        }
+        {
+          exact Hsent_at.
+        }
+        {
+          exact Hlocal_deadline.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_timed_step_star_own_vote_sent_source_packet
       (net net' : McpNetworkT) (tr : list McpEventT)
       (v dst : Validator) (s : SlotT)
