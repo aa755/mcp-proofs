@@ -251,6 +251,122 @@ Section McpLivenessProofs.
     }
   Defined.
 
+  Lemma mcp_proposal_vectors_identical_decision
+      (pv pv' : ProposalVectorT) :
+    Decision (proposal_vectors_identical pv pv').
+  Proof.
+    destruct (decide (pv_slot pv = pv_slot pv')) as [Hslot | Hslot].
+    {
+      assert
+        (Hlookup_dec :
+          Decision
+            (forall p,
+              In p (slot_proposers (pv_slot pv)) ->
+              proposal_vector_lookup pv p =
+              proposal_vector_lookup pv' p)).
+      {
+        induction (slot_proposers (pv_slot pv)) as [|p ps IH].
+        {
+          left.
+          intros q [].
+        }
+        {
+          destruct IH as [IH | IH].
+          {
+            destruct
+              (decide
+                 (proposal_vector_lookup pv p =
+                  proposal_vector_lookup pv' p))
+              as [Hp | Hp].
+            {
+              left.
+              intros q [Hq | Hq].
+              {
+                subst q.
+                exact Hp.
+              }
+              {
+                exact (IH q Hq).
+              }
+            }
+            {
+              right.
+              intros Hall.
+              apply Hp.
+              apply Hall.
+              left.
+              reflexivity.
+            }
+          }
+          {
+            right.
+            intros Hall.
+            apply IH.
+            intros q Hq.
+            apply Hall.
+            right.
+            exact Hq.
+          }
+        }
+      }
+      destruct Hlookup_dec as [Hlookup | Hlookup].
+      {
+        left.
+        split; assumption.
+      }
+      {
+        right.
+        intros [_ Hlookup'].
+        exact (Hlookup Hlookup').
+      }
+    }
+    {
+      right.
+      intros [Hslot' _].
+      exact (Hslot Hslot').
+    }
+  Defined.
+
+  Lemma mcp_log_contains_vector_decision
+      (pv : ProposalVectorT) (log : McpLogT) :
+    Decision (log_contains_vector pv log).
+  Proof.
+    induction log as [|head rest IH].
+    {
+      right.
+      simpl.
+      tauto.
+    }
+    {
+      simpl.
+      destruct (mcp_proposal_vectors_identical_decision pv head)
+        as [Hhead | Hhead].
+      {
+        left.
+        left.
+        exact Hhead.
+      }
+      {
+        destruct IH as [IH | IH].
+        {
+          left.
+          right.
+          exact IH.
+        }
+        {
+          right.
+          intros [Hcontains | Hcontains].
+          {
+            exact (Hhead Hcontains).
+          }
+          {
+            exact (IH Hcontains).
+          }
+        }
+      }
+    }
+  Defined.
+
   Lemma mcp_slot_completed_by_time_decision
       (tr : list McpEventT) (t : nat)
       (v : Validator) (slot_no : nat) :
@@ -47330,6 +47446,399 @@ Section McpLivenessProofs.
       }
       {
         inversion Hhandler; subst; clear Hhandler; contradiction.
+      }
+    }
+  Qed.
+
+  Lemma mcp_timed_step_log_contains_source
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (v : Validator) (st st' : McpLocalStateT)
+      (pv : ProposalVectorT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net net' ev ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    log_contains_vector pv (mls_log st') ->
+    log_contains_vector pv (mls_log st) \/
+    mcp_event_outputs v (MOutputLog (mls_log st')) ev.
+  Proof.
+    intros _Hhonest Hstep Hstate_before Hstate_after Hnew.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_mcp_liveness_timed_handlers;
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (mcp_log_contains_vector_decision pv (mls_log st))
+          as [Hold | Hold].
+        {
+          left.
+          exact Hold.
+        }
+        {
+          right.
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | ].
+          eapply mcp_honest_net_handler_new_log_contains_output.
+          {
+            exact Hhonest_handler.
+          }
+          {
+            exact Hnew.
+          }
+          {
+            exact Hold.
+          }
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (mcp_log_contains_vector_decision pv (mls_log st))
+          as [Hold | Hold].
+        {
+          left.
+          exact Hold.
+        }
+        {
+          right.
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | ].
+          eapply mcp_honest_input_handler_new_log_contains_output.
+          {
+            exact Hhonest_handler.
+          }
+          {
+            exact Hnew.
+          }
+          {
+            exact Hold.
+          }
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        destruct
+          (mcp_log_contains_vector_decision pv (mls_log st))
+          as [Hold | Hold].
+        {
+          left.
+          exact Hold.
+        }
+        {
+          right.
+          unfold mcp_event_outputs.
+          simpl.
+          split; [reflexivity | ].
+          eapply mcp_honest_input_handler_new_log_contains_output.
+          {
+            exact Hhonest_handler.
+          }
+          {
+            exact Hnew.
+          }
+          {
+            exact Hold.
+          }
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate_before in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert
+             _ validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outputs' st_after] sent'] timer_commands']
+          eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        pose proof
+          (@honest_timer_handler_preserves_log
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             (st_owner scheduled)
+             (local_clock (st_owner scheduled) event_time)
+             (st_timer scheduled) st)
+          as Hpreserves.
+        rewrite Hhonest_handler in Hpreserves.
+        simpl in Hpreserves.
+        rewrite Hpreserves in Hnew.
+        left.
+        exact Hnew.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate_before in Hstate_after.
+        match goal with
+        | H : McpHonestState _ = McpHonestState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        left.
+        exact Hnew.
+      }
+    }
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hnew.
+    }
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hnew.
+    }
+  Qed.
+
+  Lemma mcp_timed_step_star_log_contains_source
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (st st' : McpLocalStateT)
+      (pv : ProposalVectorT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    log_contains_vector pv (mls_log st') ->
+    log_contains_vector pv (mls_log st) \/
+    exists ev log,
+      In ev tr /\
+      te_time ev <= tn_time net' /\
+      mcp_event_outputs v (MOutputLog log) ev /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hnew.
+    {
+      rewrite Hstate_before in Hstate_after.
+      match goal with
+      | H : McpHonestState _ = McpHonestState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      left.
+      exact Hnew.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (IH st_mid st' Hstate_mid Hstate_after Hnew)
+        as [Hmid_contains | [ev_source [log [Hin_source
+          [Htime_source [Houtput Hcontains]]]]]].
+      {
+        destruct
+          (@mcp_timed_step_log_contains_source
+             net1 net2 ev v st st_mid pv
+             Hhonest Hstep Hstate_before Hstate_mid Hmid_contains)
+          as [Hstart_contains | Houtput].
+        {
+          left.
+          exact Hstart_contains.
+        }
+        {
+          right.
+          exists ev, (mls_log st_mid).
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          split.
+          {
+            destruct (timed_step_time Hstep) as [_ Hstep_time].
+            pose proof (timed_step_star_time_monotone Hsuffix)
+              as Hsuffix_time.
+            lia.
+          }
+          split.
+          {
+            exact Houtput.
+          }
+          {
+            exact Hmid_contains.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_source, log.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_source.
+        }
+        split; [ exact Htime_source | ].
+        split; [ exact Houtput | exact Hcontains ].
       }
     }
   Qed.
