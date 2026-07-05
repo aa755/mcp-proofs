@@ -48158,6 +48158,130 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_skipped_strictly_before_split_reflected_in_pre_state
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle ev_opened : McpEventT)
+      (v : Validator) (slot_no : nat) (opened : SlotT)
+      (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    1 <= slot_no ->
+    slot_no < slot_number opened ->
+    In ev_opened tr ->
+    mcp_event_outputs v (MOutputOpened opened) ev_opened ->
+    te_time ev_opened < te_time ev_middle ->
+    (~ exists lower ev_lower,
+        slot_number lower = slot_no /\
+        In ev_lower tr /\
+        te_time ev_lower < te_time ev_opened /\
+        mcp_event_outputs v (MOutputOpened lower) ev_lower) ->
+    (~ exists ev_completed,
+        In ev_completed tr /\
+        te_time ev_completed < te_time ev_opened /\
+        mcp_event_outputs
+          v (MOutputCompleted slot_no) ev_completed) ->
+    slot_number_skipped slot_no (mls_skipped_slots st_before) = true.
+  Proof using Type.
+    intros Hhonest Htr Hprefix Hstep Hsuffix Hstate Hslot_positive
+      Hlower Hopened_in Hopened_output Hopened_before Hnot_opened
+      Hnot_completed.
+    assert (Hopened_in_prefix : In ev_opened pre).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hopened_in.
+      }
+      {
+        exact Hopened_before.
+      }
+    }
+    eapply mcp_liveness_skipped_by_network_time_reflected_in_state.
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      exists opened, ev_opened.
+      split.
+      {
+        exact Hlower.
+      }
+      split.
+      {
+        exact Hopened_in_prefix.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_before pre ev_opened Hprefix Hopened_in_prefix)
+          as [_ Hopened_time].
+        exact Hopened_time.
+      }
+      split.
+      {
+        exact Hopened_output.
+      }
+      split.
+      {
+        intros [lower [ev_lower [Hslot [Hlower_in_prefix
+          [Hlower_time Hlower_output]]]]].
+        apply Hnot_opened.
+        exists lower, ev_lower.
+        split; [ exact Hslot | ].
+        split.
+        {
+          rewrite Htr.
+          apply in_app_iff.
+          left.
+          exact Hlower_in_prefix.
+        }
+        split; [ exact Hlower_time | exact Hlower_output ].
+      }
+      {
+        intros [ev_completed [Hcompleted_in_prefix
+          [Hcompleted_time Hcompleted_output]]].
+        apply Hnot_completed.
+        exists ev_completed.
+        split.
+        {
+          rewrite Htr.
+          apply in_app_iff.
+          left.
+          exact Hcompleted_in_prefix.
+        }
+        split; [ exact Hcompleted_time | exact Hcompleted_output ].
+      }
+    }
+  Qed.
+
   Lemma mcp_slot_resolved_by_time_retained_vector_flush_event
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (lower_slot target_slot : nat)
