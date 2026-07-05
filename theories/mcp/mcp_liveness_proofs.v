@@ -47254,6 +47254,37 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_open_slot_and_skip_lower_completed_slot_not_skipped
+      (opened : SlotT) (st : McpLocalStateT) (slot_no : nat) :
+    slot_number_completed slot_no (mls_completed_slots st) = true ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    slot_number_skipped
+      slot_no
+      (mls_skipped_slots (open_slot_and_skip_lower opened st)) = false.
+  Proof.
+    intros Hcompleted Hnot_skipped.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    simpl.
+    apply slot_number_skipped_app_false.
+    {
+      eapply slot_number_skipped_false_of_completed_excluded.
+      {
+        intros n Hin.
+        eapply implicit_skipped_numbers_not_completed.
+        exact Hin.
+      }
+      {
+        apply add_open_slot_completed_slots_preserved.
+        exact Hcompleted.
+      }
+    }
+    {
+      unfold add_open_slot.
+      destruct (slot_opened opened st);
+        exact Hnot_skipped.
+    }
+  Qed.
+
   Theorem mcp_open_slot_input_event_at_split_resolved_vector_in_log_by_time_from_prefix
       (tr pre post : list McpEventT)
       (net_before net_after net_final : McpNetworkT)
@@ -47284,6 +47315,10 @@ Section McpLivenessProofs.
         slot_number_opened slot_no (mls_open_slots st_before) = false ->
         slot_number_completed slot_no (mls_completed_slots st_before) = false ->
         slot_number_skipped slot_no (mls_skipped_slots st_after) = true) /\
+      (forall slot_no,
+        slot_number_completed slot_no (mls_completed_slots st_before) = true ->
+        slot_number_skipped slot_no (mls_skipped_slots st_before) = false ->
+        slot_number_skipped slot_no (mls_skipped_slots st_after) = false) /\
       (S (last_log_slot_number (mls_log st_before)) <= target_slot ->
        slot_number (pv_slot pv) = target_slot ->
        finalized_vector_for_slot
@@ -47379,6 +47414,22 @@ Section McpLivenessProofs.
       }
       {
         exact Hnot_completed.
+      }
+    }
+    split.
+    {
+      intros slot_no Hcompleted Hnot_skipped.
+      pose proof Hhandler as Hhandler_open.
+      cbn in Hhandler_open.
+      destruct (slot_opened opened st_before || slot_resolved opened st_before);
+        inversion Hhandler_open; subst; clear Hhandler_open.
+      {
+        simpl in Hopened_output.
+        contradiction.
+      }
+      {
+        eapply mcp_open_slot_and_skip_lower_completed_slot_not_skipped;
+          eassumption.
       }
     }
     intros Hnext Hpv_slot Hfound Hcompleted Hnot_skipped Hprefix.
@@ -50654,6 +50705,30 @@ Section McpLivenessProofs.
     }
     {
       exact (fun Hresolved => Hresolved).
+    }
+  Qed.
+
+  Lemma mcp_liveness_slot_number_resolved_preserved
+      (st st' : McpLocalStateT) (slot_no : nat) :
+    completed_slots_preserved st st' ->
+    skipped_slots_preserved st st' ->
+    slot_number_resolved slot_no
+      (mls_completed_slots st) (mls_skipped_slots st) = true ->
+    slot_number_resolved slot_no
+      (mls_completed_slots st') (mls_skipped_slots st') = true.
+  Proof.
+    intros Hcompleted_preserved Hskipped_preserved Hresolved.
+    unfold slot_number_resolved in Hresolved |- *.
+    apply Bool.orb_true_iff in Hresolved.
+    apply Bool.orb_true_iff.
+    destruct Hresolved as [Hcompleted | Hskipped].
+    {
+      left.
+      exact (Hcompleted_preserved slot_no Hcompleted).
+    }
+    {
+      right.
+      exact (Hskipped_preserved slot_no Hskipped).
     }
   Qed.
 
