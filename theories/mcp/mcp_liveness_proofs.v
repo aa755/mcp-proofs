@@ -37010,6 +37010,143 @@ Section McpLivenessProofs.
     exact Hprefix.
   Qed.
 
+  Lemma mcp_liveness_resolved_cons_target_remove_below
+      (target slot_no : nat) (completed skipped : list nat) :
+    slot_no < target ->
+    slot_number_resolved slot_no (target :: completed) skipped = true ->
+    slot_number_resolved slot_no completed skipped = true.
+  Proof.
+    intros Hlt Hresolved.
+    unfold slot_number_resolved, slot_number_completed in *.
+    simpl in Hresolved.
+    destruct (decidable.bool_decide (target = slot_no)) eqn:Heq.
+    {
+      apply decidable.bool_decide_eq_true_1 in Heq.
+      lia.
+    }
+    {
+      simpl in Hresolved.
+      exact Hresolved.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_completed_by_deadline_final_state_explicit_flush_contains
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    mcp_slot_completed_by_time tr
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency s)
+      v (slot_number s) ->
+    exists st pv,
+      tn_state net v = McpHonestState st /\
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      (S (last_log_slot_number (mls_log st)) <= slot_number s ->
+       log_contains_vector pv
+         (flush_completed_log
+            (mls_completed_slots st)
+            (mls_skipped_slots st)
+            (mls_finalized_vectors st)
+            (mls_log st))).
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Hcompleted.
+    destruct
+      (@mcp_liveness_completed_by_deadline_final_state_flush_conditions_for_honest
+         GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity watched_slots tr net s v
+         Hexec Henv Hin Helig Hhonest Hcompleted)
+      as [st [pv [Hstate [Hpv_slot [Hpv_wf [Hfound
+        [Hnot_skipped Hprefix_cons]]]]]]].
+    exists st, pv.
+    split; [ exact Hstate | ].
+    split; [ exact Hpv_slot | ].
+    split; [ exact Hpv_wf | ].
+    intros Hnext.
+    assert
+      (Hcompleted_state :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st) = true).
+    {
+      eapply mcp_liveness_completed_by_network_time_reflected_in_state.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        eapply mcp_slot_completed_by_time_monotone.
+        {
+          exact (mcp_liveness_trace_reaches_deadline Henv Hin Helig).
+        }
+        {
+          exact Hcompleted.
+        }
+      }
+    }
+    unfold flush_completed_log.
+    eapply mcp_liveness_flush_completed_log_from_contains_resolved_vector.
+    {
+      exact Hnext.
+    }
+    {
+      pose proof
+        (@mcp_liveness_resolved_prefix_with_target_length_bound
+           (S (last_log_slot_number (mls_log st)))
+           (slot_number s)
+           (mls_completed_slots st)
+           (mls_skipped_slots st)
+           Hcompleted_state) as Hlength.
+      rewrite List.app_length in Hlength.
+      apply Hlength.
+      intros slot_no Hslot_ge Hslot_lt.
+      eapply mcp_liveness_resolved_cons_target_remove_below.
+      {
+        exact Hslot_lt.
+      }
+      {
+        apply Hprefix_cons; assumption.
+      }
+    }
+    {
+      rewrite Hpv_slot.
+      reflexivity.
+    }
+    {
+      exact Hfound.
+    }
+    {
+      exact Hcompleted_state.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      intros slot_no Hslot_ge Hslot_lt.
+      eapply mcp_liveness_resolved_cons_target_remove_below.
+      {
+        exact Hslot_lt.
+      }
+      {
+        apply Hprefix_cons; assumption.
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_emit_commit_outputs_retains_old_finalized_vector
       (pv : ProposalVectorT) (s : SlotT) (mb : MetaBlockT)
       (st st' : McpLocalStateT) (outs : list McpOutputT) :
