@@ -48404,6 +48404,91 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_event_list_latest
+      (events : list McpEventT) :
+    events <> [] ->
+    exists latest,
+      In latest events /\
+      forall ev,
+        In ev events ->
+        te_time ev <= te_time latest.
+  Proof.
+    induction events as [|ev rest IH].
+    {
+      intros Hnonempty.
+      exfalso.
+      exact (Hnonempty eq_refl).
+    }
+    destruct rest as [|next rest'].
+    {
+      intros _.
+      exists ev.
+      split.
+      {
+        left.
+        reflexivity.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | []].
+        subst ev'.
+        lia.
+      }
+    }
+    intros _.
+    assert (Hrest_nonempty : next :: rest' <> []) by discriminate.
+    destruct (IH Hrest_nonempty) as [latest [Hlatest_in Hlatest_max]].
+    destruct (PeanoNat.Nat.leb (te_time ev) (te_time latest))
+      eqn:Hchoose_rest.
+    {
+      apply PeanoNat.Nat.leb_le in Hchoose_rest.
+      exists latest.
+      split.
+      {
+        simpl.
+        right.
+        exact Hlatest_in.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | Hin_rest].
+        {
+          subst ev'.
+          exact Hchoose_rest.
+        }
+        {
+          apply Hlatest_max.
+          exact Hin_rest.
+        }
+      }
+    }
+    {
+      apply PeanoNat.Nat.leb_gt in Hchoose_rest.
+      exists ev.
+      split.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | Hin_rest].
+        {
+          subst ev'.
+          lia.
+        }
+        {
+          pose proof (Hlatest_max ev' Hin_rest) as Htime.
+          lia.
+        }
+      }
+    }
+  Qed.
+
   Lemma
     mcp_liveness_completed_watched_slot_strictly_before_split_selects_vector
       (GST ell conductor_open_lag timer_lag mvba_latency
