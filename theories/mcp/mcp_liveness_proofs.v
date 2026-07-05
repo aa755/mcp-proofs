@@ -48098,6 +48098,265 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_prestate_log_or_next_watched_vector_by_split_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr pre post : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle : McpEventT)
+      (s : SlotT) (v : Validator) (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net_final ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net_final ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    tn_state net_before v = McpHonestState st_before ->
+    slot_number_completed (slot_number s) (mls_completed_slots st_before) =
+      true ->
+    slot_number_skipped (slot_number s) (mls_skipped_slots st_before) =
+      false ->
+    (exists pv,
+      pv_slot pv = s /\
+      proposal_vector_wf pv /\
+      mcp_vector_in_log_by_time tr (te_time ev_middle) v pv) \/
+    S (last_log_slot_number (mls_log st_before)) <= slot_number s.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Hhonest Htr Hprefix Hstep Hstate
+      Hcompleted Hnot_skipped.
+    destruct
+      (PeanoNat.Nat.leb
+         (S (last_log_slot_number (mls_log st_before)))
+         (slot_number s)) eqn:Hnext_dec.
+    {
+      right.
+      apply PeanoNat.Nat.leb_le.
+      exact Hnext_dec.
+    }
+    left.
+    apply PeanoNat.Nat.leb_gt in Hnext_dec.
+    assert (Htarget_le_log :
+      slot_number s <= last_log_slot_number (mls_log st_before)) by lia.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (@mcp_timed_step_star_honest_local_state_log_resolution_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state
+         (mcp_liveness_da_recovery_available Henv)
+         Hprefix Hinit_state initial_mcp_local_state_log_resolution_wf)
+      as [st_resolution [Hstate_resolution Hresolution_wf]].
+    assert
+      (Hstate_resolution_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_resolution)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_resolution.
+    }
+    inversion Hstate_resolution_eq; subst st_resolution;
+      clear Hstate_resolution_eq.
+    destruct Hresolution_wf as [Hlog_resolved _Hcover].
+    destruct
+      (@mcp_timed_step_star_honest_local_state_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state
+         (mcp_liveness_da_recovery_wf Henv)
+         Hprefix Hinit_state initial_mcp_local_state_wf)
+      as [st_wf [Hstate_wf Hlocal_wf]].
+    assert
+      (Hstate_wf_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_wf)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_wf.
+    }
+    inversion Hstate_wf_eq; subst st_wf; clear Hstate_wf_eq.
+    destruct Hlocal_wf as [Hlog_wf _Hfinalized_wf].
+    assert (Hslot_positive : 0 < slot_number s).
+    {
+      pose proof (mcp_liveness_watched_slots_scheduled Henv s Hin)
+        as Hscheduled.
+      unfold mcp_slot_in_schedule, slot_in_schedule in Hscheduled.
+      exact (proj1 Hscheduled).
+    }
+    destruct
+      (@mcp_log_slots_resolved_contains_completed_not_skipped
+         (slot_number s) (mls_log st_before)
+         (mls_completed_slots st_before) (mls_skipped_slots st_before)
+         Hslot_positive Htarget_le_log Hlog_resolved Hlog_wf
+         Hcompleted Hnot_skipped)
+      as [pv [Hin_log [Hpv_slot Hpv_wf]]].
+    assert
+      (Hsource :
+        log_contains_vector pv
+          (mls_log
+             (@initial_mcp_local_state
+                Validator Payload Root Chunk MerkleProof Share Sig)) \/
+        exists ev log,
+          In ev pre /\
+          te_time ev <= tn_time net_before /\
+          mcp_event_outputs v (MOutputLog log) ev /\
+          log_contains_vector pv log).
+    {
+      eapply
+        (@mcp_timed_step_star_log_contains_source
+           (@timed_init_network McpTimedParamsT) net_before pre
+           v initial_mcp_local_state st_before pv).
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hinit_state.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        apply mcp_log_contains_vector_in.
+        exact Hin_log.
+      }
+    }
+    destruct Hsource as [Hinitial_contains | Hsource].
+    {
+      simpl in Hinitial_contains.
+      contradiction.
+    }
+    destruct Hsource as [ev_log [log [Hin_pre [Htime_pre
+      [Hlog_output Hcontains]]]]].
+    assert (Hin_trace : In ev_log tr).
+    {
+      rewrite Htr.
+      apply List.in_app_iff.
+      left.
+      exact Hin_pre.
+    }
+    assert (Htime_middle : te_time ev_log <= te_time ev_middle).
+    {
+      destruct (timed_step_time Hstep) as [Hstep_time _].
+      lia.
+    }
+    assert
+      (Hlog_by_time : mcp_log_output_by_time tr (te_time ev_middle) v log).
+    {
+      unfold mcp_log_output_by_time.
+      exists ev_log.
+      split; [ exact Hin_trace | ].
+      split; [ exact Htime_middle | exact Hlog_output ].
+    }
+    assert
+      (Hvector :
+        mcp_vector_in_log_by_time tr (te_time ev_middle) v pv).
+    {
+      unfold mcp_vector_in_log_by_time.
+      exists log.
+      split; [ exact Hlog_by_time | ].
+      split.
+      {
+        eapply mcp_liveness_log_wf_property_from_environment.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hlog_by_time.
+        }
+      }
+      {
+        exact Hcontains.
+      }
+    }
+    exists pv.
+    split.
+    {
+      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvector.
+      }
+      {
+        exact Hpv_slot.
+      }
+    }
+    split; [ exact Hpv_wf | exact Hvector ].
+  Qed.
+
   Lemma mcp_liveness_watched_slot_not_skipped_in_event_pre_state
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
