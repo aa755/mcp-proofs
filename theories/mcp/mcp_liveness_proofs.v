@@ -64897,6 +64897,8 @@ Section McpLivenessProofs.
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
     exists (ev_open ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
       (st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
       (sent_vote : list (Validator * McpMessageT))
@@ -64907,6 +64909,14 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_mvba_timer tr /\
       @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      tr = pre_timer ++ ev_mvba_timer :: post_timer /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_timer pre_timer /\
+      @timed_step McpTimedParamsT
+        net_before_timer net_after_timer ev_mvba_timer /\
+      @timed_step_star McpTimedParamsT net_after_timer net post_timer /\
+      tn_state net_before_timer v = McpHonestState st_before /\
       slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
       slot_deadline s + 2 * phase_gap <=
         local_clock v (te_time ev_mvba_timer) /\
@@ -65100,13 +65110,20 @@ Section McpLivenessProofs.
       rewrite Hdeadline_start in Hmvba_global_for_strict.
       lia.
     }
-    exists ev_open, ev_mvba_timer, st_before, slot_state_after_vote,
-      sent_vote, slot_state_after_fallback, sent_fallback.
+    exists ev_open, ev_mvba_timer, pre_timer, post_timer.
+    exists net_before_timer, net_after_timer, st_before.
+    exists slot_state_after_vote, sent_vote, slot_state_after_fallback,
+      sent_fallback.
     split; [ exact Hopen_in | ].
     split; [ exact Hinput | ].
     split; [ exact Hopened | ].
     split; [ exact Hmvba_in | ].
     split; [ exact Htimer | ].
+    split; [ exact Htr_timer | ].
+    split; [ exact Hprefix_timer | ].
+    split; [ exact Hstep_timer | ].
+    split; [ exact Hsuffix_timer | ].
+    split; [ exact Hstate_timer | ].
     split; [ exact Hmvba_global | ].
     split; [ exact Hmvba_local | ].
     split.
@@ -65767,6 +65784,8 @@ Section McpLivenessProofs.
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
     exists (ev_open ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
       (st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
       (sent_vote : list (Validator * McpMessageT))
@@ -65777,6 +65796,14 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_mvba_timer tr /\
       @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      tr = pre_timer ++ ev_mvba_timer :: post_timer /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_timer pre_timer /\
+      @timed_step McpTimedParamsT
+        net_before_timer net_after_timer ev_mvba_timer /\
+      @timed_step_star McpTimedParamsT net_after_timer net post_timer /\
+      tn_state net_before_timer v = McpHonestState st_before /\
       slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
       slot_deadline s + 2 * phase_gap <=
         local_clock v (te_time ev_mvba_timer) /\
@@ -65838,11 +65865,14 @@ Section McpLivenessProofs.
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=v)
          Hexec Henv Hin Helig Hhonest)
-      as [ev_open [ev_mvba_timer [st_before
-        [slot_state_after_vote [sent_vote
-          [slot_state_after_fallback [sent_fallback Hbridge]]]]]]].
-    exists ev_open, ev_mvba_timer, st_before, slot_state_after_vote.
-    exists sent_vote, slot_state_after_fallback, sent_fallback.
+      as [ev_open [ev_mvba_timer [pre_timer [post_timer
+        [net_before_timer [net_after_timer [st_before
+          [slot_state_after_vote [sent_vote
+            [slot_state_after_fallback [sent_fallback Hbridge]]]]]]]]]]].
+    exists ev_open, ev_mvba_timer, pre_timer, post_timer.
+    exists net_before_timer, net_after_timer, st_before.
+    exists slot_state_after_vote, sent_vote, slot_state_after_fallback,
+      sent_fallback.
     destruct Hbridge as [Hopen_in Hbridge].
     split; [ exact Hopen_in | ].
     destruct Hbridge as [Hinput Hbridge].
@@ -65853,6 +65883,16 @@ Section McpLivenessProofs.
     split; [ exact Hmvba_in | ].
     destruct Hbridge as [Htimer Hbridge].
     split; [ exact Htimer | ].
+    destruct Hbridge as [Htr_timer Hbridge].
+    split; [ exact Htr_timer | ].
+    destruct Hbridge as [Hprefix_timer Hbridge].
+    split; [ exact Hprefix_timer | ].
+    destruct Hbridge as [Hstep_timer Hbridge].
+    split; [ exact Hstep_timer | ].
+    destruct Hbridge as [Hsuffix_timer Hbridge].
+    split; [ exact Hsuffix_timer | ].
+    destruct Hbridge as [Hstate_timer Hbridge].
+    split; [ exact Hstate_timer | ].
     destruct Hbridge as [Hmvba_global Hbridge].
     split; [ exact Hmvba_global | ].
     destruct Hbridge as [Hmvba_local Hbridge].
@@ -65930,6 +65970,8 @@ Section McpLivenessProofs.
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest v ->
     exists (ev_open ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
       (st_before : McpLocalStateT)
       (slot_state_after_vote : McpSlotStateT)
       (sent_vote : list (Validator * McpMessageT))
@@ -65940,6 +65982,14 @@ Section McpLivenessProofs.
       mcp_event_outputs v (MOutputOpened s) ev_open /\
       In ev_mvba_timer tr /\
       @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer /\
+      tr = pre_timer ++ ev_mvba_timer :: post_timer /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_timer pre_timer /\
+      @timed_step McpTimedParamsT
+        net_before_timer net_after_timer ev_mvba_timer /\
+      @timed_step_star McpTimedParamsT net_after_timer net post_timer /\
+      tn_state net_before_timer v = McpHonestState st_before /\
       slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer /\
       slot_deadline s + 2 * phase_gap <=
         local_clock v (te_time ev_mvba_timer) /\
@@ -65997,11 +66047,14 @@ Section McpLivenessProofs.
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (s:=s) (v:=v)
          Hexec Henv Hin Helig Hhonest)
-      as [ev_open [ev_mvba_timer [st_before
-        [slot_state_after_vote [sent_vote
-          [slot_state_after_fallback [sent_fallback Hbridge]]]]]]].
-    exists ev_open, ev_mvba_timer, st_before, slot_state_after_vote.
-    exists sent_vote, slot_state_after_fallback, sent_fallback.
+      as [ev_open [ev_mvba_timer [pre_timer [post_timer
+        [net_before_timer [net_after_timer [st_before
+          [slot_state_after_vote [sent_vote
+            [slot_state_after_fallback [sent_fallback Hbridge]]]]]]]]]]].
+    exists ev_open, ev_mvba_timer, pre_timer, post_timer.
+    exists net_before_timer, net_after_timer, st_before.
+    exists slot_state_after_vote, sent_vote, slot_state_after_fallback,
+      sent_fallback.
     destruct Hbridge as [Hopen_in Hbridge].
     split; [ exact Hopen_in | ].
     destruct Hbridge as [Hinput Hbridge].
@@ -66012,6 +66065,16 @@ Section McpLivenessProofs.
     split; [ exact Hmvba_in | ].
     destruct Hbridge as [Htimer Hbridge].
     split; [ exact Htimer | ].
+    destruct Hbridge as [Htr_timer Hbridge].
+    split; [ exact Htr_timer | ].
+    destruct Hbridge as [Hprefix_timer Hbridge].
+    split; [ exact Hprefix_timer | ].
+    destruct Hbridge as [Hstep_timer Hbridge].
+    split; [ exact Hstep_timer | ].
+    destruct Hbridge as [Hsuffix_timer Hbridge].
+    split; [ exact Hsuffix_timer | ].
+    destruct Hbridge as [Hstate_timer Hbridge].
+    split; [ exact Hstate_timer | ].
     destruct Hbridge as [Hmvba_global Hbridge].
     split; [ exact Hmvba_global | ].
     destruct Hbridge as [Hmvba_local Hbridge].
