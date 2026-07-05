@@ -5444,6 +5444,14 @@ Section McpLivenessProofs.
       fast_metablock_from_evidence s (mss_evidence slot_state) = Some mb /\
       valid_fast_metablock mb = true.
 
+  Definition fallback_path_has_own_vote
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) : Prop :=
+    mss_path_vote slot_state = PathVoteFallback ->
+    exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = me /\
+      fallback_vote_seen vote (mss_fallback_votes slot_state) = true.
+
   Lemma mcp_liveness_fast_metablock_or_no_usable
       (s : SlotT) (evidence : list (Validator * EvidenceT)) :
     (exists mb,
@@ -8359,6 +8367,180 @@ Section McpLivenessProofs.
     {
       inversion Hstep; subst; clear Hstep.
       reflexivity.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_vote_phase_step_preserves_fallback_path_has_own_vote
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    fallback_path_has_own_vote me s slot_state ->
+    fallback_path_has_own_vote me s slot_state'.
+  Proof.
+    intros Hstep Hfallback_path Hpath.
+    pose proof
+      (mcp_liveness_slot_vote_phase_step_preserves_path_vote
+         me now s slot_state (slot_state':=slot_state') (sent:=sent)
+         Hstep) as Hpath_eq.
+    rewrite Hpath_eq in Hpath.
+    destruct (Hfallback_path Hpath) as
+      [vote [Hslot [Hvoter Hseen]]].
+    exists vote.
+    split; [ exact Hslot | ].
+    split; [ exact Hvoter | ].
+    eapply mcp_liveness_slot_vote_phase_step_preserves_fallback_vote_seen.
+    {
+      exact Hstep.
+    }
+    {
+      exact Hseen.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_fallback_phase_step_preserves_fallback_path_has_own_vote
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot me now s slot_state =
+    (slot_state', sent) ->
+    fallback_path_has_own_vote me s slot_state ->
+    fallback_path_has_own_vote me s slot_state'.
+  Proof.
+    intros Hstep Hfallback_path Hpath.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators
+            (mss_votes slot_state) = true)) eqn:Hguard.
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me s slot_state)
+        as [vote sent_chunks] eqn:Hfallback_for.
+      inversion Hstep; subst; clear Hstep.
+      exists vote.
+      destruct
+        (mcp_liveness_fallback_vote_and_messages_for_slot_voter
+           me s slot_state
+           (fallback_vote:=vote) (sent_chunks:=sent_chunks)
+           Hfallback_for)
+        as [Hslot Hvoter].
+      split; [ exact Hslot | ].
+      split; [ exact Hvoter | ].
+      simpl.
+      apply mcp_liveness_fallback_vote_seen_cons_same.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact (Hfallback_path Hpath).
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_mvba_phase_step_preserves_fallback_path_has_own_vote
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outs) ->
+    fallback_path_has_own_vote me s slot_state ->
+    fallback_path_has_own_vote me s slot_state'.
+  Proof.
+    intros Hstep Hfallback_path Hpath.
+    pose proof
+      (mcp_liveness_slot_mvba_phase_step_preserves_path_vote
+         now s slot_state (slot_state':=slot_state') (outs:=outs)
+         Hstep) as Hpath_eq.
+    rewrite Hpath_eq in Hpath.
+    destruct (Hfallback_path Hpath) as
+      [vote [Hslot [Hvoter Hseen]]].
+    exists vote.
+    split; [ exact Hslot | ].
+    split; [ exact Hvoter | ].
+    eapply mcp_liveness_slot_mvba_phase_step_preserves_fallback_vote_seen.
+    {
+      exact Hstep.
+    }
+    {
+      exact Hseen.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_slot_phase_step_preserves_fallback_path_has_own_vote
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    fallback_path_has_own_vote me s (get_slot_state s st) ->
+    fallback_path_has_own_vote me s (get_slot_state s st').
+  Proof.
+    intros Hstep Hfallback_path.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step validators decrypt_share sign_entry
+           me now s (get_slot_state s st))
+        as [slot_state_after_vote sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me now s slot_state_after_vote)
+        as [slot_state_after_fallback sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state_after_fallback)
+        as [slot_state_after_mvba outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      eapply
+        mcp_liveness_slot_mvba_phase_step_preserves_fallback_path_has_own_vote.
+      {
+        exact Hmvba.
+      }
+      {
+        eapply
+          mcp_liveness_slot_fallback_phase_step_preserves_fallback_path_has_own_vote.
+        {
+          exact Hfallback.
+        }
+        {
+          eapply
+            mcp_liveness_slot_vote_phase_step_preserves_fallback_path_has_own_vote.
+          {
+            exact Hvote.
+          }
+          {
+            exact Hfallback_path.
+          }
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hfallback_path.
     }
   Qed.
 
