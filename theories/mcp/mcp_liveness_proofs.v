@@ -62902,6 +62902,265 @@ Section McpLivenessProofs.
   Qed.
 
   Theorem
+    mcp_mvba_proposed_decision_input_between_outputs_commit_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (start deadline : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    mcp_mvba_proposed_by_time tr start v s mb ->
+    mcp_mvba_decision_input_between tr start deadline v s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      slot_finalized s st_before = false ->
+      exists pv log,
+        pv = recover_proposals s (metablock_entries mb) /\
+        mcp_finalized_by_time tr deadline v pv /\
+        mcp_log_output_by_time tr deadline v log /\
+        mcp_slot_completed_by_time tr deadline v (slot_number s).
+  Proof.
+    intros Hexec Hhonest Hproposed Hdecision Hvalid Hcert Hslot.
+    destruct Hproposed as [ev_output [Houtput_in [Houtput_time Houtput]]].
+    destruct Hdecision as [ev_decision [Hdecision_in
+      [Hdecision_lower [Hdecision_upper Hdecision_kind]]]].
+    destruct ev_decision as [decision_time decision_kind].
+    simpl in Hdecision_kind, Hdecision_lower, Hdecision_upper.
+    destruct decision_kind
+      as [p outputs_decision new_packets_decision
+         | h inp outputs_decision new_packets_decision timer_commands_decision
+         | h outputs_decision new_packets_decision timer_commands_decision
+         | h tm outputs_decision new_packets_decision timer_commands_decision
+         | p_drop
+         |];
+      simpl in Hdecision_kind; try contradiction.
+    destruct inp as [proposal | opened_slot | s' mb' cert'];
+      try contradiction.
+    destruct Hdecision_kind as [Hhandler_node [Hslot_eq [Hmb_eq Hcert_eq]]].
+    subst h s' mb' cert'.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT) net tr
+         {|
+           te_time := decision_time;
+           te_kind :=
+             @TimedEventInput McpTimedParamsT
+               v (MInputMvbaDecision s mb cert) outputs_decision
+               new_packets_decision timer_commands_decision;
+         |}
+         Hexec Hdecision_in)
+      as [pre_decision [post_decision [net_before_decision
+        [net_after_decision [Htr [Hprefix_decision
+          [Hstep_decision Hsuffix_decision]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_decision) (tr:=pre_decision)
+         v (st:=initial_mcp_local_state)
+         Hprefix_decision Hinit_state)
+      as [st_before Hstate_before].
+    destruct
+      (@mcp_honest_input_step_runs_honest_handler
+         net_before_decision net_after_decision
+         v (MInputMvbaDecision s mb cert)
+         outputs_decision new_packets_decision timer_commands_decision
+         {|
+           te_time := decision_time;
+           te_kind :=
+             @TimedEventInput McpTimedParamsT
+               v (MInputMvbaDecision s mb cert) outputs_decision
+               new_packets_decision timer_commands_decision;
+         |}
+         st_before Hhonest Hstep_decision Hstate_before eq_refl)
+      as [st_after [sent [_Hstate_after Hhandler]]].
+    assert
+      (Houtput_before_decision : te_time ev_output < decision_time).
+    {
+      assert (Houtput_le_decision : te_time ev_output <= decision_time) by lia.
+      destruct (PeanoNat.Nat.eq_dec (te_time ev_output) decision_time)
+        as [Heq_time | Hneq_time].
+      {
+        exfalso.
+        assert
+          (Heq_event :
+            ev_output =
+            {|
+              te_time := decision_time;
+              te_kind :=
+                @TimedEventInput McpTimedParamsT
+                  v (MInputMvbaDecision s mb cert) outputs_decision
+                  new_packets_decision timer_commands_decision;
+            |}).
+        {
+          eapply mcp_liveness_event_at_split_time_is_split_event.
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix_decision.
+          }
+          {
+            exact Hstep_decision.
+          }
+          {
+            exact Hsuffix_decision.
+          }
+          {
+            exact Houtput_in.
+          }
+          {
+            simpl.
+            exact Heq_time.
+          }
+        }
+        subst ev_output.
+        unfold mcp_event_outputs in Houtput.
+        simpl in Houtput.
+        destruct Houtput as [_ Houtput_in_decision].
+        eapply mcp_honest_input_handler_mvba_decision_no_mvba_propose.
+        {
+          exact Hhandler.
+        }
+        {
+          exact Houtput_in_decision.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    assert
+      (Hmvba_invoked :
+        mss_mvba_invoked (get_slot_state s st_before) = true).
+    {
+      eapply mcp_liveness_mvba_output_reflected_in_later_state.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Houtput_in.
+      }
+      {
+        exact Houtput.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix_decision.
+      }
+      {
+        exact Hstep_decision.
+      }
+      {
+        exact Hsuffix_decision.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Houtput_before_decision.
+      }
+    }
+    exists st_before.
+    intros Hactive Hnot_finalized.
+    destruct
+      (@mcp_honest_input_handler_mvba_decision_outputs_commit
+         v s mb cert st_before st_after outputs_decision sent
+         Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+         Hnot_finalized)
+      as [pv [log [Hpv [Hfinalized [Hlog Hcompleted]]]]].
+    exists pv, log.
+    repeat split.
+    {
+      exact Hpv.
+    }
+    {
+      unfold mcp_finalized_by_time.
+      exists
+        {|
+          te_time := decision_time;
+          te_kind :=
+            @TimedEventInput McpTimedParamsT
+              v (MInputMvbaDecision s mb cert) outputs_decision
+              new_packets_decision timer_commands_decision;
+        |}.
+      split; [ exact Hdecision_in | ].
+      split.
+      {
+        exact Hdecision_upper.
+      }
+      {
+        unfold mcp_event_outputs.
+        simpl.
+        split; [ reflexivity | exact Hfinalized ].
+      }
+    }
+    {
+      unfold mcp_log_output_by_time.
+      exists
+        {|
+          te_time := decision_time;
+          te_kind :=
+            @TimedEventInput McpTimedParamsT
+              v (MInputMvbaDecision s mb cert) outputs_decision
+              new_packets_decision timer_commands_decision;
+        |}.
+      split; [ exact Hdecision_in | ].
+      split.
+      {
+        exact Hdecision_upper.
+      }
+      {
+        unfold mcp_event_outputs.
+        simpl.
+        split; [ reflexivity | exact Hlog ].
+      }
+    }
+    {
+      unfold mcp_slot_completed_by_time.
+      exists
+        {|
+          te_time := decision_time;
+          te_kind :=
+            @TimedEventInput McpTimedParamsT
+              v (MInputMvbaDecision s mb cert) outputs_decision
+              new_packets_decision timer_commands_decision;
+        |}.
+      split; [ exact Hdecision_in | ].
+      split.
+      {
+        exact Hdecision_upper.
+      }
+      {
+        unfold mcp_event_outputs.
+        simpl.
+        split; [ reflexivity | exact Hcompleted ].
+      }
+    }
+  Qed.
+
+  Theorem
     mcp_mvba_proposed_by_time_vector_in_log_by_time_from_prefix_causal
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
