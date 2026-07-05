@@ -24987,6 +24987,79 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_event_at_split_time_is_split_event
+      (tr pre post : list McpEventT)
+      (ev_middle ev : McpEventT)
+      (net_before_middle net_after_middle net_final : McpNetworkT) :
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star McpTimedParamsT
+      (@timed_init_network McpTimedParamsT) net_before_middle pre ->
+    @timed_step McpTimedParamsT
+      net_before_middle net_after_middle ev_middle ->
+    @timed_step_star McpTimedParamsT
+      net_after_middle net_final post ->
+    In ev tr ->
+    te_time ev = te_time ev_middle ->
+    ev = ev_middle.
+  Proof.
+    intros Htr Hprefix Hmiddle_step Hsuffix Hin Hsame_time.
+    rewrite Htr in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_pre | Hin_middle_or_post].
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT
+           (@timed_init_network McpTimedParamsT)
+           net_before_middle pre ev Hprefix Hin_pre)
+        as [_ Hpre_upper].
+      destruct (timed_step_time Hmiddle_step) as [Hmiddle_start _].
+      lia.
+    }
+    simpl in Hin_middle_or_post.
+    destruct Hin_middle_or_post as [Heq | Hin_post].
+    {
+      symmetry.
+      exact Heq.
+    }
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpTimedParamsT net_after_middle net_final post ev
+           Hsuffix Hin_post) as [Hpost_lower _].
+      destruct (timed_step_time Hmiddle_step) as [_ Hmiddle_time].
+      lia.
+    }
+  Qed.
+
+  Lemma mcp_liveness_event_before_or_at_split
+      (tr pre post : list McpEventT)
+      (ev_middle ev : McpEventT)
+      (net_before_middle net_after_middle net_final : McpNetworkT) :
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star McpTimedParamsT
+      (@timed_init_network McpTimedParamsT) net_before_middle pre ->
+    @timed_step McpTimedParamsT
+      net_before_middle net_after_middle ev_middle ->
+    @timed_step_star McpTimedParamsT
+      net_after_middle net_final post ->
+    In ev tr ->
+    te_time ev <= te_time ev_middle ->
+    ev = ev_middle \/ te_time ev < te_time ev_middle.
+  Proof.
+    intros Htr Hprefix Hmiddle_step Hsuffix Hin Htime.
+    destruct (PeanoNat.Nat.eq_dec (te_time ev) (te_time ev_middle))
+      as [Heq | Hneq].
+    {
+      left.
+      eapply mcp_liveness_event_at_split_time_is_split_event; eauto.
+    }
+    {
+      right.
+      lia.
+    }
+  Qed.
+
   Lemma mcp_liveness_opened_output_reflected_in_later_state_exact
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT)
