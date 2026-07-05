@@ -64445,6 +64445,257 @@ Section McpLivenessProofs.
   Qed.
 
   Theorem
+    mcp_mvba_timer_step_mvba_proposed_by_time_from_fast_or_fallback_seen_causal
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerMvba s) ev ->
+    @timed_step McpTimedParamsT net_before_timer net_after_timer ev ->
+    tn_state net_before_timer v = McpHonestState st_before ->
+    exists slot_state_after_vote sent_vote
+      slot_state_after_fallback sent_fallback,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        v (local_clock v (te_time ev)) s
+        (get_slot_state s st_before) =
+        (slot_state_after_vote, sent_vote) /\
+      @slot_fallback_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof fallback_decoded_root
+        sign_fallback_entry sign_fallback_slot
+        v (local_clock v (te_time ev)) s slot_state_after_vote =
+        (slot_state_after_fallback, sent_fallback) /\
+      (@active_participating
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         s st_before = true ->
+       slot_deadline s + 2 * phase_gap <= local_clock v (te_time ev) ->
+       mss_mvba_invoked slot_state_after_fallback = false ->
+       ((exists mb,
+          fast_metablock_from_evidence
+            s (mss_evidence slot_state_after_fallback) = Some mb /\
+          valid_fast_metablock mb = true) \/
+        (no_usable_fast_metablock
+           s (mss_evidence slot_state_after_fallback) /\
+         (forall u,
+           In u validators ->
+           node_is_honest u = true ->
+           exists expected,
+             fallback_vote_slot expected = s /\
+             fallback_vote_voter expected = u /\
+             fallback_vote_seen expected
+               (mss_fallback_votes slot_state_after_fallback) = true) /\
+         fallback_votes_valid
+           (mss_fallback_votes slot_state_after_fallback))) ->
+       exists mb,
+         mcp_mvba_proposed_by_time tr (te_time ev) v s mb /\
+         valid_mvba_input mb = true /\
+         metablock_slot mb = s).
+  Proof.
+    intros Henv Hhonest Hev_in Htimer Hstep_timer Hstate_timer.
+    destruct
+      (mcp_honest_timer_step_event_runs_honest_handler
+         (net_before:=net_before_timer) (net_after:=net_after_timer)
+         (v:=v) (MTimerMvba s) (ev:=ev) (st_before:=st_before)
+         Hhonest Hstep_timer Hstate_timer Htimer)
+      as [outputs [st_after [sent [timer_commands [new_packets
+        [Hkind Hhandler]]]]]].
+    remember
+      (@slot_vote_phase_step
+         Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators decrypt_share sign_entry
+         v (local_clock v (te_time ev)) s
+         (get_slot_state s st_before))
+      as vote_step eqn:Hvote_step.
+    destruct vote_step as [slot_state_after_vote sent_vote].
+    symmetry in Hvote_step.
+    remember
+      (@slot_fallback_phase_step
+         Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         sign_fallback_entry sign_fallback_slot
+         v (local_clock v (te_time ev)) s slot_state_after_vote)
+      as fallback_step eqn:Hfallback_step.
+    destruct fallback_step as [slot_state_after_fallback sent_fallback].
+    symmetry in Hfallback_step.
+    exists slot_state_after_vote, sent_vote.
+    exists slot_state_after_fallback, sent_fallback.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hfallback_step.
+    }
+    intros Hactive Hdeadline Hnot_invoked Hbranch.
+    unfold honest_timer_handler in Hhandler.
+    unfold slot_phase_timer_step in Hhandler.
+    unfold slot_phase_step in Hhandler.
+    rewrite Hactive in Hhandler.
+    rewrite Hvote_step in Hhandler.
+    rewrite Hfallback_step in Hhandler.
+    destruct
+      (@slot_mvba_phase_step
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock
+         (local_clock v (te_time ev)) s slot_state_after_fallback)
+      as [slot_state_after_mvba outs_mvba] eqn:Hmvba_step.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct Hbranch as [[mb [Hfast Hvalid_fast]]
+                       | [Hno_fast [Hseen Hvalid_votes]]].
+    {
+      destruct
+        (@mcp_liveness_slot_mvba_phase_step_outputs_fast_mvba
+           (mcp_liveness_fast_metablock_mvba_valid Henv)
+           (local_clock v (te_time ev)) s
+           slot_state_after_fallback slot_state_after_mvba outputs mb
+           Hmvba_step Hdeadline Hnot_invoked Hfast Hvalid_fast)
+        as [Hvalid_mvba [Hin_output _]].
+      assert (Hslot : metablock_slot mb = s).
+      {
+        unfold fast_metablock_from_evidence in Hfast.
+        destruct
+          (fast_evidence_for_proposers s (slot_proposers s)
+             (mss_evidence slot_state_after_fallback))
+          as [fast_evidence |] eqn:Hfast_evidence;
+          inversion Hfast; subst; clear Hfast.
+        reflexivity.
+      }
+      assert
+        (Houtput :
+          mcp_event_outputs v (MOutputMvbaPropose s mb) ev).
+      {
+        unfold mcp_event_outputs.
+        destruct ev as [ev_time ev_kind].
+        simpl in Hkind |- *.
+        rewrite Hkind.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin_output.
+        }
+      }
+      exists mb.
+      split.
+      {
+        exists ev.
+        split.
+        {
+          exact Hev_in.
+        }
+        split.
+        {
+          constructor.
+        }
+        {
+          exact Houtput.
+        }
+      }
+      split.
+      {
+        exact Hvalid_mvba.
+      }
+      {
+        exact Hslot.
+      }
+    }
+    {
+      assert
+        (Hquorum :
+          @mcp_contains_fallback_quorum_for_slot
+            Validator Root Sig validators valid_fallback_vote
+            s (mss_fallback_votes slot_state_after_fallback)).
+      {
+        apply mcp_liveness_contains_fallback_quorum_from_honest_seen_valid.
+        {
+          exact (mcp_liveness_honest_quorum Henv).
+        }
+        {
+          exact Hseen.
+        }
+        {
+          intros u vote Hin_u Hhonest_u Hin_vote _ Hvoter.
+          rewrite <- Hvoter.
+          exact (Hvalid_votes vote Hin_vote).
+        }
+      }
+      destruct
+        (@mcp_liveness_slot_mvba_phase_step_outputs_fallback_mvba
+           (mcp_liveness_fallback_aggregation_complete Henv)
+           (local_clock v (te_time ev)) s
+           slot_state_after_fallback slot_state_after_mvba outputs
+           Hmvba_step Hdeadline Hnot_invoked Hno_fast Hquorum)
+        as [mb [Htry [Hslot_bool [Hvalid [Hin_output _]]]]].
+      assert (Hslot : metablock_slot mb = s).
+      {
+        unfold metablock_for_slot in Hslot_bool.
+        apply decidable.bool_decide_eq_true_1 in Hslot_bool.
+        exact Hslot_bool.
+      }
+      assert
+        (Houtput :
+          mcp_event_outputs v (MOutputMvbaPropose s mb) ev).
+      {
+        unfold mcp_event_outputs.
+        destruct ev as [ev_time ev_kind].
+        simpl in Hkind |- *.
+        rewrite Hkind.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin_output.
+        }
+      }
+      exists mb.
+      split.
+      {
+        exists ev.
+        split.
+        {
+          exact Hev_in.
+        }
+        split.
+        {
+          constructor.
+        }
+        {
+          exact Houtput.
+        }
+      }
+      split.
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+    }
+  Qed.
+
+  Theorem
     mcp_mvba_timer_step_vector_in_log_by_time_from_invoked_or_fast_or_fallback_seen_resolved_prefix_causal
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -64632,7 +64883,7 @@ Section McpLivenessProofs.
   Qed.
 
   Theorem
-    mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_invoked_or_unresolved_fast_or_fallback_seen_resolved_prefix_causal
+    mcp_liveness_open_mvba_timer_completed_by_deadline_if_invoked_or_unresolved_fast_or_fallback_seen_resolved_prefix_causal
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -64680,30 +64931,11 @@ Section McpLivenessProofs.
         slot_state_after_vote =
         (slot_state_after_fallback, sent_fallback) /\
       ((mss_mvba_invoked slot_state_after_fallback = true ->
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv) /\
+        mcp_slot_completed_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v (slot_number s)) /\
        (~ mcp_slot_completed_by_time
             tr (te_time ev_mvba_timer) v (slot_number s) ->
         ~ mcp_slot_skipped_by_time
@@ -64723,30 +64955,11 @@ Section McpLivenessProofs.
               fallback_vote_voter expected = u /\
               fallback_vote_seen expected
                 (mss_fallback_votes slot_state_after_fallback) = true))) ->
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv)).
+        mcp_slot_completed_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v (slot_number s))).
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest.
     pose proof
@@ -64818,25 +65031,22 @@ Section McpLivenessProofs.
          Hprefix_timer Hinit_state)
       as [st_before Hstate_timer].
     destruct
-      (mcp_mvba_timer_step_vector_in_log_by_time_from_invoked_or_fast_or_fallback_seen_resolved_prefix_causal
+      (mcp_mvba_timer_step_mvba_proposed_by_time_from_fast_or_fallback_seen_causal
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
          (active_slot_bound:=active_slot_bound)
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) (v:=v) (s:=s)
+         (tr:=tr) (net:=net) (v:=v)
          (ev:=ev_mvba_timer)
-         (pre_timer:=pre_timer) (post_timer:=post_timer)
          (net_before_timer:=net_before_timer)
          (net_after_timer:=net_after_timer)
          (st_before:=st_before)
-         Hexec Henv Hin Helig Hhonest Hlog_wf_property Hmvba_in Htimer
-         Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer)
+         s Henv Hhonest Hmvba_in Htimer Hstep_timer Hstate_timer)
       as [slot_state_after_vote [sent_vote
         [slot_state_after_fallback [sent_fallback
-          [Hvote_step [Hfallback_step
-            [Hinvoked_bridge Hunresolved_bridge]]]]]]].
+          [Hvote_step [Hfallback_step Hproposed_bridge]]]]]].
     assert
       (Hmvba_local :
         slot_deadline s + 2 * phase_gap <=
@@ -64910,21 +65120,73 @@ Section McpLivenessProofs.
     split.
     {
       intros Hinvoked.
-      destruct (Hinvoked_bridge Hinvoked)
-        as [decision_st_before Hdecision].
-      exists decision_st_before.
-      intros Hactive Hnot_finalized Hnext Hnot_skipped Hprefix.
+      set
+        (deadline :=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s).
       destruct
-        (Hdecision Hactive Hnot_finalized Hnext Hnot_skipped Hprefix)
-        as [pv [Hpv_slot [Hpv_wf Hlog]]].
-      exists pv.
-      split; [ exact Hpv_slot | ].
-      split; [ exact Hpv_wf | ].
-      eapply (mcp_vector_in_log_by_time_monotone
-                (t:=te_time ev_mvba_timer + mvba_latency)
-                (t':=mcp_liveness_observation_deadline
-                      network_delta phase_gap conductor_open_lag
-                      mvba_latency s)).
+        (mcp_slot_completed_by_time_decision
+           tr deadline v (slot_number s))
+        as [Hcompleted | Hnot_completed].
+      {
+        exact Hcompleted.
+      }
+      subst deadline.
+      assert
+        (Hno_skipped :
+          ~ mcp_slot_skipped_by_time
+              tr
+              (mcp_liveness_observation_deadline
+                 network_delta phase_gap conductor_open_lag mvba_latency s)
+              v (slot_number s)).
+      {
+        eapply mcp_liveness_watched_slot_not_skipped_after_open.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+      eapply
+        (@mcp_liveness_mvba_timer_intermediate_invoked_completes_by_deadline_causal
+           GST ell conductor_open_lag timer_lag mvba_latency
+           active_slot_bound queue_capacity watched_slots tr net v s
+           ev_open ev_mvba_timer pre_timer post_timer net_before_timer
+           net_after_timer st_before slot_state_after_vote
+           slot_state_after_fallback sent_vote sent_fallback
+           (mcp_liveness_observation_deadline
+              network_delta phase_gap conductor_open_lag mvba_latency s)).
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hopen_strict.
+      }
       {
         pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
         unfold mcp_liveness_observation_deadline.
@@ -64934,7 +65196,31 @@ Section McpLivenessProofs.
         lia.
       }
       {
-        exact Hlog.
+        exact Htr_timer.
+      }
+      {
+        exact Hprefix_timer.
+      }
+      {
+        exact Hstep_timer.
+      }
+      {
+        exact Hstate_timer.
+      }
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hfallback_step.
+      }
+      {
+        exact Hinvoked.
+      }
+      {
+        exact Hnot_completed.
+      }
+      {
+        exact Hno_skipped.
       }
     }
     {
@@ -65060,24 +65346,76 @@ Section McpLivenessProofs.
           split; [ exact Hseen | exact Hfallback_valid ].
         }
       }
+      set
+        (deadline :=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s).
       destruct
-        (Hunresolved_bridge
+        (mcp_slot_completed_by_time_decision
+           tr deadline v (slot_number s))
+        as [Hcompleted | Hnot_completed_deadline].
+      {
+        exact Hcompleted.
+      }
+      subst deadline.
+      assert
+        (Hno_skipped_deadline :
+          ~ mcp_slot_skipped_by_time
+              tr
+              (mcp_liveness_observation_deadline
+                 network_delta phase_gap conductor_open_lag mvba_latency s)
+              v (slot_number s)).
+      {
+        eapply mcp_liveness_watched_slot_not_skipped_after_open.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+      destruct
+        (Hproposed_bridge
            Hactive Hmvba_local Hnot_invoked Hbranch_with_valid)
-        as [decision_st_before Hdecision].
-      exists decision_st_before.
-      intros Hdecision_active Hnot_finalized Hnext Hnot_skipped Hprefix.
-      destruct
-        (Hdecision Hdecision_active Hnot_finalized Hnext
-           Hnot_skipped Hprefix)
-        as [pv [Hpv_slot [Hpv_wf Hlog]]].
-      exists pv.
-      split; [ exact Hpv_slot | ].
-      split; [ exact Hpv_wf | ].
-      eapply (mcp_vector_in_log_by_time_monotone
-                (t:=te_time ev_mvba_timer + mvba_latency)
-                (t':=mcp_liveness_observation_deadline
-                      network_delta phase_gap conductor_open_lag
-                      mvba_latency s)).
+        as [mb [Hproposed [Hvalid Hslot]]].
+      eapply
+        (@mcp_mvba_proposed_by_time_completes_by_deadline_after_open_causal
+           GST ell conductor_open_lag timer_lag mvba_latency
+           active_slot_bound queue_capacity watched_slots tr net v s mb
+           (te_time ev_mvba_timer)
+           (mcp_liveness_observation_deadline
+              network_delta phase_gap conductor_open_lag mvba_latency s)
+           ev_open).
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hopen_strict.
+      }
       {
         pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
         unfold mcp_liveness_observation_deadline.
@@ -65087,7 +65425,19 @@ Section McpLivenessProofs.
         lia.
       }
       {
-        exact Hlog.
+        exact Hproposed.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hnot_completed_deadline.
+      }
+      {
+        exact Hno_skipped_deadline.
       }
     }
   Qed.
@@ -65451,30 +65801,11 @@ Section McpLivenessProofs.
         slot_state_after_vote =
         (slot_state_after_fallback, sent_fallback) /\
       ((mss_mvba_invoked slot_state_after_fallback = true ->
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv) /\
+        mcp_slot_completed_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v (slot_number s)) /\
        (mss_mvba_invoked slot_state_after_fallback = false ->
         ((exists mb,
            fast_metablock_from_evidence
@@ -65486,43 +65817,19 @@ Section McpLivenessProofs.
             In u validators ->
             node_is_honest u = true ->
             exists expected,
-              fallback_vote_slot expected = s /\
-              fallback_vote_voter expected = u /\
-              fallback_vote_seen expected
-                (mss_fallback_votes slot_state_after_fallback) = true))) ->
+                fallback_vote_slot expected = s /\
+                fallback_vote_voter expected = u /\
+                fallback_vote_seen expected
+                  (mss_fallback_votes slot_state_after_fallback) = true))) ->
         mcp_slot_completed_by_time
           tr
           (mcp_liveness_observation_deadline
              network_delta phase_gap conductor_open_lag mvba_latency s)
-          v (slot_number s) \/
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv)).
+          v (slot_number s))).
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest.
     destruct
-      (mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_invoked_or_unresolved_fast_or_fallback_seen_resolved_prefix_causal
+      (mcp_liveness_open_mvba_timer_completed_by_deadline_if_invoked_or_unresolved_fast_or_fallback_seen_resolved_prefix_causal
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
@@ -65567,7 +65874,6 @@ Section McpLivenessProofs.
            tr (te_time ev_mvba_timer) v (slot_number s))
         as [Hcompleted | Hnot_completed].
       {
-        left.
         eapply (mcp_slot_completed_by_time_monotone
                   (t:=te_time ev_mvba_timer)).
         {
@@ -65583,7 +65889,6 @@ Section McpLivenessProofs.
         }
       }
       {
-        right.
         assert
           (Hno_skipped :
             ~ mcp_slot_skipped_by_time
@@ -65659,70 +65964,27 @@ Section McpLivenessProofs.
         slot_state_after_vote =
         (slot_state_after_fallback, sent_fallback) /\
       ((mss_mvba_invoked slot_state_after_fallback = true ->
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv) /\
+        mcp_slot_completed_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v (slot_number s)) /\
        (mss_mvba_invoked slot_state_after_fallback = false ->
         (no_usable_fast_metablock
            s (mss_evidence slot_state_after_fallback) ->
          forall u,
            In u validators ->
            node_is_honest u = true ->
-           exists expected,
-             fallback_vote_slot expected = s /\
-             fallback_vote_voter expected = u /\
-             fallback_vote_seen expected
-               (mss_fallback_votes slot_state_after_fallback) = true) ->
+            exists expected,
+              fallback_vote_slot expected = s /\
+              fallback_vote_voter expected = u /\
+              fallback_vote_seen expected
+                (mss_fallback_votes slot_state_after_fallback) = true) ->
         mcp_slot_completed_by_time
           tr
           (mcp_liveness_observation_deadline
              network_delta phase_gap conductor_open_lag mvba_latency s)
-          v (slot_number s) \/
-        exists decision_st_before : McpLocalStateT,
-        active_participating s decision_st_before = true ->
-        @slot_finalized
-          Validator Payload Root Chunk MerkleProof Share Sig _
-          s decision_st_before = false ->
-        S (last_log_slot_number (mls_log decision_st_before)) <=
-          slot_number s ->
-        slot_number_skipped
-          (slot_number s) (mls_skipped_slots decision_st_before) = false ->
-        (forall slot_no,
-          S (last_log_slot_number (mls_log decision_st_before)) <=
-            slot_no ->
-          slot_no < slot_number s ->
-          slot_number_resolved slot_no
-            (slot_number s :: mls_completed_slots decision_st_before)
-            (mls_skipped_slots decision_st_before) = true) ->
-        exists pv,
-          pv_slot pv = s /\
-          proposal_vector_wf pv /\
-          mcp_vector_in_log_by_time
-            tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-            v pv)).
+          v (slot_number s))).
   Proof using Type EqDecision1.
     intros Hexec Henv Hin Helig Hhonest.
     destruct
