@@ -48685,6 +48685,76 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_prefix_resolution_events_strictly_before_split_reflected
+      (tr pre post events : list McpEventT)
+      (net_before net_after net_final : McpNetworkT)
+      (ev_middle : McpEventT)
+      (v : Validator) (target_slot : nat)
+      (st_before : McpLocalStateT) :
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star McpTimedParamsT net_after net_final post ->
+    tn_state net_before v = McpHonestState st_before ->
+    (forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      exists ev_resolution,
+        In ev_resolution events /\
+        In ev_resolution tr /\
+        mcp_slot_resolution_event tr v slot_no ev_resolution) ->
+    (forall ev_resolution,
+      In ev_resolution events ->
+      te_time ev_resolution < te_time ev_middle) ->
+    forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true.
+  Proof.
+    intros Hhonest Htr Hprefix Hstep Hsuffix Hstate
+      Hresolution_events Hstrict slot_no Hpositive Hlt.
+    destruct (Hresolution_events slot_no Hpositive Hlt) as
+      [ev_resolution [Hin_events [Hin_trace Hresolution]]].
+    eapply mcp_liveness_resolution_event_strictly_before_split_reflected.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      lia.
+    }
+    {
+      exact Hin_trace.
+    }
+    {
+      exact Hresolution.
+    }
+    {
+      apply Hstrict.
+      exact Hin_events.
+    }
+  Qed.
+
   Lemma mcp_liveness_resolved_slots_event_witnesses
       (tr : list McpEventT) (t : nat)
       (v : Validator) (slots : list nat) :
