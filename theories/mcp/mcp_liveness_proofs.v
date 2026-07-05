@@ -29900,6 +29900,125 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_fallback_timer_prestate_active_from_unresolved
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT)
+      (ev_fallback_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre_timer ++ ev_fallback_timer :: post_timer ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_timer pre_timer ->
+    @timed_step McpTimedParamsT
+      net_before_timer net_after_timer ev_fallback_timer ->
+    @timed_step_star McpTimedParamsT net_after_timer net post_timer ->
+    tn_state net_before_timer v = McpHonestState st_before ->
+    In ev_fallback_timer tr ->
+    @event_timer McpTimedParamsT v (MTimerFallback s) ev_fallback_timer ->
+    slot_deadline s + phase_gap <= te_time ev_fallback_timer ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_fallback_timer) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_fallback_timer) v (slot_number s) ->
+    active_participating s st_before = true.
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hhonest Htr_timer Hprefix_timer
+      Hstep_timer Hsuffix_timer Hstate_timer _Hfallback_in Htimer
+      Hfallback_lower Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_liveness_conductor_open_before_vote_time
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         Hexec Henv Hin Helig Hhonest)
+      as [ev_open [Hopen_in [_Hinput [Hopened Hopen_before_deadline]]]].
+    assert (Hopen_before_fallback : te_time ev_open < te_time ev_fallback_timer).
+    {
+      assert (Hopen_le : te_time ev_open <= te_time ev_fallback_timer).
+      {
+        apply Hopen_before_deadline.
+        transitivity (slot_deadline s + phase_gap).
+        {
+          lia.
+        }
+        {
+          exact Hfallback_lower.
+        }
+      }
+      destruct
+        (mcp_liveness_event_before_or_at_split
+           (tr:=tr) (pre:=pre_timer) (post:=post_timer)
+           (ev_middle:=ev_fallback_timer)
+           (net_before_middle:=net_before_timer)
+           (net_after_middle:=net_after_timer)
+           (net_final:=net)
+           ev_open Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
+           Hopen_in Hopen_le)
+        as [Heq | Hlt].
+      {
+        subst ev_open.
+        destruct ev_fallback_timer as [event_time event_kind].
+        destruct event_kind; simpl in Htimer, Hopened; contradiction.
+      }
+      {
+        exact Hlt.
+      }
+    }
+    eapply mcp_liveness_later_state_active_from_open.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hopen_in.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      exact Htr_timer.
+    }
+    {
+      exact Hprefix_timer.
+    }
+    {
+      exact Hstep_timer.
+    }
+    {
+      exact Hsuffix_timer.
+    }
+    {
+      exact Hstate_timer.
+    }
+    {
+      exact Hopen_before_fallback.
+    }
+    {
+      exact Hnot_completed.
+    }
+    {
+      exact Hnot_skipped.
+    }
+  Qed.
+
   Theorem
     mcp_liveness_open_mvba_timer_vector_in_log_by_time_from_unresolved_fast_or_fallback_seen
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -46866,6 +46985,273 @@ Section McpLivenessProofs.
     exact
       (Hvisible fallback_vote sent_chunks eq_refl
          Hactive_sender Hpath_sender Hseen_sender).
+  Qed.
+
+  Lemma
+    mcp_liveness_fallback_visibility_from_sender_unresolved_path_votes_seen
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT)
+      (ev_mvba_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before : McpLocalStateT)
+      (slot_state_after_vote slot_state_after_fallback : McpSlotStateT)
+      (sent_vote sent_fallback : list (Validator * McpMessageT)) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest v ->
+    tr = pre_timer ++ ev_mvba_timer :: post_timer ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_timer pre_timer ->
+    @timed_step McpTimedParamsT
+      net_before_timer net_after_timer ev_mvba_timer ->
+    @timed_step_star McpTimedParamsT net_after_timer net post_timer ->
+    tn_state net_before_timer v = McpHonestState st_before ->
+    In ev_mvba_timer tr ->
+    @event_timer McpTimedParamsT v (MTimerMvba s) ev_mvba_timer ->
+    slot_deadline s + 2 * phase_gap <= te_time ev_mvba_timer ->
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators decrypt_share sign_entry
+      v (local_clock v (te_time ev_mvba_timer)) s
+      (get_slot_state s st_before) =
+      (slot_state_after_vote, sent_vote) ->
+    @slot_fallback_phase_step
+      Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      v (local_clock v (te_time ev_mvba_timer)) s
+      slot_state_after_vote =
+      (slot_state_after_fallback, sent_fallback) ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_mvba_timer) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_mvba_timer) v (slot_number s) ->
+    (forall sender ev_fallback_timer
+       pre_fallback_timer post_fallback_timer
+       net_before_fallback_timer net_after_fallback_timer
+       (sender_st_before : McpLocalStateT)
+       (sender_slot_state_after_vote : McpSlotStateT)
+       (sender_sent_vote : list (Validator * McpMessageT)),
+      node_is_honest sender = true ->
+      In ev_fallback_timer tr ->
+      @event_timer McpTimedParamsT
+        sender (MTimerFallback s) ev_fallback_timer ->
+      tr = pre_fallback_timer ++ ev_fallback_timer :: post_fallback_timer ->
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_fallback_timer pre_fallback_timer ->
+      @timed_step McpTimedParamsT
+        net_before_fallback_timer net_after_fallback_timer
+        ev_fallback_timer ->
+      @timed_step_star
+        McpTimedParamsT net_after_fallback_timer net post_fallback_timer ->
+      tn_state net_before_fallback_timer sender =
+        McpHonestState sender_st_before ->
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        sender (local_clock sender (te_time ev_fallback_timer)) s
+        (get_slot_state s sender_st_before) =
+        (sender_slot_state_after_vote, sender_sent_vote) ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_fallback_timer) sender (slot_number s) /\
+      ~ mcp_slot_skipped_by_time
+          tr (te_time ev_fallback_timer) sender (slot_number s) /\
+      mss_path_vote (get_slot_state s sender_st_before) = PathVoteNone /\
+      (forall u,
+        In u validators ->
+        node_is_honest u = true ->
+        u <> sender ->
+        vote_from_voter_seen u
+          (mss_votes (get_slot_state s sender_st_before)) = true)) ->
+    no_usable_fast_metablock s (mss_evidence slot_state_after_fallback) ->
+    forall u,
+      In u validators ->
+      node_is_honest u = true ->
+      exists expected,
+        fallback_vote_slot expected = s /\
+        fallback_vote_voter expected = u /\
+        fallback_vote_seen expected
+          (mss_fallback_votes slot_state_after_fallback) = true.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hin Helig Hhonest_v Htr_timer Hprefix_timer
+      Hstep_timer Hsuffix_timer Hstate_timer Hmvba_in Htimer
+      Hmvba_lower Hvote_step Hfallback_step Hnot_completed Hnot_skipped
+      Hsender_ready Hno_usable.
+    eapply mcp_liveness_fallback_visibility_from_sender_core_ready.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Helig.
+    }
+    {
+      exact Hhonest_v.
+    }
+    {
+      exact Htr_timer.
+    }
+    {
+      exact Hprefix_timer.
+    }
+    {
+      exact Hstep_timer.
+    }
+    {
+      exact Hsuffix_timer.
+    }
+    {
+      exact Hstate_timer.
+    }
+    {
+      exact Hmvba_in.
+    }
+    {
+      exact Htimer.
+    }
+    {
+      exact Hmvba_lower.
+    }
+    {
+      exact Hvote_step.
+    }
+    {
+      exact Hfallback_step.
+    }
+    {
+      exact Hnot_completed.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      intros sender ev_fallback_timer pre_fallback_timer
+        post_fallback_timer net_before_fallback_timer
+        net_after_fallback_timer sender_st_before
+        sender_slot_state_after_vote sender_sent_vote Hhonest_sender
+        Hfallback_in Hfallback_timer Htr_fallback Hprefix_fallback
+        Hstep_fallback Hsuffix_fallback Hstate_fallback Hsender_vote_step.
+      destruct
+        (Hsender_ready sender ev_fallback_timer pre_fallback_timer
+           post_fallback_timer net_before_fallback_timer
+           net_after_fallback_timer sender_st_before
+           sender_slot_state_after_vote sender_sent_vote Hhonest_sender
+           Hfallback_in Hfallback_timer Htr_fallback Hprefix_fallback
+           Hstep_fallback Hsuffix_fallback Hstate_fallback
+           Hsender_vote_step)
+        as [Hsender_not_completed [Hsender_not_skipped
+          [Hsender_path Hsender_seen]]].
+      assert
+        (Hfallback_lower :
+          slot_deadline s + phase_gap <= te_time ev_fallback_timer).
+      {
+        pose proof (mcp_liveness_timer_clock Henv) as Hclock.
+        pose proof
+          (local_clock_timer_not_early
+             Hclock sender (MTimerFallback s) ev_fallback_timer
+             Hhonest_sender Hfallback_in Hfallback_timer)
+          as Hnot_early.
+        pose proof
+          (local_clock_skew
+             Hclock sender (te_time ev_fallback_timer) Hhonest_sender)
+          as [Hclock_upper _Hclock_lower].
+        unfold mcp_timer_deadline in Hnot_early.
+        simpl in Hnot_early.
+        assert
+          (Hguard_sum :
+            slot_deadline s + phase_gap + clock_epsilon <=
+            te_time ev_fallback_timer + clock_epsilon).
+        {
+          etransitivity.
+          {
+            exact Hnot_early.
+          }
+          {
+            exact Hclock_upper.
+          }
+        }
+        clear Hnot_early Hclock_upper.
+        lia.
+      }
+      split.
+      {
+        eapply mcp_liveness_fallback_timer_prestate_active_from_unresolved.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hhonest_sender.
+        }
+        {
+          exact Htr_fallback.
+        }
+        {
+          exact Hprefix_fallback.
+        }
+        {
+          exact Hstep_fallback.
+        }
+        {
+          exact Hsuffix_fallback.
+        }
+        {
+          exact Hstate_fallback.
+        }
+        {
+          exact Hfallback_in.
+        }
+        {
+          exact Hfallback_timer.
+        }
+        {
+          exact Hfallback_lower.
+        }
+        {
+          exact Hsender_not_completed.
+        }
+        {
+          exact Hsender_not_skipped.
+        }
+      }
+      split.
+      {
+        exact Hsender_path.
+      }
+      {
+        exact Hsender_seen.
+      }
+    }
+    {
+      exact Hno_usable.
+    }
   Qed.
 
   Lemma mcp_completion_event_resolved_vector_in_log_by_time
