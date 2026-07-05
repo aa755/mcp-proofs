@@ -1246,6 +1246,22 @@ Section McpTheoremStatements.
         valid_fast_metablock mb = true ->
         valid_mvba_input mb = true;
     (**
+      The abstract fast-metablock verifier exposes the concrete FastQC shape
+      used by the paper proof: for each scheduled proposer, the accepted
+      meta-block carries a quorum certificate over that proposer's entry.
+
+      This is a verifier-soundness obligation, not a progress assumption.  It
+      does not say that a fast meta-block was sent or delivered; it only rules
+      out a degenerate abstract verifier that accepts a meta-block while hiding
+      the quorum evidence needed for causality and quorum-intersection
+      reasoning.
+    *)
+    mcp_liveness_valid_fast_metablock_fast_qc_shape :
+      forall s mb,
+        valid_fast_metablock mb = true ->
+        metablock_slot mb = s ->
+        mcp_fast_metablock_fast_qc_shape s mb;
+    (**
       A fast meta-block accepted by the abstract verifier carries fast-path
       evidence in the concrete format consumed by the executable handler.
       After the handler merges that evidence into any local evidence store,

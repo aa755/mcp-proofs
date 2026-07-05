@@ -7,7 +7,7 @@
   honest input handler.
 *)
 
-From Stdlib Require Import Lia List.
+From Stdlib Require Import Arith Lia List.
 From stdpp Require Import base.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -178,6 +178,217 @@ Section McpLivenessProofs.
         (Hcausal ev p sender s mb proposer entry votes signed
            Hev Hp Hsender Hbody Hvalid Hqc Hsigned_in
            Hsigned_honest).
+    }
+  Qed.
+
+  Lemma mcp_liveness_quorum_size_strict_majority :
+    length validators < 2 * mcp_quorum_size validators.
+  Proof.
+    unfold mcp_quorum_size.
+    pose proof (Nat.div_mod (2 * length validators) 3) as Hdiv.
+    assert (Hthree_nonzero : 3 <> 0) by lia.
+    specialize (Hdiv Hthree_nonzero).
+    pose proof
+      (Nat.mod_upper_bound (2 * length validators) 3 Hthree_nonzero)
+      as Hmod.
+    lia.
+  Qed.
+
+  Lemma mcp_liveness_filter_bool_partition_length :
+    forall (f : Validator -> bool) xs,
+      length (List.filter f xs) +
+      length (List.filter (fun v => negb (f v)) xs) =
+      length xs.
+  Proof.
+    intros f xs.
+    induction xs as [| x xs IH]; simpl.
+    {
+      reflexivity.
+    }
+    destruct (f x); simpl; lia.
+  Qed.
+
+  Lemma mcp_liveness_byzantine_count_lt_quorum :
+    mcp_honest_quorum validators node_is_honest ->
+    length
+      (List.filter (fun v => negb (node_is_honest v)) validators) <
+    mcp_quorum_size validators.
+  Proof.
+    intros Hhonest_quorum.
+    unfold mcp_honest_quorum in Hhonest_quorum.
+    pose proof mcp_liveness_quorum_size_strict_majority as Hmajority.
+    pose proof
+      (mcp_liveness_filter_bool_partition_length
+         node_is_honest validators)
+      as Hpartition.
+    lia.
+  Qed.
+
+  Lemma mcp_liveness_fast_qc_for_entry_has_honest_signed_entry
+      (s : SlotT) (entry : EntryT)
+      (votes : list (@SignedEntry Validator Root Sig)) :
+    mcp_honest_quorum validators node_is_honest ->
+    mcp_fast_qc_for_entry validators s entry votes ->
+    exists signed,
+      In signed votes /\
+      @honest_node Validator node_is_honest
+        (signed_entry_voter signed).
+  Proof.
+    intros Hhonest_quorum Hqc.
+    destruct Hqc as [_Hslot [_Hproposer [Hlen [Hnodup Hall]]]].
+    destruct
+      (existsb
+         (fun signed => node_is_honest (signed_entry_voter signed))
+         votes) eqn:Hexists_honest.
+    {
+      apply existsb_exists in Hexists_honest.
+      destruct Hexists_honest as [signed [Hin Hhonest_bool]].
+      exists signed.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        unfold honest_node.
+        exact Hhonest_bool.
+      }
+    }
+    {
+      assert
+        (Hno_honest_vote :
+          forall signed,
+            In signed votes ->
+            node_is_honest (signed_entry_voter signed) = false).
+      {
+        intros signed Hin.
+        destruct (node_is_honest (signed_entry_voter signed)) eqn:Hhonest.
+        {
+          assert
+            (existsb
+               (fun signed0 => node_is_honest (signed_entry_voter signed0))
+               votes = true).
+          {
+            apply existsb_exists.
+            exists signed.
+            split; [ exact Hin | exact Hhonest ].
+          }
+          congruence.
+        }
+        {
+          reflexivity.
+        }
+      }
+      assert
+        (Hbyz_bound :
+          length (List.map signed_entry_voter votes) <=
+          length
+            (List.filter
+               (fun v => negb (node_is_honest v)) validators)).
+      {
+        eapply NoDup_incl_length.
+        {
+          exact Hnodup.
+        }
+        {
+          unfold incl.
+          intros voter Hvoter.
+          apply in_map_iff in Hvoter.
+          destruct Hvoter as [signed [Hvoter Hin]].
+          apply List.filter_In.
+          split.
+          {
+            destruct (Hall signed Hin) as [_ Hvalidator].
+            rewrite <- Hvoter.
+            exact Hvalidator.
+          }
+          {
+            apply negb_true_iff.
+            rewrite <- Hvoter.
+            exact (Hno_honest_vote signed Hin).
+          }
+        }
+      }
+      rewrite List.length_map in Hbyz_bound.
+      pose proof
+        (mcp_liveness_byzantine_count_lt_quorum Hhonest_quorum)
+        as Hbyz_lt.
+      lia.
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_valid_fast_block_source_after_deadline_from_shape_and_causality
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (slot_at0 : nat -> SlotT)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev : McpEventT) (p : @timed_packet McpTimedParamsT)
+      (sender proposer : Validator) (s : SlotT) (mb : MetaBlockT) :
+    McpLivenessEnvironment
+      slot_at0 GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_fast_block_honest_vote_causality tr ->
+    In proposer (slot_proposers s) ->
+    In ev tr ->
+    In p (@event_sent_packets McpTimedParamsT ev) ->
+    tp_sender p = sender ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    (forall t signed0,
+      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
+      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
+      slot_deadline s <= t) ->
+    slot_deadline s <= te_time ev.
+  Proof.
+    intros Henv Hcausal Hproposer Hev Hp Hsender Hbody Hvalid Hslot
+      Hsigned_deadline.
+    pose proof
+      (mcp_liveness_valid_fast_metablock_fast_qc_shape Henv
+         (s:=s) mb Hvalid Hslot)
+      as Hshape.
+    destruct Hshape as [_Hshape_slot [_Hno_fallback Hfor_proposer]].
+    destruct (Hfor_proposer proposer Hproposer) as [entry [votes Hqc]].
+    destruct
+      (mcp_liveness_fast_qc_for_entry_has_honest_signed_entry
+         (s:=s) (entry:=entry) (votes:=votes)
+         (mcp_liveness_honest_quorum Henv))
+      as [signed [Hsigned_in Hsigned_honest]].
+    {
+      destruct Hqc as [_ [_ [_ [_ Hfast_qc]]]].
+      exact Hfast_qc.
+    }
+    eapply mcp_liveness_fast_block_source_after_deadline_from_causality.
+    {
+      exact Hcausal.
+    }
+    {
+      exact Hev.
+    }
+    {
+      exact Hp.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      exact Hqc.
+    }
+    {
+      exact Hsigned_in.
+    }
+    {
+      exact Hsigned_honest.
+    }
+    {
+      exact Hsigned_deadline.
     }
   Qed.
 
