@@ -18133,6 +18133,65 @@ Section McpLivenessProofs.
     lia.
   Qed.
 
+  Lemma mcp_liveness_local_fallback_deadline_after_gst
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (t : GlobalTime) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    slot_deadline s + phase_gap <= local_clock v t ->
+    GST <= t.
+  Proof using Type.
+    intros Henv Hin Helig Hhonest Hlocal_fallback.
+    eapply mcp_liveness_local_vote_deadline_after_gst.
+    {
+      exact Henv.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Helig.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma mcp_liveness_local_fallback_deadline_after_global_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v : Validator) (t : GlobalTime) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    honest_node node_is_honest v ->
+    slot_deadline s + phase_gap <= local_clock v t ->
+    slot_deadline s <= t.
+  Proof using Type.
+    intros Henv Hhonest Hlocal_fallback.
+    pose proof (mcp_liveness_timer_clock Henv) as Hclock.
+    pose proof
+      (local_clock_skew Hclock v t Hhonest)
+      as [Hclock_upper _].
+    unfold local_time in Hclock_upper.
+    simpl in Hclock_upper.
+    pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+    unfold mcp_timer_reaction_lag in Hphase_gap.
+    lia.
+  Qed.
+
   Lemma mcp_liveness_conductor_open_before_vote_time
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
