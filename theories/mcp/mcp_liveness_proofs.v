@@ -37290,6 +37290,225 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_log_slots_resolved_from_completed_or_skipped
+      (previous target_slot : nat)
+      (log : McpLogT) (completed skipped : list nat) :
+    previous < target_slot ->
+    target_slot <= log_last_slot_number_from previous log ->
+    log_slots_resolved_from previous log completed skipped ->
+    strictly_increasing_slot_numbers_from previous log ->
+    slot_number_completed target_slot completed = true \/
+    slot_number_skipped target_slot skipped = true.
+  Proof.
+    revert previous target_slot.
+    induction log as [|head rest IH]; intros previous target_slot
+      Hprevious Hlast Hresolved Hwf; simpl in *.
+    {
+      lia.
+    }
+    destruct Hresolved as [Hbetween [Hhead_completed
+      [_Hhead_not_skipped Htail_resolved]]].
+    destruct Hwf as [Hhead_gt [_Hhead_wf Htail_wf]].
+    destruct
+      (PeanoNat.Nat.eq_dec target_slot (slot_number (pv_slot head)))
+      as [Hat_head | Hnot_head].
+    {
+      subst target_slot.
+      left.
+      exact Hhead_completed.
+    }
+    destruct
+      (PeanoNat.Nat.ltb target_slot (slot_number (pv_slot head)))
+      eqn:Hlt.
+    {
+      apply PeanoNat.Nat.ltb_lt in Hlt.
+      right.
+      unfold skipped_between in Hbetween.
+      apply Hbetween; lia.
+    }
+    {
+      apply PeanoNat.Nat.ltb_ge in Hlt.
+      assert (Hafter : slot_number (pv_slot head) < target_slot) by lia.
+      eapply IH.
+      {
+        exact Hafter.
+      }
+      {
+        exact Hlast.
+      }
+      {
+        exact Htail_resolved.
+      }
+      {
+        exact Htail_wf.
+      }
+    }
+  Qed.
+
+  Lemma mcp_log_slots_resolved_completed_or_skipped
+      (target_slot : nat)
+      (log : McpLogT) (completed skipped : list nat) :
+    0 < target_slot ->
+    target_slot <= last_log_slot_number log ->
+    log_slots_resolved log completed skipped ->
+    log_wf log ->
+    slot_number_completed target_slot completed = true \/
+    slot_number_skipped target_slot skipped = true.
+  Proof.
+    intros Hpositive Hlast Hresolved Hwf.
+    unfold log_slots_resolved in Hresolved.
+    unfold log_wf in Hwf.
+    eapply mcp_log_slots_resolved_from_completed_or_skipped
+      with (previous:=0).
+    {
+      exact Hpositive.
+    }
+    {
+      rewrite log_last_slot_number_from_0_eq_last_log_slot_number.
+      exact Hlast.
+    }
+    {
+      exact Hresolved.
+    }
+    {
+      exact Hwf.
+    }
+  Qed.
+
+  Lemma mcp_liveness_unresolved_slot_after_log_in_pre_state
+      (pre : list McpEventT) (net_before : McpNetworkT)
+      (v : Validator) (st_before : McpLocalStateT)
+      (target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    tn_state net_before v = McpHonestState st_before ->
+    0 < target_slot ->
+    slot_number_completed target_slot (mls_completed_slots st_before) =
+      false ->
+    slot_number_skipped target_slot (mls_skipped_slots st_before) =
+      false ->
+    S (last_log_slot_number (mls_log st_before)) <= target_slot.
+  Proof using Type.
+    intros Hrecover_slot Hrecover_wf Hhonest Hprefix Hstate Hpositive
+      Hnot_completed Hnot_skipped.
+    destruct
+      (PeanoNat.Nat.leb
+         (S (last_log_slot_number (mls_log st_before))) target_slot)
+      eqn:Hnext.
+    {
+      apply PeanoNat.Nat.leb_le.
+      exact Hnext.
+    }
+    apply PeanoNat.Nat.leb_gt in Hnext.
+    assert (Htarget_le_log :
+      target_slot <= last_log_slot_number (mls_log st_before)) by lia.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (@mcp_timed_step_star_honest_local_state_log_resolution_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state Hrecover_slot Hprefix Hinit_state
+         initial_mcp_local_state_log_resolution_wf)
+      as [st_resolution [Hstate_resolution Hresolution_wf]].
+    assert
+      (Hstate_resolution_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_resolution)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_resolution.
+    }
+    inversion Hstate_resolution_eq; subst st_resolution;
+      clear Hstate_resolution_eq.
+    destruct Hresolution_wf as [Hlog_resolved _Hcover].
+    destruct
+      (@mcp_timed_step_star_honest_local_state_wf_for_node
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert ByzantineData _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate
+         try_fallback_metablock
+         byzantine_init byzantine_net_handler byzantine_input_handler
+         byzantine_startup_handler byzantine_timer_handler local_clock
+         (@timed_init_network McpTimedParamsT) net_before pre
+         v initial_mcp_local_state Hrecover_wf Hprefix Hinit_state
+         initial_mcp_local_state_wf)
+      as [st_wf [Hstate_wf Hlocal_wf]].
+    assert
+      (Hstate_wf_eq :
+        McpHonestState st_before =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_wf)).
+    {
+      rewrite <- Hstate.
+      exact Hstate_wf.
+    }
+    inversion Hstate_wf_eq; subst st_wf; clear Hstate_wf_eq.
+    destruct Hlocal_wf as [Hlog_wf _Hfinalized_wf].
+    destruct
+      (@mcp_log_slots_resolved_completed_or_skipped
+         target_slot (mls_log st_before)
+         (mls_completed_slots st_before)
+         (mls_skipped_slots st_before)
+         Hpositive Htarget_le_log Hlog_resolved Hlog_wf)
+      as [Hcompleted | Hskipped].
+    {
+      rewrite Hnot_completed in Hcompleted.
+      discriminate.
+    }
+    {
+      rewrite Hnot_skipped in Hskipped.
+      discriminate.
+    }
+  Qed.
+
   Lemma mcp_liveness_completed_by_deadline_selects_wf_vector_for_watched_slot
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -49908,6 +50127,71 @@ Section McpLivenessProofs.
     }
     {
       exact (fun Hresolved => Hresolved).
+    }
+  Qed.
+
+  Lemma
+    mcp_liveness_prefix_resolution_before_or_completion_latest_cons
+      (tr : list McpEventT) (net : McpNetworkT)
+      (latest : McpEventT) (v : Validator) (target_slot : nat)
+      (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In latest tr ->
+    mcp_event_outputs v (MOutputCompleted target_slot) latest ->
+    (forall lower_slot,
+      0 < lower_slot ->
+      lower_slot < target_slot ->
+      slot_number_resolved lower_slot
+        (mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true \/
+      mcp_slot_resolution_event tr v lower_slot latest) ->
+    forall lower_slot,
+      S (last_log_slot_number (mls_log st_before)) <= lower_slot ->
+      lower_slot < target_slot ->
+      slot_number_resolved lower_slot
+        (target_slot :: mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = true.
+  Proof.
+    intros Hexec Hhonest Hlatest_in Hcompleted Hreflected lower_slot
+      Hfrom_log Hlower.
+    destruct (Hreflected lower_slot) as [Hresolved | Hresolution].
+    {
+      lia.
+    }
+    {
+      exact Hlower.
+    }
+    {
+      exact
+        (mcp_liveness_slot_number_resolved_cons_preserved
+           lower_slot target_slot
+           (mls_completed_slots st_before)
+           (mls_skipped_slots st_before) Hresolved).
+    }
+    {
+      exfalso.
+      eapply
+        (@mcp_completion_event_not_lower_resolution_event
+           tr net v latest lower_slot target_slot).
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hlatest_in.
+      }
+      {
+        exact Hcompleted.
+      }
+      {
+        exact Hlower.
+      }
+      {
+        exact Hresolution.
+      }
     }
   Qed.
 
