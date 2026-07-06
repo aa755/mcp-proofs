@@ -182,6 +182,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_conductor_interfaces_from_executable_acs_replay] then converts the
     same replay package to the exact [McpConductorSafetyInterface] and
     [McpConductorLivenessInterface] records consumed by the Chorus proofs.
+    [McpConductorSafetyTraceEmbedding] and
+    [McpConductorLivenessTraceEmbedding] make explicit the remaining
+    composition obligation between such a small Conductor replay trace and a
+    full Chorus execution trace: the larger trace must not introduce new
+    Conductor/log observations that invalidate the proved interface, and it
+    must contain the watched openings and prefix resolutions promised by the
+    Conductor slice.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named

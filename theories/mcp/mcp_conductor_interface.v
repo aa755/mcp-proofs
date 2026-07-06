@@ -888,6 +888,263 @@ Section McpConductorInterface.
             v slot_no
   }.
 
+  (**
+    A safety-preserving embedding of one trace into another, restricted to the
+    Conductor/log observations used by [McpConductorSafetyInterface].
+
+    The intended use is composition: a small trace may be produced by a
+    concrete Conductor wrapper, while the full Chorus execution contains many
+    additional slot-consensus events.  To transfer the safety interface from
+    the Conductor trace [source] to the larger trace [target], every target
+    opening, completion, and skip observation relevant to safety must already
+    be justified by the source trace.  This record deliberately does not talk
+    about votes, certificates, or network packets.
+  *)
+  Record McpConductorSafetyTraceEmbedding
+      (source target : list McpEventT) : Prop := {
+    mcp_conductor_safety_embedding_opened_by_time :
+      forall t v s,
+        mcp_slot_opened_by_time target t v s ->
+        mcp_slot_opened_by_time source t v s;
+    mcp_conductor_safety_embedding_completed_by_time :
+      forall t v slot_no,
+        mcp_slot_completed_by_time target t v slot_no ->
+        mcp_slot_completed_by_time source t v slot_no;
+    mcp_conductor_safety_embedding_skipped_by_time :
+      forall t v slot_no,
+        mcp_slot_skipped_by_time target t v slot_no ->
+        mcp_slot_skipped_by_time source t v slot_no
+  }.
+
+  Lemma mcp_conductor_safety_interface_transfer
+      (source target : list McpEventT) :
+    McpConductorSafetyTraceEmbedding source target ->
+    McpConductorSafetyInterface source ->
+    McpConductorSafetyInterface target.
+  Proof.
+    intros Hembed Hsource.
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      eapply (mcp_conductor_safety_openings_scheduled Hsource).
+      {
+        exact Hhonest.
+      }
+      {
+        eapply (mcp_conductor_safety_embedding_opened_by_time Hembed);
+          exact Hopened.
+      }
+    }
+    {
+      intros v_open v_skip t_open t_skip slot_no
+        HopenHonest HskipHonest Hopened Hskipped.
+      eapply (mcp_conductor_safety_no_open_skip_conflict Hsource).
+      {
+        exact HopenHonest.
+      }
+      {
+        exact HskipHonest.
+      }
+      {
+        destruct Hopened as [opened_s [Hslot Hopened]].
+        exists opened_s.
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          eapply (mcp_conductor_safety_embedding_opened_by_time Hembed);
+            exact Hopened.
+        }
+      }
+      {
+        eapply (mcp_conductor_safety_embedding_skipped_by_time Hembed);
+          exact Hskipped.
+      }
+    }
+    {
+      intros v_complete v_skip t_complete t_skip slot_no
+        HcompleteHonest HskipHonest Hcompleted Hskipped.
+      eapply (mcp_conductor_safety_no_complete_skip_conflict Hsource).
+      {
+        exact HcompleteHonest.
+      }
+      {
+        exact HskipHonest.
+      }
+      {
+        eapply (mcp_conductor_safety_embedding_completed_by_time Hembed);
+          exact Hcompleted.
+      }
+      {
+        eapply (mcp_conductor_safety_embedding_skipped_by_time Hembed);
+          exact Hskipped.
+      }
+    }
+  Qed.
+
+  (**
+    Liveness-preserving embedding for the Conductor observations used by
+    [McpConductorLivenessInterface].
+
+    This record is intentionally asymmetric.  Target-to-source opening and
+    skip preservation let a smaller Conductor proof rule out bad observations
+    in the larger trace.  Source-to-target watched-opening preservation lets a
+    concrete Conductor replay supply the actual [MInputOpenSlot]/[MOutputOpened]
+    events demanded by the liveness conclusion.  Prefix resolution and the
+    active-slot bound are stated directly as transfer obligations because a
+    larger Chorus trace may resolve lower slots by completions that do not
+    occur in the small open-replay trace.
+  *)
+  Record McpConductorLivenessTraceEmbedding
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (source target : list McpEventT) : Prop := {
+    mcp_conductor_liveness_embedding_opened_event_to_source :
+      forall v s ev,
+        In ev target ->
+        mcp_event_outputs v (MOutputOpened s) ev ->
+        exists ev_source,
+          In ev_source source /\
+          mcp_event_outputs v (MOutputOpened s) ev_source /\
+          te_time ev_source = te_time ev;
+    mcp_conductor_liveness_embedding_opened_by_time :
+      forall t v s,
+        mcp_slot_opened_by_time target t v s ->
+        mcp_slot_opened_by_time source t v s;
+    mcp_conductor_liveness_embedding_skipped_by_time :
+      forall t v slot_no,
+        mcp_slot_skipped_by_time target t v slot_no ->
+        mcp_slot_skipped_by_time source t v slot_no;
+    mcp_conductor_liveness_embedding_watched_open_to_target :
+      forall s v ev,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        honest_node node_is_honest v ->
+        In ev source ->
+        mcp_open_slot_input_event v s ev ->
+        mcp_event_outputs v (MOutputOpened s) ev ->
+        te_time ev <= slot_start network_delta s + conductor_open_lag ->
+        exists ev_target,
+          In ev_target target /\
+          mcp_open_slot_input_event v s ev_target /\
+          mcp_event_outputs v (MOutputOpened s) ev_target /\
+          te_time ev_target <=
+            slot_start network_delta s + conductor_open_lag;
+    mcp_conductor_liveness_embedding_active_bound :
+      mcp_honest_active_slot_bound
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        target active_slot_bound;
+    mcp_conductor_liveness_embedding_resolved_prefix :
+      forall s v slot_no,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        honest_node node_is_honest v ->
+        0 < slot_no ->
+        slot_no < slot_number s ->
+        mcp_slot_resolved_by_time
+          source
+            (mcp_liveness_observation_deadline
+               network_delta phase_gap conductor_open_lag mvba_latency s)
+            v slot_no ->
+        mcp_slot_resolved_by_time
+          target
+            (mcp_liveness_observation_deadline
+               network_delta phase_gap conductor_open_lag mvba_latency s)
+            v slot_no
+  }.
+
+  Lemma mcp_conductor_liveness_interface_transfer
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (source target : list McpEventT) :
+    McpConductorLivenessTraceEmbedding
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots source target ->
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots source ->
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots target.
+  Proof.
+    intros Hembed Hsource.
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      eapply (mcp_conductor_liveness_openings_scheduled Hsource).
+      {
+        exact Hhonest.
+      }
+      {
+        eapply (mcp_conductor_liveness_embedding_opened_by_time Hembed);
+          exact Hopened.
+      }
+    }
+    {
+      exact
+        (mcp_conductor_liveness_embedding_active_bound Hembed).
+    }
+    {
+      intros s v Hwatched Heligible Hhonest.
+      destruct
+        (mcp_conductor_liveness_opens_watched_slots
+           Hsource Hwatched Heligible Hhonest)
+        as [ev [Hin [Hinput [Hopened Htime]]]].
+      eapply (mcp_conductor_liveness_embedding_watched_open_to_target Hembed);
+        eauto.
+    }
+    {
+      intros s v ev Hwatched Heligible Hhonest Hin Hopened.
+      destruct
+        (mcp_conductor_liveness_embedding_opened_event_to_source
+           Hembed v s ev Hin Hopened)
+        as [ev_source [Hin_source [Hopened_source Htime]]].
+      rewrite <- Htime.
+      eapply (mcp_conductor_liveness_no_early_open Hsource);
+        eauto.
+    }
+    {
+      intros v_open v_skip t_open t_skip slot_no
+        HopenHonest HskipHonest Hopened Hskipped.
+      eapply (mcp_conductor_liveness_no_open_skip_conflict Hsource).
+      {
+        exact HopenHonest.
+      }
+      {
+        exact HskipHonest.
+      }
+      {
+        destruct Hopened as [opened_s [Hslot Hopened]].
+        exists opened_s.
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          eapply (mcp_conductor_liveness_embedding_opened_by_time Hembed);
+            exact Hopened.
+        }
+      }
+      {
+        eapply (mcp_conductor_liveness_embedding_skipped_by_time Hembed);
+          exact Hskipped.
+      }
+    }
+    {
+      intros s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
+      eapply (mcp_conductor_liveness_embedding_resolved_prefix Hembed); eauto.
+      eapply (mcp_conductor_liveness_resolves_prefix Hsource); eauto.
+    }
+  Qed.
+
   Lemma mcp_conductor_safety_interface_from_paper_orchestrator_safety
       (tr : list McpEventT) :
     McpPaperOrchestratorSafety tr ->
