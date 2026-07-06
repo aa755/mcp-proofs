@@ -197,7 +197,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     no-embedding form for the pure replay trace itself.  In that special trace,
     FastBlock causality is discharged by
     [acs_timed_open_replay_trace_fast_block_honest_vote_causality], because
-    replayed open events emit no network packets.
+    replayed open events emit no network packets.  The replay layer also proves
+    [acs_timed_open_replay_realizable_execution_step_star], which turns a
+    finite list of locally realizable replay opens into an actual
+    [timed_step_star], and
+    [mcp_properties_from_realizable_executable_acs_replay], which uses that
+    executable skeleton instead of assuming initialized execution for the replay
+    trace separately.
     [mcp_parametric_properties_from_executable_acs_replay] gives the analogous
     pure replay bridge for the key-parametric public model.  It instantiates
     the replay theorem with the private-key/parametric Byzantine-handler
