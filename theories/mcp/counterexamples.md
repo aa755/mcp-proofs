@@ -238,6 +238,59 @@ proposal input delivered after the slot-start timer had already fired could
 schedule a fresh timer at the old absolute deadline and later disseminate the
 proposal as though it had been available at the paper's slot-start action.
 
+## FastQC shape is not vote provenance
+
+The current statement separates the structural shape of a FastQC from the
+causal fact that the honest signed entries in that FastQC were actually sent by
+the named honest validators.  This distinction is essential.
+
+`mcp_fast_qc_for_entry` says that a FastQC contains a quorum of distinct
+validator identities, all associated with the same entry.  It does not by
+itself say that the signatures verify, or that an honest validator named in a
+`SignedEntry` ever emitted a vote carrying that exact signed entry.  Therefore
+the liveness proof cannot derive timing facts from `valid_fast_metablock` plus
+FastQC shape alone: a raw Byzantine handler over a concrete `Sig` type could
+send a `FastBlock` whose FastQC structurally names honest voters, even though
+no corresponding honest vote event occurred.
+
+The proof-level invariant `mcp_trace_sent_message_vote_provenance` is the right
+causal statement: every honest signed entry carried by a sent vote/FastBlock/
+fallback/commit message has a prior or same-time vote packet from that signer
+carrying that entry.  It is not a progress assumption, but it also should not
+be left as an unexplained environment premise.  For the final parametric
+theorem it must be derived from:
+
+- honest handlers, which create first-round signed entries only inside emitted
+  `MMsgVote` packets;
+- verifier soundness, which prevents a valid FastQC from treating a Byzantine
+  signature as a signature by an honest voter on a different entry; and
+- the key-parametric Byzantine model, which initially gives Byzantine handlers
+  only Byzantine keys and observed signatures, while still allowing Byzantine
+  validators to sign and equivocate with their own keys.
+
+Without that derivation, the fast-path liveness argument would silently assume
+the part of the proof that connects a FastQC's honest-voter quorum to actual
+honest vote events.
+
+## Mixed completion/unresolved liveness case
+
+A late-stage liveness proof split must distinguish three cases for a watched
+slot and an honest receiver:
+
+1. the receiver has already completed the slot by the observation deadline;
+2. no honest validator has completed it, so all honest fallback votes must be
+   driven from the timer/message-delivery argument; or
+3. some honest validator completed it, but the receiver has not yet logged it.
+
+The current helper stack already handles the first case for the same receiver
+and the second case for an all-honest-unresolved slot.  The third case is not
+the same as either of those.  It must be handled by a commit-propagation
+argument, or by refactoring the progress proof so that a completion broadcast
+from the completed honest validator is delivered and logged by the receiver
+within the same observation window.  Otherwise a proof that only assumes
+"all honest unresolved" is too narrow to establish the public liveness
+property for arbitrary initialized traces.
+
 ## Message-triggered phase guards must be rechecked
 
 The paper phrases several Chorus transitions as "upon first time" a conjunction
