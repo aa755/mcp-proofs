@@ -4729,6 +4729,45 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_process_fast_metablock_preserves_slot_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock
+      validators recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Hprocess Hsafe.
+    unfold process_fast_metablock in Hprocess.
+    simpl in Hprocess.
+    destruct (decidable.bool_decide (mss_fast_block_sent slot_state = false)).
+    {
+      destruct (decidable.bool_decide (mss_path_vote slot_state = PathVoteNone)).
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        unfold set_path_vote_fast, record_commit_vote.
+        destruct (commit_vote_seen _ _);
+          exact Hsafe.
+      }
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        exact Hsafe.
+      }
+    }
+    {
+      inversion Hprocess; subst; clear Hprocess.
+      exact Hsafe.
+    }
+  Qed.
+
   Lemma mcp_process_fast_metablock_preserves_slot_votes_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
@@ -5653,6 +5692,53 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       eapply mcp_process_fast_metablock_preserves_slot_votes_sigs_safe.
+      {
+        exact Hfast.
+      }
+      {
+        exact Hsafe.
+      }
+    }
+  Qed.
+
+  Lemma mcp_process_fast_metablock_and_due_mvba_preserves_slot_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Hprocess Hsafe.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst; clear Hprocess.
+    eapply mcp_slot_mvba_phase_step_preserves_slot_chunks_sigs_safe.
+    {
+      exact Hmvba.
+    }
+    {
+      eapply mcp_process_fast_metablock_preserves_slot_chunks_sigs_safe.
       {
         exact Hfast.
       }
@@ -8859,6 +8945,521 @@ Section McpParametricPublicSafetyProofs.
         {
           intros Hslot.
           eapply mcp_mark_slot_finalized_preserves_slot_votes_sigs_safe.
+          exact Hslot.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_preserves_local_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me src : Validator) (msg : McpMessageT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    (match msg with
+     | MMsgChunk chunk =>
+         mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk
+     | _ => True
+     end) ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hhandler Hmsg_safe Hlocal.
+    destruct msg as
+      [ chunk
+      | vote
+      | s_fast mb_fast
+      | commit_vote
+      | fast_commit_s fast_commit_entries fast_commit_cert
+      | fallback_vote
+      | commit_s commit_mb commit_cert ].
+    {
+      simpl in Hhandler.
+      destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
+      {
+        destruct
+          (decidable.bool_decide
+             (active_participating
+                (chunk_header_slot (chunk_message_header chunk)) st = true /\
+              chunk_seen
+                chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk)) st)) =
+              false)).
+        {
+          destruct
+            (decidable.bool_decide (chunk_message_recipient chunk = me));
+            inversion Hhandler; subst outs st' sent; clear Hhandler;
+            eapply mcp_record_chunk_preserves_local_chunks_sigs_safe.
+          {
+            exact Hmsg_safe.
+          }
+          {
+            exact Hlocal.
+          }
+          {
+            exact Hmsg_safe.
+          }
+          {
+            exact Hlocal.
+          }
+        }
+        {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          exact Hlocal.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) st = true))
+        eqn:Hguard.
+      {
+        set (s := vote_message_slot vote) in *.
+        set (slot_state0 := get_slot_state s st) in *.
+        set
+          (slot_state :=
+             if vote_seen vote (mss_votes slot_state0)
+             then slot_state0
+             else record_vote vote slot_state0) in *.
+        assert
+          (Hslot_safe :
+            mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state slot_state0 s.
+          destruct
+            (vote_seen
+               vote
+               (mss_votes (get_slot_state (vote_message_slot vote) st)))
+            eqn:Hseen.
+          {
+            apply Hlocal.
+          }
+          {
+            eapply mcp_record_vote_preserves_slot_chunks_sigs_safe.
+            apply Hlocal.
+          }
+        }
+        destruct (try_fast_metablock s (mss_votes slot_state))
+          as [mb|] eqn:Htry_fast.
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s mb = true /\
+                valid_fast_metablock mb = true))
+            eqn:Hfast_valid.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 validators phase_gap recover_proposals
+                 (mcp_validator_sign_commit_entries
+                    validator_private_key sign_commit_entries_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now s mb slot_state)
+              as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+            {
+              exact Hlocal.
+            }
+            {
+              eapply
+                mcp_process_fast_metablock_and_due_mvba_preserves_slot_chunks_sigs_safe.
+              {
+                exact Hprocess.
+              }
+              {
+                exact Hslot_safe.
+              }
+            }
+          }
+          {
+            destruct
+              (slot_phase_step
+                 validators phase_gap
+                 fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                 decrypt_share fallback_decoded_root
+                 (mcp_validator_sign_entry
+                    validator_private_key sign_entry_with_key)
+                 (mcp_validator_sign_fallback_entry
+                    validator_private_key sign_fallback_entry_with_key)
+                 (mcp_validator_sign_fallback_slot
+                    validator_private_key sign_fallback_slot_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now s (put_slot_state s slot_state st))
+              as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            eapply mcp_slot_phase_step_preserves_local_chunks_sigs_safe.
+            {
+              exact Hphase.
+            }
+            {
+              eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+              {
+                exact Hlocal.
+              }
+              {
+                exact Hslot_safe.
+              }
+            }
+          }
+        }
+        {
+          destruct
+            (slot_phase_step
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root
+               (mcp_validator_sign_entry
+                  validator_private_key sign_entry_with_key)
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_fallback_slot
+                  validator_private_key sign_fallback_slot_with_key)
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               me now s (put_slot_state s slot_state st))
+            as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          eapply mcp_slot_phase_step_preserves_local_chunks_sigs_safe.
+          {
+            exact Hphase.
+          }
+          {
+            eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+            {
+              exact Hlocal.
+            }
+            {
+              exact Hslot_safe.
+            }
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_fast_metablock mb_fast = true /\
+            metablock_slot mb_fast = s_fast /\
+            active_participating s_fast st = true))
+        eqn:Hguard.
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals
+             (mcp_validator_sign_commit_entries
+                validator_private_key sign_commit_entries_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s_fast mb_fast (get_slot_state s_fast st))
+          as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+        {
+          exact Hlocal.
+        }
+        {
+          eapply
+            mcp_process_fast_metablock_and_due_mvba_preserves_slot_chunks_sigs_safe.
+          {
+            exact Hprocess.
+          }
+          {
+            apply Hlocal.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (commit_vote_voter commit_vote) = true /\
+            valid_commit_vote (commit_vote_voter commit_vote) commit_vote = true /\
+            active_participating (commit_vote_slot commit_vote) st = true /\
+            commit_vote_seen
+              commit_vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot commit_vote) st)) =
+            false))
+        eqn:Hguard.
+      {
+        set (s := commit_vote_slot commit_vote) in *.
+        set
+          (slot_state :=
+             record_commit_vote commit_vote (get_slot_state s st)) in *.
+        assert
+          (Hslot_safe :
+            mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state s.
+          eapply mcp_record_commit_vote_preserves_slot_chunks_sigs_safe.
+          apply Hlocal.
+        }
+        assert
+          (Hput_safe :
+            mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t (put_slot_state s slot_state st)).
+        {
+          eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          {
+            exact Hslot_safe.
+          }
+        }
+        destruct
+          (try_fast_commit_certificate
+             s (commit_vote_entries commit_vote)
+             (mss_commit_votes slot_state))
+          as [cert|] eqn:Hcert.
+        {
+          destruct
+            (decidable.bool_decide
+               (valid_fast_commit_certificate
+                  s (commit_vote_entries commit_vote) cert = true))
+            eqn:Hvalid_cert.
+          {
+            destruct
+              (emit_commit_outputs
+                 recover_proposals s
+                 (mkMetaBlock
+                    s
+                    (List.map
+                       (fun entry =>
+                          (entry_proposer entry, EvidenceFastQC entry []))
+                       (commit_vote_entries commit_vote))
+                    None)
+                 (put_slot_state s slot_state st))
+              as [outs_commit st_commit] eqn:Hemit.
+            assert
+              (Hcommit_local :
+                mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+                  tr t st_commit).
+            {
+              eapply mcp_emit_commit_outputs_preserves_local_chunks_sigs_safe.
+              {
+                exact Hemit.
+              }
+              {
+                exact Hput_safe.
+              }
+            }
+            inversion Hemit; subst outs_commit st_commit; clear Hemit.
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            eapply mcp_update_slot_state_preserves_local_chunks_sigs_safe.
+            {
+              exact Hcommit_local.
+            }
+            {
+              intros Hslot.
+              eapply mcp_mark_slot_finalized_preserves_slot_chunks_sigs_safe.
+              exact Hslot.
+            }
+          }
+          {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            exact Hput_safe.
+          }
+        }
+        {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          exact Hput_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate
+              fast_commit_s fast_commit_entries fast_commit_cert = true /\
+            slot_finalized fast_commit_s st = false /\
+            slot_skipped fast_commit_s st = false))
+        eqn:Hguard.
+      {
+        destruct
+          (emit_commit_outputs
+             recover_proposals fast_commit_s
+             (mkMetaBlock
+                fast_commit_s
+                (List.map
+                   (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
+                   fast_commit_entries)
+                None)
+             st)
+          as [outs_commit st_commit] eqn:Hemit.
+        assert
+          (Hcommit_local :
+            mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t st_commit).
+        {
+          eapply mcp_emit_commit_outputs_preserves_local_chunks_sigs_safe.
+          {
+            exact Hemit.
+          }
+          {
+            exact Hlocal.
+          }
+        }
+        inversion Hemit; subst outs_commit st_commit; clear Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_update_slot_state_preserves_local_chunks_sigs_safe.
+        {
+          exact Hcommit_local.
+        }
+        {
+          intros Hslot.
+          eapply mcp_mark_slot_finalized_preserves_slot_chunks_sigs_safe.
+          exact Hslot.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (fallback_vote_voter fallback_vote) =
+            true /\
+            valid_fallback_vote
+              (fallback_vote_voter fallback_vote) fallback_vote = true /\
+            active_participating (fallback_vote_slot fallback_vote) st = true /\
+            fallback_vote_seen
+              fallback_vote (mss_fallback_votes
+                (get_slot_state (fallback_vote_slot fallback_vote) st)) =
+            false))
+        eqn:Hguard.
+      {
+        set (s := fallback_vote_slot fallback_vote) in *.
+        set
+          (slot_state :=
+             record_fallback_vote fallback_vote (get_slot_state s st)) in *.
+        assert
+          (Hslot_safe :
+            mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state s.
+          eapply mcp_record_fallback_vote_preserves_slot_chunks_sigs_safe.
+          apply Hlocal.
+        }
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             (mcp_validator_sign_fallback_slot
+                validator_private_key sign_fallback_slot_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s (put_slot_state s slot_state st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_slot_phase_step_preserves_local_chunks_sigs_safe.
+        {
+          exact Hphase.
+        }
+        {
+          eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          {
+            exact Hslot_safe.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input commit_mb = true /\
+            valid_mvba_certificate commit_mb commit_cert = true /\
+            metablock_slot commit_mb = commit_s /\
+            slot_finalized commit_s st = false /\
+            slot_skipped commit_s st = false))
+        eqn:Hguard.
+      {
+        destruct (emit_commit_outputs recover_proposals commit_s commit_mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        assert
+          (Hcommit_local :
+            mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t st_commit).
+        {
+          eapply mcp_emit_commit_outputs_preserves_local_chunks_sigs_safe.
+          {
+            exact Hemit.
+          }
+          {
+            exact Hlocal.
+          }
+        }
+        inversion Hemit; subst outs_commit st_commit; clear Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_update_slot_state_preserves_local_chunks_sigs_safe.
+        {
+          exact Hcommit_local.
+        }
+        {
+          intros Hslot.
+          eapply mcp_mark_slot_finalized_preserves_slot_chunks_sigs_safe.
           exact Hslot.
         }
       }
