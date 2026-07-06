@@ -336,9 +336,7 @@ Section McpConductorTheoremProofs.
   Qed.
 
   Lemma conductor_liveness_statement_holds :
-    forall (cfg : @ConductorConfig Validator) inputs,
-      conductor_config_wf cfg ->
-      conductor_liveness_property cfg (conductor_execution cfg inputs).
+    @conductor_liveness_statement Validator.
   Proof.
     intros cfg inputs _Hcfg.
     unfold conductor_liveness_property.
@@ -523,10 +521,7 @@ Section McpConductorTheoremProofs.
   Qed.
 
   Lemma conductor_safety_statement_holds :
-    forall (cfg : @ConductorConfig Validator) slot_at inputs,
-      let tr := conductor_execution cfg inputs in
-      ConductorSafetyEnvironment cfg slot_at tr ->
-      conductor_safety_property slot_at tr.
+    @conductor_safety_statement Validator.
   Proof.
     intros cfg slot_at inputs tr Henv.
     unfold conductor_safety_property, conductor_open_outputs_scheduled.
@@ -568,22 +563,15 @@ Section McpConductorTheoremProofs.
   Qed.
 
   Lemma conductor_correctness_statement_holds :
-    forall (cfg : @ConductorConfig Validator) slot_at inputs,
-      let tr := conductor_execution cfg inputs in
-      ConductorSafetyEnvironment cfg slot_at tr ->
-      conductor_config_wf cfg ->
-      conductor_safety_property slot_at tr /\
-      conductor_liveness_property cfg tr.
+    @conductor_correctness_statement Validator.
   Proof.
-    intros cfg slot_at inputs tr Henv Hcfg.
+    unfold conductor_correctness_statement.
     split.
     {
-      eapply conductor_safety_statement_holds.
-      exact Henv.
+      apply conductor_safety_statement_holds.
     }
     {
       apply conductor_liveness_statement_holds.
-      exact Hcfg.
     }
   Qed.
 End McpConductorTheoremProofs.
