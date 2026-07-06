@@ -248,6 +248,21 @@ Section McpConductorAcsTimedOpen.
       length slots <= bound.
 
   (**
+    A more concrete sufficient condition for
+    [acs_timed_open_replay_slot_bound]: simply count how many replay entries
+    the scheduler planned for each validator.  Duplicate entries only make this
+    count larger, so this is conservative and does not require a separate
+    duplicate-free invariant over the replay plan.
+  *)
+  Definition acs_timed_open_replay_count_bound
+      (entries : list AcsTimedOpenReplayEntry) (bound : nat) : Prop :=
+    forall v,
+      length
+        (List.filter
+           (fun entry => bool_decide (replay_validator entry = v))
+           entries) <= bound.
+
+  (**
     Coverage condition for the finite watched set used by MCP liveness.  It is
     deliberately only about the timed-open scheduler: for every watched local
     schedule request, there is a concrete replay entry by the Conductor-open
@@ -348,6 +363,48 @@ Section McpConductorAcsTimedOpen.
       as [entry [HinEntry [Hv [Hs _Htime]]]].
     exists entry.
     repeat split; assumption.
+  Qed.
+
+  Lemma acs_timed_open_replay_slot_bound_from_count
+      entries bound :
+    acs_timed_open_replay_count_bound entries bound ->
+    acs_timed_open_replay_slot_bound entries bound.
+  Proof.
+    intros Hcount v slots Hnodup Hslots.
+    eapply Nat.le_trans.
+    {
+      eapply NoDup_incl_length.
+      {
+        exact Hnodup.
+      }
+      {
+        unfold incl.
+        intros s Hin.
+        destruct (Hslots s Hin) as [entry [HinEntry [Hv Hs]]].
+        subst s.
+        apply
+          (in_map replay_slot
+             (List.filter
+                (fun entry0 =>
+                   bool_decide (replay_validator entry0 = v))
+                entries)
+             entry).
+        apply List.filter_In.
+        split.
+        {
+          exact HinEntry.
+        }
+        {
+          change (bool_decide (replay_validator entry = v) = true).
+          apply bool_decide_eq_true_2.
+          exact Hv.
+        }
+      }
+    }
+    {
+      rewrite List.length_map.
+      apply Hcount.
+    }
   Qed.
 
   Lemma acs_timed_open_replay_open_output_source
@@ -500,6 +557,8 @@ Section McpConductorAcsTimedOpen.
   (**
     Combined replay bridge for the two Chorus-facing facts that the replay
     layer can prove by itself: the timed-open adapter and the active-slot
+    bound.  The active-slot bound is discharged from the concrete count of
+    replay entries per validator, rather than from a separate abstract set
     bound.  Prefix agreement and lower-prefix resolution are deliberately not
     included here; they are properties of the Conductor/slot-completion
     composition, not of the replay list alone.
@@ -512,7 +571,7 @@ Section McpConductorAcsTimedOpen.
     acs_timed_open_replay_wf local_tr entries ->
     acs_timed_open_replay_covers_watched
       GST ell conductor_open_lag watched_slots local_tr entries ->
-    acs_timed_open_replay_slot_bound entries active_slot_bound ->
+    acs_timed_open_replay_count_bound entries active_slot_bound ->
     AcsConductorTimedOpenAdapter
       (validators:=validators)
       (validators_all:=validators_all)
@@ -563,6 +622,7 @@ Section McpConductorAcsTimedOpen.
     }
     {
       apply acs_timed_open_replay_active_slot_bound.
+      apply acs_timed_open_replay_slot_bound_from_count.
       exact Hbound.
     }
   Qed.
