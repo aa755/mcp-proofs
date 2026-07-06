@@ -1,9 +1,9 @@
 (**
   * MCP statement counterexample audit
 
-  This file is prose-only Coqdoc, but it is compiled with the MCP development.
-  Its purpose is to record the main counterexamples that shaped the executable
-  model and the public safety/liveness assumptions.  The longer design note is
+  This file mixes Coqdoc audit notes with small compiled counterexamples.  Its
+  purpose is to record the main counterexamples that shaped the executable model
+  and the public safety/liveness assumptions.  The longer design note is
   [counterexamples.md]; this file is the Coqdoc entry point that links the same
   concerns to the definitions used by the proof files.
 
@@ -347,6 +347,67 @@ Section PrefixAgreementCounterexample.
         destruct Hin as [Hin | [Hin | []]]; subst ev_completed;
           simpl in Hbefore; lia.
       }
+    }
+  Qed.
+
+  (**
+    The paper's slot schedule is defined only for positive slot numbers.  The
+    Coq representation uses a total function [nat -> Slot], so the zero input is
+    deliberately outside [slot_schedule_wf].  This compiled example witnesses
+    that a perfectly well-formed positive schedule can map [0] to a slot-zero
+    record that is not [slot_in_schedule].
+  *)
+  Definition audit_slot0 : @Slot bool :=
+    {|
+      slot_number := 0;
+      slot_deadline := 0;
+      slot_proposers := audit_validators;
+    |}.
+
+  Definition audit_positive_slot_at (n : nat) : @Slot bool :=
+    if bool_decide (n = 0) then
+      audit_slot0
+    else
+      {|
+        slot_number := n;
+        slot_deadline := 10 * n;
+        slot_proposers := audit_validators;
+      |}.
+
+  Lemma audit_positive_slot_schedule_wf :
+    slot_schedule_wf audit_positive_slot_at.
+  Proof.
+    unfold slot_schedule_wf.
+    repeat split.
+    {
+      intros n Hpositive.
+      unfold audit_positive_slot_at.
+      case_bool_decide; subst; simpl; lia.
+    }
+    {
+      intros n _Hpositive.
+      unfold audit_positive_slot_at.
+      case_bool_decide; simpl; exact audit_validators_nodup.
+    }
+    {
+      intros i j Hpositive Hlt.
+      unfold audit_positive_slot_at.
+      repeat case_bool_decide; subst; simpl; lia.
+    }
+  Qed.
+
+  Lemma audit_slot_zero_not_in_positive_schedule :
+    slot_schedule_wf audit_positive_slot_at /\
+    ~ slot_in_schedule audit_positive_slot_at audit_slot0.
+  Proof.
+    split.
+    {
+      exact audit_positive_slot_schedule_wf.
+    }
+    {
+      intros [Hpositive _Hcanonical].
+      simpl in Hpositive.
+      lia.
     }
   Qed.
 End PrefixAgreementCounterexample.
