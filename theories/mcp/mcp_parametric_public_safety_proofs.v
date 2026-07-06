@@ -13,7 +13,7 @@
   causality from the key-parametric adversary model and verifier soundness.
 *)
 
-From Stdlib Require Import List.
+From Stdlib Require Import Lia List.
 From stdpp Require Import base decidable.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -12778,6 +12778,298 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hsent.
+    }
+  Qed.
+
+  Lemma mcp_parametric_prefix_network_sig_invariants_from_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (final_net : McpParametricNetworkT)
+      (ev : McpParametricEventT) :
+    McpParametricAdversaryEnvironmentT ->
+    @initialized_timed_execution McpParametricTimedParamsT tr final_net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr final_net ->
+    In ev tr ->
+    (forall ev0 p,
+      In ev0 tr ->
+      te_time ev0 <= te_time ev ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev0) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr (te_time ev) (tp_body p)) ->
+    exists pre post net_before net_after,
+      tr = pre ++ ev :: post /\
+      @timed_step_star McpParametricTimedParamsT
+        (@timed_init_network McpParametricTimedParamsT) net_before pre /\
+      @timed_step McpParametricTimedParamsT net_before net_after ev /\
+      @timed_step_star McpParametricTimedParamsT
+        net_after final_net post /\
+      mcp_parametric_network_state_shape_consistent net_before /\
+      mcp_parametric_network_state_chunks_sigs_safe
+        tr (te_time ev) net_before /\
+      mcp_parametric_network_state_sigs_safe
+        tr (te_time ev) net_before /\
+      mcp_parametric_network_packets_sigs_safe
+        tr (te_time ev) net_before.
+  Proof.
+    intros Hparametric Hexec Hlive Hev Hsent.
+    pose proof
+      (@timed_step_star_event_step
+         McpParametricTimedParamsT
+         (@timed_init_network McpParametricTimedParamsT)
+         final_net tr ev Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hprefix_time :
+        forall ev0,
+          In ev0 pre ->
+          te_time ev0 <= te_time ev).
+    {
+      intros ev0 Hev0.
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpParametricTimedParamsT
+           (@timed_init_network McpParametricTimedParamsT)
+           net_before pre ev0 Hprefix Hev0) as [_ Hupper].
+      destruct (timed_step_time Hstep) as [Hstep_time _].
+      lia.
+    }
+    assert
+      (Hprefix_input :
+        forall ev0,
+          In ev0 pre ->
+          match te_kind ev0 with
+          | TimedEventInput _ inp _ _ _ =>
+              mcp_input_sigs_safe_for_vote_provenance_by_time
+                (pre ++ ev :: post) (te_time ev) inp
+          | _ => True
+          end).
+    {
+      intros ev0 Hev0.
+      destruct (te_kind ev0) as
+        [ delivered outputs new_packets
+        | h inp outputs new_packets timer_commands
+        | h outputs new_packets timer_commands
+        | h tm outputs new_packets timer_commands
+        | dropped
+        | ] eqn:Hkind;
+        simpl; try exact I.
+      eapply mcp_liveness_environment_input_sigs_safe_at_later_time.
+      {
+        exact Hlive.
+      }
+      {
+        apply in_or_app.
+        left.
+        exact Hev0.
+      }
+      {
+        exact (Hprefix_time ev0 Hev0).
+      }
+      {
+        exact Hkind.
+      }
+    }
+    assert
+      (Hprefix_sent :
+        forall ev0 p,
+          In ev0 pre ->
+          In p (@event_sent_packets McpParametricTimedParamsT ev0) ->
+          mcp_message_sigs_safe_for_vote_provenance_by_time
+            (pre ++ ev :: post) (te_time ev) (tp_body p)).
+    {
+      intros ev0 p Hev0 Hp.
+      eapply Hsent.
+      {
+        apply in_or_app.
+        left.
+        exact Hev0.
+      }
+      {
+        exact (Hprefix_time ev0 Hev0).
+      }
+      {
+        exact Hp.
+      }
+    }
+    exists pre, post, net_before, net_after.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      eapply mcp_parametric_timed_step_star_preserves_network_state_shape_consistent.
+      {
+        exact Hprefix.
+      }
+      {
+        apply mcp_parametric_initial_network_state_shape_consistent.
+      }
+    }
+    split.
+    {
+      eapply mcp_parametric_timed_step_star_preserves_network_state_chunks_sigs_safe.
+      {
+        exact Hparametric.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        apply mcp_parametric_initial_network_state_chunks_sigs_safe.
+        exact Hparametric.
+      }
+      {
+        apply mcp_parametric_initial_network_packets_sigs_safe.
+      }
+      {
+        exact Hprefix_input.
+      }
+      {
+        exact Hprefix_sent.
+      }
+    }
+    split.
+    {
+      eapply mcp_parametric_timed_step_star_preserves_network_state_sigs_safe.
+      {
+        exact Hparametric.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        apply mcp_parametric_initial_network_state_sigs_safe.
+        exact Hparametric.
+      }
+      {
+        apply mcp_parametric_initial_network_state_shape_consistent.
+      }
+      {
+        apply mcp_parametric_initial_network_state_chunks_sigs_safe.
+        exact Hparametric.
+      }
+      {
+        apply mcp_parametric_initial_network_packets_sigs_safe.
+      }
+      {
+        exact Hprefix_input.
+      }
+      {
+        exact Hprefix_sent.
+      }
+      {
+        intros ev0 Hev0.
+        apply in_or_app.
+        left.
+        exact Hev0.
+      }
+      {
+        exact Hprefix_time.
+      }
+    }
+    {
+      eapply mcp_parametric_timed_step_star_preserves_network_packets_sigs_safe.
+      {
+        exact Hprefix.
+      }
+      {
+        apply mcp_parametric_initial_network_packets_sigs_safe.
+      }
+      {
+        exact Hprefix_sent.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_sent_fast_block_sigs_safe_from_liveness_prefix
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT)
+      (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @initialized_timed_execution McpParametricTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    (forall ev0 p,
+      In ev0 tr ->
+      te_time ev0 <= te_time ev ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev0) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr (te_time ev) (tp_body p)) ->
+    In ev tr ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr (te_time ev) s_sent mb_sent.
+  Proof.
+    intros Hparametric Hexec Hlive Hsent Hev Hp_sent Hbody.
+    destruct
+      (mcp_parametric_prefix_network_sig_invariants_from_liveness_environment
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (final_net:=net)
+         ev Hparametric Hexec Hlive Hev Hsent)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep [_Hsuffix
+          [Hshape [Hchunks [Hstate Hpackets]]]]]]]]]]].
+    subst tr.
+    eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_liveness_environment.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hshape.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hpackets.
+    }
+    {
+      exact Hlive.
+    }
+    {
+      apply in_or_app.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    {
+      exact Hp_sent.
+    }
+    {
+      exact Hbody.
     }
   Qed.
 
