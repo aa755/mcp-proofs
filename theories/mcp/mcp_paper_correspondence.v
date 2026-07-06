@@ -102,10 +102,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [p2_conductor_proofs.tex].  The local protocol definitions for that active
   algorithm live in [mcp_conductor_acs_protocol], and the corresponding local
   statement surface is [mcp_conductor_acs_theorem_statements].  The local
-  liveness facts proved in [mcp_conductor_acs_theorem_proofs] cover the paper's
-  readiness guard, one ACS proposal per window, median extraction from ACS
-  decisions, asynchronous scheduling of slot openings, and buffering of ACS
-  decisions that arrive before the readiness guard becomes true.
+  safety and liveness facts proved in [mcp_conductor_acs_theorem_proofs] cover
+  canonical scheduling, uniqueness of the ACS proposal for each window, the
+  paper's readiness guard, median extraction from ACS decisions, asynchronous
+  scheduling of slot openings, and buffering of ACS decisions that arrive
+  before the readiness guard becomes true.
 
   The older file [mcp_conductor_protocol] is a model of the commented-out
   deadline-agreement presentation from [p2_conductor_alg.tex].  Its local
@@ -113,9 +114,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   but it should not be read as the full Conductor model for the active paper
   build.
 
-  The full composed Conductor/Chorus proof is still not complete.  In the
-  executable Chorus model, [MInputOpenSlot] is still the input by which
-  Conductor opens a slot locally, and [MOutputOpened], [MOutputCompleted], and
+  The full composed Conductor/Chorus proof is still not complete.  The proved
+  ACS Conductor model emits local scheduling outputs; it has not yet been
+  wrapped as timed [MInputOpenSlot] events in the executable Chorus trace.  In
+  that Chorus model, [MInputOpenSlot] is still the input by which Conductor
+  opens a slot locally, and [MOutputOpened], [MOutputCompleted], and
   [MOutputLog] expose the resulting external behavior.  The proof-facing
   Conductor obligations are therefore still isolated in [mcp_conductor_interface]:
 
@@ -129,9 +132,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   the large proof scripts project those fields directly.  The adapter lemmas
   [mcp_conductor_safety_interface_from_safety_environment] and
   [mcp_conductor_liveness_interface_from_liveness_environment] show that the
-  factored interface is exactly the current Conductor slice.  A later concrete
-  Conductor formalization should prove these records from the window/ACS
-  algorithm and then feed them to the existing Chorus proofs.
+  factored interface is exactly the current Conductor slice.  The remaining
+  Conductor work is an adapter proof from the local ACS/median scheduling model
+  to these timed Chorus-trace records.
 *)
 
 (**

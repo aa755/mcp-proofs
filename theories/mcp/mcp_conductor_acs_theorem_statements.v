@@ -7,11 +7,12 @@
   algorithm schedules windows by proposing slot estimates to ACS and selecting
   the median decided slot number.
 
-  These are not yet wired into the full MCP/Chorus proof.  They identify the
-  proof boundary that remains: prove these properties for
-  [mcp_conductor_acs_protocol.v], then derive the [McpConductorSafetyInterface]
-  and [McpConductorLivenessInterface] records consumed by the existing MCP
-  safety and liveness proofs.
+  These are local properties of the standalone ACS/median Conductor state
+  machine.  The proof file proves them directly from
+  [mcp_conductor_acs_protocol.v].  The remaining composition boundary is to
+  wrap these local scheduling outputs in the timed MCP execution and derive the
+  [McpConductorSafetyInterface] and [McpConductorLivenessInterface] records
+  consumed by the existing Chorus safety and liveness proofs.
 *)
 
 From Stdlib Require Import Arith Bool List Lia.
