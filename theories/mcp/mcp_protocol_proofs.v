@@ -6779,6 +6779,69 @@ Section McpInputHandlerProofs.
     }
   Qed.
 
+  Lemma honest_input_handler_mvba_decision_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+      (me : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me (MInputMvbaDecision s mb cert) st =
+      (outs, st', sent) ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    mss_mvba_invoked (get_slot_state s st) = true ->
+    slot_finalized s st = false ->
+    slot_number_resolved
+      (S (last_log_slot_number (mls_log st)))
+      (slot_number s :: mls_completed_slots st)
+      (mls_skipped_slots st) = false ->
+    ~ log_contains_vector
+        (recover_proposals s (metablock_entries mb)) (mls_log st) ->
+    exists log,
+      In (MOutputFinalized
+            (recover_proposals s (metablock_entries mb))) outs /\
+      In (MOutputLog log) outs /\
+      In (MOutputCompleted (slot_number s)) outs /\
+      ~ log_contains_vector
+          (recover_proposals s (metablock_entries mb)) log.
+  Proof.
+    intros Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+      Hnot_finalized Hunresolved Hnot_logged.
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    {
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [commit_outs commit_st] eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      exists
+        (flush_completed_log
+           (slot_number (metablock_slot mb) :: mls_completed_slots st)
+           (mls_skipped_slots st)
+           (recover_proposals (metablock_slot mb) (metablock_entries mb) ::
+            mls_finalized_vectors st)
+           (mls_log st)).
+      repeat split; simpl; auto.
+      rewrite flush_completed_log_unresolved_next.
+      {
+        exact Hnot_logged.
+      }
+      {
+        exact Hunresolved.
+      }
+    }
+    {
+      repeat split; assumption.
+    }
+  Qed.
+
   Lemma honest_input_handler_opened_output_matches_state
       (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
