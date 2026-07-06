@@ -462,8 +462,14 @@ Section McpParametricTheoremStatements.
         False
   }.
 
+  (**
+    Safety for the key-parametric instantiation.  Unlike liveness below, this
+    statement does not require [McpParametricAdversaryEnvironment]: the safety
+    proof depends only on the public certificate/recovery contracts in
+    [McpSafetyEnvironment], not on signature provenance for Byzantine-sent
+    FastBlocks.
+  *)
   Definition mcp_parametric_safety_statement : Prop :=
-    McpParametricAdversaryEnvironment ->
     @mcp_safety_statement
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)

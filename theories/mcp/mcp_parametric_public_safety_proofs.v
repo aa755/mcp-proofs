@@ -21021,8 +21021,6 @@ Section McpParametricPublicSafetyProofs.
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock.
   Proof.
-    intros Hparametric.
-    clear Hparametric.
     unfold mcp_parametric_safety_statement.
     apply mcp_safety_statement_holds.
   Qed.
