@@ -263,6 +263,101 @@ Section McpConductorAcsTimedOpen.
     }
   Qed.
 
+  (**
+    A locally realizable replay entry is an actual timed MCP input step from a
+    matching honest pre-state.  The step sends no packets and schedules exactly
+    the four slot-phase timers from the honest open-slot handler.
+
+    This is the executable half of the replay boundary.  A full Conductor
+    wrapper proof still has to show that the network state before each replayed
+    open satisfies [acs_timed_open_entry_realizable_from_state].
+  *)
+  Lemma acs_timed_open_entry_realizable_timed_step
+      (net : McpNetworkT) (st : McpLocalStateT)
+      (entry : AcsTimedOpenReplayEntry) :
+    tn_state net (replay_validator entry) =
+      McpHonestState st ->
+    tn_time net < replay_time entry ->
+    acs_timed_open_entry_realizable_from_state st entry ->
+    @timed_step McpTimedParamsT net
+      (Lens.set _tn_next_id (tn_next_id net)
+         (Lens.set _tn_timers
+            (@apply_timer_commands McpTimedParamsT
+               (replay_validator entry)
+               (slot_phase_timer_commands
+                  network_delta phase_gap clock_epsilon
+                  (replay_slot entry))
+               (tn_timers net))
+            (Lens.set _tn_packets (tn_packets net)
+               (Lens.set _tn_state
+                  (@update_node_state McpTimedParamsT
+                     (tn_state net) (replay_validator entry)
+                     (McpHonestState
+                        (open_slot_and_skip_lower
+                           (replay_slot entry) st)))
+                  (Lens.set _tn_time (replay_time entry) net)))))
+      (acs_timed_open_replay_event entry).
+  Proof.
+    intros Hstate Htime Hrealizable.
+    destruct
+      (acs_timed_open_entry_realizable_honest_handler
+         (st:=st) (entry:=entry) Hrealizable)
+      as [Hhandler Htimers].
+    unfold acs_timed_open_replay_event.
+    eapply TimedStepInputTimers
+      with
+        (outputs :=
+           [ MOutputOpened (replay_slot entry);
+             MOutputLog (replay_log_after_open entry) ])
+        (d :=
+           McpHonestState
+             (open_slot_and_skip_lower (replay_slot entry) st))
+        (sent := [])
+        (timer_commands :=
+           slot_phase_timer_commands
+             network_delta phase_gap clock_epsilon (replay_slot entry))
+        (new_packets := [])
+        (next_id' := tn_next_id net).
+    {
+      exact Htime.
+    }
+    {
+      change
+        (mcp_input_handler
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate byzantine_input_handler
+           (replay_validator entry)
+           (MInputOpenSlot (replay_slot entry))
+           (tn_state net (replay_validator entry)) =
+         ([MOutputOpened (replay_slot entry);
+           MOutputLog (replay_log_after_open entry)],
+          McpHonestState
+            (open_slot_and_skip_lower (replay_slot entry) st),
+          [])).
+      rewrite Hstate.
+      cbn [mcp_input_handler].
+      rewrite Hhandler.
+      reflexivity.
+    }
+    {
+      change
+        (mcp_input_timer_commands
+           (MvbaCert:=MvbaCert) (ByzantineData:=ByzantineData)
+           network_delta phase_gap clock_epsilon
+           (replay_validator entry)
+           (MInputOpenSlot (replay_slot entry))
+           (tn_state net (replay_validator entry)) =
+         slot_phase_timer_commands
+           network_delta phase_gap clock_epsilon (replay_slot entry)).
+      rewrite Hstate.
+      cbn [mcp_input_timer_commands].
+      exact Htimers.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
     List.map acs_timed_open_replay_event entries.
