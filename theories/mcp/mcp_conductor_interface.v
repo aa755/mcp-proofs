@@ -317,17 +317,20 @@ Section McpConductorInterface.
   (**
     Operational sufficient condition for the prefix-resolution obligation.
 
-    Recovery gives a concrete opening event for a watched slot [s].  At that
-    event, every lower positive slot number must already be accounted for in
-    one of the two ways the executable trace understands: either it has a
-    completion output by the watched-slot observation deadline, or the watched
-    opening can itself serve as a skip witness because no lower opening or
-    completion happened strictly before that opening.
+    Recovery gives a concrete [MInputOpenSlot] event for a watched slot [s].
+    At that event, every lower positive slot number must already be accounted
+    for in one of the two ways the executable trace understands: either it has
+    a completion output by the watched-slot observation deadline, or the
+    watched opening can itself serve as a skip witness because no lower opening
+    or completion happened strictly before that opening.
 
     This is deliberately stronger than [mcp_paper_orchestrator_prefix_resolution]
     but more directly tied to a future timed Conductor wrapper: the wrapper can
     prove the first disjunct from slot-completion events and the second from
-    its open-frontier state.
+    its open-frontier state.  The [mcp_open_slot_input_event] guard matters:
+    liveness only uses openings caused by the Conductor-to-Chorus boundary, so
+    this premise need not constrain every possible [MOutputOpened] observation
+    in the trace.
   *)
   Definition mcp_paper_orchestrator_lower_resolved_at_open
       (GST ell conductor_open_lag mvba_latency : nat)
@@ -340,6 +343,7 @@ Section McpConductorInterface.
       0 < slot_no ->
       slot_no < slot_number s ->
       In ev tr ->
+      mcp_open_slot_input_event v s ev ->
       mcp_event_outputs v (MOutputOpened s) ev ->
       te_time ev <=
         mcp_liveness_observation_deadline
@@ -384,7 +388,7 @@ Section McpConductorInterface.
     specialize
       (Hlower_resolved
          s v slot_no ev Hwatched Heligible Hhonest Hpositive Hlower
-         Hin Hopened Hdeadline).
+         Hin Hinput Hopened Hdeadline).
     destruct Hlower_resolved as [Hcompleted | [Hnot_opened Hnot_completed]].
     {
       left.
