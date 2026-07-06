@@ -1261,6 +1261,51 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  (**
+    Validity of an MVBA certificate for a scheduled meta-block does not connect
+    it to the slot label of the network message that carried it.  A commit
+    message labelled [audit_slot2] can carry a valid certificate for a
+    meta-block whose own slot is [audit_slot1].  This is why the executable
+    handler checks [metablock_slot mb = s] before recovering proposals under
+    the message slot [s].
+  *)
+  Lemma audit_valid_mvba_certificate_does_not_imply_message_slot_match :
+    slot_in_schedule audit_positive_slot_at audit_slot2 /\
+    audit_permissive_mvba_certificate_verifier
+      audit_mvba_metablock true = true /\
+    metablock_slot audit_mvba_metablock <> audit_slot2.
+  Proof.
+    split.
+    {
+      unfold slot_in_schedule, audit_positive_slot_at, audit_slot2.
+      simpl.
+      split.
+      {
+        lia.
+      }
+      {
+        reflexivity.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_mvba_certificate_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      unfold audit_mvba_metablock, audit_slot1, audit_slot2.
+      simpl.
+      intros Heq.
+      discriminate Heq.
+    }
+  Qed.
+
   Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
 
   Definition audit_empty_log : @McpLog bool bool := [].
