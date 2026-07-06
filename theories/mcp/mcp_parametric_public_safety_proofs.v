@@ -21076,6 +21076,14 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  (**
+    Closed public correctness theorem for the key-parametric MCP model.
+    Running
+
+    [Print Assumptions mcp_parametric_correctness_statement_holds.]
+
+    reports [Closed under the global context].
+  *)
   Theorem mcp_parametric_correctness_statement_holds :
     @mcp_parametric_correctness_statement
       Validator Payload Root Chunk MerkleProof Share Sig
