@@ -188,7 +188,10 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     full Chorus execution trace: the larger trace must not introduce new
     Conductor/log observations that invalidate the proved interface, and it
     must contain the watched openings and prefix resolutions promised by the
-    Conductor slice.
+    Conductor slice.  The theorem
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding] composes
+    those embedding obligations with executable ACS replay to produce the
+    Conductor interfaces on the larger trace.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
