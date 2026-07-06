@@ -163,6 +163,24 @@ Section McpConductorInterface.
   Let SlotT : Type := Slot Validator.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
+  Let mcp_reliable_packet_inst : @timed_packet McpTimedParamsT -> Prop :=
+    @mcp_reliable_packet
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
 
   (**
     Paper-style schedule integrity for orchestrator openings.
@@ -1143,6 +1161,366 @@ Section McpConductorInterface.
       eapply (mcp_conductor_liveness_embedding_resolved_prefix Hembed); eauto.
       eapply (mcp_conductor_liveness_resolves_prefix Hsource); eauto.
     }
+  Qed.
+
+  (**
+    Safety assumptions owned by the Chorus modules rather than by the
+    Conductor/log layer.  Combining this record with a proved
+    [McpConductorSafetyInterface] reconstructs the existing
+    [McpSafetyEnvironment] consumed by the public safety theorem.
+  *)
+  Record McpSafetyModuleEnvironment : Prop := {
+    mcp_safety_module_slot_schedule :
+      McpSlotScheduleEnvironment validators network_delta slot_at;
+    mcp_safety_module_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule slot_at s;
+    mcp_safety_module_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        mcp_slot_in_schedule slot_at (metablock_slot mb);
+    mcp_safety_module_fast_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_fast_commit_certificate s entries' cert' = true ->
+        entries = entries';
+    mcp_safety_module_mvba_certificate_agreement :
+      forall mb mb' cert cert',
+        valid_mvba_certificate mb cert = true ->
+        valid_mvba_certificate mb' cert' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    mcp_safety_module_fast_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
+    mcp_safety_module_recover_proposals_slot :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    mcp_safety_module_recover_proposals_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries)
+  }.
+
+  Lemma mcp_safety_environment_from_module_and_conductor
+      (tr : list McpEventT) :
+    McpSafetyModuleEnvironment ->
+    McpConductorSafetyInterface tr ->
+    @McpSafetyEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock tr.
+  Proof.
+    intros Hmodule Hconductor.
+    refine {|
+      mcp_safety_slot_schedule :=
+        mcp_safety_module_slot_schedule Hmodule;
+      mcp_fast_commit_certificate_scheduled :=
+        mcp_safety_module_fast_commit_certificate_scheduled Hmodule;
+      mcp_mvba_certificate_scheduled :=
+        mcp_safety_module_mvba_certificate_scheduled Hmodule;
+      mcp_conductor_honest_openings_scheduled :=
+        mcp_conductor_safety_openings_scheduled Hconductor;
+      mcp_conductor_no_honest_open_skip_conflict :=
+        mcp_conductor_safety_no_open_skip_conflict Hconductor;
+      mcp_conductor_no_honest_complete_skip_conflict :=
+        mcp_conductor_safety_no_complete_skip_conflict Hconductor;
+      mcp_fast_commit_certificate_agreement :=
+        mcp_safety_module_fast_commit_certificate_agreement Hmodule;
+      mcp_mvba_certificate_agreement :=
+        mcp_safety_module_mvba_certificate_agreement Hmodule;
+      mcp_fast_mvba_certificate_agreement :=
+        mcp_safety_module_fast_mvba_certificate_agreement Hmodule;
+      mcp_recover_proposals_slot :=
+        mcp_safety_module_recover_proposals_slot Hmodule;
+      mcp_recover_proposals_wf :=
+        mcp_safety_module_recover_proposals_wf Hmodule
+    |}.
+  Qed.
+
+  (**
+    Liveness assumptions owned by Chorus modules, the generic network/timer
+    environment, DA, crypto, aggregation, and MVBA.  The Conductor-specific
+    opening, no-early, active-slot, open/skip, and prefix-resolution facts are
+    intentionally absent; [mcp_liveness_environment_from_module_and_conductor]
+    fills those fields from [McpConductorLivenessInterface].
+  *)
+  Record McpLivenessModuleEnvironment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) : Prop := {
+    mcp_liveness_module_slot_schedule :
+      McpSlotScheduleEnvironment validators network_delta slot_at;
+    mcp_liveness_module_watched_slots_scheduled :
+      forall s,
+        In s watched_slots ->
+        mcp_slot_in_schedule slot_at s;
+    mcp_liveness_module_watched_slots_have_proposers :
+      forall s,
+        In s watched_slots ->
+        exists proposer,
+          In proposer (slot_proposers s);
+    mcp_liveness_module_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule slot_at s;
+    mcp_liveness_module_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        mcp_slot_in_schedule slot_at (metablock_slot mb);
+    mcp_liveness_module_mvba_latency_lower :
+      2 * network_delta <= mvba_latency;
+    mcp_liveness_module_phase_gap_sufficient :
+      network_delta +
+      mcp_timer_reaction_lag clock_epsilon timer_lag <= phase_gap;
+    mcp_liveness_module_open_lag_within_phase :
+      conductor_open_lag +
+      mcp_timer_reaction_lag clock_epsilon timer_lag <= phase_gap;
+    mcp_liveness_module_open_lag_within_network_delta :
+      conductor_open_lag <= network_delta;
+    mcp_liveness_module_clock_skew_within_gst_grace :
+      clock_epsilon <= ell + network_delta;
+    mcp_liveness_module_fast_clock_votes_after_open :
+      conductor_open_lag + clock_epsilon <= network_delta;
+    mcp_liveness_module_honest_quorum :
+      mcp_honest_quorum validators node_is_honest;
+    mcp_liveness_module_honest_votes_verify :
+      forall v s slot_state,
+        honest_node node_is_honest v ->
+        valid_vote_message v
+          (vote_message_for decrypt_share sign_entry v s slot_state) = true;
+    mcp_liveness_module_honest_commit_votes_verify :
+      forall v s entries,
+        honest_node node_is_honest v ->
+        valid_commit_vote v
+          (mkCommitVoteRecord
+             s v entries (sign_commit_entries v s entries)) = true;
+    mcp_liveness_module_honest_fallback_votes_verify :
+      forall v s slot_state,
+        honest_node node_is_honest v ->
+        valid_fallback_vote v
+          (@fallback_vote_for
+             Validator Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ validators
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root sign_fallback_entry sign_fallback_slot
+             v s slot_state) = true;
+    mcp_liveness_module_fast_commit_aggregation_complete :
+      forall s entries votes,
+        mcp_contains_commit_quorum_for_entries
+          validators valid_commit_vote s entries votes ->
+        exists cert,
+          try_fast_commit_certificate s entries votes = Some cert /\
+          valid_fast_commit_certificate s entries cert = true;
+    mcp_liveness_module_fast_metablock_agreement :
+      forall mb mb',
+        valid_fast_metablock mb = true ->
+        valid_fast_metablock mb' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    mcp_liveness_module_fast_metablock_mvba_valid :
+      forall mb,
+        valid_fast_metablock mb = true ->
+        valid_mvba_input mb = true;
+    mcp_liveness_module_valid_fast_metablock_fast_qc_shape :
+      forall s mb,
+        valid_fast_metablock mb = true ->
+        metablock_slot mb = s ->
+        mcp_fast_metablock_fast_qc_shape
+          validators s mb;
+    mcp_liveness_module_valid_fast_metablock_merge_usable :
+      forall s mb evidence,
+        valid_fast_metablock mb = true ->
+        metablock_slot mb = s ->
+        exists reconstructed,
+          fast_metablock_from_evidence s
+            (merge_evidence s (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+          valid_fast_metablock reconstructed = true;
+    mcp_liveness_module_fallback_aggregation_complete :
+      forall s votes,
+        mcp_contains_fallback_quorum_for_slot
+          validators valid_fallback_vote s votes ->
+        exists mb,
+          try_fallback_metablock s votes = Some mb /\
+          metablock_for_slot s mb = true /\
+          valid_mvba_input mb = true;
+    mcp_liveness_module_trace_reaches_deadline :
+      forall s,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s <=
+        tn_time net;
+    mcp_liveness_module_startup_deadline_positive :
+      0 < GST + ell;
+    mcp_liveness_module_honest_startup :
+      @startup_by McpTimedParamsT
+        (honest_node node_is_honest) (fun _ => GST + ell) tr;
+    mcp_liveness_module_timer_clock :
+      @local_timer_clock_environment McpTimedParamsT
+        (honest_node node_is_honest)
+        (mcp_timer_deadline network_delta phase_gap clock_epsilon)
+        clock_epsilon timer_lag tr (tn_time net);
+    mcp_liveness_module_queue_capacity_bound :
+      mcp_liveness_sender_packet_budget
+        validators active_slot_bound * (network_delta + 1) <
+      queue_capacity;
+    mcp_liveness_module_bounded_queue_synchrony :
+      @bounded_queue_delivery_after McpTimedParamsT
+        GST network_delta queue_capacity
+        mcp_reliable_packet_inst tr (tn_time net);
+    mcp_liveness_module_external_input_sigs_safe :
+      mcp_trace_external_input_sigs_safe
+        (node_is_honest:=node_is_honest) tr;
+    mcp_liveness_module_fallback_decoded_sigs_safe :
+      mcp_trace_fallback_decoded_sigs_safe tr;
+    mcp_liveness_module_da_recovery_available :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    mcp_liveness_module_da_recovery_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries);
+    mcp_liveness_module_mvba_decisions :
+      forall s v mb t,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        honest_node node_is_honest v ->
+        mcp_mvba_proposed_by_time tr t v s mb ->
+        valid_mvba_input mb = true ->
+        exists cert,
+          valid_mvba_certificate mb cert = true /\
+          mcp_mvba_decision_input_between
+            tr t (t + mvba_latency) v s mb cert
+  }.
+
+  Lemma mcp_liveness_environment_from_module_and_conductor
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    McpLivenessModuleEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr ->
+    @McpLivenessEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock
+      GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net.
+  Proof.
+    intros Hmodule Hconductor.
+    refine {|
+      mcp_liveness_slot_schedule :=
+        mcp_liveness_module_slot_schedule Hmodule;
+      mcp_liveness_watched_slots_scheduled :=
+        mcp_liveness_module_watched_slots_scheduled Hmodule;
+      mcp_liveness_watched_slots_have_proposers :=
+        mcp_liveness_module_watched_slots_have_proposers Hmodule;
+      mcp_liveness_conductor_honest_openings_scheduled :=
+        mcp_conductor_liveness_openings_scheduled Hconductor;
+      mcp_liveness_fast_commit_certificate_scheduled :=
+        mcp_liveness_module_fast_commit_certificate_scheduled Hmodule;
+      mcp_liveness_mvba_certificate_scheduled :=
+        mcp_liveness_module_mvba_certificate_scheduled Hmodule;
+      mcp_liveness_mvba_latency_lower :=
+        mcp_liveness_module_mvba_latency_lower Hmodule;
+      mcp_liveness_phase_gap_sufficient :=
+        mcp_liveness_module_phase_gap_sufficient Hmodule;
+      mcp_liveness_open_lag_within_phase :=
+        mcp_liveness_module_open_lag_within_phase Hmodule;
+      mcp_liveness_open_lag_within_network_delta :=
+        mcp_liveness_module_open_lag_within_network_delta Hmodule;
+      mcp_liveness_clock_skew_within_gst_grace :=
+        mcp_liveness_module_clock_skew_within_gst_grace Hmodule;
+      mcp_liveness_fast_clock_votes_after_open :=
+        mcp_liveness_module_fast_clock_votes_after_open Hmodule;
+      mcp_liveness_honest_quorum :=
+        mcp_liveness_module_honest_quorum Hmodule;
+      mcp_liveness_honest_votes_verify :=
+        mcp_liveness_module_honest_votes_verify Hmodule;
+      mcp_liveness_honest_commit_votes_verify :=
+        mcp_liveness_module_honest_commit_votes_verify Hmodule;
+      mcp_liveness_honest_fallback_votes_verify :=
+        mcp_liveness_module_honest_fallback_votes_verify Hmodule;
+      mcp_liveness_fast_commit_aggregation_complete :=
+        mcp_liveness_module_fast_commit_aggregation_complete Hmodule;
+      mcp_liveness_fast_metablock_agreement :=
+        mcp_liveness_module_fast_metablock_agreement Hmodule;
+      mcp_liveness_fast_metablock_mvba_valid :=
+        mcp_liveness_module_fast_metablock_mvba_valid Hmodule;
+      mcp_liveness_valid_fast_metablock_fast_qc_shape :=
+        mcp_liveness_module_valid_fast_metablock_fast_qc_shape Hmodule;
+      mcp_liveness_valid_fast_metablock_merge_usable :=
+        mcp_liveness_module_valid_fast_metablock_merge_usable Hmodule;
+      mcp_liveness_fallback_aggregation_complete :=
+        mcp_liveness_module_fallback_aggregation_complete Hmodule;
+      mcp_liveness_trace_reaches_deadline :=
+        mcp_liveness_module_trace_reaches_deadline Hmodule;
+      mcp_liveness_startup_deadline_positive :=
+        mcp_liveness_module_startup_deadline_positive Hmodule;
+      mcp_liveness_honest_startup :=
+        mcp_liveness_module_honest_startup Hmodule;
+      mcp_liveness_timer_clock :=
+        mcp_liveness_module_timer_clock Hmodule;
+      mcp_liveness_conductor_bounded_active_slots :=
+        mcp_conductor_liveness_bounded_active_slots Hconductor;
+      mcp_liveness_queue_capacity_bound :=
+        mcp_liveness_module_queue_capacity_bound Hmodule;
+      mcp_liveness_bounded_queue_synchrony :=
+        mcp_liveness_module_bounded_queue_synchrony Hmodule;
+      mcp_liveness_external_input_sigs_safe :=
+        mcp_liveness_module_external_input_sigs_safe Hmodule;
+      mcp_liveness_fallback_decoded_sigs_safe :=
+        mcp_liveness_module_fallback_decoded_sigs_safe Hmodule;
+      mcp_liveness_conductor_opens_watched_slots :=
+        mcp_conductor_liveness_opens_watched_slots Hconductor;
+      mcp_liveness_conductor_no_early_open :=
+        mcp_conductor_liveness_no_early_open Hconductor;
+      mcp_liveness_conductor_no_honest_open_skip_conflict :=
+        mcp_conductor_liveness_no_open_skip_conflict Hconductor;
+      mcp_liveness_conductor_resolves_prefix :=
+        mcp_conductor_liveness_resolves_prefix Hconductor;
+      mcp_liveness_da_recovery_available :=
+        mcp_liveness_module_da_recovery_available Hmodule;
+      mcp_liveness_da_recovery_wf :=
+        mcp_liveness_module_da_recovery_wf Hmodule;
+      mcp_liveness_mvba_decisions :=
+        mcp_liveness_module_mvba_decisions Hmodule
+    |}.
   Qed.
 
   Lemma mcp_conductor_safety_interface_from_paper_orchestrator_safety

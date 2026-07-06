@@ -204,7 +204,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   current public environments supply those paper-style slices.  The environment
   adapter lemmas [mcp_conductor_safety_interface_from_safety_environment] and
   [mcp_conductor_liveness_interface_from_liveness_environment] show that the
-  factored interface is exactly the current Conductor slice.  The ACS adapter
+  factored interface is exactly the current Conductor slice.
+  [McpSafetyModuleEnvironment] and [McpLivenessModuleEnvironment] factor the
+  remaining Chorus/module/network assumptions away from the Conductor fields;
+  [mcp_safety_environment_from_module_and_conductor] and
+  [mcp_liveness_environment_from_module_and_conductor] reconstruct the public
+  environments from those module assumptions plus the proved Conductor
+  interfaces.  The ACS adapter
   lemmas [mcp_paper_orchestrator_safety_from_acs_adapter] and
   [mcp_paper_orchestrator_liveness_from_acs_adapter] show that local ACS
   Conductor safety plus the timed-open handoff already derive the paper's
