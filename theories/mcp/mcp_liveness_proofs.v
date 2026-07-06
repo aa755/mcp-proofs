@@ -23879,6 +23879,112 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_sent_packet_delivered_by_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @sent_in_trace McpTimedParamsT p tr ->
+    @honest_node Validator node_is_honest (tp_sender p) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    GST <= tp_sent_at p ->
+    gst_delivery_deadline GST network_delta (tp_sent_at p) <= tn_time net ->
+    exists deliver_ev outputs new_packets,
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+      te_time deliver_ev <=
+        gst_delivery_deadline GST network_delta (tp_sent_at p).
+  Proof.
+    intros Hexec Henv Hsent Hsender_honest Hdst_honest
+      Hpost_gst Hdeadline_reached.
+    assert (Hpacket_reliable : mcp_reliable_packet p).
+    {
+      unfold mcp_reliable_packet.
+      split.
+      {
+        exact Hsender_honest.
+      }
+      {
+        exact Hdst_honest.
+      }
+    }
+    pose proof
+      (mcp_liveness_packet_retained_from_honest_sender
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) p
+         Hexec Henv Hsender_honest Hpost_gst)
+      as Hretained.
+    pose proof (mcp_liveness_bounded_queue_synchrony Henv) as Hsync.
+    unfold bounded_queue_delivery_after in Hsync.
+    destruct
+      (Hsync p Hsent Hpacket_reliable Hpost_gst
+         Hdeadline_reached Hretained)
+      as [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]].
+    destruct (te_kind deliver_ev) as
+      [delivered_packet outputs new_packets
+      | input_dst input_value input_outputs input_packets input_timer_commands
+      | startup_node startup_outputs startup_packets startup_timer_commands
+      | timer_node fired_timer timer_outputs timer_packets timer_commands
+      | dropped_packet
+      | ] eqn:Hkind.
+    6: {
+      unfold delivered_in_event in Hdelivery_kind.
+      rewrite Hkind in Hdelivery_kind.
+      simpl in Hdelivery_kind.
+      contradiction.
+    }
+    5: {
+      unfold delivered_in_event in Hdelivery_kind.
+      rewrite Hkind in Hdelivery_kind.
+      simpl in Hdelivery_kind.
+      contradiction.
+    }
+    4: {
+      unfold delivered_in_event in Hdelivery_kind.
+      rewrite Hkind in Hdelivery_kind.
+      simpl in Hdelivery_kind.
+      contradiction.
+    }
+    3: {
+      unfold delivered_in_event in Hdelivery_kind.
+      rewrite Hkind in Hdelivery_kind.
+      simpl in Hdelivery_kind.
+      contradiction.
+    }
+    2: {
+      unfold delivered_in_event in Hdelivery_kind.
+      rewrite Hkind in Hdelivery_kind.
+      simpl in Hdelivery_kind.
+      contradiction.
+    }
+    unfold delivered_in_event in Hdelivery_kind.
+    rewrite Hkind in Hdelivery_kind.
+    simpl in Hdelivery_kind.
+    subst delivered_packet.
+    exists deliver_ev, outputs, new_packets.
+    repeat split.
+    {
+      exact Hdelivery_in.
+    }
+    {
+      exact Hkind.
+    }
+    {
+      exact Hdelivery_time_le.
+    }
+  Qed.
+
   Theorem mcp_liveness_open_vote_timer_vote_observed
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
