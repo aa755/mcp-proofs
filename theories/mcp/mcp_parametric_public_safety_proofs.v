@@ -21647,6 +21647,154 @@ Section McpParametricPublicSafetyProofs.
   Qed.
 
   (**
+    Property-level ACS replay bridge for the key-parametric model with
+    invariant-shaped target-side prefix evidence.  This is the parametric
+    counterpart of
+    [mcp_properties_from_executable_acs_replay_embedding_open_input_lower_resolved].
+  *)
+  Theorem mcp_parametric_properties_from_executable_acs_replay_embedding_open_input_lower_resolved
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (target : list McpParametricEventT)
+      (net : McpParametricNetworkT) :
+    McpParametricAdversaryEnvironmentT ->
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpParametricTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf node_is_honest local_clock
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched node_is_honest network_delta
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_parametric_timed_open_replay_trace entries) ->
+    McpConductorSafetyTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (acs_parametric_timed_open_replay_trace entries) target ->
+    McpConductorLivenessTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots
+      (acs_parametric_timed_open_replay_trace entries) target ->
+    mcp_paper_orchestrator_open_input_lower_resolved
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    @initialized_timed_execution McpParametricTimedParamsT target net ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots target net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots target.
+  Proof.
+    intros Hparametric Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hprefix_agreement
+      Hsafety_embedding Hliveness_embedding Hopen_input_resolved
+      Hexec Hmodule_safety Hmodule_liveness.
+    destruct
+      (mcp_environments_from_executable_acs_replay_embedding_open_input_lower_resolved
+         (cfg:=cfg)
+         (GST:=GST)
+         (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag)
+         (mvba_latency:=mvba_latency)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (entries:=entries)
+         (target:=target)
+         (net:=net)
+         startup_time inputs
+         Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+         Hwf Hcovers Hprefix_agreement
+         Hsafety_embedding Hliveness_embedding Hopen_input_resolved
+         Hmodule_safety Hmodule_liveness)
+      as [Henv_safety Henv_liveness].
+    split.
+    {
+      eapply mcp_safety_statement_holds.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_safety.
+      }
+    }
+    {
+      pose proof (mcp_parametric_liveness_statement_holds Hparametric)
+        as Hparametric_liveness.
+      unfold mcp_liveness_statement in Hparametric_liveness.
+      eapply Hparametric_liveness.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_liveness.
+      }
+    }
+  Qed.
+
+  (**
     Pure ACS replay bridge for the key-parametric model.  Unlike the embedding
     theorem above, the target trace is exactly the replayed open-slot inputs.
     Those replay events send no packets, so FastBlock honest-vote causality is

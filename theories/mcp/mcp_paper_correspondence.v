@@ -259,7 +259,15 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     adversary-parametricity premise used for arbitrary full target traces.
     For arbitrary full target traces,
     [mcp_parametric_properties_from_executable_acs_replay_embedding_lower_resolved_at_open]
-    is the key-parametric target-side completion-or-skip route.
+    is the key-parametric target-side completion-or-skip route.  The variants
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_open_input_lower_resolved],
+    [mcp_environments_from_executable_acs_replay_embedding_open_input_lower_resolved],
+    [mcp_properties_from_executable_acs_replay_embedding_open_input_lower_resolved],
+    and
+    [mcp_parametric_properties_from_executable_acs_replay_embedding_open_input_lower_resolved]
+    expose the same route with the invariant-shaped wrapper obligation
+    [mcp_paper_orchestrator_open_input_lower_resolved], so callers do not need
+    to construct the existential lower-resolved witness by hand.
     [mcp_parametric_properties_from_realizable_executable_acs_replay_watched_prefix_ordered]
     is the strongest corresponding key-parametric pure replay variant: replay
     execution is derived from local handler-step realizability rather than
