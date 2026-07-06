@@ -416,6 +416,48 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_input_vote_provenance_by_time_monotone
+      (tr : list McpEventT) (t t' : nat) (inp : McpInputT) :
+    t <= t' ->
+    mcp_input_vote_provenance_by_time tr t inp ->
+    mcp_input_vote_provenance_by_time tr t' inp.
+  Proof.
+    intros Hle Hprov.
+    destruct inp as [proposal | s | s mb cert]; simpl in *.
+    {
+      exact I.
+    }
+    {
+      exact I.
+    }
+    {
+      intros Hvalid.
+      eapply mcp_metablock_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid).
+      }
+    }
+  Qed.
+
+  Lemma mcp_mvba_decision_input_vote_provenance_from_trace
+      (tr : list McpEventT) (ev : McpEventT) (h : Validator)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
+    mcp_trace_external_input_vote_provenance tr ->
+    In ev tr ->
+    @event_input McpTimedParamsT h (MInputMvbaDecision s mb cert) ev ->
+    valid_mvba_input mb = true ->
+    mcp_metablock_vote_provenance_by_time tr (te_time ev) s mb.
+  Proof.
+    intros Htrace Hev Hinput Hvalid.
+    specialize
+      (Htrace ev h (MInputMvbaDecision s mb cert) Hev Hinput).
+    simpl in Htrace.
+    exact (Htrace Hvalid).
+  Qed.
+
   Lemma mcp_sent_fast_block_vote_provenance_from_trace_vote_provenance
       (tr : list McpEventT) :
     mcp_trace_sent_message_vote_provenance tr ->
