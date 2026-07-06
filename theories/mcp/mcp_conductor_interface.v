@@ -366,6 +366,21 @@ Section McpConductorInterface.
         acs_conductor_scheduled_in_trace (local_tr v) s not_before.
 
   (**
+    Every honest validator's local ACS/median Conductor trace satisfies the
+    local safety theorem surface.  The two components consumed below are
+    canonical schedule outputs and the no-early local schedule cushion; the
+    ACS proposal-uniqueness component remains useful for the standalone
+    Conductor proof but is not needed by Chorus directly.
+  *)
+  Definition acs_honest_local_safety
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      : Prop :=
+    forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_safety_property cfg (local_tr v).
+
+  (**
     Timed wrapper obligation connecting ACS Conductor scheduling outputs to
     MCP input events.
 
@@ -498,6 +513,123 @@ Section McpConductorInterface.
          Hadapter (s:=s) (v:=v) (not_before:=not_before)
          Hwatched Heligible Hhonest
          HscheduledOpen).
+  Qed.
+
+  Lemma mcp_paper_orchestrator_safety_from_acs_adapter
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    acs_honest_local_safety cfg local_tr ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_paper_orchestrator_prefix_agreement tr ->
+    McpPaperOrchestratorSafety tr.
+  Proof.
+    intros Hcfg Hlocal Hadapter Hprefix.
+    constructor.
+    {
+      eapply mcp_paper_orchestrator_openings_scheduled_from_acs_adapter.
+      {
+        exact Hcfg.
+      }
+      {
+        intros v Hhonest.
+        destruct (Hlocal v Hhonest) as [Hcanonical _Hrest].
+        exact Hcanonical.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
+  Lemma mcp_paper_orchestrator_liveness_from_acs_adapter
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    acs_honest_local_safety cfg local_tr ->
+    acs_watched_slots_scheduled GST ell watched_slots local_tr ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_honest_active_slot_bound
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      tr active_slot_bound ->
+    mcp_paper_orchestrator_open_skip_agreement tr ->
+    mcp_paper_orchestrator_prefix_resolution
+      GST ell conductor_open_lag mvba_latency watched_slots tr ->
+    McpPaperOrchestratorLiveness
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr.
+  Proof.
+    intros Hcfg Hskew Hlocal Hscheduled Hadapter Hbounded
+      Hopen_skip Hprefix_resolution.
+    constructor.
+    {
+      eapply mcp_paper_orchestrator_openings_scheduled_from_acs_adapter.
+      {
+        exact Hcfg.
+      }
+      {
+        intros v Hhonest.
+        destruct (Hlocal v Hhonest) as [Hcanonical _Hrest].
+        exact Hcanonical.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      eapply mcp_paper_orchestrator_watched_no_early_from_acs_adapter.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hskew.
+      }
+      {
+        intros v Hhonest.
+        destruct (Hlocal v Hhonest) as [_Hcanonical [Hafter _Hproposal]].
+        exact Hafter.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      exact Hopen_skip.
+    }
+    {
+      exact Hbounded.
+    }
+    {
+      eapply mcp_paper_orchestrator_recovery_from_acs_adapter.
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      exact Hprefix_resolution.
+    }
   Qed.
 
   (**

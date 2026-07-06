@@ -148,10 +148,15 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   current public environments supply those paper-style slices.  The environment
   adapter lemmas [mcp_conductor_safety_interface_from_safety_environment] and
   [mcp_conductor_liveness_interface_from_liveness_environment] show that the
-  factored interface is exactly the current Conductor slice.  The remaining
-  Conductor work is to instantiate [AcsConductorTimedOpenAdapter] from a real
-  distributed/timed Conductor wrapper and then derive the rest of the
-  paper-style orchestrator records.
+  factored interface is exactly the current Conductor slice.  The ACS adapter
+  lemmas [mcp_paper_orchestrator_safety_from_acs_adapter] and
+  [mcp_paper_orchestrator_liveness_from_acs_adapter] show that local ACS
+  Conductor safety plus the timed-open handoff already derive the paper's
+  scheduled-opening, no-early, and recovery slices.  The remaining Conductor
+  work is to instantiate [AcsConductorTimedOpenAdapter] from a real
+  distributed/timed Conductor wrapper and then derive the remaining
+  paper-style orchestrator records, especially bounded active slots and prefix
+  resolution, without carrying them as public Chorus-environment fields.
 *)
 
 (**
