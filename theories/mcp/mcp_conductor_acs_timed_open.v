@@ -229,6 +229,25 @@ Section McpConductorAcsTimedOpen.
       acs_timed_open_entry_wf local_tr entry.
 
   (**
+    Per-validator cardinality bound on the concrete replay plan.  This is the
+    list-level counterpart of the paper's bounded active-slot Conductor
+    property: any duplicate-free set of slots replayed for one validator has
+    size at most [bound].  The lemma below turns this concrete replay fact into
+    [mcp_honest_active_slot_bound] for the replay-generated MCP trace.
+  *)
+  Definition acs_timed_open_replay_slot_bound
+      (entries : list AcsTimedOpenReplayEntry) (bound : nat) : Prop :=
+    forall v slots,
+      List.NoDup slots ->
+      (forall s,
+        In s slots ->
+        exists entry,
+          In entry entries /\
+          replay_validator entry = v /\
+          replay_slot entry = s) ->
+      length slots <= bound.
+
+  (**
     Coverage condition for the finite watched set used by MCP liveness.  It is
     deliberately only about the timed-open scheduler: for every watched local
     schedule request, there is a concrete replay entry by the Conductor-open
@@ -277,6 +296,58 @@ Section McpConductorAcsTimedOpen.
       left.
       reflexivity.
     }
+  Qed.
+
+  Lemma acs_timed_open_replay_opened_by_time_entry
+      entries t v s :
+    mcp_slot_opened_by_time
+      (acs_timed_open_replay_trace entries) t v s ->
+    exists entry,
+      In entry entries /\
+      replay_validator entry = v /\
+      replay_slot entry = s /\
+      replay_time entry <= t.
+  Proof.
+    intros Hopened.
+    destruct Hopened as [ev [Hin [Htime Hout]]].
+    unfold acs_timed_open_replay_trace in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [entry [Hev HinEntry]].
+    subst ev.
+    unfold mcp_event_outputs, acs_timed_open_replay_event in Hout.
+    simpl in Hout.
+    destruct Hout as [Hv Hout].
+    destruct Hout as [Hopened | [Hlog | Hnil]].
+    {
+      inversion Hopened.
+      subst v s.
+      exists entry.
+      repeat split; assumption.
+    }
+    {
+      discriminate Hlog.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_active_slot_bound
+      entries bound :
+    acs_timed_open_replay_slot_bound entries bound ->
+    mcp_honest_active_slot_bound
+      (acs_timed_open_replay_trace entries) bound.
+  Proof.
+    intros Hbound v t active_slots _Hhonest Hnodup Hactive.
+    apply (Hbound v active_slots Hnodup).
+    intros s Hin.
+    destruct (Hactive s Hin) as [Hopened _Hnot_completed].
+    destruct
+      (@acs_timed_open_replay_opened_by_time_entry
+         entries t v s Hopened)
+      as [entry [HinEntry [Hv [Hs _Htime]]]].
+    exists entry.
+    repeat split; assumption.
   Qed.
 
   Lemma acs_timed_open_replay_open_output_source
