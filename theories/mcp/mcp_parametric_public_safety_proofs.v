@@ -52,6 +52,8 @@ Section McpParametricPublicSafetyProofs.
     @CommitVoteRecord Validator Root Sig0.
   Let FallbackVoteMessageT (Sig0 : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig0.
+  Let EvidenceT (Sig0 : Type) : Type :=
+    @Evidence Validator Root Sig0.
   Let MetaBlockT (Sig0 : Type) : Type :=
     @MetaBlock Validator Root Sig0.
   Let McpSlotStateT (Sig0 : Type) : Type :=
@@ -945,6 +947,355 @@ Section McpParametricPublicSafetyProofs.
     inversion Heq.
   Qed.
 
+  Lemma mcp_no_fast_block_in_vote_broadcast
+      (dst : Validator) (s_fast : SlotT)
+      (mb : MetaBlockT Sig) (vote : VoteMessageT Sig) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (broadcast validators (MMsgVote vote : McpMessageT Sig)).
+  Proof.
+    intro Hin.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq.
+  Qed.
+
+  Lemma mcp_no_fast_block_in_fallback_vote_broadcast
+      (dst : Validator) (s_fast : SlotT)
+      (mb : MetaBlockT Sig) (vote : FallbackVoteMessageT Sig) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (broadcast validators (MMsgFallbackVote vote : McpMessageT Sig)).
+  Proof.
+    intro Hin.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq.
+  Qed.
+
+  Lemma mcp_no_fast_block_in_fallback_redissemination_messages
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (proposer : Validator)
+      (root : Root) (proposer_sig : Sig) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (fallback_redissemination_messages
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           s proposer root proposer_sig).
+  Proof.
+    intro Hin.
+    unfold fallback_redissemination_messages in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq.
+  Qed.
+
+  Lemma mcp_no_fast_block_in_fallback_signed_evidence_messages_for_proposer
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me proposer : Validator)
+      (slot_state : McpSlotStateT Sig) (evidence : Validator * EvidenceT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposer = (evidence, messages) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) messages.
+  Proof.
+    intros Hmessages Hin.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hmessages.
+    destruct
+      (fallback_decoded_root
+         me s proposer (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_sig]|] eqn:Hdecoded.
+    {
+      inversion Hmessages; subst evidence messages; clear Hmessages.
+      eapply mcp_no_fast_block_in_fallback_redissemination_messages.
+      exact Hin.
+    }
+    {
+      inversion Hmessages; subst evidence messages; clear Hmessages.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_no_fast_block_in_fallback_evidence_messages_for_proposers
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator)
+      (slot_state : McpSlotStateT Sig) (proposers : list Validator)
+      (evidence : list (Validator * EvidenceT Sig))
+      (messages : list (Validator * McpMessageT Sig)) :
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposers = (evidence, messages) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) messages.
+  Proof.
+    revert evidence messages.
+    induction proposers as [| proposer proposers IH];
+      intros evidence messages Hmessages Hin.
+    {
+      simpl in Hmessages.
+      inversion Hmessages; subst messages.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hmessages.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           me s slot_state proposers)
+        as [rest_evidence rest_messages] eqn:Hrest.
+      destruct (lookup_evidence proposer (mss_evidence slot_state))
+        as [old_evidence|] eqn:Hlookup.
+      {
+        inversion Hmessages; subst evidence messages; clear Hmessages.
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             me s slot_state proposer)
+          as [new_evidence new_messages] eqn:Hnew.
+        inversion Hmessages; subst evidence messages; clear Hmessages.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin_new|Hin_rest].
+        {
+          eapply
+            mcp_no_fast_block_in_fallback_signed_evidence_messages_for_proposer.
+          {
+            exact Hnew.
+          }
+          {
+            exact Hin_new.
+          }
+        }
+        {
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin_rest.
+          }
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_no_fast_block_in_fallback_vote_messages_for
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator)
+      (slot_state : McpSlotStateT Sig) (vote : FallbackVoteMessageT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me s slot_state = (vote, messages) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) messages.
+  Proof.
+    intros Hfallback Hin.
+    unfold fallback_vote_and_messages_for in Hfallback.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         me s slot_state (slot_proposers s))
+      as [evidence messages0] eqn:Hevidence.
+    inversion Hfallback; subst vote messages; clear Hfallback.
+    eapply mcp_no_fast_block_in_fallback_evidence_messages_for_proposers.
+    {
+      exact Hevidence.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_slot_vote_phase_step_no_sent_fast_block
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator) (now : nat)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_vote_phase_step
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false)).
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      eapply mcp_no_fast_block_in_vote_broadcast.
+      exact Hin.
+    }
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_slot_fallback_phase_step_no_sent_fast_block
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator) (now : nat)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_chunks|Hin_fallback].
+      {
+        eapply mcp_no_fast_block_in_fallback_vote_messages_for.
+        {
+          exact Hfallback.
+        }
+        {
+          exact Hin_chunks.
+        }
+      }
+      {
+        eapply mcp_no_fast_block_in_fallback_vote_broadcast.
+        exact Hin_fallback.
+      }
+    }
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_slot_phase_step_no_sent_fast_block
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator) (now : nat)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst outs st' sent; clear Hstep.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_vote|Hin_fallback].
+      {
+        eapply mcp_slot_vote_phase_step_no_sent_fast_block.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hin_vote.
+        }
+      }
+      {
+        eapply mcp_slot_fallback_phase_step_no_sent_fast_block.
+        {
+          exact Hfallback.
+        }
+        {
+          exact Hin_fallback.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst outs st' sent; clear Hstep.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_process_fast_metablock_sent_fast_block_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (me : Validator) (s s_sent : SlotT)
@@ -1199,6 +1550,439 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_sent_fast_block_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me src : Validator) (msg : McpMessageT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    (match msg with
+     | MMsgVote vote =>
+         mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
+     | MMsgFastBlock s mb =>
+         mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
+     | _ => True
+     end) ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    In (dst, (MMsgFastBlock s_sent mb_sent : McpMessageT Sig)) sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr t s_sent mb_sent.
+  Proof.
+    intros Hparametric Hhandler Hmsg_safe Hlocal Hin.
+    destruct msg as
+      [ chunk
+      | vote
+      | s mb
+      | commit_vote
+      | fast_commit_s fast_commit_entries fast_commit_cert
+      | fallback_vote
+      | commit_s commit_mb commit_cert ].
+    {
+      simpl in Hhandler.
+      destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
+      {
+        destruct
+          (decidable.bool_decide
+             (active_participating
+                (chunk_header_slot (chunk_message_header chunk)) st = true /\
+              chunk_seen
+                chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk)) st)) =
+              false)).
+        {
+          destruct
+            (decidable.bool_decide (chunk_message_recipient chunk = me)).
+          {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            exfalso.
+            unfold broadcast in Hin.
+            apply in_map_iff in Hin.
+            destruct Hin as [dst' [Heq _Hin_dst]].
+            inversion Heq.
+          }
+          {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            simpl in Hin.
+            contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hin.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) st = true))
+        eqn:Hguard.
+      {
+        set (s := vote_message_slot vote) in *.
+        set (slot_state0 := get_slot_state s st) in *.
+        set
+          (slot_state :=
+             if vote_seen vote (mss_votes slot_state0)
+             then slot_state0
+             else record_vote vote slot_state0) in *.
+        assert
+          (Hslot_safe :
+            mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state slot_state0 s.
+          destruct
+            (vote_seen
+               vote
+               (mss_votes (get_slot_state (vote_message_slot vote) st)))
+            eqn:Hseen.
+          {
+            apply Hlocal.
+          }
+          {
+            eapply mcp_record_vote_preserves_slot_votes_sigs_safe.
+            {
+              exact Hmsg_safe.
+            }
+            {
+              apply Hlocal.
+            }
+          }
+        }
+        destruct (try_fast_metablock s (mss_votes slot_state))
+          as [mb_fast|] eqn:Htry_fast.
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s mb_fast = true /\
+                valid_fast_metablock mb_fast = true))
+            eqn:Hfast_valid.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 validators phase_gap recover_proposals
+                 (mcp_validator_sign_commit_entries
+                    validator_private_key sign_commit_entries_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now s mb_fast slot_state)
+              as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            eapply
+              mcp_process_fast_metablock_and_due_mvba_sent_fast_block_sigs_safe.
+            {
+              exact Hprocess.
+            }
+            {
+              unfold mcp_fast_block_sigs_safe_for_vote_provenance_by_time.
+              constructor.
+              eapply mcp_parametric_try_fast_metablock.
+              {
+                exact Hparametric.
+              }
+              {
+                exact Hslot_safe.
+              }
+              {
+                exact Htry_fast.
+              }
+            }
+            {
+              exact Hin.
+            }
+          }
+          {
+            destruct
+              (slot_phase_step
+                 validators phase_gap
+                 fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                 decrypt_share fallback_decoded_root
+                 (mcp_validator_sign_entry
+                    validator_private_key sign_entry_with_key)
+                 (mcp_validator_sign_fallback_entry
+                    validator_private_key sign_fallback_entry_with_key)
+                 (mcp_validator_sign_fallback_slot
+                    validator_private_key sign_fallback_slot_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now s (put_slot_state s slot_state st))
+              as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            exfalso.
+            eapply mcp_slot_phase_step_no_sent_fast_block.
+            {
+              exact Hphase.
+            }
+            {
+              exact Hin.
+            }
+          }
+        }
+        {
+          destruct
+            (slot_phase_step
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root
+               (mcp_validator_sign_entry
+                  validator_private_key sign_entry_with_key)
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_fallback_slot
+                  validator_private_key sign_fallback_slot_with_key)
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               me now s (put_slot_state s slot_state st))
+            as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          exfalso.
+          eapply mcp_slot_phase_step_no_sent_fast_block.
+          {
+            exact Hphase.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true))
+        eqn:Hguard.
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals
+             (mcp_validator_sign_commit_entries
+                validator_private_key sign_commit_entries_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s st))
+          as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply
+          mcp_process_fast_metablock_and_due_mvba_sent_fast_block_sigs_safe.
+        {
+          exact Hprocess.
+        }
+        {
+          exact Hmsg_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (commit_vote_voter commit_vote) = true /\
+            valid_commit_vote (commit_vote_voter commit_vote) commit_vote = true /\
+            active_participating (commit_vote_slot commit_vote) st = true /\
+            commit_vote_seen
+              commit_vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot commit_vote) st)) =
+            false))
+        eqn:Hguard.
+      {
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot commit_vote) (commit_vote_entries commit_vote)
+             (mss_commit_votes
+                (record_commit_vote
+                   commit_vote
+                   (get_slot_state (commit_vote_slot commit_vote) st))))
+          as [cert|] eqn:Hcert.
+        {
+          destruct
+            (decidable.bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot commit_vote)
+                  (commit_vote_entries commit_vote) cert = true))
+            eqn:Hvalid_cert.
+          {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            exfalso.
+            unfold broadcast in Hin.
+            apply in_map_iff in Hin.
+            destruct Hin as [dst' [Heq _Hin_dst]].
+            inversion Heq.
+          }
+          {
+            inversion Hhandler; subst outs st' sent; clear Hhandler.
+            simpl in Hin.
+            contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hin.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate
+              fast_commit_s fast_commit_entries fast_commit_cert = true /\
+            slot_finalized fast_commit_s st = false /\
+            slot_skipped fast_commit_s st = false))
+        eqn:Hguard.
+      {
+        destruct
+          (emit_commit_outputs
+             recover_proposals fast_commit_s
+             (mkMetaBlock
+                fast_commit_s
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry, EvidenceFastQC entry []))
+                   fast_commit_entries)
+                None)
+             st)
+          as [outs_commit st_commit] eqn:Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exfalso.
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin.
+        destruct Hin as [dst' [Heq _Hin_dst]].
+        inversion Heq.
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (fallback_vote_voter fallback_vote) =
+            true /\
+            valid_fallback_vote
+              (fallback_vote_voter fallback_vote) fallback_vote = true /\
+            active_participating (fallback_vote_slot fallback_vote) st = true /\
+            fallback_vote_seen
+              fallback_vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
+            false))
+        eqn:Hguard.
+      {
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             (mcp_validator_sign_entry
+                validator_private_key sign_entry_with_key)
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             (mcp_validator_sign_fallback_slot
+                validator_private_key sign_fallback_slot_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now (fallback_vote_slot fallback_vote)
+             (put_slot_state
+                (fallback_vote_slot fallback_vote)
+                (record_fallback_vote
+                   fallback_vote
+                   (get_slot_state (fallback_vote_slot fallback_vote) st))
+                st))
+          as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exfalso.
+        eapply mcp_slot_phase_step_no_sent_fast_block.
+        {
+          exact Hphase.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+    {
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input commit_mb = true /\
+            valid_mvba_certificate commit_mb commit_cert = true /\
+            metablock_slot commit_mb = commit_s /\
+            slot_finalized commit_s st = false /\
+            slot_skipped commit_s st = false))
+        eqn:Hguard.
+      {
+        destruct (emit_commit_outputs recover_proposals commit_s commit_mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exfalso.
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin.
+        destruct Hin as [dst' [Heq _Hin_dst]].
+        inversion Heq.
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
     }
   Qed.
 
