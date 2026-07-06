@@ -306,6 +306,10 @@ Section McpTheoremStatements.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
   Let McpInputT : Type := @input McpTimedParamsT.
+  Let McpSlotStateT : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
 
   Definition honest_node (v : Validator) : Prop :=
     node_is_honest v = true.
@@ -1169,6 +1173,38 @@ Section McpTheoremStatements.
       mcp_input_sigs_safe_for_vote_provenance_by_time tr (te_time ev) inp.
 
   (**
+    Signature-safety contract for the abstract fallback decoder.  The
+    executable vote phase may call [fallback_decoded_root] after merging local
+    votes and chunks.  If that decoder returns a proposer signature, then the
+    raw signature must already be safe for the first-round vote interpretation
+    used by FastQC reasoning.
+
+    This is a decoder/verifier soundness assumption, not a progress
+    assumption: it does not say that fallback decoding succeeds, that votes
+    are present, or that any FastBlock is produced.  It only prevents the
+    abstract decoder from manufacturing an honest-looking first-round vote
+    signature out of unrelated local evidence.
+  *)
+  Definition mcp_trace_fallback_decoded_sigs_safe
+      (tr : list McpEventT) : Prop :=
+    forall ev h (st_for_vote : McpLocalStateT)
+      (s : SlotT) (slot_state1 : McpSlotStateT)
+      (sent_vote : list (Validator * McpMessageT))
+      proposer root proposer_sig,
+      In ev tr ->
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share sign_entry
+        h (local_clock h (te_time ev)) s
+        (get_slot_state s st_for_vote) =
+      (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        h s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr (te_time ev) proposer_sig.
+
+  (**
     Certificate causality obligation for FastBlock messages.  If a valid
     FastBlock packet is sent at event time [te_time ev], then every honest
     signed entry in any FastQC carried by that meta-block has already been
@@ -1599,6 +1635,14 @@ Section McpTheoremStatements.
     *)
     mcp_liveness_external_input_sigs_safe :
       mcp_trace_external_input_sigs_safe tr;
+    (**
+      Fallback decoding cannot expose a raw proposer signature that would be
+      unsafe if interpreted as an honest first-round vote signature.  This is
+      the decoder-side analogue of the external-input signature-safety field
+      above.
+    *)
+    mcp_liveness_fallback_decoded_sigs_safe :
+      mcp_trace_fallback_decoded_sigs_safe tr;
     (**
       Conductor opens every eligible watched slot for every honest validator
       within a bounded physical-time serialization window after the slot's

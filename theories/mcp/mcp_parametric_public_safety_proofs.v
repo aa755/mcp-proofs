@@ -884,6 +884,18 @@ Section McpParametricPublicSafetyProofs.
     split; constructor.
   Qed.
 
+  Lemma mcp_initial_local_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t initial_mcp_local_state.
+  Proof.
+    intros s.
+    unfold mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time.
+    unfold get_slot_state, initial_mcp_local_state.
+    simpl.
+    constructor.
+  Qed.
+
   Lemma mcp_parametric_initial_network_state_sigs_safe
       (tr : list McpParametricEventT) (t : nat) :
     McpParametricAdversaryEnvironmentT ->
@@ -974,6 +986,82 @@ Section McpParametricPublicSafetyProofs.
     destruct (node_is_honest v) eqn:Hhonest.
     {
       apply mcp_initial_local_chunks_sigs_safe_for_vote_provenance_by_time.
+    }
+    {
+      eapply mcp_parametric_byzantine_init_safe.
+      {
+        intros key slot root Hkey.
+        eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot Hkey.
+        eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot entries Hkey.
+        eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        exact Henv.
+      }
+      {
+        apply mcp_byzantine_initial_keys_forall_in.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat) :
+    McpParametricAdversaryEnvironmentT ->
+    mcp_parametric_network_state_evidence_sigs_safe
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros Henv v.
+    unfold mcp_parametric_network_state_evidence_sigs_safe.
+    unfold mcp_parametric_node_state_evidence_sigs_safe.
+    simpl.
+    unfold initial_node_state.
+    destruct (node_is_honest v) eqn:Hhonest.
+    {
+      apply mcp_initial_local_evidence_sigs_safe_for_vote_provenance_by_time.
     }
     {
       eapply mcp_parametric_byzantine_init_safe.
@@ -13406,6 +13494,60 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_environment_fallback_decoded_sigs_safe_at_later_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT)
+      (ev : McpParametricEventT)
+      (h : Validator) (st_for_vote : McpLocalStateT Sig)
+      (s : SlotT) (slot_state1 : McpSlotStateT Sig)
+      (sent_vote : list (Validator * McpMessageT Sig))
+      (proposer : Validator) (root : Root) (proposer_sig : Sig)
+      (t : nat) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In ev tr ->
+    te_time ev <= t ->
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      h (local_clock h (te_time ev)) s
+      (get_slot_state s st_for_vote) =
+    (slot_state1, sent_vote) ->
+    In proposer (slot_proposers s) ->
+    fallback_decoded_root
+      h s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+    Some (root, proposer_sig) ->
+    mcp_signature_vote_provenance_by_time tr t proposer_sig.
+  Proof.
+    intros Henv Hev Hle Hvote_step Hin_proposer Hdecoded.
+    pose proof (mcp_liveness_fallback_decoded_sigs_safe Henv)
+      as Hdecoded_safe.
+    eapply mcp_signature_vote_provenance_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      unfold mcp_trace_fallback_decoded_sigs_safe in Hdecoded_safe.
+      eapply Hdecoded_safe.
+      {
+        exact Hev.
+      }
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hin_proposer.
+      }
+      {
+        exact Hdecoded.
+      }
+    }
+  Qed.
+
   Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants
       (tr : list McpParametricEventT) (t : nat)
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
@@ -20016,6 +20158,337 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_timed_step_star_sig_invariants_from_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr_full : list McpParametricEventT)
+      (final_net net net' : McpParametricNetworkT)
+      (tr : list McpParametricEventT)
+      (t : nat) :
+    McpParametricAdversaryEnvironmentT ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr_full final_net ->
+    @timed_step_star McpParametricTimedParamsT net net' tr ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr_full t net ->
+    mcp_parametric_network_state_evidence_sigs_safe tr_full t net ->
+    mcp_parametric_network_state_sigs_safe tr_full t net ->
+    mcp_parametric_network_packets_sigs_safe tr_full t net ->
+    (forall ev, In ev tr -> In ev tr_full) ->
+    (forall ev, In ev tr -> te_time ev <= t) ->
+    mcp_parametric_network_state_shape_consistent net' /\
+    mcp_parametric_network_state_chunks_sigs_safe tr_full t net' /\
+    mcp_parametric_network_state_evidence_sigs_safe tr_full t net' /\
+    mcp_parametric_network_state_sigs_safe tr_full t net' /\
+    mcp_parametric_network_packets_sigs_safe tr_full t net' /\
+    (forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr_full t (tp_body p)).
+  Proof.
+    intros Henv Hlive Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev tr_tail Hstep _ IH].
+    {
+      intros Hshape Hchunks Hevidence Hstate Hpackets _Hin_full _Htime.
+      repeat split; try assumption.
+      intros ev p Hin _Hp.
+      contradiction.
+    }
+    {
+      intros Hshape Hchunks Hevidence Hstate Hpackets Hin_full Htime.
+      assert
+        (Hinput_current :
+          match te_kind ev with
+          | TimedEventInput _ inp _ _ _ =>
+              mcp_input_sigs_safe_for_vote_provenance_by_time tr_full t inp
+          | _ => True
+          end).
+      {
+        destruct (te_kind ev) as
+          [ delivered outputs new_packets
+          | h inp outputs new_packets timer_commands
+          | h outputs new_packets timer_commands
+          | h tm outputs new_packets timer_commands
+          | dropped
+          | ] eqn:Hkind;
+          simpl; try exact I.
+        all:
+          eapply mcp_liveness_environment_input_sigs_safe_at_later_time;
+          try exact Hlive;
+          try exact Hkind.
+        all:
+          try
+            (eapply Hin_full;
+             simpl; left; reflexivity).
+        all:
+          eapply Htime;
+          simpl; left; reflexivity.
+      }
+      assert
+        (Hdecoded_current :
+          forall h (st_for_vote : McpLocalStateT Sig)
+            (s : SlotT) slot_state1 sent_vote proposer root proposer_sig,
+            @slot_vote_phase_step
+              Validator Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators decrypt_share
+              (mcp_validator_sign_entry
+                 validator_private_key sign_entry_with_key)
+              h (local_clock h (te_time ev)) s
+              (get_slot_state s st_for_vote) =
+            (slot_state1, sent_vote) ->
+            In proposer (slot_proposers s) ->
+            fallback_decoded_root
+              h s proposer (mss_votes slot_state1)
+              (mss_chunks slot_state1) =
+            Some (root, proposer_sig) ->
+            mcp_signature_vote_provenance_by_time
+              tr_full t proposer_sig).
+      {
+        intros h st_for_vote s slot_state1 sent_vote proposer root
+          proposer_sig Hvote_step Hin_proposer Hdecoded.
+        eapply
+          mcp_liveness_environment_fallback_decoded_sigs_safe_at_later_time.
+        {
+          exact Hlive.
+        }
+        {
+          eapply Hin_full.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          eapply Htime.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hvote_step.
+        }
+        {
+          exact Hin_proposer.
+        }
+        {
+          exact Hdecoded.
+        }
+      }
+      assert
+        (Hsent_current :
+          forall p,
+            In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+            mcp_message_sigs_safe_for_vote_provenance_by_time
+              tr_full t (tp_body p)).
+      {
+        intros p Hp.
+        eapply
+          mcp_parametric_timed_step_sent_message_sigs_safe_from_network_invariants.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hshape.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hchunks.
+        }
+        {
+          exact Hevidence.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          intros h inp outputs new_packets timer_commands Hkind.
+          rewrite Hkind in Hinput_current.
+          exact Hinput_current.
+        }
+        {
+          eapply Hin_full.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          eapply Htime.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hdecoded_current.
+        }
+        {
+          exact Hp.
+        }
+      }
+      assert
+        (Hshape_after :
+          mcp_parametric_network_state_shape_consistent net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_shape_consistent.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hshape.
+        }
+      }
+      assert
+        (Hchunks_after :
+          mcp_parametric_network_state_chunks_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_chunks_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput_current.
+        }
+        {
+          exact Hchunks.
+        }
+      }
+      assert
+        (Hevidence_after :
+          mcp_parametric_network_state_evidence_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_evidence_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput_current.
+        }
+        {
+          exact Hshape.
+        }
+        {
+          exact Hdecoded_current.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hevidence.
+        }
+      }
+      assert
+        (Hstate_after :
+          mcp_parametric_network_state_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput_current.
+        }
+        {
+          eapply Hin_full.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          eapply Htime.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hshape.
+        }
+        {
+          exact Hchunks.
+        }
+        {
+          exact Hstate.
+        }
+      }
+      assert
+        (Hpackets_after :
+          mcp_parametric_network_packets_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_packets_sigs_safe.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hsent_current.
+        }
+      }
+      destruct
+        (IH Hshape_after Hchunks_after Hevidence_after Hstate_after
+           Hpackets_after)
+        as [Hshape_final [Hchunks_final [Hevidence_final
+          [Hstate_final [Hpackets_final Hsent_tail]]]]].
+      {
+        intros ev0 Hev0.
+        eapply Hin_full.
+        simpl.
+        right.
+        exact Hev0.
+      }
+      {
+        intros ev0 Hev0.
+        eapply Htime.
+        simpl.
+        right.
+        exact Hev0.
+      }
+      repeat split; try assumption.
+      intros ev0 p Hev0 Hp.
+      simpl in Hev0.
+      destruct Hev0 as [Heq | Hev0].
+      {
+        subst ev0.
+        eapply Hsent_current.
+        exact Hp.
+      }
+      {
+        eapply Hsent_tail.
+        {
+          exact Hev0.
+        }
+        {
+          exact Hp.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_parametric_prefix_network_sig_invariants_from_liveness_environment
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -20234,6 +20707,134 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_prefix_network_sig_invariants_from_liveness_environment_derived
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (final_net : McpParametricNetworkT)
+      (ev : McpParametricEventT) :
+    McpParametricAdversaryEnvironmentT ->
+    @initialized_timed_execution McpParametricTimedParamsT tr final_net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr final_net ->
+    In ev tr ->
+    exists pre post net_before net_after,
+      tr = pre ++ ev :: post /\
+      @timed_step_star McpParametricTimedParamsT
+        (@timed_init_network McpParametricTimedParamsT) net_before pre /\
+      @timed_step McpParametricTimedParamsT net_before net_after ev /\
+      @timed_step_star McpParametricTimedParamsT
+        net_after final_net post /\
+      mcp_parametric_network_state_shape_consistent net_before /\
+      mcp_parametric_network_state_chunks_sigs_safe
+        tr (te_time ev) net_before /\
+      mcp_parametric_network_state_sigs_safe
+        tr (te_time ev) net_before /\
+      mcp_parametric_network_packets_sigs_safe
+        tr (te_time ev) net_before.
+  Proof.
+    intros Hparametric Hexec Hlive Hev.
+    pose proof
+      (@timed_step_star_event_step
+         McpParametricTimedParamsT
+         (@timed_init_network McpParametricTimedParamsT)
+         final_net tr ev Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hprefix_time :
+        forall ev0,
+          In ev0 pre ->
+          te_time ev0 <= te_time ev).
+    {
+      intros ev0 Hev0.
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           McpParametricTimedParamsT
+           (@timed_init_network McpParametricTimedParamsT)
+           net_before pre ev0 Hprefix Hev0) as [_ Hupper].
+      destruct (timed_step_time Hstep) as [Hstep_time _].
+      lia.
+    }
+    destruct
+      (mcp_parametric_timed_step_star_sig_invariants_from_liveness_environment
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr_full:=pre ++ ev :: post)
+         (final_net:=final_net)
+         (net:=@timed_init_network McpParametricTimedParamsT)
+         (net':=net_before)
+         (tr:=pre)
+         (t:=te_time ev)
+         Hparametric Hlive Hprefix)
+      as [Hshape [Hchunks [_Hevidence [Hstate [Hpackets _Hsent]]]]].
+    {
+      apply mcp_parametric_initial_network_state_shape_consistent.
+    }
+    {
+      apply mcp_parametric_initial_network_state_chunks_sigs_safe.
+      exact Hparametric.
+    }
+    {
+      apply mcp_parametric_initial_network_state_evidence_sigs_safe.
+      exact Hparametric.
+    }
+    {
+      apply mcp_parametric_initial_network_state_sigs_safe.
+      exact Hparametric.
+    }
+    {
+      apply mcp_parametric_initial_network_packets_sigs_safe.
+    }
+    {
+      intros ev0 Hev0.
+      apply in_or_app.
+      left.
+      exact Hev0.
+    }
+    {
+      exact Hprefix_time.
+    }
+    exists pre, post, net_before, net_after.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      exact Hshape.
+    }
+    split.
+    {
+      exact Hchunks.
+    }
+    split.
+    {
+      exact Hstate.
+    }
+    {
+      exact Hpackets.
+    }
+  Qed.
+
   Lemma mcp_parametric_sent_fast_block_sigs_safe_from_liveness_prefix
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -20247,21 +20848,15 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    (forall ev0 p,
-      In ev0 tr ->
-      te_time ev0 <= te_time ev ->
-      In p (@event_sent_packets McpParametricTimedParamsT ev0) ->
-      mcp_message_sigs_safe_for_vote_provenance_by_time
-        tr (te_time ev) (tp_body p)) ->
     In ev tr ->
     In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
     tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time
       tr (te_time ev) s_sent mb_sent.
   Proof.
-    intros Hparametric Hexec Hlive Hsent Hev Hp_sent Hbody.
+    intros Hparametric Hexec Hlive Hev Hp_sent Hbody.
     destruct
-      (mcp_parametric_prefix_network_sig_invariants_from_liveness_environment
+      (mcp_parametric_prefix_network_sig_invariants_from_liveness_environment_derived
          (GST:=GST) (ell:=ell)
          (conductor_open_lag:=conductor_open_lag)
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
@@ -20269,7 +20864,7 @@ Section McpParametricPublicSafetyProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (final_net:=net)
-         ev Hparametric Hexec Hlive Hev Hsent)
+         ev Hparametric Hexec Hlive Hev)
       as [pre [post [net_before [net_after
         [Htr [Hprefix [Hstep [_Hsuffix
           [Hshape [Hchunks [Hstate Hpackets]]]]]]]]]]].
@@ -20634,6 +21229,82 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hbody.
+    }
+  Qed.
+
+  Theorem mcp_parametric_liveness_statement_holds :
+    @mcp_parametric_liveness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert PrivateKey
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key
+      sign_proposal_root_with_key sign_entry_with_key
+      sign_fallback_entry_with_key sign_fallback_slot_with_key
+      sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof.
+    eapply mcp_parametric_liveness_statement_holds_from_sent_fast_block_sigs_safe.
+    intros Hparametric GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv
+      ev p s mb Hev Hp Hbody.
+    eapply mcp_parametric_sent_fast_block_sigs_safe_from_liveness_prefix.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hev.
+    }
+    {
+      exact Hp.
+    }
+    {
+      exact Hbody.
+    }
+  Qed.
+
+  Theorem mcp_parametric_correctness_statement_holds :
+    @mcp_parametric_correctness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert PrivateKey
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key
+      sign_proposal_root_with_key sign_entry_with_key
+      sign_fallback_entry_with_key sign_fallback_slot_with_key
+      sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof.
+    split.
+    {
+      apply mcp_parametric_safety_statement_holds.
+    }
+    {
+      apply mcp_parametric_liveness_statement_holds.
     }
   Qed.
 End McpParametricPublicSafetyProofs.
