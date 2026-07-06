@@ -66030,10 +66030,6 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality tr ->
-    (forall t signed0,
-      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
-      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -66067,7 +66063,7 @@ Section McpLivenessProofs.
         tr (te_time ev_mvba_timer) dst (slot_number s) ->
     usable_fast_metablock_state s (get_slot_state s dst_st_before).
   Proof using Type EqDecision1.
-    intros Hexec Henv Hcausal Hsigned_deadline Hin Helig
+    intros Hexec Henv Hcausal Hin Helig
       Hhonest_sender Hhonest_dst Hsource_in Hp_event Hsender Hsrc
       Hdst_packet Hbody Hslot Hvalid Hsent_at Hpost_gst Hsource_upper
       Hmvba_in Hmvba_timer Hmvba_lower Htr_mvba Hprefix_mvba Hstep_mvba
@@ -66104,7 +66100,20 @@ Section McpLivenessProofs.
         exact Hslot.
       }
       {
-        exact Hsigned_deadline.
+        intros t signed0 Hhonest_signed Hsent.
+        eapply mcp_liveness_signed_entry_sent_by_signer_deadline.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest_signed.
+        }
+        {
+          exact Hsent.
+        }
       }
     }
     eapply mcp_liveness_sent_fast_block_usable_in_given_receiver_mvba_state.
@@ -66214,10 +66223,6 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality tr ->
-    (forall t signed0,
-      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
-      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -66270,7 +66275,7 @@ Section McpLivenessProofs.
     mss_path_vote (get_slot_state s sender_st_before) = PathVoteFast ->
     False.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hcausal Hsigned_deadline Hin Helig
+    intros Hexec Henv Hcausal Hin Helig
       Hhonest_sender Hhonest_v Hv_in Htr_timer Hprefix_timer
       Hstep_timer Hsuffix_timer Hstate_timer Hmvba_in Htimer
       Hmvba_lower Hvote_step Hfallback_step Hnot_completed
@@ -66328,7 +66333,20 @@ Section McpLivenessProofs.
         exact Hslot.
       }
       {
-        exact Hsigned_deadline.
+        intros t signed0 Hhonest_signed Hsent.
+        eapply mcp_liveness_signed_entry_sent_by_signer_deadline.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest_signed.
+        }
+        {
+          exact Hsent.
+        }
       }
     }
     assert (Hsource_post_gst : GST <= te_time ev_source).
@@ -66378,9 +66396,6 @@ Section McpLivenessProofs.
       }
       {
         exact Hcausal.
-      }
-      {
-        exact Hsigned_deadline.
       }
       {
         exact Hin.
@@ -79011,10 +79026,6 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     mcp_fast_block_honest_vote_causality tr ->
-    (forall t signed0,
-      @honest_node Validator node_is_honest (signed_entry_voter signed0) ->
-      mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
-      slot_deadline s <= t + clock_epsilon) ->
     In s watched_slots ->
     @honest_node Validator node_is_honest v ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -79116,7 +79127,7 @@ Section McpLivenessProofs.
         fallback_vote_seen expected
           (mss_fallback_votes slot_state_after_fallback) = true.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hcausal Hsigned_deadline
+    intros Hexec Henv Hcausal
       Hin Hhonest_v Helig _Hopen_in _Hinput _Hopened
       Hmvba_in Htimer Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_global _Hmvba_local _Hmvba_time Hvote_step
@@ -79281,9 +79292,6 @@ Section McpLivenessProofs.
       }
       {
         exact Hcausal.
-      }
-      {
-        exact Hsigned_deadline.
       }
       {
         exact Hin.
@@ -80046,22 +80054,6 @@ Section McpLivenessProofs.
         }
         {
           exact Hcausal.
-        }
-        {
-          intros t signed0 Hhonest_signed Hsent.
-          eapply mcp_liveness_signed_entry_sent_by_signer_deadline.
-          {
-            exact Hexec.
-          }
-          {
-            exact Henv.
-          }
-          {
-            exact Hhonest_signed.
-          }
-          {
-            exact Hsent.
-          }
         }
         {
           exact Hin.
