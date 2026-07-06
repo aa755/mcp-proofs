@@ -4781,6 +4781,149 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_sigs_safe tr t net ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    (forall h inp outputs new_packets timer_commands,
+      te_kind ev =
+        @TimedEventInput McpParametricTimedParamsT
+          h inp outputs new_packets timer_commands ->
+      mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp) ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr t s_sent mb_sent.
+  Proof.
+    intros Henv Hstep Hshape Hstate_safe Hpackets_safe Hinput_safe
+      Hin Hbody.
+    eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_byzantine_keys.
+    {
+      exact Henv.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      eapply mcp_timed_step_fast_block_sigs_safe_pre_from_network_sigs_safe.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hshape.
+      }
+      {
+        exact Hstate_safe.
+      }
+      {
+        exact Hpackets_safe.
+      }
+      {
+        exact Hinput_safe.
+      }
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hbody.
+    }
+  Qed.
+
+  Lemma mcp_parametric_timed_step_sent_fast_block_honest_vote_causality_from_network_invariants
+      (tr : list McpParametricEventT)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig)
+      (proposer : Validator) (entry : EntryT)
+      (votes : list (@SignedEntry Validator Root Sig))
+      (signed : @SignedEntry Validator Root Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_sigs_safe tr (te_time ev) net ->
+    mcp_parametric_network_packets_sigs_safe tr (te_time ev) net ->
+    (forall h inp outputs new_packets timer_commands,
+      te_kind ev =
+        @TimedEventInput McpParametricTimedParamsT
+          h inp outputs new_packets timer_commands ->
+      mcp_input_sigs_safe_for_vote_provenance_by_time
+        tr (te_time ev) inp) ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_metablock_has_fast_qc
+      validators s_sent mb_sent proposer entry votes ->
+    In signed votes ->
+    @honest_node Validator node_is_honest
+      (signed_entry_voter signed) ->
+    mcp_signed_entry_sent_by_signer_by_time
+      tr (te_time ev) s_sent signed.
+  Proof.
+    intros Henv Hstep Hshape Hstate_safe Hpackets_safe Hinput_safe
+      Hin Hbody Hqc Hsigned_in Hhonest_signed.
+    assert
+      (mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+         tr (te_time ev) s_sent mb_sent) as Hsafe.
+    {
+      eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hshape.
+      }
+      {
+        exact Hstate_safe.
+      }
+      {
+        exact Hpackets_safe.
+      }
+      {
+        exact Hinput_safe.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hbody.
+      }
+    }
+    unfold mcp_fast_block_sigs_safe_for_vote_provenance_by_time in Hsafe.
+    destruct Hqc as [_Hslot [_Hproposer [Hqc_in [_Hentry_proposer Hfast_qc]]]].
+    destruct Hfast_qc as [Hentry_slot [_Hin_proposer
+      [_Hquorum [_Hnodup Hvoters]]]].
+    specialize (Hvoters signed Hsigned_in).
+    destruct Hvoters as [Hsigned_entry _Hsigned_voter_in].
+    pose proof
+      (@message_fast_block_fast_qc_signature_safe
+         Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert Sig
+         (mcp_signature_vote_provenance_by_time tr (te_time ev))
+         s_sent mb_sent proposer entry votes signed
+         Hsafe Hqc_in Hsigned_in)
+      as Hsig_safe.
+    unfold mcp_signature_vote_provenance_by_time in Hsig_safe.
+    eapply Hsig_safe.
+    {
+      reflexivity.
+    }
+    {
+      rewrite Hsigned_entry.
+      exact Hentry_slot.
+    }
+    {
+      exact Hhonest_signed.
+    }
+  Qed.
+
   Lemma mcp_slot_phase_step_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)
