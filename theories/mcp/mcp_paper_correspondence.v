@@ -144,7 +144,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [acs_timed_open_replay_active_slot_bound], which derives the Chorus-facing
     bounded-active-slot property; [acs_timed_open_replay_slot_bound_from_count]
     derives the required abstract slot-set bound from a concrete per-validator
-    count of replay entries, and
+    count of replay entries, while
+    [acs_timed_open_replay_count_bound_from_schedule_count] derives that
+    replay-entry count from ACS schedule-output counts plus replay dedup, and
     [acs_timed_open_replay_adapter_with_active_slot_bound], which packages
     those two replay consequences together.
 
@@ -165,8 +167,8 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   Conductor safety plus the timed-open handoff already derive the paper's
   scheduled-opening, no-early, and recovery slices.  The remaining Conductor
   work is to instantiate the replay from a real distributed/timed Conductor
-  wrapper, prove the per-validator replay-count bound from that wrapper's
-  concurrency invariant, and then derive the remaining paper-style
+  wrapper, prove the per-validator ACS schedule-output count bound from that
+  wrapper's concurrency invariant, and then derive the remaining paper-style
   orchestrator records,
   especially prefix agreement and prefix resolution, without carrying them as
   public Chorus-environment fields.

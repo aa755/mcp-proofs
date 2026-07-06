@@ -164,6 +164,7 @@ Section McpConductorAcsTimedOpen.
   Let LogT : Type := @McpLog Validator Payload.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let AcsEventT : Type := @AcsConductorEvent Validator.
+  Let ScheduleKeyT : Type := SlotT * LocalTime.
 
   (**
     One concrete replay of a local ACS schedule request as a timed MCP open
@@ -202,6 +203,29 @@ Section McpConductorAcsTimedOpen.
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
     List.map acs_timed_open_replay_event entries.
+
+  Definition acs_timed_open_replay_key
+      (entry : AcsTimedOpenReplayEntry) : ScheduleKeyT :=
+    (replay_slot entry, replay_not_before entry).
+
+  Definition acs_timed_open_schedule_output_keys
+      (ev : AcsEventT) : list ScheduleKeyT :=
+    List.flat_map
+      (fun out =>
+         match out with
+         | AcsCOutputScheduleOpen s not_before => [(s, not_before)]
+         | AcsCOutputAcsPropose _ _ => []
+         end)
+      (acs_event_outputs ev).
+
+  (**
+    All local ACS schedule-open requests in a local Conductor trace, represented
+    by the key that the timed replay uses to match a replay entry back to its
+    source request.
+  *)
+  Definition acs_timed_open_schedule_keys
+      (tr : list AcsEventT) : list ScheduleKeyT :=
+    List.flat_map acs_timed_open_schedule_output_keys tr.
 
   Definition acs_timed_open_entry_sourced
       (local_tr : Validator -> list AcsEventT)
@@ -261,6 +285,32 @@ Section McpConductorAcsTimedOpen.
         (List.filter
            (fun entry => bool_decide (replay_validator entry = v))
            entries) <= bound.
+
+  (**
+    The replay layer should not turn one ACS schedule-open request into several
+    MCP open inputs.  This condition is local to the replay wrapper: for each
+    validator, the source key [(slot, not_before)] occurs at most once among
+    its replay entries.
+  *)
+  Definition acs_timed_open_replay_keys_unique
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall v,
+      List.NoDup
+        (List.map acs_timed_open_replay_key
+          (List.filter
+             (fun entry => bool_decide (replay_validator entry = v))
+             entries)).
+
+  (**
+    ACS-side schedule-output count bound.  This is closer to the Conductor
+    invariant than [acs_timed_open_replay_count_bound]: it counts the local
+    schedule requests emitted by ACS/median Conductor before the timed replay
+    turns them into MCP open inputs.
+  *)
+  Definition acs_timed_open_schedule_count_bound
+      (local_tr : Validator -> list AcsEventT) (bound : nat) : Prop :=
+    forall v,
+      length (acs_timed_open_schedule_keys (local_tr v)) <= bound.
 
   (**
     Coverage condition for the finite watched set used by MCP liveness.  It is
@@ -404,6 +454,92 @@ Section McpConductorAcsTimedOpen.
     {
       rewrite List.length_map.
       apply Hcount.
+    }
+  Qed.
+
+  Lemma acs_timed_open_schedule_key_in_trace
+      local_tr ev s not_before :
+    In ev local_tr ->
+    acs_conductor_event_output (AcsCOutputScheduleOpen s not_before) ev ->
+    In (s, not_before) (acs_timed_open_schedule_keys local_tr).
+  Proof.
+    intros Hin Hout.
+    unfold acs_timed_open_schedule_keys.
+    apply in_flat_map.
+    exists ev.
+    split.
+    {
+      exact Hin.
+    }
+    {
+      unfold acs_timed_open_schedule_output_keys.
+      apply in_flat_map.
+      exists (AcsCOutputScheduleOpen s not_before).
+      split.
+      {
+        exact Hout.
+      }
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_count_bound_from_schedule_count
+      local_tr entries bound :
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_keys_unique entries ->
+    acs_timed_open_schedule_count_bound local_tr bound ->
+    acs_timed_open_replay_count_bound entries bound.
+  Proof.
+    intros Hwf Hunique Hschedule_count v.
+    set
+      (entries_for_v :=
+         List.filter
+           (fun entry => bool_decide (replay_validator entry = v))
+           entries).
+    rewrite <-
+      (List.length_map acs_timed_open_replay_key entries_for_v).
+    eapply Nat.le_trans.
+    {
+      eapply
+        (NoDup_incl_length
+           (l:=List.map acs_timed_open_replay_key entries_for_v)
+           (l':=acs_timed_open_schedule_keys (local_tr v))).
+      {
+        change
+          (List.NoDup
+             (List.map acs_timed_open_replay_key entries_for_v)).
+        apply Hunique.
+      }
+      {
+        unfold incl.
+        intros key HinKey.
+        apply in_map_iff in HinKey.
+        destruct HinKey as [entry [Hkey HinEntryForV]].
+        subst key.
+        unfold entries_for_v in HinEntryForV.
+        apply List.filter_In in HinEntryForV.
+        destruct HinEntryForV as [HinEntry Hvalidator].
+        change (bool_decide (replay_validator entry = v) = true)
+          in Hvalidator.
+        apply bool_decide_eq_true_1 in Hvalidator.
+        destruct (Hwf entry HinEntry) as [_Hhonest [Hsourced _Hdue]].
+        unfold acs_timed_open_entry_sourced in Hsourced.
+        destruct Hsourced as [acs_ev [HinAcs Hout]].
+        subst v.
+        unfold acs_timed_open_replay_key.
+        exact
+          (acs_timed_open_schedule_key_in_trace
+             (local_tr (replay_validator entry))
+             acs_ev (replay_slot entry) (replay_not_before entry)
+             HinAcs Hout).
+      }
+    }
+    {
+      apply Hschedule_count.
     }
   Qed.
 
