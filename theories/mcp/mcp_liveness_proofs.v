@@ -153,7 +153,8 @@ Section McpLivenessProofs.
     mcp_message_vote_provenance_by_time
       tr (te_time ev) (MMsgVote vote).
   Proof.
-    intros Hev Hp Hsender Hsrc Hbody Hsent_at signed Hcarries _Hhonest.
+    intros Hev Hp Hsender Hsrc Hbody Hsent_at _Hvalid
+      signed Hcarries _Hhonest.
     exists vote.
     split.
     {
@@ -218,10 +219,11 @@ Section McpLivenessProofs.
     mcp_fast_block_honest_vote_causality tr.
   Proof.
     intros Htrace ev p sender s mb proposer entry votes signed
-      Hev Hp _Hsender Hbody _Hvalid Hqc Hsigned_in Hhonest_signed.
+      Hev Hp _Hsender Hbody Hvalid Hqc Hsigned_in Hhonest_signed.
     specialize (Htrace ev p Hev Hp).
     unfold mcp_message_vote_provenance_by_time in Htrace.
     rewrite Hbody in Htrace.
+    specialize (Htrace Hvalid).
     unfold mcp_metablock_vote_provenance_by_time in Htrace.
     destruct Hqc as [_Hslot [_Hproposer [Hqc_in _Hfast_qc]]].
     specialize (Htrace proposer (EvidenceFastQC entry votes) Hqc_in).
@@ -33908,7 +33910,7 @@ Section McpLivenessProofs.
     mcp_message_vote_provenance_by_time
       tr (te_time ev) (MMsgVote vote).
   Proof.
-    intros Hexec Hhonest_sender Hev Hp Hsrc Hbody.
+    intros Hexec Hhonest_sender Hev Hp Hsrc Hbody _Hvalid.
     destruct
       (@mcp_liveness_honest_sent_vote_packet_local_deadline
          tr net ev p sender vote
@@ -33934,6 +33936,9 @@ Section McpLivenessProofs.
     }
     {
       exact Hsent_at.
+    }
+    {
+      exact _Hvalid.
     }
   Qed.
 

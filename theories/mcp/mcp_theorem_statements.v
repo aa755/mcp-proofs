@@ -1004,17 +1004,22 @@ Section McpTheoremStatements.
       mcp_evidence_vote_provenance_by_time tr t s evidence.
 
   (**
-    Sent-message provenance invariant for first-round vote signatures.  It is
-    intentionally stronger than the narrow FastBlock causality condition below:
-    it also tracks votes and fallback/commit evidence so a later induction over
-    handlers can show that Byzantine nodes may replay observed honest
-    signatures but cannot introduce a fresh honest vote signature into any
-    outgoing message.
+    Sent-message provenance invariant for first-round vote signatures in
+    verifier-accepted messages.  Byzantine nodes may send arbitrary invalid
+    evidence, and the protocol is allowed to ignore it.  The invariant
+    therefore asks for provenance only after the corresponding message-level
+    verifier accepts the evidence carrier.
+
+    This is intentionally stronger than the narrow FastBlock causality
+    condition below because it also tracks accepted fallback/commit evidence.
+    It is still weak enough to be derivable from Byzantine key parametricity:
+    invalid Byzantine garbage need not be explained by a prior honest vote.
   *)
   Definition mcp_message_vote_provenance_by_time
       (tr : list McpEventT) (t : nat) (msg : McpMessageT) : Prop :=
     match msg with
     | MMsgVote vote =>
+        valid_vote_message (vote_message_voter vote) vote = true ->
         forall signed,
           mcp_vote_message_carries_signed_entry
             (vote_message_slot vote) signed vote ->
@@ -1022,13 +1027,17 @@ Section McpTheoremStatements.
           mcp_signed_entry_sent_by_signer_by_time
             tr t (vote_message_slot vote) signed
     | MMsgFastBlock s mb =>
+        valid_fast_metablock mb = true ->
         mcp_metablock_vote_provenance_by_time tr t s mb
     | MMsgFallbackVote vote =>
+        valid_fallback_vote (fallback_vote_voter vote) vote = true ->
         forall proposer evidence,
           In (proposer, evidence) (fallback_vote_evidence vote) ->
           mcp_evidence_vote_provenance_by_time
             tr t (fallback_vote_slot vote) evidence
-    | MMsgCommit s mb _ =>
+    | MMsgCommit s mb cert =>
+        valid_mvba_input mb = true ->
+        valid_mvba_certificate mb cert = true ->
         mcp_metablock_vote_provenance_by_time tr t s mb
     | MMsgChunk _
     | MMsgCommitVote _
