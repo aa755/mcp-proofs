@@ -213,9 +213,9 @@ Section McpTheoremStatements.
     Construct a fast-path meta-block from the first-round votes currently
     stored by an honest validator.  This is an abstract aggregation hook, not
     Byzantine code, so the Byzantine-handler parametricity theorem does not
-    constrain it.  Any final proof of FastBlock vote provenance therefore has
-    to either make this hook concrete or add a preservation theorem saying that
-    every signature in a returned meta-block came from the supplied vote list.
+    constrain it.  The key-parametric public statement therefore includes a
+    separate preservation theorem saying that every signature in a returned
+    meta-block came from the supplied vote list.
   *)
   Variable try_fast_metablock :
     SlotT ->
@@ -233,9 +233,12 @@ Section McpTheoremStatements.
 
   (**
     Byzantine handlers are abstract pure functions plugged into the same timed
-    execution interface as honest handlers.  Later proofs must constrain these
-    functions using crypto/module assumptions rather than assuming protocol
-    progress.
+    execution interface as honest handlers.  The monomorphic theorem statements
+    constrain their observable behavior through environment fields.  The
+    key-parametric public statements instead instantiate polymorphic Byzantine
+    handlers and derive the needed signature-authenticity facts from a
+    relational parametricity theorem plus cryptographic domain-separation
+    assumptions.
   *)
   Variable byzantine_init : Validator -> ByzantineData.
   Variable byzantine_net_handler :
@@ -856,9 +859,10 @@ Section McpTheoremStatements.
     one assigned chunk per proposer per validator.  The bound uses
     [length validators] as a conservative bound on the number of proposers in a
     scheduled slot.  Network/input handlers are smaller than the extra "+1" slot
-    allowance.  Later proofs should derive the generic
+    allowance.  The liveness proof derives the generic
     [event_sender_packet_bound_for] fact from this bound and the executable
-    handlers.
+    handlers, then uses it to prove that needed honest packets are retained by
+    the bounded sender queue.
   *)
   Definition mcp_liveness_sender_packet_budget
       (active_slot_bound : nat) : nat :=

@@ -19,8 +19,9 @@
     signatures that are not related to any available key or input signature.
 
   This file is interface/proof infrastructure.  It does not change the MCP
-  protocol behavior by itself; later proof files should use it to derive the
-  concrete signature-authenticity lemmas needed by [mcp_theorem_statements].
+  protocol behavior by itself; the key-parametric public proof uses it to
+  derive the concrete signature-authenticity lemmas needed by
+  [mcp_theorem_statements].
 *)
 
 From Stdlib Require Import List.

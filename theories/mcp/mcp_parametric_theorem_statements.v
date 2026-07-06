@@ -20,10 +20,11 @@
   - Byzantine handlers obtained by instantiating polymorphic handlers at the
     concrete [PrivateKey] and [Sig] types.
 
-  The [McpParametricAdversaryEnvironment] field is the ParamCoq-style
-  relational theorem from [mcp_parametricity.v].  Later safety/liveness proofs
-  should use that theorem to derive the signature-provenance facts needed for
-  FastQC/FastBlock reasoning, rather than assuming trace-level non-forgery.
+  The [McpParametricAdversaryEnvironment] field includes the ParamCoq-style
+  relational theorem from [mcp_parametricity.v].  The public proof file uses
+  that theorem, together with the stated signature-domain-separation
+  assumptions, to derive the signature-provenance facts needed for
+  FastQC/FastBlock reasoning instead of assuming trace-level non-forgery.
 *)
 
 From Stdlib Require Import List.
