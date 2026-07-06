@@ -449,6 +449,88 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    [log_wf] alone is still not enough to identify paper logs.  A log can be
+    increasing and vector-well-formed while using a slot record that is not the
+    canonical schedule slot for its number.  This is why [mcp_log_wf_property]
+    pairs [log_wf] with scheduled-slot membership.
+  *)
+  Definition audit_fake_vector1 : @ProposalVector bool bool :=
+    {|
+      pv_slot := audit_fake_slot1;
+      pv_entries := [(true, None); (false, None)];
+    |}.
+
+  Lemma audit_fake_vector1_wf :
+    proposal_vector_wf audit_fake_vector1.
+  Proof.
+    unfold proposal_vector_wf, proposal_vector_entry_wf,
+      audit_fake_vector1.
+    simpl.
+    repeat split.
+    {
+      exact audit_validators_nodup.
+    }
+    {
+      intros [p maybe_proposal] Hin.
+      destruct Hin as [Hin | [Hin | []]]; inversion Hin; subst;
+        simpl; auto.
+    }
+    {
+      intros p Hin.
+      destruct Hin as [Hin | [Hin | []]]; subst.
+      {
+        exists None.
+        simpl; auto.
+      }
+      {
+        exists None.
+        simpl; auto.
+      }
+    }
+  Qed.
+
+  Definition audit_fake_singleton_log : @McpLog bool bool :=
+    [audit_fake_vector1].
+
+  Lemma audit_log_wf_does_not_imply_scheduled_slots :
+    log_wf audit_fake_singleton_log /\
+    ~ (forall pv,
+        In pv audit_fake_singleton_log ->
+        slot_in_schedule audit_positive_slot_at (pv_slot pv)).
+  Proof.
+    split.
+    {
+      unfold audit_fake_singleton_log, log_wf.
+      simpl.
+      split.
+      {
+        unfold audit_fake_vector1, audit_fake_slot1.
+        simpl.
+        lia.
+      }
+      split.
+      {
+        exact audit_fake_vector1_wf.
+      }
+      {
+        exact I.
+      }
+    }
+    {
+      intros Hscheduled.
+      pose proof
+        (Hscheduled audit_fake_vector1
+           (or_introl eq_refl)) as Hfake_scheduled.
+      change
+        (slot_in_schedule audit_positive_slot_at audit_fake_slot1)
+        in Hfake_scheduled.
+      exact
+        (proj2 (proj2 audit_same_number_not_canonical_schedule)
+           Hfake_scheduled).
+    }
+  Qed.
+
+  (**
     [slot_schedule_wf] checks positive slot numbers, per-slot proposer
     deduplication, and deadline monotonicity.  It intentionally does not know the
     validator set.  The separate proposer-subset environment field is therefore
