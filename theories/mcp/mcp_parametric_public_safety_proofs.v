@@ -1986,6 +1986,35 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_sent_messages_fast_block_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (s : SlotT) (mb : MetaBlockT Sig) :
+    Forall2
+      (@SentMessage_R
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr t)))
+      sent sent ->
+    In (dst, (MMsgFastBlock s mb : McpMessageT Sig)) sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb.
+  Proof.
+    intros Hsent Hin.
+    pose proof
+      (@forall2_self_in_rel
+         (Validator * McpMessageT Sig)
+         (@SentMessage_R
+           Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+           Sig Sig
+           (mcp_signature_safe_R
+              (mcp_signature_vote_provenance_by_time tr t)))
+         sent (dst, (MMsgFastBlock s mb : McpMessageT Sig)) Hsent Hin)
+      as Hitem.
+    destruct Hitem as [_Hdst Hmsg].
+    exact Hmsg.
+  Qed.
+
   Lemma mcp_slot_phase_step_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)
