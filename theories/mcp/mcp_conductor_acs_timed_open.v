@@ -1974,6 +1974,236 @@ Section McpConductorAcsTimedOpen.
   Qed.
 
   (**
+    Trigger-evidence variant that derives prefix resolution from the replay
+    shape.  Local ACS liveness still supplies watched scheduling; the
+    remaining prefix-resolution evidence is the replay-local statement that the
+    watched open was not preceded by a lower open for the same validator.
+  *)
+  Theorem mcp_paper_orchestrator_liveness_from_watched_replay_triggers_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_liveness_property cfg (local_tr v)) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger cfg (local_tr v) s) ->
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_open_skip_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HlocalSafety HlocalLiveness
+      HslotsScheduled Htriggers Hwf Hcovers Hnodup Hwatched Hunique
+      Hopen_skip Hno_lower.
+    eapply mcp_paper_orchestrator_liveness_from_watched_replay_no_lower_open_before.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hskew.
+    }
+    {
+      exact HlocalSafety.
+    }
+    {
+      eapply acs_watched_slots_scheduled_from_local_liveness.
+      {
+        exact Hcfg.
+      }
+      {
+        exact HlocalLiveness.
+      }
+      {
+        exact HslotsScheduled.
+      }
+      {
+        exact Htriggers.
+      }
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      exact Hnodup.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hunique.
+    }
+    {
+      exact Hopen_skip.
+    }
+    {
+      exact Hno_lower.
+    }
+  Qed.
+
+  (**
+    Combined replay bridge whose liveness side uses the replay-local
+    no-lower-open condition instead of a raw prefix-resolution premise.
+    Full prefix agreement is still required for the safety side and to derive
+    the open/skip fragment consumed by liveness.
+  *)
+  Theorem mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_liveness_property cfg (local_tr v)) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger cfg (local_tr v) s) ->
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    McpPaperOrchestratorSafety
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      (acs_timed_open_replay_trace entries) /\
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HlocalSafety HlocalLiveness
+      HslotsScheduled Htriggers Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hno_lower.
+    split.
+    {
+      eapply mcp_paper_orchestrator_safety_from_replay.
+      {
+        exact Hcfg.
+      }
+      {
+        exact HlocalSafety.
+      }
+      {
+        exact Hwf.
+      }
+      {
+        exact Hprefix_agreement.
+      }
+    }
+    {
+      eapply
+        mcp_paper_orchestrator_liveness_from_watched_replay_triggers_no_lower_open_before.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hskew.
+      }
+      {
+        exact HlocalSafety.
+      }
+      {
+        exact HlocalLiveness.
+      }
+      {
+        exact HslotsScheduled.
+      }
+      {
+        exact Htriggers.
+      }
+      {
+        exact Hwf.
+      }
+      {
+        exact Hcovers.
+      }
+      {
+        exact Hnodup.
+      }
+      {
+        exact Hwatched.
+      }
+      {
+        exact Hunique.
+      }
+      {
+        eapply mcp_paper_orchestrator_open_skip_from_prefix_agreement.
+        exact Hprefix_agreement.
+      }
+      {
+        exact Hno_lower.
+      }
+    }
+  Qed.
+
+  (**
     Singleton first-slot replay bridge.  This is the smallest nontrivial replay
     case where the paper prefix-discipline premises can be discharged from the
     replay shape itself: the trace contains exactly one open event, so prefix

@@ -176,11 +176,16 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_paper_orchestrator_liveness_from_watched_replay_triggers] further
     derives watched scheduling from the local ACS liveness theorem surface plus
     explicit startup/ACS-decision/completion trigger evidence for the watched
-    slots.  The theorem
+    slots; [mcp_paper_orchestrator_liveness_from_watched_replay_triggers_no_lower_open_before]
+    combines that trigger derivation with the replay-local prefix-resolution
+    condition.  The theorem
     [mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers]
     packages the safety and finite-liveness replay bridges together, using the
     full prefix-agreement fact once and deriving the open/skip fragment needed
-    by liveness from it.  The executable-local variant
+    by liveness from it.
+    [mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers_no_lower_open_before]
+    is the corresponding combined form that no longer takes raw prefix
+    resolution as a premise.  The executable-local variant
     [mcp_paper_orchestrator_safety_and_liveness_from_executable_acs_replay]
     additionally discharges local ACS safety and liveness from the proved
     [acs_conductor_execution] theorem surface, so callers no longer need to
