@@ -388,6 +388,29 @@ Section McpParametricPublicSafetyProofs.
     forall v,
       mcp_parametric_node_state_sigs_safe tr t (tn_state net v).
 
+  Definition mcp_parametric_node_state_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (st : @McpNodeState
+              Validator Payload Root Chunk MerkleProof Share Sig
+              (McpByzantineData PrivateKey Sig)) : Prop :=
+    match st with
+    | McpHonestState honest_state =>
+        mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+          tr t honest_state
+    | McpByzantineState byzantine_state =>
+        @ByzantineStateSafe
+          PrivateKey Sig
+          mcp_byzantine_initial_key
+          (mcp_signature_vote_provenance_by_time tr t)
+          byzantine_state
+    end.
+
+  Definition mcp_parametric_network_state_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      mcp_parametric_node_state_chunks_sigs_safe tr t (tn_state net v).
+
   Definition mcp_parametric_node_state_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
@@ -695,6 +718,82 @@ Section McpParametricPublicSafetyProofs.
     destruct (node_is_honest v) eqn:Hhonest.
     {
       apply mcp_initial_local_votes_sigs_safe_for_vote_provenance_by_time.
+    }
+    {
+      eapply mcp_parametric_byzantine_init_safe.
+      {
+        intros key slot root Hkey.
+        eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot Hkey.
+        eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot entries Hkey.
+        eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        exact Henv.
+      }
+      {
+        apply mcp_byzantine_initial_keys_forall_in.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat) :
+    McpParametricAdversaryEnvironmentT ->
+    mcp_parametric_network_state_chunks_sigs_safe
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros Henv v.
+    unfold mcp_parametric_network_state_chunks_sigs_safe.
+    unfold mcp_parametric_node_state_chunks_sigs_safe.
+    simpl.
+    unfold initial_node_state.
+    destruct (node_is_honest v) eqn:Hhonest.
+    {
+      apply mcp_initial_local_chunks_sigs_safe_for_vote_provenance_by_time.
     }
     {
       eapply mcp_parametric_byzantine_init_safe.
@@ -3622,6 +3721,42 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_node_state_sigs_safe tr t d ->
     forall v,
       mcp_parametric_node_state_sigs_safe
+        tr t (@update_node_state McpParametricTimedParamsT state h d v).
+  Proof.
+    intros Hnet Hd v.
+    destruct (decide (v = h)) as [Heq | Hneq].
+    {
+      subst v.
+      rewrite update_node_state_eq.
+      exact Hd.
+    }
+    {
+      rewrite update_node_state_neq.
+      {
+        exact (Hnet v).
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_update_node_state_preserves_node_state_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (state :
+        Validator ->
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          (McpByzantineData PrivateKey Sig))
+      (h : Validator)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             (McpByzantineData PrivateKey Sig)) :
+    (forall v, mcp_parametric_node_state_chunks_sigs_safe
+      tr t (state v)) ->
+    mcp_parametric_node_state_chunks_sigs_safe tr t d ->
+    forall v,
+      mcp_parametric_node_state_chunks_sigs_safe
         tr t (@update_node_state McpParametricTimedParamsT state h d v).
   Proof.
     intros Hnet Hd v.
