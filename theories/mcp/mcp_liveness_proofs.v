@@ -81368,6 +81368,161 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_property_from_timer_noncompletion
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_trace_sent_message_vote_provenance tr ->
+    (forall s sender ev_fallback_timer,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      In sender validators ->
+      @honest_node Validator node_is_honest sender ->
+      In ev_fallback_timer tr ->
+      @event_timer McpTimedParamsT
+        sender (MTimerFallback s) ev_fallback_timer ->
+      te_time ev_fallback_timer <=
+        slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_fallback_timer) sender (slot_number s)) ->
+    (forall s voter ev_vote_timer,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      In voter validators ->
+      @honest_node Validator node_is_honest voter ->
+      In ev_vote_timer tr ->
+      @event_timer McpTimedParamsT voter (MTimerVote s) ev_vote_timer ->
+      te_time ev_vote_timer <=
+        slot_deadline s + 2 * clock_epsilon + timer_lag ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_vote_timer) voter (slot_number s)) ->
+    mcp_liveness_property
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hprovenance Hnot_completed_fallback
+      Hnot_completed_vote.
+    eapply mcp_liveness_property_from_sender_preconditions.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hprovenance.
+    }
+    {
+      intros s sender ev_fallback_timer pre_fallback_timer
+        post_fallback_timer net_before_fallback_timer
+        net_after_fallback_timer sender_st_before
+        sender_slot_state_after_vote sender_sent_vote
+        Hin Helig Hsender_in Hsender_honest Hfallback_in Hfallback_timer
+        Htr_fallback Hprefix_fallback Hstep_fallback Hsuffix_fallback
+        Hstate_fallback Hsender_vote_step Hfallback_upper.
+      eapply mcp_liveness_sender_preconditions_from_timer_noncompletion.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hsender_in.
+      }
+      {
+        exact Hsender_honest.
+      }
+      {
+        exact Hfallback_in.
+      }
+      {
+        exact Hfallback_timer.
+      }
+      {
+        exact Htr_fallback.
+      }
+      {
+        exact Hprefix_fallback.
+      }
+      {
+        exact Hstep_fallback.
+      }
+      {
+        exact Hsuffix_fallback.
+      }
+      {
+        exact Hstate_fallback.
+      }
+      {
+        exact Hsender_vote_step.
+      }
+      {
+        exact Hfallback_upper.
+      }
+      {
+        eapply Hnot_completed_fallback.
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hsender_in.
+        }
+        {
+          exact Hsender_honest.
+        }
+        {
+          exact Hfallback_in.
+        }
+        {
+          exact Hfallback_timer.
+        }
+        {
+          exact Hfallback_upper.
+        }
+      }
+      {
+        intros voter ev_vote_timer Hvoter_in Hhonest_voter Hvote_in
+          Hvote_timer Hvote_upper.
+        eapply Hnot_completed_vote.
+        {
+          exact Hin.
+        }
+        {
+          exact Helig.
+        }
+        {
+          exact Hvoter_in.
+        }
+        {
+          exact Hhonest_voter.
+        }
+        {
+          exact Hvote_in.
+        }
+        {
+          exact Hvote_timer.
+        }
+        {
+          exact Hvote_upper.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_liveness_property_from_all_honest_unresolved
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
