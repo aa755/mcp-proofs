@@ -10226,6 +10226,98 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_timer_handler_message_sigs_safe_from_sent_and_evidence
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall s dst,
+      In
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+              me s (get_slot_state s st)))
+        sent ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr t
+        (MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+              me s (get_slot_state s st)))) ->
+    (forall s slot_state1 sent_vote proposer root proposer_sig,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        me now s (get_slot_state s st) = (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outs, st', sent, timer_commands) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Henv Hhonest Hsent_vote Hdecoded_safe Hhandler Hevidence_safe
+      dst msg Hin.
+    eapply mcp_honest_timer_handler_message_sigs_safe_from_sent.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsent_vote.
+    }
+    {
+      intros s slot_state1 sent_vote proposer old_evidence Hvote Hlookup.
+      eapply mcp_lookup_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        eapply mcp_slot_vote_phase_step_preserves_slot_evidence_sigs_safe.
+        {
+          exact Hvote.
+        }
+        {
+          apply Hevidence_safe.
+        }
+      }
+      {
+        exact Hlookup.
+      }
+    }
+    {
+      exact Hdecoded_safe.
+    }
+    {
+      exact Hhandler.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma mcp_honest_timer_handler_no_sent_fast_block
       (me dst : Validator) (now : nat) (tm : McpTimerT)
       (st st' : McpLocalStateT Sig)
