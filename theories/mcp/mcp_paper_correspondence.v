@@ -232,9 +232,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     prefix-resolution premise.  The variant
     [mcp_properties_from_realizable_executable_acs_replay_watched_prefix_ordered]
     replaces the negative no-lower-open premise with
-    [acs_timed_open_replay_watched_prefix_ordered], an operational
-    per-validator replay-order condition that a real timed Conductor wrapper
-    should prove from its open queue.
+    [acs_timed_open_replay_watched_prefix_ordered], a concrete per-validator
+    replay-order condition for the pure open replay.  That condition is not the
+    final wrapper obligation for natural increasing-slot Conductor executions:
+    those executions should prove prefix resolution from lower-slot completion
+    events or implicit skips in the full trace.
     [mcp_parametric_properties_from_executable_acs_replay] gives the analogous
     pure replay bridge for the key-parametric public model, and
     [mcp_parametric_properties_from_executable_acs_replay_no_lower_open_before]
@@ -285,8 +287,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   to instantiate the replay from a real distributed/timed Conductor wrapper,
   prove the active-slot bound from that wrapper's concurrency and completion
   invariants, and then derive the remaining paper-style orchestrator records,
-  especially prefix agreement and prefix resolution, without carrying them as
-  public Chorus-environment fields.
+  especially prefix agreement and prefix resolution, from the full trace's
+  completion-or-skip observations rather than the pure open replay's skip-only
+  no-lower-open shortcut.
 *)
 
 (**

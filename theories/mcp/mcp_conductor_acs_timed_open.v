@@ -648,12 +648,13 @@ Section McpConductorAcsTimedOpen.
     Operational replay-order condition that implies
     [acs_timed_open_replay_no_lower_open_before_watched].
 
-    For each validator, if the replay opens a watched slot [s], then every
-    replay entry for a smaller positive slot number must occur no earlier than
-    the watched-slot open.  This is the kind of condition a real timed
-    Conductor wrapper should prove from its per-validator timer/open queue:
-    it does not mention the paper's prefix-resolution predicate, only the
-    concrete replay order.
+    For each validator, if this pure open replay opens a watched slot [s], then
+    every replay entry for a smaller positive slot number must occur no earlier
+    than the watched-slot open.  This is intentionally a skip-only replay
+    shortcut: the replay trace has no slot-completion outputs, so a smaller
+    slot opened earlier would remain unresolved in this trace.  A full timed
+    Conductor wrapper with completion events should instead prove prefix
+    resolution directly from "completed or skipped" evidence.
   *)
   Definition acs_timed_open_replay_watched_prefix_ordered
       (watched_slots : list SlotT)
@@ -4400,12 +4401,14 @@ Section McpConductorAcsTimedOpen.
   Qed.
 
   (**
-    Realizable pure replay property theorem with an operational replay-order
+    Realizable pure replay property theorem with a skip-only replay-order
     premise.  This is the same endpoint as
     [mcp_properties_from_realizable_executable_acs_replay_no_lower_open_before],
     but callers prove the concrete per-validator replay ordering condition
     [acs_timed_open_replay_watched_prefix_ordered].  The theorem derives the
-    no-lower-open condition internally.
+    no-lower-open condition internally.  This theorem is useful for pure open
+    replay slices; it is not the final shape expected from a full Conductor
+    wrapper that also emits slot-completion observations.
   *)
   Theorem mcp_properties_from_realizable_executable_acs_replay_watched_prefix_ordered
       (cfg : @AcsConductorConfig Validator)
