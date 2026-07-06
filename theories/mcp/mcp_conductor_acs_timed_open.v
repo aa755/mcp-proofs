@@ -171,6 +171,9 @@ Section McpConductorAcsTimedOpen.
   Let ScheduleKeyT : Type := SlotT * LocalTime.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpInitialLocalStateT : McpLocalStateT :=
+    @initial_mcp_local_state
+      Validator Payload Root Chunk MerkleProof Share Sig.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
       Validator Payload Root Sig FastCommitCert MvbaCert
@@ -226,6 +229,30 @@ Section McpConductorAcsTimedOpen.
     slot_resolved (replay_slot entry) st = false /\
     replay_log_after_open entry =
       mls_log (open_slot_and_skip_lower (replay_slot entry) st).
+
+  Lemma acs_timed_open_entry_realizable_initial_state
+      (entry : AcsTimedOpenReplayEntry) :
+    replay_log_after_open entry =
+      mls_log
+        (open_slot_and_skip_lower
+           (replay_slot entry) McpInitialLocalStateT) ->
+    acs_timed_open_entry_realizable_from_state
+      McpInitialLocalStateT entry.
+  Proof.
+    intros Hlog.
+    unfold acs_timed_open_entry_realizable_from_state.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      reflexivity.
+    }
+    {
+      exact Hlog.
+    }
+  Qed.
 
   Lemma acs_timed_open_entry_realizable_honest_handler
       (st : McpLocalStateT) (entry : AcsTimedOpenReplayEntry) :
@@ -389,6 +416,48 @@ Section McpConductorAcsTimedOpen.
           acs_timed_open_replay_realizable_execution
             (acs_timed_open_entry_post_network net st entry) net' rest
     end.
+
+  Lemma acs_timed_open_singleton_replay_realizable_from_initial
+      (entry : AcsTimedOpenReplayEntry) :
+    honest_node node_is_honest (replay_validator entry) ->
+    0 < replay_time entry ->
+    replay_log_after_open entry =
+      mls_log
+        (open_slot_and_skip_lower
+           (replay_slot entry) McpInitialLocalStateT) ->
+    acs_timed_open_replay_realizable_execution
+      (@timed_init_network McpTimedParamsT)
+      (acs_timed_open_entry_post_network
+         (@timed_init_network McpTimedParamsT)
+         McpInitialLocalStateT entry)
+      [entry].
+  Proof.
+    intros Hhonest Htime Hlog.
+    simpl.
+    exists McpInitialLocalStateT.
+    split.
+    {
+      unfold timed_init_network.
+      simpl.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    split.
+    {
+      simpl.
+      exact Htime.
+    }
+    split.
+    {
+      apply acs_timed_open_entry_realizable_initial_state.
+      exact Hlog.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
 
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
