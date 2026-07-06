@@ -21076,11 +21076,16 @@ Section McpParametricPublicSafetyProofs.
 
   (**
     Closed public correctness theorem for the key-parametric MCP model.
-    Running
+    A Dune-built query file containing
 
+    [Print Assumptions mcp_parametric_safety_statement_holds.]
+    [Print Assumptions mcp_parametric_liveness_statement_holds.]
     [Print Assumptions mcp_parametric_correctness_statement_holds.]
 
-    reports [Closed under the global context].
+    reports [Closed under the global context] for all three theorem adapters.
+    The liveness theorem still has the explicit public premise
+    [McpParametricAdversaryEnvironment] because that premise is part of the
+    statement being proved, not an unclosed axiom of the Coq proof term.
   *)
   Theorem mcp_parametric_correctness_statement_holds :
     @mcp_parametric_correctness_statement
