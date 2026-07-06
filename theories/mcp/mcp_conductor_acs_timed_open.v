@@ -1,0 +1,428 @@
+(**
+  Timed replay of ACS Conductor open requests.
+
+  The active ACS/median Conductor model is local: it emits
+  [AcsCOutputScheduleOpen s not_before] requests.  The Chorus model consumes
+  actual timed [MInputOpenSlot s] events.  This file defines a small executable
+  replay layer for that boundary and proves that replayed open events satisfy
+  [AcsConductorTimedOpenAdapter].
+
+  This is not yet the full distributed Conductor wrapper.  It is the concrete
+  timed-open handoff: every replayed open is sourced from a local ACS schedule
+  output, fires after the local [not_before] deadline, and covers the watched
+  schedule requests required by finite liveness.
+*)
+
+From Stdlib Require Import List.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpConductorAcsTimedOpen.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert ByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable slot_at : nat -> Slot Validator.
+
+  Variable proposal_root : Proposal Validator Payload -> Root.
+  Variable proposal_chunk : Proposal Validator Payload -> Validator -> Chunk.
+  Variable proposal_merkle_proof :
+    Proposal Validator Payload -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    Slot Validator -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    Slot Validator -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> Slot Validator -> Share.
+  Variable recover_proposals :
+    Slot Validator -> list (@Entry Validator Root) ->
+    ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> Slot Validator -> Validator ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
+    option (Root * Sig).
+
+  Variable sign_proposal_root : Validator -> Slot Validator -> Root -> Sig.
+  Variable sign_entry : Validator -> @Entry Validator Root -> Sig.
+  Variable sign_fallback_entry : Validator -> @Entry Validator Root -> Sig.
+  Variable sign_fallback_slot : Validator -> Slot Validator -> Sig.
+  Variable sign_commit_entries :
+    Validator -> Slot Validator -> list (@Entry Validator Root) -> Sig.
+
+  Variable valid_chunk_message :
+    @ChunkMessage Validator Root Chunk MerkleProof Sig -> bool.
+  Variable valid_vote_message :
+    Validator -> @VoteMessage Validator Root Chunk MerkleProof Share Sig ->
+    bool.
+  Variable valid_fast_metablock :
+    @MetaBlock Validator Root Sig -> bool.
+  Variable valid_commit_vote :
+    Validator -> @CommitVoteRecord Validator Root Sig -> bool.
+  Variable valid_fast_commit_certificate :
+    Slot Validator -> list (@Entry Validator Root) ->
+    FastCommitCert -> bool.
+  Variable valid_fallback_vote :
+    Validator -> @FallbackVoteMessage Validator Root Sig -> bool.
+  Variable valid_mvba_input : @MetaBlock Validator Root Sig -> bool.
+  Variable valid_mvba_certificate :
+    @MetaBlock Validator Root Sig -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    Slot Validator ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    option (@MetaBlock Validator Root Sig).
+  Variable try_fast_commit_certificate :
+    Slot Validator ->
+    list (@Entry Validator Root) ->
+    list (@CommitVoteRecord Validator Root Sig) ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    Slot Validator ->
+    list (@FallbackVoteMessage Validator Root Sig) ->
+    option (@MetaBlock Validator Root Sig).
+
+  Variable byzantine_init : Validator -> ByzantineData.
+  Variable byzantine_net_handler :
+    Validator -> Validator ->
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ->
+    ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert).
+  Variable byzantine_input_handler :
+    Validator ->
+    @McpInput Validator Payload Root Sig MvbaCert ->
+    ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert).
+  Variable byzantine_startup_handler :
+    Validator -> ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert) *
+    list (timer_command (@McpTimer Validator)).
+  Variable byzantine_timer_handler :
+    Validator -> @McpTimer Validator -> ByzantineData ->
+    list (@McpOutput Validator Payload Root Sig) * ByzantineData *
+    list (Validator *
+      @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert) *
+    list (timer_command (@McpTimer Validator)).
+
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Let McpTimedParamsT : TimedParams :=
+    McpTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest network_delta
+      phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+
+  Let SlotT : Type := Slot Validator.
+  Let LogT : Type := @McpLog Validator Payload.
+  Let McpEventT : Type := @timed_event McpTimedParamsT.
+  Let AcsEventT : Type := @AcsConductorEvent Validator.
+
+  (**
+    One concrete replay of a local ACS schedule request as a timed MCP open
+    input.  [replay_log_after_open] is the log snapshot emitted by the honest
+    [MInputOpenSlot] handler after it opens the slot and skips lower unresolved
+    slots.
+  *)
+  Record AcsTimedOpenReplayEntry : Type := mkAcsTimedOpenReplayEntry {
+    (* Honest validator whose local Conductor scheduled and replays the open. *)
+    replay_validator : Validator;
+    (* Slot opened by this replay event. *)
+    replay_slot : SlotT;
+    (* Local-clock deadline requested by [AcsCOutputScheduleOpen]. *)
+    replay_not_before : LocalTime;
+    (* Global physical timestamp of the replayed MCP input event. *)
+    replay_time : GlobalTime;
+    (* Log snapshot emitted together with [MOutputOpened]. *)
+    replay_log_after_open : LogT;
+  }.
+
+  Definition acs_timed_open_replay_event
+      (entry : AcsTimedOpenReplayEntry) : McpEventT :=
+    {|
+      te_time := replay_time entry;
+      te_kind :=
+        @TimedEventInput McpTimedParamsT
+          (replay_validator entry)
+          (MInputOpenSlot (replay_slot entry))
+          [ MOutputOpened (replay_slot entry);
+            MOutputLog (replay_log_after_open entry) ]
+          []
+          (slot_phase_timer_commands
+             network_delta phase_gap clock_epsilon (replay_slot entry));
+    |}.
+
+  Definition acs_timed_open_replay_trace
+      (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
+    List.map acs_timed_open_replay_event entries.
+
+  Definition acs_timed_open_entry_sourced
+      (local_tr : Validator -> list AcsEventT)
+      (entry : AcsTimedOpenReplayEntry) : Prop :=
+    exists acs_ev,
+      In acs_ev (local_tr (replay_validator entry)) /\
+      acs_conductor_event_output
+        (AcsCOutputScheduleOpen
+           (replay_slot entry) (replay_not_before entry))
+        acs_ev.
+
+  Definition acs_timed_open_entry_wf
+      (local_tr : Validator -> list AcsEventT)
+      (entry : AcsTimedOpenReplayEntry) : Prop :=
+    honest_node node_is_honest (replay_validator entry) /\
+    acs_timed_open_entry_sourced local_tr entry /\
+    replay_not_before entry <=
+      local_clock (replay_validator entry) (replay_time entry).
+
+  Definition acs_timed_open_replay_wf
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall entry,
+      In entry entries ->
+      acs_timed_open_entry_wf local_tr entry.
+
+  (**
+    Coverage condition for the finite watched set used by MCP liveness.  It is
+    deliberately only about the timed-open scheduler: for every watched local
+    schedule request, there is a concrete replay entry by the Conductor-open
+    lag deadline.
+  *)
+  Definition acs_timed_open_replay_covers_watched
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall s v not_before,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_conductor_scheduled_in_trace (local_tr v) s not_before ->
+      exists entry,
+        In entry entries /\
+        replay_validator entry = v /\
+        replay_slot entry = s /\
+        replay_not_before entry = not_before /\
+        replay_time entry <= slot_start network_delta s + conductor_open_lag.
+
+  Lemma acs_timed_open_replay_event_input entry :
+    mcp_open_slot_input_event
+      (replay_validator entry) (replay_slot entry)
+      (acs_timed_open_replay_event entry).
+  Proof.
+    unfold mcp_open_slot_input_event, event_input,
+      acs_timed_open_replay_event.
+    simpl.
+    split; reflexivity.
+  Qed.
+
+  Lemma acs_timed_open_replay_event_output_opened entry :
+    mcp_event_outputs
+      (replay_validator entry) (MOutputOpened (replay_slot entry))
+      (acs_timed_open_replay_event entry).
+  Proof.
+    unfold mcp_event_outputs, acs_timed_open_replay_event.
+    simpl.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      left.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_open_output_source
+      local_tr entries v s ev :
+    acs_timed_open_replay_wf local_tr entries ->
+    In ev (acs_timed_open_replay_trace entries) ->
+    mcp_event_outputs v (MOutputOpened s) ev ->
+    exists acs_ev not_before,
+      In acs_ev (local_tr v) /\
+      acs_conductor_event_output
+        (AcsCOutputScheduleOpen s not_before) acs_ev /\
+      not_before <= local_clock v (te_time ev).
+  Proof.
+    intros Hwf Hin Hout.
+    unfold acs_timed_open_replay_trace in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [entry [Hev HinEntry]].
+    subst ev.
+    unfold mcp_event_outputs, acs_timed_open_replay_event in Hout.
+    simpl in Hout.
+    destruct Hout as [Hv Hout].
+    destruct Hout as [Hopened | [Hlog | Hnil]].
+    {
+      inversion Hopened.
+      subst v s.
+      destruct (Hwf entry HinEntry) as [_Hhonest [Hsourced Hdue]].
+      destruct Hsourced as [acs_ev [HacsIn HacsOut]].
+      exists acs_ev, (replay_not_before entry).
+      split.
+      {
+        exact HacsIn.
+      }
+      split.
+      {
+        exact HacsOut.
+      }
+      {
+        exact Hdue.
+      }
+    }
+    {
+      discriminate Hlog.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_fires_scheduled
+      GST ell conductor_open_lag watched_slots local_tr entries
+      s v not_before :
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    honest_node node_is_honest v ->
+    acs_conductor_scheduled_in_trace (local_tr v) s not_before ->
+    exists ev,
+      In ev (acs_timed_open_replay_trace entries) /\
+      mcp_open_slot_input_event v s ev /\
+      mcp_event_outputs v (MOutputOpened s) ev /\
+      te_time ev <= slot_start network_delta s + conductor_open_lag.
+  Proof.
+    intros Hcovers Hwatched Heligible Hhonest Hscheduled.
+    destruct
+      (Hcovers s v not_before Hwatched Heligible Hhonest Hscheduled)
+      as [entry [HinEntry [Hv [Hs [Hnot_before Htime]]]]].
+    exists (acs_timed_open_replay_event entry).
+    split.
+    {
+      unfold acs_timed_open_replay_trace.
+      apply in_map.
+      exact HinEntry.
+    }
+    subst v s not_before.
+    split.
+    {
+      apply acs_timed_open_replay_event_input.
+    }
+    split.
+    {
+      apply acs_timed_open_replay_event_output_opened.
+    }
+    {
+      exact Htime.
+    }
+  Qed.
+
+  Theorem acs_timed_open_replay_adapter
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    AcsConductorTimedOpenAdapter
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (proposal_root:=proposal_root)
+      (proposal_chunk:=proposal_chunk)
+      (proposal_merkle_proof:=proposal_merkle_proof)
+      (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+      (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+      (decrypt_share:=decrypt_share)
+      (recover_proposals:=recover_proposals)
+      (fallback_decoded_root:=fallback_decoded_root)
+      (sign_proposal_root:=sign_proposal_root)
+      (sign_entry:=sign_entry)
+      (sign_fallback_entry:=sign_fallback_entry)
+      (sign_fallback_slot:=sign_fallback_slot)
+      (sign_commit_entries:=sign_commit_entries)
+      (valid_chunk_message:=valid_chunk_message)
+      (valid_vote_message:=valid_vote_message)
+      (valid_fast_metablock:=valid_fast_metablock)
+      (valid_commit_vote:=valid_commit_vote)
+      (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+      (valid_fallback_vote:=valid_fallback_vote)
+      (valid_mvba_input:=valid_mvba_input)
+      (valid_mvba_certificate:=valid_mvba_certificate)
+      (try_fast_metablock:=try_fast_metablock)
+      (try_fast_commit_certificate:=try_fast_commit_certificate)
+      (try_fallback_metablock:=try_fallback_metablock)
+      (byzantine_init:=byzantine_init)
+      (byzantine_net_handler:=byzantine_net_handler)
+      (byzantine_input_handler:=byzantine_input_handler)
+      (byzantine_startup_handler:=byzantine_startup_handler)
+      (byzantine_timer_handler:=byzantine_timer_handler)
+      (local_clock:=local_clock)
+      GST ell conductor_open_lag watched_slots local_tr
+      (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hwf Hcovers.
+    constructor.
+    {
+      intros v s ev Hhonest Hin Hout.
+      eapply acs_timed_open_replay_open_output_source; eauto.
+    }
+    {
+      intros s v not_before Hwatched Heligible Hhonest Hscheduled.
+      eapply acs_timed_open_replay_fires_scheduled; eauto.
+    }
+  Qed.
+End McpConductorAcsTimedOpen.

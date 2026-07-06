@@ -26,6 +26,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
@@ -136,6 +137,10 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     local ACS [AcsCOutputScheduleOpen] outputs are the source of timed
     [MInputOpenSlot]/[MOutputOpened] events, and bounded clock skew turns the
     local no-early schedule cushion into global no-early openings.
+    [acs_timed_open_replay_adapter] proves that a concrete replay list of
+    timed open inputs instantiates this handoff when each replay entry is
+    sourced from a local ACS schedule output and the replay list covers the
+    watched finite liveness set.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
