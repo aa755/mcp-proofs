@@ -710,6 +710,55 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  (**
+    Quorums must count validator identities, not raw list cells.  The duplicated
+    commit-vote list below reaches the raw length threshold for the two-node
+    audit validator set, but it contains only one distinct voter.  This is why
+    the public commit/fallback quorum predicates include [NoDup] over the voter
+    projection instead of relying on [length] alone.
+  *)
+  Definition audit_commit_entry : @Entry bool bool :=
+    mkEntry audit_slot1 true None.
+
+  Definition audit_commit_vote_true : @CommitVoteRecord bool bool bool :=
+    mkCommitVoteRecord audit_slot1 true [audit_commit_entry] true.
+
+  Definition audit_duplicate_commit_votes :
+      list (@CommitVoteRecord bool bool bool) :=
+    [audit_commit_vote_true; audit_commit_vote_true].
+
+  Definition audit_raw_length_quorum {A : Type} (xs : list A) : Prop :=
+    (2 * length audit_validators) / 3 + 1 <= length xs.
+
+  Definition audit_distinct_commit_voters
+      (votes : list (@CommitVoteRecord bool bool bool)) : Prop :=
+    List.NoDup (List.map commit_vote_voter votes).
+
+  Lemma audit_duplicate_cells_are_not_distinct_voter_quorum :
+    audit_raw_length_quorum audit_duplicate_commit_votes /\
+    ~ audit_distinct_commit_voters audit_duplicate_commit_votes.
+  Proof.
+    split.
+    {
+      unfold audit_raw_length_quorum, audit_duplicate_commit_votes,
+        audit_validators.
+      simpl.
+      lia.
+    }
+    {
+      unfold audit_distinct_commit_voters, audit_duplicate_commit_votes,
+        audit_commit_vote_true.
+      simpl.
+      intros Hnodup.
+      inversion Hnodup as [| voter voters Hnotin _Htail].
+      subst voter voters.
+      apply Hnotin.
+      simpl.
+      left.
+      reflexivity.
+    }
+  Qed.
+
   Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
 
   Definition audit_empty_log : @McpLog bool bool := [].
