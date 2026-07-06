@@ -213,6 +213,209 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_vote_message_sent_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (sender : Validator) (vote : VoteMessageT) :
+    t <= t' ->
+    mcp_vote_message_sent_by_time tr t sender vote ->
+    mcp_vote_message_sent_by_time tr t' sender vote.
+  Proof.
+    intros Hle Hsent.
+    destruct Hsent as
+      [Hvoter [ev [p [Hev [Ht [Hp [Hsender [Hsrc [Hbody Hsent_at]]]]]]]]].
+    unfold mcp_vote_message_sent_by_time.
+    split.
+    {
+      exact Hvoter.
+    }
+    exists ev, p.
+    split.
+    {
+      exact Hev.
+    }
+    split.
+    {
+      eapply PeanoNat.Nat.le_trans.
+      {
+        exact Ht.
+      }
+      {
+        exact Hle.
+      }
+    }
+    split.
+    {
+      exact Hp.
+    }
+    split.
+    {
+      exact Hsender.
+    }
+    split.
+    {
+      exact Hsrc.
+    }
+    split.
+    {
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
+    }
+  Qed.
+
+  Lemma mcp_signed_entry_sent_by_signer_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (s : SlotT) (signed : @SignedEntry Validator Root Sig) :
+    t <= t' ->
+    mcp_signed_entry_sent_by_signer_by_time tr t s signed ->
+    mcp_signed_entry_sent_by_signer_by_time tr t' s signed.
+  Proof.
+    intros Hle Hsent.
+    destruct Hsent as [vote [Hcarries Hvote_sent]].
+    exists vote.
+    split.
+    {
+      exact Hcarries.
+    }
+    {
+      eapply mcp_vote_message_sent_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hvote_sent.
+      }
+    }
+  Qed.
+
+  Lemma mcp_evidence_vote_provenance_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (s : SlotT) (evidence : EvidenceT) :
+    t <= t' ->
+    mcp_evidence_vote_provenance_by_time tr t s evidence ->
+    mcp_evidence_vote_provenance_by_time tr t' s evidence.
+  Proof.
+    intros Hle Hprov.
+    destruct evidence as
+      [entry votes
+      | entry voter signature proposer_signature
+      | entry votes
+      | equiv_slot equiv_proposer equiv_root1 equiv_signature1
+          equiv_root2 equiv_signature2];
+      simpl in *.
+    {
+      intros signed Hin Hhonest.
+      eapply mcp_signed_entry_sent_by_signer_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov signed Hin Hhonest).
+      }
+    }
+    {
+      exact I.
+    }
+    {
+      intros signed Hin Hhonest.
+      eapply mcp_signed_entry_sent_by_signer_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov signed Hin Hhonest).
+      }
+    }
+    {
+      exact I.
+    }
+  Qed.
+
+  Lemma mcp_metablock_vote_provenance_by_time_monotone
+      (tr : list McpEventT) (t t' : nat)
+      (s : SlotT) (mb : MetaBlockT) :
+    t <= t' ->
+    mcp_metablock_vote_provenance_by_time tr t s mb ->
+    mcp_metablock_vote_provenance_by_time tr t' s mb.
+  Proof.
+    intros Hle Hprov proposer evidence Hin.
+    eapply mcp_evidence_vote_provenance_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      exact (Hprov proposer evidence Hin).
+    }
+  Qed.
+
+  Lemma mcp_message_vote_provenance_by_time_monotone
+      (tr : list McpEventT) (t t' : nat) (msg : McpMessageT) :
+    t <= t' ->
+    mcp_message_vote_provenance_by_time tr t msg ->
+    mcp_message_vote_provenance_by_time tr t' msg.
+  Proof.
+    intros Hle Hprov.
+    destruct msg as
+      [chunk
+      | vote
+      | s mb
+      | commit_vote
+      | s entries cert
+      | fallback_vote
+      | s mb cert];
+      simpl in *.
+    {
+      exact I.
+    }
+    {
+      intros Hvalid signed Hcarries Hhonest.
+      eapply mcp_signed_entry_sent_by_signer_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid signed Hcarries Hhonest).
+      }
+    }
+    {
+      intros Hvalid.
+      eapply mcp_metablock_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid).
+      }
+    }
+    {
+      exact I.
+    }
+    {
+      exact I.
+    }
+    {
+      intros Hvalid proposer evidence Hin.
+      eapply mcp_evidence_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid proposer evidence Hin).
+      }
+    }
+    {
+      intros Hvalid_input Hvalid_cert.
+      eapply mcp_metablock_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid_input Hvalid_cert).
+      }
+    }
+  Qed.
+
   Lemma mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
       (tr : list McpEventT) :
     mcp_trace_sent_message_vote_provenance tr ->
