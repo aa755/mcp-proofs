@@ -2471,6 +2471,12 @@ End AcsOverlappingWindowAudit.
   nonempty timer commands from input handlers to be recorded.  The liveness
   environment then uses [local_timer_clock_environment] through
   [mcp_liveness_timer_clock] to express bounded clock skew and timer lag.
+  The checked handler facts
+  [honest_input_handler_proposal_outputs_no_messages] and
+  [honest_proposal_input_timer_commands_empty] show that proposal inputs cannot
+  bypass opening by broadcasting or scheduling timers themselves; the checked
+  trace theorem [mcp_open_slot_input_event_schedules_phase_timers] is the
+  corresponding open-slot scheduling fact.
 
   The phase budget must absorb timer reaction lag as well as network delay.
   Otherwise the fallback timer could fire before first-round vote packets sent

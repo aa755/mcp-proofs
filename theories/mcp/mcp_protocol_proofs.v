@@ -6634,6 +6634,26 @@ Section McpInputHandlerProofs.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
+  Lemma honest_input_handler_proposal_outputs_no_messages
+      (me : Validator) (proposal : @Proposal Validator Payload)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me (MInputProposal proposal) st =
+      (outs, st', sent) ->
+    outs = [] /\ sent = [].
+  Proof.
+    simpl.
+    destruct
+      (own_slot_proposal me proposal &&
+       negb (slot_resolved (proposal_slot proposal) st));
+      intros Hhandler;
+      inversion Hhandler; subst; auto.
+  Qed.
+
   Lemma honest_input_handler_log_extends
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
     let '(_, st', _) :=
@@ -7852,6 +7872,16 @@ Section McpInputTimerCommandProofs.
     SlotT -> list EntryT -> ProposalVectorT.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Lemma honest_proposal_input_timer_commands_empty
+      (me : Validator) (proposal : @Proposal Validator Payload)
+      (st : McpLocalStateT) :
+    honest_input_timer_commands (MvbaCert:=MvbaCert)
+      network_delta phase_gap clock_epsilon
+      me (MInputProposal proposal) st = [].
+  Proof.
+    reflexivity.
+  Qed.
 
   Lemma honest_open_slot_output_timer_commands
       (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
