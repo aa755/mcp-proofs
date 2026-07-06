@@ -3400,6 +3400,109 @@ Section McpConductorAcsTimedOpen.
   Qed.
 
   (**
+    Turn the concrete "prior lower opens complete" wrapper obligation into the
+    older completion-or-skip shape consumed by the existing Conductor interface.
+
+    The proof first decides whether the lower slot is completed by the watched
+    deadline.  If it is not, then any prior lower open would contradict the
+    prior-open-completes premise, and any prior completion would itself be a
+    completion by the deadline because the watched open occurs before that
+    deadline.
+  *)
+  Lemma mcp_paper_orchestrator_open_input_lower_resolved_from_prior_lower_open_completed
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT) (target : list McpEventT) :
+    mcp_paper_orchestrator_prior_lower_open_completed
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    mcp_paper_orchestrator_open_input_lower_resolved
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target.
+  Proof.
+    intros Hprior s v slot_no ev Hwatched Heligible Hhonest Hpositive
+      Hlower Hin Hinput Hopened Hdeadline.
+    destruct
+      (mcp_slot_completed_by_time_decision
+         target
+         (mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s)
+         v slot_no)
+      as [Hcompleted | Hnot_completed].
+    {
+      left.
+      exact Hcompleted.
+    }
+    right.
+    split.
+    {
+      intros [lower [ev_lower [Hlower_number [Hlower_in
+        [Hlower_time Hlower_opened]]]]].
+      apply Hnot_completed.
+      eapply Hprior.
+      {
+        exact Hwatched.
+      }
+      {
+        exact Heligible.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hpositive.
+      }
+      {
+        exact Hlower.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hdeadline.
+      }
+      {
+        exact Hlower_number.
+      }
+      {
+        exact Hlower_in.
+      }
+      {
+        exact Hlower_time.
+      }
+      {
+        exact Hlower_opened.
+      }
+    }
+    {
+      intros [ev_completed [Hcompleted_in [Hcompleted_time
+        Hcompleted_output]]].
+      apply Hnot_completed.
+      exists ev_completed.
+      split.
+      {
+        exact Hcompleted_in.
+      }
+      split.
+      {
+        lia.
+      }
+      {
+        exact Hcompleted_output.
+      }
+    }
+  Qed.
+
+  (**
     Full-trace embedding bridge with invariant-shaped target-side prefix
     evidence.  This packages the more convenient wrapper obligation
     [mcp_paper_orchestrator_open_input_lower_resolved]: every relevant
@@ -3533,6 +3636,106 @@ Section McpConductorAcsTimedOpen.
     {
       exact Hopen_input_resolved.
     }
+  Qed.
+
+  (**
+    Full-trace embedding bridge using the concrete prior-open completion
+    obligation.  Compared with
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_open_input_lower_resolved],
+    callers no longer need to decide the skip case themselves: unopened lower
+    slots are handled by the executable open-skip rule, while previously opened
+    lower slots must complete by the watched deadline.
+  *)
+  Theorem mcp_conductor_interfaces_from_executable_acs_replay_embedding_prior_lower_open_completed
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry)
+      (target : list McpEventT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    McpConductorSafetyTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (acs_timed_open_replay_trace entries) target ->
+    McpConductorLivenessTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries) target ->
+    mcp_paper_orchestrator_prior_lower_open_completed
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    McpConductorSafetyInterface
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    McpConductorLivenessInterface
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots target.
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hprefix_agreement
+      Hsafety_embedding Hliveness_embedding Hprior_open_completed.
+    eapply
+      mcp_conductor_interfaces_from_executable_acs_replay_embedding_open_input_lower_resolved;
+      try eassumption.
+    eapply
+      mcp_paper_orchestrator_open_input_lower_resolved_from_prior_lower_open_completed.
+    exact Hprior_open_completed.
   Qed.
 
   (**
@@ -4068,6 +4271,135 @@ Section McpConductorAcsTimedOpen.
          Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
          Hwf Hcovers Hprefix_agreement
          Hsafety_embedding Hliveness_embedding Hopen_input_resolved)
+      as [Hsafety_interface Hliveness_interface].
+    split.
+    {
+      exact
+        (mcp_safety_environment_from_module_and_conductor
+           Hmodule_safety Hsafety_interface).
+    }
+    {
+      exact
+        (mcp_liveness_environment_from_module_and_conductor
+           Hmodule_liveness Hliveness_interface).
+    }
+  Qed.
+
+  (**
+    Public-environment embedding bridge using the prior-open completion
+    obligation.
+  *)
+  Theorem mcp_environments_from_executable_acs_replay_embedding_prior_lower_open_completed
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry)
+      (target : list McpEventT) (net : McpNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    McpConductorSafetyTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (acs_timed_open_replay_trace entries) target ->
+    McpConductorLivenessTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries) target ->
+    mcp_paper_orchestrator_prior_lower_open_completed
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots target net ->
+    McpSafetyEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    McpLivenessEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots target net.
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hprefix_agreement
+      Hsafety_embedding Hliveness_embedding Hprior_open_completed
+      Hmodule_safety Hmodule_liveness.
+    destruct
+      (mcp_conductor_interfaces_from_executable_acs_replay_embedding_prior_lower_open_completed
+         (cfg:=cfg)
+         (GST:=GST)
+         (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots)
+         (entries:=entries)
+         (target:=target)
+         startup_time inputs
+         Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+         Hwf Hcovers Hprefix_agreement
+         Hsafety_embedding Hliveness_embedding Hprior_open_completed)
       as [Hsafety_interface Hliveness_interface].
     split.
     {
@@ -4922,6 +5254,151 @@ Section McpConductorAcsTimedOpen.
          Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
          Hwf Hcovers Hprefix_agreement
          Hsafety_embedding Hliveness_embedding Hopen_input_resolved
+         Hmodule_safety Hmodule_liveness)
+      as [Henv_safety Henv_liveness].
+    split.
+    {
+      eapply mcp_safety_statement_holds.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_safety.
+      }
+    }
+    {
+      eapply mcp_liveness_property_from_fast_block_causality.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_liveness.
+      }
+      {
+        exact Hfast_causality.
+      }
+    }
+  Qed.
+
+  (**
+    End-to-end property bridge for a full target trace, using the concrete
+    prior-open completion obligation.
+  *)
+  Theorem mcp_properties_from_executable_acs_replay_embedding_prior_lower_open_completed
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry)
+      (target : list McpEventT) (net : McpNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    McpConductorSafetyTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (acs_timed_open_replay_trace entries) target ->
+    McpConductorLivenessTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries) target ->
+    mcp_paper_orchestrator_prior_lower_open_completed
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    @initialized_timed_execution McpTimedParamsT target net ->
+    mcp_fast_block_honest_vote_causality target ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots target net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots target.
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hprefix_agreement
+      Hsafety_embedding Hliveness_embedding Hprior_open_completed
+      Hexec Hfast_causality Hmodule_safety Hmodule_liveness.
+    destruct
+      (mcp_environments_from_executable_acs_replay_embedding_prior_lower_open_completed
+         (cfg:=cfg)
+         (GST:=GST)
+         (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag)
+         (mvba_latency:=mvba_latency)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (entries:=entries)
+         (target:=target)
+         (net:=net)
+         startup_time inputs
+         Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+         Hwf Hcovers Hprefix_agreement
+         Hsafety_embedding Hliveness_embedding Hprior_open_completed
          Hmodule_safety Hmodule_liveness)
       as [Henv_safety Henv_liveness].
     split.

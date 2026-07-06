@@ -356,6 +356,44 @@ Section McpConductorInterface.
           mcp_event_outputs v (MOutputCompleted slot_no) ev_completed).
 
   (**
+    Operational completion obligation for lower slots that were really opened
+    before a watched opening.
+
+    This is weaker and more useful than asking the wrapper to provide the full
+    completion-or-skip disjunction in
+    [mcp_paper_orchestrator_open_input_lower_resolved].  If a lower slot was
+    never opened before the watched open, the executable handler's open-skip
+    rule can account for it.  The only lower slots that must be completed by
+    the wrapper/slot-consensus composition are the ones that already had a
+    prior open event.
+  *)
+  Definition mcp_paper_orchestrator_prior_lower_open_completed
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v slot_no ev lower ev_lower,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      In ev tr ->
+      mcp_open_slot_input_event v s ev ->
+      mcp_event_outputs v (MOutputOpened s) ev ->
+      te_time ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s ->
+      slot_number lower = slot_no ->
+      In ev_lower tr ->
+      te_time ev_lower < te_time ev ->
+      mcp_event_outputs v (MOutputOpened lower) ev_lower ->
+      mcp_slot_completed_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v slot_no.
+
+  (**
     Operational sufficient condition for the prefix-resolution obligation.
 
     For each watched slot [s] and lower positive slot number, the wrapper
