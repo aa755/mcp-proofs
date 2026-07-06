@@ -1992,6 +1992,64 @@ End AcsOverlappingWindowAudit.
   than protocol-progress assumptions.
 *)
 
+Section TimerPhaseGapAudit.
+  (**
+    The liveness statement's timer-reaction budget is
+    [2 * clock_epsilon + timer_lag + 1].  This local audit helper keeps the
+    arithmetic visible without instantiating the full public MCP statement
+    parameter list.
+  *)
+  Definition audit_timer_reaction_lag
+      (clock_epsilon timer_lag : nat) : nat :=
+    2 * clock_epsilon + timer_lag + 1.
+
+  Definition audit_latest_vote_send_time
+      (deadline clock_epsilon timer_lag : nat) : nat :=
+    deadline + audit_timer_reaction_lag clock_epsilon timer_lag.
+
+  Definition audit_vote_delivery_deadline
+      (deadline network_delta clock_epsilon timer_lag : nat) : nat :=
+    audit_latest_vote_send_time deadline clock_epsilon timer_lag +
+      network_delta.
+
+  Definition audit_fallback_phase_time
+      (deadline phase_gap : nat) : nat :=
+    deadline + phase_gap.
+
+  (**
+    If [phase_gap] is smaller than the network delay plus timer-reaction
+    budget, a fallback timer can fire before first-round vote packets sent by
+    the late vote timer are even due to arrive.  Because the executable model
+    uses one-shot timers, that early fallback event may see no quorum and never
+    retry unless later message handlers recheck the due phase guard.
+  *)
+  Lemma audit_phase_gap_too_small_can_precede_vote_delivery :
+    let deadline := 100 in
+    let network_delta := 5 in
+    let clock_epsilon := 1 in
+    let timer_lag := 2 in
+    let phase_gap := 8 in
+    audit_fallback_phase_time deadline phase_gap <
+      audit_vote_delivery_deadline
+        deadline network_delta clock_epsilon timer_lag /\
+    ~ network_delta +
+      audit_timer_reaction_lag clock_epsilon timer_lag <= phase_gap.
+  Proof.
+    split.
+    {
+      cbv [
+        audit_fallback_phase_time audit_vote_delivery_deadline
+        audit_latest_vote_send_time audit_timer_reaction_lag
+      ].
+      lia.
+    }
+    {
+      cbv [audit_timer_reaction_lag].
+      lia.
+    }
+  Qed.
+End TimerPhaseGapAudit.
+
 (**
   ** Message handlers must recheck due phase guards
 
