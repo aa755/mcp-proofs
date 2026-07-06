@@ -238,6 +238,23 @@ Section McpConductorAcsTheoremStatements.
       slot_in_schedule (acs_slot_at cfg) s.
 
   (**
+    Every local open request is delayed past the official slot start by the
+    configured clock-skew cushion.  This is the local scheduling fact needed by
+    the future timed wrapper: if a validator's local clock is at most
+    [acs_conductor_clock_epsilon] fast, then a timer scheduled at this
+    [not_before] value cannot produce a globally early [MInputOpenSlot].
+  *)
+  Definition acs_conductor_schedules_after_slot_start
+      (cfg : @AcsConductorConfig Validator)
+      (tr : list AcsConductorEvent) : Prop :=
+    forall ev s not_before,
+      In ev tr ->
+      acs_conductor_event_output
+        (AcsCOutputScheduleOpen s not_before) ev ->
+      slot_start (acs_conductor_network_delta cfg) s +
+      acs_conductor_clock_epsilon cfg <= not_before.
+
+  (**
     Conductor never asks ACS twice for the same next window.
   *)
   Definition acs_conductor_acs_proposal_integrity
@@ -260,6 +277,7 @@ Section McpConductorAcsTheoremStatements.
       (cfg : @AcsConductorConfig Validator)
       (tr : list AcsConductorEvent) : Prop :=
     acs_conductor_schedules_canonical_slots cfg tr /\
+    acs_conductor_schedules_after_slot_start cfg tr /\
     acs_conductor_acs_proposal_integrity tr.
 
   (**

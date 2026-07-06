@@ -103,7 +103,8 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   algorithm live in [mcp_conductor_acs_protocol], and the corresponding local
   statement surface is [mcp_conductor_acs_theorem_statements].  The local
   safety and liveness facts proved in [mcp_conductor_acs_theorem_proofs] cover
-  canonical scheduling, uniqueness of the ACS proposal for each window, the
+  canonical scheduling, the local no-early scheduling cushion needed for
+  bounded clock skew, uniqueness of the ACS proposal for each window, the
   paper's readiness guard, median extraction from ACS decisions, asynchronous
   scheduling of slot openings, and buffering of ACS decisions that arrive
   before the readiness guard becomes true.

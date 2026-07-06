@@ -46,8 +46,12 @@ Section McpConductorAcsProtocol.
     remain incomplete.
 
     [acs_conductor_network_delta] is the network delay bound used by the paper
-    to define a slot's starting time as [deadline - Delta].  [acs_slot_at] is
-    the public fixed slot schedule from the formal MCP problem definition.
+    to define a slot's starting time as [deadline - Delta].
+    [acs_conductor_clock_epsilon] is the maximum local-clock skew used when
+    scheduling openings: a local timer for [slot_start + epsilon] cannot fire
+    before the global slot start if the local clock is at most [epsilon] fast.
+    [acs_slot_at] is the public fixed slot schedule from the formal MCP
+    problem definition.
 
     [acs_first_slot_starting_at_or_after] is the finite executable interface to
     the paper's phrase "the slot with the smallest number whose starting time
@@ -62,6 +66,7 @@ Section McpConductorAcsProtocol.
     acs_conductor_window_size : nat;
     acs_conductor_readiness_threshold : nat;
     acs_conductor_network_delta : GlobalTime;
+    acs_conductor_clock_epsilon : GlobalTime;
     acs_slot_at : nat -> SlotT;
     acs_first_slot_starting_at_or_after : LocalTime -> nat;
     acs_median_slot_number : list nat -> nat;
@@ -99,7 +104,9 @@ Section McpConductorAcsProtocol.
   Definition acs_conductor_schedule_time
       (cfg : AcsConductorConfig) (now : LocalTime) (slot_no : nat)
       : LocalTime :=
-    Nat.max now (acs_conductor_slot_start cfg slot_no).
+    Nat.max now
+      (acs_conductor_slot_start cfg slot_no +
+       acs_conductor_clock_epsilon cfg).
 
   Fixpoint acs_conductor_lookup_nat
       (key : nat) (entries : list (nat * nat)) : option nat :=

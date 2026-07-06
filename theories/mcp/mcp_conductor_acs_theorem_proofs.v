@@ -206,6 +206,24 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_schedule_window_outputs_after_slot_start
+      (cfg : @AcsConductorConfig Validator) now first s not_before :
+    In (AcsCOutputScheduleOpen s not_before)
+      (acs_conductor_schedule_window_outputs cfg now first) ->
+    slot_start (acs_conductor_network_delta cfg) s +
+    acs_conductor_clock_epsilon cfg <= not_before.
+  Proof.
+    unfold acs_conductor_schedule_window_outputs.
+    intros Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [slot_no [Hout _Hin]].
+    unfold acs_conductor_schedule_open_output in Hout.
+    inversion Hout.
+    subst s not_before.
+    unfold acs_conductor_schedule_time, acs_conductor_slot_start.
+    lia.
+  Qed.
+
   Definition acs_conductor_pending_decisions_positive
       (cfg : @AcsConductorConfig Validator)
       (st : StateT) : Prop :=
@@ -635,6 +653,26 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_startup_schedule_open_after_slot_start
+      (cfg : @AcsConductorConfig Validator) startup_time s not_before :
+    acs_conductor_event_output
+      (AcsCOutputScheduleOpen s not_before)
+      (acs_conductor_startup_event cfg startup_time) ->
+    slot_start (acs_conductor_network_delta cfg) s +
+    acs_conductor_clock_epsilon cfg <= not_before.
+  Proof.
+    intros Hout.
+    unfold acs_conductor_event_output in Hout.
+    unfold acs_conductor_startup_event, acs_conductor_startup in Hout.
+    simpl in Hout.
+    change
+      (In (AcsCOutputScheduleOpen s not_before)
+        (acs_conductor_schedule_window_outputs cfg startup_time 1))
+      in Hout.
+    eapply acs_conductor_schedule_window_outputs_after_slot_start.
+    exact Hout.
+  Qed.
+
   Lemma acs_conductor_handle_input_schedule_open_canonical
       (cfg : @AcsConductorConfig Validator)
       inp st outputs st' s not_before :
@@ -811,6 +849,144 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_handle_input_schedule_open_after_slot_start
+      (cfg : @AcsConductorConfig Validator)
+      inp st outputs st' s not_before :
+    acs_conductor_handle_input cfg inp st = (outputs, st') ->
+    In (AcsCOutputScheduleOpen s not_before) outputs ->
+    slot_start (acs_conductor_network_delta cfg) s +
+    acs_conductor_clock_epsilon cfg <= not_before.
+  Proof.
+    intros Hhandle Hout.
+    destruct inp as [completed_slot now | window pairs now].
+    {
+      simpl in Hhandle.
+      unfold acs_conductor_after_completion in Hhandle.
+      set
+        (marked :=
+          {|
+            acs_current_window := acs_current_window st;
+            acs_scheduled_slots := acs_scheduled_slots st;
+            acs_completed_slots :=
+              acs_conductor_add_slot completed_slot
+                (acs_completed_slots st);
+            acs_last_slots := acs_last_slots st;
+            acs_proposed_windows := acs_proposed_windows st;
+            acs_pending_decisions := acs_pending_decisions st;
+          |})
+        in *.
+      destruct
+        (acs_conductor_maybe_propose cfg now marked)
+        as [proposal_outputs proposed] eqn:Hpropose.
+      destruct
+        (acs_conductor_maybe_enter_pending cfg now proposed)
+        as [entry_outputs entered] eqn:Henter.
+      inversion Hhandle; subst outputs st'; clear Hhandle.
+      apply in_app_or in Hout.
+      destruct Hout as [HproposalOut | HentryOut].
+      {
+        unfold acs_conductor_maybe_propose in Hpropose.
+        destruct
+          (acs_conductor_ready cfg marked &&
+            negb
+              (acs_conductor_member
+                (S (acs_current_window marked))
+                (acs_proposed_windows marked))).
+        {
+          inversion Hpropose.
+          subst proposal_outputs.
+          simpl in HproposalOut.
+          destruct HproposalOut as [Hbad | Hbad].
+          {
+            discriminate Hbad.
+          }
+          {
+            contradiction.
+          }
+        }
+        {
+          inversion Hpropose.
+          subst proposal_outputs.
+          contradiction.
+        }
+      }
+      {
+        unfold acs_conductor_maybe_enter_pending in Henter.
+        destruct
+          (acs_conductor_lookup_decision
+            (S (acs_current_window proposed))
+            (acs_pending_decisions proposed))
+          as [pending_pairs |] eqn:_Hlookup.
+        {
+          unfold acs_conductor_maybe_enter_decided_window in Henter.
+          destruct
+            (bool_decide
+              (S (acs_current_window proposed) =
+               S (acs_current_window proposed)) &&
+             acs_conductor_ready cfg proposed).
+          {
+            unfold acs_conductor_enter_window in Henter.
+            inversion Henter.
+            subst entry_outputs entered.
+            eapply acs_conductor_schedule_window_outputs_after_slot_start.
+            exact HentryOut.
+          }
+          {
+            inversion Henter.
+            subst entry_outputs entered.
+            contradiction.
+          }
+        }
+        {
+          inversion Henter.
+          subst entry_outputs entered.
+          contradiction.
+        }
+      }
+    }
+    {
+      simpl in Hhandle.
+      unfold acs_conductor_after_decision in Hhandle.
+      unfold acs_conductor_maybe_enter_decided_window in Hhandle.
+      destruct
+        (bool_decide
+          (window =
+           S
+             (acs_current_window
+               {|
+                 acs_current_window := acs_current_window st;
+                 acs_scheduled_slots := acs_scheduled_slots st;
+                 acs_completed_slots := acs_completed_slots st;
+                 acs_last_slots := acs_last_slots st;
+                 acs_proposed_windows := acs_proposed_windows st;
+                 acs_pending_decisions :=
+                   (window, pairs) :: acs_pending_decisions st;
+               |})) &&
+         acs_conductor_ready cfg
+           {|
+             acs_current_window := acs_current_window st;
+             acs_scheduled_slots := acs_scheduled_slots st;
+             acs_completed_slots := acs_completed_slots st;
+             acs_last_slots := acs_last_slots st;
+             acs_proposed_windows := acs_proposed_windows st;
+             acs_pending_decisions :=
+               (window, pairs) :: acs_pending_decisions st;
+           |}).
+      {
+        unfold acs_conductor_enter_window in Hhandle.
+        inversion Hhandle.
+        subst outputs st'.
+        eapply acs_conductor_schedule_window_outputs_after_slot_start.
+        exact Hout.
+      }
+      {
+        inversion Hhandle.
+        subst outputs st'.
+        contradiction.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_schedules_canonical_slots_holds
       (cfg : @AcsConductorConfig Validator)
       Honest startup_time inputs :
@@ -863,6 +1039,30 @@ Section McpConductorAcsTheoremProofs.
           }
         }
       }
+      {
+        exact Hhandle.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_schedules_after_slot_start_holds
+      (cfg : @AcsConductorConfig Validator) startup_time inputs :
+    acs_conductor_schedules_after_slot_start
+      cfg (acs_conductor_execution cfg startup_time inputs).
+  Proof.
+    intros ev s not_before Hin Hout.
+    apply acs_conductor_execution_event_consistent in Hin.
+    destruct Hin as [[_Hnone Hstartup] | [inp [_Hinput Hhandle]]].
+    {
+      subst ev.
+      eapply acs_conductor_startup_schedule_open_after_slot_start.
+      exact Hout.
+    }
+    {
+      eapply acs_conductor_handle_input_schedule_open_after_slot_start.
       {
         exact Hhandle.
       }
@@ -1813,6 +2013,10 @@ Section McpConductorAcsTheoremProofs.
     {
       eapply acs_conductor_schedules_canonical_slots_holds.
       exact Henv.
+    }
+    split.
+    {
+      apply acs_conductor_schedules_after_slot_start_holds.
     }
     {
       apply acs_conductor_acs_proposal_integrity_holds.
