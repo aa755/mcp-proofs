@@ -198,6 +198,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     FastBlock causality is discharged by
     [acs_timed_open_replay_trace_fast_block_honest_vote_causality], because
     replayed open events emit no network packets.
+    [mcp_parametric_properties_from_executable_acs_replay] gives the analogous
+    pure replay bridge for the key-parametric public model.  It instantiates
+    the replay theorem with the private-key/parametric Byzantine-handler
+    wrapper and, because the replay trace emits no network packets, does not
+    need the adversary-parametricity premise used for arbitrary full target
+    traces.
     [mcp_environments_from_executable_acs_replay_embedding] composes that same
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
