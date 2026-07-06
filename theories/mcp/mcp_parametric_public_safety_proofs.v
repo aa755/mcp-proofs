@@ -279,6 +279,42 @@ Section McpParametricPublicSafetyProofs.
       FastCommitCert MvbaCert Sig
       (mcp_signature_vote_provenance_by_time tr t) (MMsgFastBlock s mb).
 
+  Definition mcp_vote_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) : Prop :=
+    @VoteMessage_R
+      Validator Root Chunk MerkleProof Share
+      Sig Sig
+      (mcp_signature_safe_R
+         (mcp_signature_vote_provenance_by_time tr t))
+      vote vote.
+
+  Lemma mcp_try_fast_metablock_sigs_safe_from_votes
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (votes : list (VoteMessageT Sig))
+      (mb : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    Forall
+      (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t)
+      votes ->
+    try_fast_metablock s votes = Some mb ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb.
+  Proof.
+    intros Henv Hvotes Htry.
+    unfold mcp_fast_block_sigs_safe_for_vote_provenance_by_time.
+    constructor.
+    eapply mcp_parametric_try_fast_metablock.
+    {
+      exact Henv.
+    }
+    {
+      exact Hvotes.
+    }
+    {
+      exact Htry.
+    }
+  Qed.
+
   Lemma mcp_fast_block_honest_vote_causality_from_sent_fast_block_sigs_safe
       (tr : list McpParametricEventT) :
     (forall ev p s mb,
