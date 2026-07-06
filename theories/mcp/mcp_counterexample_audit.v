@@ -397,11 +397,11 @@ Section PrefixAgreementCounterexample.
     slot 1 is unresolved, and the paper-style liveness prefix-resolution
     premise for watched slot 2 is false.
 
-    This is why the timed-open replay bridge only discharged prefix resolution
-    for the singleton first-slot case.  A real Conductor/Chorus composition must
-    include completion evidence or prove the stronger wrapper invariant that
-    lower opened slots have resolved before a later watched slot's observation
-    deadline.
+    This is why pure timed-open replay bridges discharge prefix resolution only
+    for the singleton first-slot case or under an explicit no-lower-open
+    condition.  A real Conductor/Chorus composition must include completion
+    evidence or prove the stronger wrapper invariant that lower opened slots
+    have resolved before a later watched slot's observation deadline.
   *)
   Definition audit_pure_two_open_replay_trace : list AuditEvent :=
     [audit_open_event_at 1 true audit_slot1;

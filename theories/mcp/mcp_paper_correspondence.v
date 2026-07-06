@@ -289,7 +289,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   invariants, and then derive the remaining paper-style orchestrator records,
   especially prefix agreement and prefix resolution, from the full trace's
   completion-or-skip observations rather than the pure open replay's skip-only
-  no-lower-open shortcut.
+  no-lower-open shortcut.  The generic bridge
+  [mcp_paper_orchestrator_prefix_resolution_from_lower_resolved_at_open]
+  isolates that intended route: recovery supplies the watched open event, and
+  the wrapper proves that every lower slot is either completed by the
+  observation deadline or absent from the opening pre-state and therefore
+  skipped by that same open.
 *)
 
 (**

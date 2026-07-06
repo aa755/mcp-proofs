@@ -315,6 +315,111 @@ Section McpConductorInterface.
         v slot_no.
 
   (**
+    Operational sufficient condition for the prefix-resolution obligation.
+
+    Recovery gives a concrete opening event for a watched slot [s].  At that
+    event, every lower positive slot number must already be accounted for in
+    one of the two ways the executable trace understands: either it has a
+    completion output by the watched-slot observation deadline, or the watched
+    opening can itself serve as a skip witness because no lower opening or
+    completion happened strictly before that opening.
+
+    This is deliberately stronger than [mcp_paper_orchestrator_prefix_resolution]
+    but more directly tied to a future timed Conductor wrapper: the wrapper can
+    prove the first disjunct from slot-completion events and the second from
+    its open-frontier state.
+  *)
+  Definition mcp_paper_orchestrator_lower_resolved_at_open
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v slot_no ev,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      In ev tr ->
+      mcp_event_outputs v (MOutputOpened s) ev ->
+      te_time ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s ->
+      mcp_slot_completed_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v slot_no \/
+      ((~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower < te_time ev /\
+          mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+       ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed < te_time ev /\
+          mcp_event_outputs v (MOutputCompleted slot_no) ev_completed).
+
+  Lemma mcp_paper_orchestrator_prefix_resolution_from_lower_resolved_at_open
+      GST ell conductor_open_lag mvba_latency watched_slots tr :
+    mcp_paper_orchestrator_recovery
+      GST ell conductor_open_lag watched_slots tr ->
+    mcp_paper_orchestrator_lower_resolved_at_open
+      GST ell conductor_open_lag mvba_latency watched_slots tr ->
+    mcp_paper_orchestrator_prefix_resolution
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof.
+    intros Hrecovery Hlower_resolved s v slot_no
+      Hwatched Heligible Hhonest Hpositive Hlower.
+    destruct (Hrecovery s v Hwatched Heligible Hhonest)
+      as [ev [Hin [Hinput [Hopened Hopen_time]]]].
+    assert
+      (Hdeadline :
+        te_time ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    {
+      unfold mcp_liveness_observation_deadline.
+      lia.
+    }
+    specialize
+      (Hlower_resolved
+         s v slot_no ev Hwatched Heligible Hhonest Hpositive Hlower
+         Hin Hopened Hdeadline).
+    destruct Hlower_resolved as [Hcompleted | [Hnot_opened Hnot_completed]].
+    {
+      left.
+      exact Hcompleted.
+    }
+    {
+      right.
+      exists s, ev.
+      split.
+      {
+        exact Hlower.
+      }
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Hdeadline.
+      }
+      split.
+      {
+        exact Hopened.
+      }
+      split.
+      {
+        exact Hnot_opened.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+  Qed.
+
+  (**
     Paper-named safety slice of the orchestrator properties needed by Chorus.
     It packages the integrity and prefix-agreement facts above.  The standalone
     ACS/median Conductor proof currently proves local schedule properties; the
