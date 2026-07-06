@@ -435,6 +435,33 @@ Section McpLivenessProofs.
   Qed.
 
   (**
+    FastBlock-only version of the preceding bridge.  The fast-path liveness
+    proof does not need provenance for fallback or commit evidence; it only
+    needs to know that every verifier-accepted FastBlock message has causal
+    provenance for the FastQC votes it carries.
+  *)
+  Lemma mcp_fast_block_honest_vote_causality_from_sent_fast_block_provenance
+      (tr : list McpEventT) :
+    (forall ev p s mb,
+      In ev tr ->
+      In p (@event_sent_packets McpTimedParamsT ev) ->
+      tp_body p = MMsgFastBlock s mb ->
+      valid_fast_metablock mb = true ->
+      mcp_metablock_vote_provenance_by_time
+        tr (te_time ev) s mb) ->
+    mcp_fast_block_honest_vote_causality tr.
+  Proof.
+    intros Hfast ev p sender s mb proposer entry votes signed
+      Hev Hp _Hsender Hbody Hvalid Hqc Hsigned_in Hhonest_signed.
+    specialize (Hfast ev p s mb Hev Hp Hbody Hvalid).
+    unfold mcp_metablock_vote_provenance_by_time in Hfast.
+    destruct Hqc as [_Hslot [_Hproposer [Hqc_in _Hfast_qc]]].
+    specialize (Hfast proposer (EvidenceFastQC entry votes) Hqc_in).
+    simpl in Hfast.
+    exact (Hfast signed Hsigned_in Hhonest_signed).
+  Qed.
+
+  (**
     Causal FastQC bridge needed by the fast-path liveness proof.  Once the
     trace-level certificate-causality fact exposes an honest signed entry in a
     FastQC, the remaining timing fact is skew-aware: an honest vote can be
