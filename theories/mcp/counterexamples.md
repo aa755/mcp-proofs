@@ -353,6 +353,34 @@ paper proof obligation: it is not a progress assumption that votes or
 FastBlocks appear, but a soundness/provenance property of the abstract
 certificate verifier.
 
+### MVBA-decision inputs need the same provenance boundary
+
+The parametric Byzantine-handler model only controls signatures that the
+Byzantine code can manufacture from its state, received messages, or explicit
+inputs.  That is not enough for a trace proof if the environment can inject an
+arbitrary `MInputMvbaDecision s mb cert`: the `mb` payload can itself contain
+FastQC evidence with signatures that never appeared in a network message.
+
+Concrete counterexample shape: before any honest first-round vote for slot `s`,
+the environment delivers a Byzantine node an `MInputMvbaDecision s mb cert`
+where `valid_mvba_input mb = true` and `mb` contains a FastQC syntactically
+naming honest voters.  The Byzantine input handler is allowed to replay data
+from its input.  It can therefore send a `FastBlock` carrying the same `mb`.
+Parametricity is not violated, because the Byzantine code did not create the
+signatures; the external input supplied them.  But FastBlock causality is false
+unless the MVBA/input layer is also required to provide vote provenance.
+
+The Coq predicates now separate these two obligations:
+
+- `mcp_sent_fast_block_vote_provenance` covers FastBlock packets emitted by the
+  execution;
+- `mcp_trace_external_input_vote_provenance` covers externally injected inputs,
+  especially `MInputMvbaDecision`.
+
+The remaining honest liveness proof should derive the first from verifier
+soundness, honest vote handlers, Byzantine parametricity, and the second input
+boundary.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are
