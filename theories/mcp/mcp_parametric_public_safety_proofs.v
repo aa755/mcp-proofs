@@ -5976,6 +5976,42 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_environment_input_sigs_safe
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT)
+      (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    mcp_input_sigs_safe_for_vote_provenance_by_time
+      tr (te_time ev) inp.
+  Proof.
+    intros Henv Hev Hkind.
+    pose proof (mcp_liveness_external_input_sigs_safe Henv) as Hinputs.
+    unfold mcp_trace_external_input_sigs_safe in Hinputs.
+    eapply Hinputs.
+    {
+      exact Hev.
+    }
+    {
+      destruct ev as [ev_time ev_kind].
+      simpl in *.
+      rewrite Hkind.
+      simpl.
+      split; reflexivity.
+    }
+  Qed.
+
   Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants
       (tr : list McpParametricEventT) (t : nat)
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
