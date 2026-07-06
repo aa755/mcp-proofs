@@ -480,6 +480,72 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    The first-deadline condition in [McpSlotScheduleEnvironment] is also
+    independent.  A schedule can have the right positive slot numbers,
+    de-duplicated validator proposers, and monotone deadlines while still making
+    slot 1's deadline smaller than the network delay used by [slot_start].
+  *)
+  Definition audit_short_first_deadline_slot_at (n : nat) : @Slot bool :=
+    {|
+      slot_number := n;
+      slot_deadline := n;
+      slot_proposers := audit_validators;
+    |}.
+
+  Lemma audit_short_first_deadline_schedule_wf :
+    slot_schedule_wf audit_short_first_deadline_slot_at.
+  Proof.
+    unfold slot_schedule_wf.
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_short_first_deadline_slot_at.
+      reflexivity.
+    }
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_short_first_deadline_slot_at.
+      exact audit_validators_nodup.
+    }
+    {
+      intros i j _Hpositive Hlt.
+      unfold audit_short_first_deadline_slot_at.
+      simpl.
+      lia.
+    }
+  Qed.
+
+  Lemma audit_short_first_deadline_proposers_subset :
+    slot_schedule_proposers_subset
+      audit_validators audit_short_first_deadline_slot_at.
+  Proof.
+    intros n p _Hpositive Hin.
+    unfold audit_short_first_deadline_slot_at in Hin.
+    exact Hin.
+  Qed.
+
+  Lemma audit_slot_schedule_wf_subset_do_not_imply_first_deadline :
+    slot_schedule_wf audit_short_first_deadline_slot_at /\
+    slot_schedule_proposers_subset
+      audit_validators audit_short_first_deadline_slot_at /\
+    ~ 2 <= slot_deadline (audit_short_first_deadline_slot_at 1).
+  Proof.
+    split.
+    {
+      exact audit_short_first_deadline_schedule_wf.
+    }
+    split.
+    {
+      exact audit_short_first_deadline_proposers_subset.
+    }
+    {
+      simpl.
+      lia.
+    }
+  Qed.
+
+  (**
     Log consistency is a common-prefix relation.  It is symmetric for a
     singleton log and the empty log, because the common prefix is empty, but it
     does not say that a validator may later erase an already emitted entry.  The
