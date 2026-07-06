@@ -280,6 +280,7 @@ Section PrefixAgreementCounterexample.
       audit_byzantine_init audit_byzantine_net_handler
       audit_byzantine_input_handler audit_byzantine_startup_handler
       audit_byzantine_timer_handler audit_local_clock.
+  #[local] Existing Instance AuditParams.
 
   Let AuditEvent : Type := @timed_event AuditParams.
 
@@ -2002,6 +2003,77 @@ Section PrefixAgreementCounterexample.
       destruct Hin as [Hin | []]; subst ev; simpl in Hstart; lia.
     }
   Qed.
+
+  (**
+    The bounded-queue delivery predicate is not an infinite-buffer assumption.
+    The first conjunct below shows that a capacity-2 sender queue does not
+    retain a packet after two newer packets from the same sender appear before
+    the delivery deadline.  The second conjunct shows the sender-fair part of
+    the abstraction: newer packets from a different sender do not count against
+    this packet's queue.
+  *)
+  Definition audit_queue_packet
+      (id : nat) (sender dst : bool) (sent_at : nat)
+      : @timed_packet AuditParams :=
+    {|
+      tp_id := id;
+      tp_sender := sender;
+      tp_src := sender;
+      tp_dst := dst;
+      tp_body := MMsgFastBlock audit_slot1 audit_fastqc_metablock;
+      tp_sent_at := sent_at;
+    |}.
+
+  Definition audit_packet_send_event
+      (t : nat) (packets : list (@timed_packet AuditParams)) : AuditEvent :=
+    {|
+      te_time := t;
+      te_kind :=
+        @TimedEventInput AuditParams
+          true (MInputOpenSlot audit_slot1) [] packets [];
+    |}.
+
+  Definition audit_queue_original_packet : @timed_packet AuditParams :=
+    audit_queue_packet 0 true false 0.
+
+  Definition audit_queue_newer_same_sender1 : @timed_packet AuditParams :=
+    audit_queue_packet 1 true false 1.
+
+  Definition audit_queue_newer_same_sender2 : @timed_packet AuditParams :=
+    audit_queue_packet 2 true false 2.
+
+  Definition audit_queue_newer_other_sender : @timed_packet AuditParams :=
+    audit_queue_packet 3 false true 1.
+
+  Definition audit_queue_overflow_trace : list AuditEvent :=
+    [audit_packet_send_event
+       0
+       [audit_queue_original_packet;
+        audit_queue_newer_same_sender1;
+        audit_queue_newer_same_sender2]].
+
+  Definition audit_queue_other_sender_trace : list AuditEvent :=
+    [audit_packet_send_event
+       0
+       [audit_queue_original_packet;
+        audit_queue_newer_other_sender]].
+
+  Lemma audit_bounded_queue_retention_is_sender_fair_and_finite :
+    ~ @packet_retained_by_bounded_queue AuditParams
+        2 audit_queue_original_packet 3 audit_queue_overflow_trace /\
+    @packet_retained_by_bounded_queue AuditParams
+      1 audit_queue_original_packet 3 audit_queue_other_sender_trace.
+  Proof.
+    split.
+    {
+      vm_compute.
+      lia.
+    }
+    {
+      vm_compute.
+      lia.
+    }
+  Qed.
 End PrefixAgreementCounterexample.
 
 (**
@@ -2517,7 +2589,10 @@ End TimerPhaseGapAudit.
   exposes [mcp_liveness_conductor_bounded_active_slots] and
   [mcp_liveness_queue_capacity_bound] so retention for needed packets can be
   derived from bounded concurrency and handler send bounds, rather than
-  assumed as "all honest packets are never dropped".
+  assumed as "all honest packets are never dropped".  The compiled witness
+  [audit_bounded_queue_retention_is_sender_fair_and_finite] shows both sides of
+  the abstraction: same-sender overflow can make an older packet non-retained,
+  while traffic from another sender does not evict it.
 *)
 
 (**
