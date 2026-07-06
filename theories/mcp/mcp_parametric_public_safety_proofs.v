@@ -10391,6 +10391,196 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_deliver_step_message_sigs_safe_from_sent_and_evidence
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventDeliver McpParametricTimedParamsT
+        p outputs new_packets ->
+    tn_state net (tp_dst p) = McpHonestState st_before ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p) ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      tr t st_before ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t st_before ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t st_before ->
+    In ev tr ->
+    te_time ev <= t ->
+    (forall (st_for_vote : McpLocalStateT Sig) s slot_state1 sent_vote
+        proposer root proposer_sig,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        (tp_dst p) (local_clock (tp_dst p) (te_time ev)) s
+        (get_slot_state s st_for_vote) =
+      (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        (tp_dst p) s proposer
+        (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p_sent).
+  Proof.
+    intros Henv Hstep Hkind Hstate Hhonest Hmsg_safe Hlocal_votes
+      Hlocal_chunks Hlocal_evidence Hev Hle Hdecoded_safe Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs0 d sent
+        new_packets0 next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs0 d sent new_packets0 next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs0 d sent timer_commands
+        new_packets0 next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs0 d sent timer_commands
+        new_packets0 next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs0 d sent
+        timer_commands new_packets0 next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         _ _ _ _ _ _ p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent.
+    replace (tn_state net0 (tp_dst p)) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    destruct
+      (@honest_net_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         (mcp_validator_sign_fallback_slot
+            validator_private_key sign_fallback_slot_with_key)
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (local_clock (tp_dst p) event_time)
+         (tp_dst p) (tp_src p) (tp_body p)
+         st_before)
+      as [[outputs_h st_after] sent_h] eqn:Hhonest_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply mcp_honest_net_handler_message_sigs_safe_from_sent_and_evidence.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hhonest_handler.
+    }
+    {
+      exact Hmsg_safe.
+    }
+    {
+      exact Hlocal_votes.
+    }
+    {
+      exact Hlocal_chunks.
+    }
+    {
+      exact Hlocal_evidence.
+    }
+    {
+      intros s st_for_vote dst0 Hchunks_for_vote Hin_vote.
+      destruct
+        (@tag_packets_from_out McpParametricTimedParamsT
+           _ _ _ _ _ _ dst0
+           (MMsgVote
+              (vote_message_for decrypt_share
+                 (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+                 (tp_dst p) s (get_slot_state s st_for_vote)))
+           Htag Hin_vote)
+        as [p_vote [Hp_vote [Hsrc [Hdst [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpParametricTimedParamsT
+           _ _ _ _ _ _ p_vote Htag Hp_vote)
+        as Hsender.
+      unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+      constructor.
+      eapply mcp_vote_message_for_sigs_safe_from_self_packet_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hle.
+      }
+      {
+        exact Hev.
+      }
+      {
+        simpl.
+        exact Hp_vote.
+      }
+      {
+        exact Hsender.
+      }
+      {
+        exact Hsrc.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        apply Hchunks_for_vote.
+      }
+    }
+    {
+      intros st_for_vote s slot_state1 sent_vote proposer root proposer_sig
+        Hvote_step Hin_proposer Hdecoded.
+      eapply Hdecoded_safe.
+      {
+        exact Hvote_step.
+      }
+      {
+        exact Hin_proposer.
+      }
+      {
+        exact Hdecoded.
+      }
+    }
+    {
+      exact Hin_sent.
+    }
+  Qed.
+
   Lemma mcp_sent_messages_fast_block_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (sent : list (Validator * McpMessageT Sig))
