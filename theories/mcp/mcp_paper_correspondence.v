@@ -160,6 +160,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     those two replay consequences from an explicit per-validator replay-count
     bound, remains available for callers that prove a stronger scheduler-count
     invariant directly.  The theorem
+    [mcp_paper_orchestrator_safety_from_replay] proves the safety-side
+    paper orchestrator slice directly from replay source authenticity and
+    local ACS safety, without requiring watched liveness coverage.  The theorem
     [mcp_paper_orchestrator_liveness_from_watched_replay] composes the watched
     replay bridge with the Chorus-facing interface adapter, leaving only local
     ACS safety, watched scheduling, and the remaining prefix-discipline facts

@@ -651,6 +651,88 @@ Section McpConductorAcsTimedOpen.
     }
   Qed.
 
+  (**
+    Safety-side replay bridge.  Unlike [AcsConductorTimedOpenAdapter], this
+    theorem does not require finite watched-slot coverage: to prove scheduled
+    openings for safety, it is enough that every replayed open came from a
+    local ACS schedule output and local ACS safety says schedule outputs are
+    canonical.
+  *)
+  Theorem mcp_paper_orchestrator_safety_from_replay
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    acs_timed_open_replay_wf local_tr entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (acs_timed_open_replay_trace entries) ->
+    McpPaperOrchestratorSafety
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hlocal Hwf Hprefix.
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      destruct Hopened as [ev [Hin [_Htime Hout]]].
+      assert
+        (exists acs_ev not_before,
+          In acs_ev (local_tr v) /\
+          acs_conductor_event_output
+            (AcsCOutputScheduleOpen s not_before) acs_ev /\
+          not_before <= local_clock v (te_time ev))
+        as Hsource.
+      {
+        unfold acs_timed_open_replay_trace in Hin.
+        apply in_map_iff in Hin.
+        destruct Hin as [entry [Hev HinEntry]].
+        subst ev.
+        unfold mcp_event_outputs, acs_timed_open_replay_event in Hout.
+        simpl in Hout.
+        destruct Hout as [Hv Hout].
+        destruct Hout as [HopenedOutput | [Hlog | Hnil]].
+        {
+          inversion HopenedOutput.
+          subst v s.
+          destruct (Hwf entry HinEntry) as [_Hhonest [Hsourced Hdue]].
+          destruct Hsourced as [acs_ev [HacsIn HacsOut]].
+          exists acs_ev, (replay_not_before entry).
+          repeat split; assumption.
+        }
+        {
+          discriminate Hlog.
+        }
+        {
+          contradiction.
+        }
+      }
+      destruct Hsource as [acs_ev [not_before [HacsIn [HacsOut _Hdue]]]].
+      unfold acs_mcp_config_matches in Hcfg.
+      destruct Hcfg as [Hslot_at [_Hdelta _Hepsilon]].
+      destruct (Hlocal v Hhonest) as [Hcanonical _Hrest].
+      pose proof
+        (Hcanonical acs_ev s not_before HacsIn HacsOut)
+        as Hscheduled.
+      unfold mcp_slot_in_schedule.
+      unfold slot_in_schedule in *.
+      rewrite Hslot_at in Hscheduled.
+      exact Hscheduled.
+    }
+    {
+      exact Hprefix.
+    }
+  Qed.
+
   Lemma acs_timed_open_replay_fires_scheduled
       GST ell conductor_open_lag watched_slots local_tr entries
       s v not_before :
