@@ -763,6 +763,52 @@ Section PrefixAgreementCounterexample.
 
   Definition audit_empty_log : @McpLog bool bool := [].
 
+  Definition audit_log_event
+      (t : nat) (v : bool) (log : @McpLog bool bool) : AuditEvent :=
+    {|
+      te_time := t;
+      te_kind :=
+        @TimedEventInput AuditParams
+          v (MInputOpenSlot audit_slot1) [MOutputLog log] [] [];
+    |}.
+
+  Definition audit_by_time_append_trace : list AuditEvent :=
+    [audit_log_event 1 true audit_empty_log;
+     audit_log_event 2 true audit_singleton_log].
+
+  (**
+    The existential [mcp_log_output_by_time] predicate is appropriate for
+    liveness observations, but not for append-only ordering.  At time [2], both
+    the old empty log and the newer singleton log were output "by time [2]".
+    Treating the two by-time witnesses as ordered snapshots can therefore ask
+    the singleton log to extend the old empty witness in the wrong direction.
+  *)
+  Lemma audit_by_time_append_only_witnesses_are_unordered :
+    mcp_log_output_by_time
+      audit_by_time_append_trace 2 true audit_singleton_log /\
+    mcp_log_output_by_time
+      audit_by_time_append_trace 2 true audit_empty_log /\
+    ~ log_extends audit_singleton_log audit_empty_log.
+  Proof.
+    split.
+    {
+      unfold mcp_log_output_by_time.
+      exists (audit_log_event 2 true audit_singleton_log).
+      repeat split; simpl; auto; try lia.
+    }
+    split.
+    {
+      unfold mcp_log_output_by_time.
+      exists (audit_log_event 1 true audit_empty_log).
+      repeat split; simpl; auto; try lia.
+    }
+    {
+      unfold log_extends, audit_singleton_log, audit_empty_log.
+      simpl.
+      lia.
+    }
+  Qed.
+
   Lemma audit_consistency_does_not_imply_append_only :
     log_wf audit_singleton_log /\
     log_wf audit_empty_log /\
