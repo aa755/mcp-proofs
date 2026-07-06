@@ -4,6 +4,7 @@
   The intended reading order is [core], [core_proofs], [mcp_protocol],
   [mcp_protocol_proofs], [mcp_pending_proofs], [mcp_safety_proofs],
   [mcp_theorem_statements], [mcp_conductor_protocol],
+  [mcp_conductor_protocol_proofs],
   [mcp_conductor_interface],
   [mcp_counterexample_audit], [mcp_paper_correspondence],
   [mcp_parametricity],
@@ -21,6 +22,7 @@ Require Import monad.proofs.consensus.mcp.mcp_pending_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
