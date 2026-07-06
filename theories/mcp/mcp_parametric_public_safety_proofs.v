@@ -6287,6 +6287,39 @@ Section McpParametricPublicSafetyProofs.
     inversion Heq.
   Qed.
 
+  Lemma mcp_fallback_redissemination_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (proposer : Validator)
+      (root : Root) (proposer_sig : Sig)
+      (dst : Validator) (msg : McpMessageT Sig) :
+    mcp_signature_vote_provenance_by_time tr t proposer_sig ->
+    In (dst, msg)
+      (fallback_redissemination_messages
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         s proposer root proposer_sig) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hsig Hin.
+    unfold fallback_redissemination_messages in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq; subst dst msg; clear Heq.
+    unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+    constructor.
+    constructor.
+    {
+      constructor; simpl; try reflexivity.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    all: simpl; reflexivity.
+  Qed.
+
   Lemma mcp_no_fast_block_in_fallback_signed_evidence_messages_for_proposer
       (dst : Validator) (s_fast s : SlotT)
       (mb : MetaBlockT Sig) (me proposer : Validator)
@@ -6315,6 +6348,175 @@ Section McpParametricPublicSafetyProofs.
       inversion Hmessages; subst evidence messages; clear Hmessages.
       simpl in Hin.
       contradiction.
+    }
+  Qed.
+
+  Lemma mcp_fallback_signed_evidence_messages_for_proposer_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me proposer : Validator)
+      (slot_state : McpSlotStateT Sig) (evidence : Validator * EvidenceT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    (forall root proposer_sig,
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposer = (evidence, messages) ->
+    forall dst msg,
+      In (dst, msg) messages ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hdecoded_safe Hmessages dst msg Hin.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hmessages.
+    destruct
+      (fallback_decoded_root
+         me s proposer (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_sig]|] eqn:Hdecoded.
+    {
+      inversion Hmessages; subst evidence messages; clear Hmessages.
+      eapply mcp_fallback_redissemination_message_sigs_safe.
+      {
+        eapply Hdecoded_safe.
+        reflexivity.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      inversion Hmessages; subst evidence messages; clear Hmessages.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_fallback_evidence_messages_for_proposers_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me : Validator)
+      (slot_state : McpSlotStateT Sig) (proposers : list Validator)
+      (evidence : list (Validator * EvidenceT Sig))
+      (messages : list (Validator * McpMessageT Sig)) :
+    (forall proposer root proposer_sig,
+      In proposer proposers ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposers = (evidence, messages) ->
+    forall dst msg,
+      In (dst, msg) messages ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hdecoded_safe.
+    revert evidence messages.
+    induction proposers as [| proposer proposers IH];
+      intros evidence messages Hmessages dst msg Hin.
+    {
+      simpl in Hmessages.
+      inversion Hmessages; subst messages.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hmessages.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           me s slot_state proposers)
+        as [rest_evidence rest_messages] eqn:Hrest.
+      destruct (lookup_evidence proposer (mss_evidence slot_state))
+        as [old_evidence|] eqn:Hlookup.
+      {
+        inversion Hmessages; subst evidence messages; clear Hmessages.
+        eapply IH.
+        {
+          intros proposer' root proposer_sig Hin_prop Hdecoded.
+          eapply Hdecoded_safe.
+          {
+            simpl.
+            right.
+            exact Hin_prop.
+          }
+          {
+            exact Hdecoded.
+          }
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             me s slot_state proposer)
+          as [new_evidence new_messages] eqn:Hnew.
+        inversion Hmessages; subst evidence messages; clear Hmessages.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin_new|Hin_rest].
+        {
+          eapply
+            mcp_fallback_signed_evidence_messages_for_proposer_sigs_safe.
+          {
+            intros root proposer_sig Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              left.
+              reflexivity.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            exact Hnew.
+          }
+          {
+            exact Hin_new.
+          }
+        }
+        {
+          eapply IH.
+          {
+            intros proposer' root proposer_sig Hin_prop Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              right.
+              exact Hin_prop.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            reflexivity.
+          }
+          {
+            exact Hin_rest.
+          }
+        }
+      }
     }
   Qed.
 
