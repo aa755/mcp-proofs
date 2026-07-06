@@ -3741,6 +3741,147 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_honest_input_event_runs_honest_handler_with_packet_tags
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (inp : McpInputT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v inp ev ->
+    exists st_before outputs st_after sent new_packets timer_commands
+      next_id next_id',
+      te_kind ev =
+        @TimedEventInput McpTimedParamsT
+          v inp outputs new_packets timer_commands /\
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators recover_proposals valid_mvba_input
+        valid_mvba_certificate
+        v inp st_before =
+        (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id v sent =
+        (new_packets, next_id').
+  Proof.
+    intros Hexec Hhonest Hin Hinput.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         v (st:=initial_mcp_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp_step outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp_step outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput; try contradiction.
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate
+           v inp st_before)
+        as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_before, outputs, st_after, sent, new_packets, [],
+        (tn_next_id net0), next_id'.
+      repeat split.
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Htag.
+      }
+    }
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate
+           v inp st_before)
+        as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_before, outputs, st_after, sent, new_packets,
+        (@input_timer_commands McpTimedParamsT v inp (tn_state net0 v)),
+        (tn_next_id net0), next_id'.
+      repeat split.
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Htag.
+      }
+    }
+  Qed.
+
   Theorem mcp_open_slot_input_event_pre_state_unresolved
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (ev : McpEventT) :
@@ -64304,6 +64445,202 @@ Section McpLivenessProofs.
       }
       {
         exact Hcompleted_output.
+      }
+    }
+  Qed.
+
+  Lemma mcp_completion_event_broadcasts_commit_evidence_packet
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    In dst validators ->
+    exists p_out,
+      @sent_in_trace McpTimedParamsT p_out tr /\
+      In p_out (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p_out = v /\
+      tp_src p_out = v /\
+      tp_dst p_out = dst /\
+      ((exists s mb cert, tp_body p_out = MMsgCommit s mb cert) \/
+       (exists s entries cert,
+          tp_body p_out = MMsgFastCommitQC s entries cert)) /\
+      tp_sent_at p_out = te_time ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted Hdst.
+    pose proof
+      (@mcp_completion_event_source
+         tr net v ev slot_no Hexec Hhonest Hin Hcompleted)
+      as Hsource.
+    destruct Hsource as [[inp Hinput]
+      | [p_in [outputs [new_packets [Hkind [Hdst_in
+          [Hcompleted_output _Hbody]]]]]]].
+    {
+      destruct
+        (@mcp_honest_input_event_runs_honest_handler_with_packet_tags
+           tr net v inp ev Hexec Hhonest Hin Hinput)
+        as [st_before Hinput_tags].
+      destruct Hinput_tags as [outputs Hinput_tags].
+      destruct Hinput_tags as [st_after Hinput_tags].
+      destruct Hinput_tags as [sent Hinput_tags].
+      destruct Hinput_tags as [new_packets Hinput_tags].
+      destruct Hinput_tags as [timer_commands Hinput_tags].
+      destruct Hinput_tags as [next_id Hinput_tags].
+      destruct Hinput_tags as [next_id_after [Hkind [Hhandler Htag]]].
+      change (@event_outputs McpTimedParamsT v (MOutputCompleted slot_no) ev)
+        in Hcompleted.
+      unfold event_outputs in Hcompleted.
+      rewrite Hkind in Hcompleted.
+      simpl in Hcompleted.
+      destruct Hcompleted as [_Heq Hcompleted_output].
+      destruct
+        (@mcp_honest_input_handler_completed_output_broadcasts_commit
+           v dst inp st_before st_after outputs sent slot_no
+           Hhandler Hcompleted_output Hdst)
+        as [s [mb [cert [_Hinp [_Hslot Hsent]]]]].
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev) next_id v sent new_packets next_id_after
+           dst (MMsgCommit s mb cert) Htag Hsent)
+        as [p_out [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev) next_id v sent new_packets next_id_after
+           p_out Htag Hp_in)
+        as Hsender.
+      assert
+        (Hp_event :
+          In p_out (@event_sent_packets McpTimedParamsT ev)).
+      {
+        unfold event_sent_packets.
+        rewrite Hkind.
+        simpl.
+        exact Hp_in.
+      }
+      exists p_out.
+      repeat split.
+      {
+        unfold sent_in_trace.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        {
+          exact Hp_event.
+        }
+      }
+      {
+        exact Hp_event.
+      }
+      {
+        exact Hsender.
+      }
+      {
+        exact Hsrc.
+      }
+      {
+        exact Hdst_packet.
+      }
+      {
+        left.
+        exists s, mb, cert.
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+    {
+      assert
+        (Hhonest_dst :
+          @honest_node Validator node_is_honest (tp_dst p_in)).
+      {
+        unfold honest_node in Hhonest |- *.
+        rewrite Hdst_in.
+        exact Hhonest.
+      }
+      destruct
+        (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           tr net p_in outputs new_packets ev
+           Hexec Hhonest_dst Hin Hkind)
+        as [pre [post [net_before [net_after [st_before [st_after
+          [sent [next_id [next_id' Hbridge]]]]]]]]].
+      destruct Hbridge as
+        [_Htr [_Hprefix [_Hstep [_Hsuffix
+          [_Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
+      destruct
+        (@mcp_honest_net_handler_completed_output_broadcasts_commit_evidence
+           (local_clock (tp_dst p_in) (te_time ev))
+           (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
+           st_before st_after outputs sent slot_no
+           Hhandler Hcompleted_output Hdst)
+        as [commit_msg [Hsent Hcommit_kind]].
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
+           dst commit_msg Htag Hsent)
+        as [p_out [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
+           p_out Htag Hp_in)
+        as Hsender.
+      assert
+        (Hp_event :
+          In p_out (@event_sent_packets McpTimedParamsT ev)).
+      {
+        unfold event_sent_packets.
+        rewrite Hkind.
+        simpl.
+        exact Hp_in.
+      }
+      exists p_out.
+      repeat split.
+      {
+        unfold sent_in_trace.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        {
+          exact Hp_event.
+        }
+      }
+      {
+        exact Hp_event.
+      }
+      {
+        rewrite Hdst_in in Hsender.
+        exact Hsender.
+      }
+      {
+        rewrite Hdst_in in Hsrc.
+        exact Hsrc.
+      }
+      {
+        exact Hdst_packet.
+      }
+      {
+        destruct Hcommit_kind as [[s [mb [cert Hcommit]]]
+          | [s [entries [cert Hcommit]]]].
+        {
+          left.
+          exists s, mb, cert.
+          rewrite Hbody.
+          exact Hcommit.
+        }
+        {
+          right.
+          exists s, entries, cert.
+          rewrite Hbody.
+          exact Hcommit.
+        }
+      }
+      {
+        exact Hsent_at.
       }
     }
   Qed.
