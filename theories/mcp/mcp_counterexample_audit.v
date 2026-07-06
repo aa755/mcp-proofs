@@ -623,6 +623,31 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    The current finite liveness statement is deliberately only log progress:
+    it asks for a well-formed proposal vector for the watched slot, not for
+    inclusion of a particular proposal payload.  A vector may be perfectly
+    well formed while every proposer maps to bottom.  Censorship-resistance or
+    content-inclusion theorems therefore need separate DA/timing assumptions
+    beyond [mcp_liveness_property].
+  *)
+  Lemma audit_well_formed_vector_may_be_all_bottom :
+    proposal_vector_wf audit_vector1 /\
+    (forall proposer proposal,
+      In (proposer, Some proposal) (pv_entries audit_vector1) -> False).
+  Proof.
+    split.
+    {
+      exact audit_vector1_wf.
+    }
+    {
+      intros proposer proposal Hin.
+      unfold audit_vector1 in Hin.
+      simpl in Hin.
+      destruct Hin as [Hin | [Hin | []]]; discriminate Hin.
+    }
+  Qed.
+
+  (**
     Association-list order is an implementation detail, not part of the paper
     proposal-vector value.  The swapped vector below has the same slot and the
     same lookup result for every proposer, but it is not Coq-record-equal to
