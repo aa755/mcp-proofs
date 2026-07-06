@@ -803,6 +803,21 @@ Section McpConductorAcsTimedOpen.
     }
   Qed.
 
+  Lemma acs_timed_open_singleton_first_slot_prefix_resolution
+      entry GST ell conductor_open_lag mvba_latency :
+    slot_number (replay_slot entry) = 1 ->
+    mcp_paper_orchestrator_prefix_resolution
+      GST ell conductor_open_lag mvba_latency
+      [replay_slot entry] (acs_timed_open_replay_trace [entry]).
+  Proof.
+    intros Hfirst s v slot_no Hin _Heligible _Hhonest Hpositive Hlower.
+    simpl in Hin.
+    destruct Hin as [Hs | []].
+    subst s.
+    rewrite Hfirst in Hlower.
+    lia.
+  Qed.
+
   Lemma acs_timed_open_replay_active_slot_bound
       entries bound :
     acs_timed_open_replay_slot_bound entries bound ->
@@ -1677,6 +1692,133 @@ Section McpConductorAcsTimedOpen.
       {
         exact Hprefix_resolution.
       }
+    }
+  Qed.
+
+  (**
+    Singleton first-slot replay bridge.  This is the smallest nontrivial replay
+    case where the paper prefix-discipline premises can be discharged from the
+    replay shape itself: the trace contains exactly one open event, so prefix
+    agreement holds, and slot number [1] has no positive lower slots to
+    resolve.
+  *)
+  Theorem mcp_paper_orchestrator_safety_and_liveness_from_singleton_first_slot_replay_triggers
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (local_tr : Validator -> list AcsEventT)
+      (entry : AcsTimedOpenReplayEntry) :
+    slot_number (replay_slot entry) = 1 ->
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_liveness_property cfg (local_tr v)) ->
+    (forall s,
+      In s [replay_slot entry] ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s [replay_slot entry] ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger cfg (local_tr v) s) ->
+    acs_timed_open_replay_wf local_tr [entry] ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag [replay_slot entry] local_tr [entry] ->
+    McpPaperOrchestratorSafety
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      (acs_timed_open_replay_trace [entry]) /\
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency 1
+      [replay_slot entry] (acs_timed_open_replay_trace [entry]).
+  Proof.
+    intros Hfirst Hcfg Hskew HlocalSafety HlocalLiveness
+      HslotsScheduled Htriggers Hwf Hcovers.
+    change 1 with (length [replay_slot entry]).
+    eapply mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hskew.
+    }
+    {
+      exact HlocalSafety.
+    }
+    {
+      exact HlocalLiveness.
+    }
+    {
+      exact HslotsScheduled.
+    }
+    {
+      exact Htriggers.
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      constructor.
+      {
+        intros [].
+      }
+      {
+        constructor.
+      }
+    }
+    {
+      intros entry' Hin.
+      simpl in Hin.
+      destruct Hin as [Hentry | []].
+      subst entry'.
+      simpl.
+      left.
+      reflexivity.
+    }
+    {
+      intros v.
+      simpl.
+      case_bool_decide.
+      {
+        constructor.
+        {
+          intros [].
+        }
+        {
+          constructor.
+        }
+      }
+      {
+        constructor.
+      }
+    }
+    {
+      apply acs_timed_open_singleton_replay_prefix_agreement.
+    }
+    {
+      apply acs_timed_open_singleton_first_slot_prefix_resolution.
+      exact Hfirst.
     }
   Qed.
 
