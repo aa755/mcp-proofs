@@ -99,14 +99,16 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   main loop from [p2_conductor_alg.tex] in [mcp_conductor_protocol], together
   with local structural facts in [mcp_conductor_protocol_proofs] and a
   Conductor-local statement surface in [mcp_conductor_theorem_statements].
+  The corresponding local proof file [mcp_conductor_theorem_proofs] proves
+  those properties over the pure Conductor execution model.
   This model covers genesis window openings, deadline-agreement callbacks,
   completion-prefix tracking, and next-window deadline proposals.
 
-  The full composed Conductor proof is still not complete.  In the executable
-  Chorus model, [MInputOpenSlot] is still the input by which Conductor opens a
-  slot locally, and [MOutputOpened], [MOutputCompleted], and [MOutputLog] expose
-  the resulting external behavior.  The proof-facing Conductor obligations are
-  therefore still isolated in [mcp_conductor_interface]:
+  The full composed Conductor/Chorus proof is still not complete.  In the
+  executable Chorus model, [MInputOpenSlot] is still the input by which
+  Conductor opens a slot locally, and [MOutputOpened], [MOutputCompleted], and
+  [MOutputLog] expose the resulting external behavior.  The proof-facing
+  Conductor obligations are therefore still isolated in [mcp_conductor_interface]:
 
   - [McpConductorSafetyInterface] captures canonical openings and the absence
     of honest open/skip or complete/skip conflicts.
