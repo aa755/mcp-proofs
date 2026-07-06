@@ -1806,6 +1806,51 @@ Section PrefixAgreementCounterexample.
       destruct Hin.
     }
   Qed.
+
+  Definition audit_permissive_mvba_input
+      (_mb : @MetaBlock bool bool bool) : bool := true.
+
+  Definition audit_external_mvba_decision_with_fastqc :
+      @McpInput bool bool bool bool bool :=
+    MInputMvbaDecision audit_slot1 audit_fastqc_metablock true.
+
+  Definition audit_external_input_vote_provenance
+      (tr : list AuditEvent)
+      (inp : @McpInput bool bool bool bool bool) : Prop :=
+    match inp with
+    | MInputProposal _
+    | MInputOpenSlot _ => True
+    | MInputMvbaDecision _ mb _ =>
+        audit_metablock_vote_provenance tr mb
+    end.
+
+  (**
+    The same FastQC/provenance gap appears at the external MVBA boundary.  If
+    the module boundary merely accepts the decided meta-block as a valid input,
+    it can inject honest-looking FastQC evidence without any prior honest vote
+    packet in the trace.  This is why the public key-parametric liveness
+    environment has an explicit external-input signature-safety field in
+    addition to MVBA certificate validity.
+  *)
+  Lemma audit_valid_mvba_input_does_not_create_vote_provenance :
+    audit_permissive_mvba_input audit_fastqc_metablock = true /\
+    ~ (audit_permissive_mvba_input audit_fastqc_metablock = true ->
+       audit_external_input_vote_provenance
+         [] audit_external_mvba_decision_with_fastqc).
+  Proof.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      intros Hboundary.
+      pose proof
+        (Hboundary eq_refl) as Hprov.
+      exact
+        (proj2 audit_fastqc_shape_does_not_imply_empty_trace_provenance
+           Hprov).
+    }
+  Qed.
 End PrefixAgreementCounterexample.
 
 (**
