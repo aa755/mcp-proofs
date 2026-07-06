@@ -1727,6 +1727,73 @@ End AcsDecisionReorderingAudit.
   the range of honest estimates.
 *)
 
+Section AcsSlotZeroAudit.
+  Definition audit_acs_zero_cfg : @AcsConductorConfig bool :=
+    {|
+      acs_conductor_window_size := 2;
+      acs_conductor_readiness_threshold := 1;
+      acs_conductor_network_delta := 1;
+      acs_conductor_clock_epsilon := 0;
+      acs_slot_at := audit_positive_slot_at;
+      acs_first_slot_starting_at_or_after := fun _ => 3;
+      acs_median_slot_number := fun _ => 0;
+    |}.
+
+  Lemma audit_acs_zero_config_wf :
+    acs_conductor_config_wf audit_acs_zero_cfg.
+  Proof.
+    unfold acs_conductor_config_wf, audit_acs_zero_cfg.
+    simpl.
+    split.
+    {
+      lia.
+    }
+    split.
+    {
+      lia.
+    }
+    {
+      exact audit_positive_slot_schedule_wf.
+    }
+  Qed.
+
+  (**
+    Configuration well-formedness alone does not prevent the ACS callback from
+    selecting slot number [0].  If a ready conductor consumes such a decision,
+    it schedules [slot_at 0], which is outside the paper's positive-slot
+    schedule.  This is why [acs_conductor_all_decisions_positive] is part of
+    the active Conductor safety environment.
+  *)
+  Lemma audit_acs_zero_decision_schedules_nonpaper_slot :
+    acs_conductor_config_wf audit_acs_zero_cfg /\
+    let '(_, st0) := acs_conductor_startup audit_acs_zero_cfg 0 in
+    let '(_, st1) :=
+      acs_conductor_handle_input
+        audit_acs_zero_cfg (AcsCInputCompleted 1 0) st0 in
+    let '(out_decision, _st2) :=
+      acs_conductor_handle_input
+        audit_acs_zero_cfg (AcsCInputAcsDecided 2 [] 0) st1 in
+    In
+      (AcsCOutputScheduleOpen (audit_positive_slot_at 0) 0)
+      out_decision /\
+    ~ slot_in_schedule audit_positive_slot_at (audit_positive_slot_at 0).
+  Proof.
+    split.
+    {
+      exact audit_acs_zero_config_wf.
+    }
+    split.
+    {
+      vm_compute.
+      auto.
+    }
+    {
+      change (~ slot_in_schedule audit_positive_slot_at audit_slot0).
+      exact (proj2 audit_slot_zero_not_in_positive_schedule).
+    }
+  Qed.
+End AcsSlotZeroAudit.
+
 (**
   ** Slot records must come from one canonical schedule
 
