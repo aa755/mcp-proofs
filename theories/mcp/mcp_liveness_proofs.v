@@ -52612,6 +52612,97 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    valid_fast_commit_certificate s entries cert = true ->
+    slot_finalized s st = false ->
+    slot_skipped s st = false ->
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastCommitQC s entries cert) st =
+      (outs, st', sent) ->
+    In (MOutputCompleted (slot_number s)) outs.
+  Proof.
+    simpl.
+    intros Hcert Hnot_finalized Hnot_skipped Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    2: {
+      repeat split; assumption.
+    }
+    set (mb :=
+      @mkMetaBlock Validator Root Sig
+        s
+        (List.map
+           (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
+           entries)
+        None).
+    fold mb in Hhandler.
+    destruct (emit_commit_outputs recover_proposals s mb st)
+      as [commit_outs commit_st] eqn:Hemit.
+    inversion Hhandler; subst; clear Hhandler.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    right.
+    right.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_liveness_honest_net_handler_commit_outputs_completed
+      (now : LocalTime) (me src : Validator)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    slot_finalized s st = false ->
+    slot_skipped s st = false ->
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgCommit s mb cert) st =
+      (outs, st', sent) ->
+    In (MOutputCompleted (slot_number s)) outs.
+  Proof.
+    simpl.
+    intros Hvalid_input Hvalid_cert Hslot Hnot_finalized Hnot_skipped
+      Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    2: {
+      repeat split; assumption.
+    }
+    destruct (emit_commit_outputs recover_proposals s mb st)
+      as [commit_outs commit_st] eqn:Hemit.
+    inversion Hhandler; subst; clear Hhandler.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst; clear Hemit.
+    simpl.
+    right.
+    right.
+    left.
+    reflexivity.
+  Qed.
+
   Lemma mcp_liveness_honest_input_handler_completed_outputs_same_slot
       (v : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
