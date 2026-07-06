@@ -204,22 +204,32 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     full Chorus execution trace: the larger trace must not introduce new
     Conductor/log observations that invalidate the proved interface, and it
     must contain the watched openings and prefix resolutions promised by the
-    Conductor slice.  The theorem
-    [mcp_conductor_interfaces_from_executable_acs_replay_embedding] composes
-    those embedding obligations with executable ACS replay to produce the
-    Conductor interfaces on the larger trace.
-    [mcp_environments_from_executable_acs_replay] and
-    [mcp_properties_from_executable_acs_replay] give the corresponding
-    no-embedding form for the pure replay trace itself.  In that special trace,
-    FastBlock causality is discharged by
+    Conductor slice.  The theorems
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding] and
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_no_lower_open_before]
+    compose those embedding obligations with executable ACS replay to produce
+    the Conductor interfaces on the larger trace, again offering both the raw
+    paper-prefix premise and the replay-local no-lower-open premise.  The
+    environment and end-to-end property bridges have the same split:
+    [mcp_environments_from_executable_acs_replay_embedding] and
+    [mcp_properties_from_executable_acs_replay_embedding] keep the raw
+    prefix-resolution premise, while
+    [mcp_environments_from_executable_acs_replay_embedding_no_lower_open_before]
+    and [mcp_properties_from_executable_acs_replay_embedding_no_lower_open_before]
+    use the replay-local no-lower-open condition.  For the pure replay trace,
+    [mcp_environments_from_executable_acs_replay_no_lower_open_before] and
+    [mcp_properties_from_executable_acs_replay_no_lower_open_before] are the
+    corresponding no-embedding forms.  In that special trace, FastBlock
+    causality is discharged by
     [acs_timed_open_replay_trace_fast_block_honest_vote_causality], because
     replayed open events emit no network packets.  The replay layer also proves
     [acs_timed_open_replay_realizable_execution_step_star], which turns a
     finite list of locally realizable replay opens into an actual
     [timed_step_star], and
-    [mcp_properties_from_realizable_executable_acs_replay], which uses that
-    executable skeleton instead of assuming initialized execution for the replay
-    trace separately.
+    [mcp_properties_from_realizable_executable_acs_replay_no_lower_open_before],
+    which uses that executable skeleton instead of assuming initialized
+    execution for the replay trace separately while also avoiding the raw
+    prefix-resolution premise.
     [mcp_parametric_properties_from_executable_acs_replay] gives the analogous
     pure replay bridge for the key-parametric public model.  It instantiates
     the replay theorem with the private-key/parametric Byzantine-handler
