@@ -123,9 +123,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   Conductor obligations are therefore still isolated in [mcp_conductor_interface]:
 
   - [McpPaperOrchestratorSafety] and [McpPaperOrchestratorLiveness] name the
-    paper-style orchestrator slices that Chorus needs: opening integrity,
-    prefix agreement, bounded active slots, finite-set recovery, and prefix
-    resolution.
+    paper-style orchestrator slices that Chorus needs: schedule-canonical
+    openings, finite-set no-early opening, prefix agreement, bounded active
+    slots, finite-set recovery, and prefix resolution.
   - [McpConductorSafetyInterface] captures canonical openings and the absence
     of honest open/skip or complete/skip conflicts.
   - [McpConductorLivenessInterface] captures bounded active slots, timely
@@ -138,6 +138,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_conductor_safety_interface_from_paper_orchestrator_safety] and
   [mcp_conductor_liveness_interface_from_paper_orchestrator_liveness] show that
   the paper-style slices imply the Chorus-facing records.  The environment
+  bridge lemmas [mcp_paper_orchestrator_safety_from_safety_environment] and
+  [mcp_paper_orchestrator_liveness_from_liveness_environment] show that the
+  current public environments supply those paper-style slices.  The environment
   adapter lemmas [mcp_conductor_safety_interface_from_safety_environment] and
   [mcp_conductor_liveness_interface_from_liveness_environment] show that the
   factored interface is exactly the current Conductor slice.  The remaining

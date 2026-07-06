@@ -163,23 +163,40 @@ Section McpConductorInterface.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
   (**
-    Paper-style integrity slice for orchestrator openings.
+    Paper-style schedule integrity for orchestrator openings.
 
     The paper's orchestrator integrity includes more than this definition:
-    each correct validator acts on a slot at most once.  The Chorus proof only
-    needs the two parts below: honest openings use the public slot schedule,
-    and they do not happen before the slot's starting time.  Keeping this
-    slice named after the paper property makes the remaining Conductor
-    composition boundary explicit without forcing the current Chorus proofs to
-    consume unused clauses.
+    each correct validator acts on a slot at most once and opens no slot before
+    its starting time.  The global part consumed by both Chorus safety and
+    liveness is that honest openings use the public slot schedule.  The
+    no-early part is stated separately below for the finite watched liveness
+    set, because that is the only place the current executable theorem needs
+    it.
   *)
-  Definition mcp_paper_orchestrator_open_integrity
+  Definition mcp_paper_orchestrator_openings_scheduled
       (tr : list McpEventT) : Prop :=
     forall v t s,
       honest_node node_is_honest v ->
       mcp_slot_opened_by_time tr t v s ->
-      mcp_slot_in_schedule slot_at s /\
-      slot_start network_delta s <= t.
+      mcp_slot_in_schedule slot_at s.
+
+  (**
+    No-early-open integrity for the finite liveness observation set.  The paper
+    states this for every correct opening.  The current finite Chorus theorem
+    only uses it for eligible watched slots, so the public liveness environment
+    exposes exactly that finite slice.
+  *)
+  Definition mcp_paper_orchestrator_watched_no_early_open
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v ev,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      In ev tr ->
+      mcp_event_outputs v (MOutputOpened s) ev ->
+      slot_start network_delta s <= te_time ev.
 
   (**
     Prefix-agreement consequence of orchestrator totality and monotonicity.
@@ -200,6 +217,20 @@ Section McpConductorInterface.
          tr t_resolved v_resolved slot_no \/
        mcp_slot_completed_by_time
          tr t_resolved v_resolved slot_no) ->
+      mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
+      False.
+
+  (**
+    Open/skip half of prefix agreement.  This is the part used by the current
+    finite liveness proof: a higher-slot opening must not let one honest
+    validator skip a slot number that another honest validator opened.
+  *)
+  Definition mcp_paper_orchestrator_open_skip_agreement
+      (tr : list McpEventT) : Prop :=
+    forall v_open v_skip t_open t_skip slot_no,
+      honest_node node_is_honest v_open ->
+      honest_node node_is_honest v_skip ->
+      mcp_slot_number_opened_by_time tr t_open v_open slot_no ->
       mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
       False.
 
@@ -259,8 +290,8 @@ Section McpConductorInterface.
   *)
   Record McpPaperOrchestratorSafety
       (tr : list McpEventT) : Prop := {
-    mcp_paper_orchestrator_safety_open_integrity :
-      mcp_paper_orchestrator_open_integrity tr;
+    mcp_paper_orchestrator_safety_openings_scheduled :
+      mcp_paper_orchestrator_openings_scheduled tr;
     mcp_paper_orchestrator_safety_prefix_agreement :
       mcp_paper_orchestrator_prefix_agreement tr
   }.
@@ -275,10 +306,13 @@ Section McpConductorInterface.
        active_slot_bound : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop := {
-    mcp_paper_orchestrator_liveness_open_integrity :
-      mcp_paper_orchestrator_open_integrity tr;
-    mcp_paper_orchestrator_liveness_prefix_agreement :
-      mcp_paper_orchestrator_prefix_agreement tr;
+    mcp_paper_orchestrator_liveness_openings_scheduled :
+      mcp_paper_orchestrator_openings_scheduled tr;
+    mcp_paper_orchestrator_liveness_no_early_open :
+      mcp_paper_orchestrator_watched_no_early_open
+        GST ell watched_slots tr;
+    mcp_paper_orchestrator_liveness_open_skip_agreement :
+      mcp_paper_orchestrator_open_skip_agreement tr;
     mcp_paper_orchestrator_liveness_bounded_active_slots :
       mcp_honest_active_slot_bound
         (validators:=validators)
@@ -396,12 +430,11 @@ Section McpConductorInterface.
     McpConductorSafetyInterface tr.
   Proof.
     intros Horch.
-    destruct Horch as [Hintegrity Hprefix].
+    destruct Horch as [Hscheduled Hprefix].
     constructor.
     {
       intros v t s Hhonest Hopened.
-      destruct (Hintegrity v t s Hhonest Hopened) as [Hscheduled _].
-      exact Hscheduled.
+      exact (Hscheduled v t s Hhonest Hopened).
     }
     {
       intros v_open v_skip t_open t_skip slot_no
@@ -434,12 +467,12 @@ Section McpConductorInterface.
   Proof.
     intros Horch.
     destruct Horch as
-      [Hintegrity Hprefix Hbounded Hrecovery Hprefix_resolution].
+      [Hscheduled Hno_early Hopen_skip Hbounded Hrecovery
+       Hprefix_resolution].
     constructor.
     {
       intros v t s Hhonest Hopened.
-      destruct (Hintegrity v t s Hhonest Hopened) as [Hscheduled _].
-      exact Hscheduled.
+      exact (Hscheduled v t s Hhonest Hopened).
     }
     {
       exact Hbounded.
@@ -450,26 +483,141 @@ Section McpConductorInterface.
     }
     {
       intros s v ev Hwatched Heligible Hhonest Hin Hopened.
-      destruct (Hintegrity v (te_time ev) s Hhonest) as [_ Hnot_early].
-      {
-        exists ev.
-        repeat split; auto.
-      }
-      exact Hnot_early.
+      exact
+        (Hno_early s v ev Hwatched Heligible Hhonest Hin Hopened).
     }
     {
       intros v_open v_skip t_open t_skip slot_no
         HopenHonest HskipHonest Hopened Hskipped.
       exact
-        (Hprefix
+        (Hopen_skip
            v_open v_skip t_open t_skip slot_no
-           HopenHonest HskipHonest (or_introl Hopened) Hskipped).
+           HopenHonest HskipHonest Hopened Hskipped).
     }
     {
       intros s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
       exact
         (Hprefix_resolution
            s v slot_no Hwatched Heligible Hhonest Hpositive Hlower).
+    }
+  Qed.
+
+  Lemma mcp_paper_orchestrator_safety_from_safety_environment
+      (tr : list McpEventT) :
+    @McpSafetyEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock tr ->
+    McpPaperOrchestratorSafety tr.
+  Proof.
+    intros Henv.
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      exact
+        (mcp_conductor_honest_openings_scheduled
+           (tr:=tr) Henv Hhonest Hopened).
+    }
+    {
+      intros v_resolved v_skip t_resolved t_skip slot_no
+        HresolvedHonest HskipHonest Hresolved Hskipped.
+      destruct Hresolved as [Hopened | Hcompleted].
+      {
+        exact
+          (mcp_conductor_no_honest_open_skip_conflict
+             (tr:=tr) Henv
+             HresolvedHonest HskipHonest Hopened Hskipped).
+      }
+      {
+        exact
+          (mcp_conductor_no_honest_complete_skip_conflict
+             (tr:=tr) Henv
+             HresolvedHonest HskipHonest Hcompleted Hskipped).
+      }
+    }
+  Qed.
+
+  Lemma mcp_paper_orchestrator_liveness_from_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @McpLivenessEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock
+      GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    McpPaperOrchestratorLiveness
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr.
+  Proof.
+    intros Henv.
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      exact
+        (mcp_liveness_conductor_honest_openings_scheduled
+           (tr:=tr) (net:=net) Henv Hhonest Hopened).
+    }
+    {
+      intros s v ev Hwatched Heligible Hhonest Hin Hopened.
+      exact
+        (mcp_liveness_conductor_no_early_open
+           (tr:=tr) (net:=net) Henv
+           ev Hwatched Heligible Hhonest Hin Hopened).
+    }
+    {
+      intros v_open v_skip t_open t_skip slot_no
+        HopenHonest HskipHonest Hopened Hskipped.
+      exact
+        (mcp_liveness_conductor_no_honest_open_skip_conflict
+           (tr:=tr) (net:=net) Henv
+           HopenHonest HskipHonest Hopened Hskipped).
+    }
+    {
+      exact
+        (mcp_liveness_conductor_bounded_active_slots
+           (tr:=tr) (net:=net) Henv).
+    }
+    {
+      intros s v Hwatched Heligible Hhonest.
+      exact
+        (mcp_liveness_conductor_opens_watched_slots
+           (tr:=tr) (net:=net) Henv Hwatched Heligible Hhonest).
+    }
+    {
+      intros s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
+      exact
+        (mcp_liveness_conductor_resolves_prefix
+           (tr:=tr) (net:=net) Henv
+           Hwatched Heligible Hhonest Hpositive Hlower).
     }
   Qed.
 
@@ -495,27 +643,8 @@ Section McpConductorInterface.
     McpConductorSafetyInterface tr.
   Proof.
     intros Henv.
-    constructor.
-    {
-      intros v t s Hhonest Hopened.
-      exact
-        (mcp_conductor_honest_openings_scheduled
-           (tr:=tr) Henv Hhonest Hopened).
-    }
-    {
-      intros v_open v_skip t_open t_skip slot_no
-        HopenHonest HskipHonest Hopened Hskipped.
-      exact
-        (mcp_conductor_no_honest_open_skip_conflict
-           (tr:=tr) Henv HopenHonest HskipHonest Hopened Hskipped).
-    }
-    {
-      intros v_complete v_skip t_complete t_skip slot_no
-        HcompleteHonest HskipHonest Hcompleted Hskipped.
-      exact
-        (mcp_conductor_no_honest_complete_skip_conflict
-           (tr:=tr) Henv HcompleteHonest HskipHonest Hcompleted Hskipped).
-    }
+    apply mcp_conductor_safety_interface_from_paper_orchestrator_safety.
+    exact (mcp_paper_orchestrator_safety_from_safety_environment Henv).
   Qed.
 
   Lemma mcp_conductor_liveness_interface_from_liveness_environment
@@ -547,45 +676,8 @@ Section McpConductorInterface.
       watched_slots tr.
   Proof.
     intros Henv.
-    constructor.
-    {
-      intros v t s Hhonest Hopened.
-      exact
-        (mcp_liveness_conductor_honest_openings_scheduled
-           (tr:=tr) (net:=net) Henv Hhonest Hopened).
-    }
-    {
-      exact
-        (mcp_liveness_conductor_bounded_active_slots
-           (tr:=tr) (net:=net) Henv).
-    }
-    {
-      intros s v Hwatched Heligible Hhonest.
-      exact
-        (mcp_liveness_conductor_opens_watched_slots
-           (tr:=tr) (net:=net) Henv Hwatched Heligible Hhonest).
-    }
-    {
-      intros s v ev Hwatched Heligible Hhonest Hin Hopened.
-      exact
-        (mcp_liveness_conductor_no_early_open
-           (tr:=tr) (net:=net) Henv
-           ev Hwatched Heligible Hhonest Hin Hopened).
-    }
-    {
-      intros v_open v_skip t_open t_skip slot_no
-        HopenHonest HskipHonest Hopened Hskipped.
-      exact
-        (mcp_liveness_conductor_no_honest_open_skip_conflict
-           (tr:=tr) (net:=net) Henv
-           HopenHonest HskipHonest Hopened Hskipped).
-    }
-    {
-      intros s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
-      exact
-        (mcp_liveness_conductor_resolves_prefix
-           (tr:=tr) (net:=net) Henv
-           Hwatched Heligible Hhonest Hpositive Hlower).
-    }
+    apply mcp_conductor_liveness_interface_from_paper_orchestrator_liveness.
+    exact
+      (mcp_paper_orchestrator_liveness_from_liveness_environment Henv).
   Qed.
 End McpConductorInterface.
