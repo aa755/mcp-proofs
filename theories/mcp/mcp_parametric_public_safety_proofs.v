@@ -301,6 +301,25 @@ Section McpParametricPublicSafetyProofs.
          (mcp_signature_vote_provenance_by_time tr t))
       vote vote.
 
+  Definition mcp_vote_message_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) : Prop :=
+    mcp_message_vote_provenance_by_time tr t (MMsgVote vote).
+
+  Definition mcp_slot_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) : Prop :=
+    Forall
+      (mcp_vote_message_vote_provenance_by_time tr t)
+      (mss_votes slot_state).
+
+  Definition mcp_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (st : McpLocalStateT Sig) : Prop :=
+    forall s,
+      mcp_slot_votes_vote_provenance_by_time
+        tr t (get_slot_state s st).
+
   Definition mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (slot_state : McpSlotStateT Sig) : Prop :=
@@ -1913,6 +1932,125 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_vote_packet_self_vote_provenance_by_time
+      (tr : list McpParametricEventT) (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (vote : VoteMessageT Sig) :
+    In ev tr ->
+    In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_sender p = vote_message_voter vote ->
+    tp_src p = vote_message_voter vote ->
+    tp_body p = MMsgVote vote ->
+    tp_sent_at p = te_time ev ->
+    mcp_vote_message_vote_provenance_by_time
+      tr (te_time ev) vote.
+  Proof.
+    intros Hev Hp Hsender Hsrc Hbody Hsent_at.
+    unfold mcp_vote_message_vote_provenance_by_time.
+    eapply mcp_vote_packet_self_message_vote_provenance.
+    {
+      exact Hev.
+    }
+    {
+      exact Hp.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
+    }
+  Qed.
+
+  Lemma mcp_record_vote_preserves_slot_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) (slot_state : McpSlotStateT Sig) :
+    mcp_vote_message_vote_provenance_by_time tr t vote ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_votes_vote_provenance_by_time
+      tr t (record_vote vote slot_state).
+  Proof.
+    intros Hvote Hslot.
+    unfold mcp_slot_votes_vote_provenance_by_time in *.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes slot_state)).
+    {
+      exact Hslot.
+    }
+    {
+      simpl.
+      constructor.
+      {
+        exact Hvote.
+      }
+      {
+        exact Hslot.
+      }
+    }
+  Qed.
+
+  Lemma mcp_put_slot_state_preserves_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_votes_vote_provenance_by_time tr t st ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
+    mcp_local_votes_vote_provenance_by_time
+      tr t (put_slot_state s slot_state st).
+  Proof.
+    intros Hlocal Hslot target.
+    destruct (decide (target = s)) as [Heq|Hneq].
+    {
+      subst target.
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_same.
+      exact Hslot.
+    }
+    {
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_other.
+      {
+        apply Hlocal.
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_vote_preserves_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (vote : VoteMessageT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_vote_message_vote_provenance_by_time tr t vote ->
+    mcp_local_votes_vote_provenance_by_time tr t st ->
+    mcp_local_votes_vote_provenance_by_time
+      tr t (put_slot_state s (record_vote vote (get_slot_state s st)) st).
+  Proof.
+    intros Hvote Hlocal.
+    eapply mcp_put_slot_state_preserves_local_votes_vote_provenance_by_time.
+    {
+      apply Hlocal.
+    }
+    {
+      eapply mcp_record_vote_preserves_slot_votes_vote_provenance_by_time.
+      {
+        exact Hvote.
+      }
+      {
+        apply Hlocal.
+      }
+    }
+  Qed.
+
   Lemma mcp_slot_vote_phase_step_preserves_slot_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)
@@ -1954,6 +2092,48 @@ Section McpParametricPublicSafetyProofs.
     {
       inversion Hstep; subst; clear Hstep.
       exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_vote_phase_step_preserves_slot_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    mcp_vote_message_vote_provenance_by_time
+      tr t
+      (vote_message_for decrypt_share
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         me s slot_state) ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state'.
+  Proof.
+    intros Hstep Hvote Hprovenance.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false)).
+    {
+      inversion Hstep; subst; clear Hstep.
+      unfold mcp_slot_votes_vote_provenance_by_time in *.
+      simpl.
+      constructor.
+      {
+        exact Hvote.
+      }
+      {
+        exact Hprovenance.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hprovenance.
     }
   Qed.
 
