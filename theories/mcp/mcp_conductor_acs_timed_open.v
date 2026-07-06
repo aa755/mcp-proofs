@@ -302,6 +302,35 @@ Section McpConductorAcsTimedOpen.
              entries)).
 
   (**
+    Replay entries should also be unique by slot for each validator when the
+    replay is used as a finite liveness witness.  The executable MCP handler
+    itself deduplicates repeated opens, so a replay trace that emits
+    [MOutputOpened s] twice for the same validator and slot would not be an
+    honest handler trace.
+  *)
+  Definition acs_timed_open_replay_slots_unique
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall v,
+      List.NoDup
+        (List.map replay_slot
+          (List.filter
+             (fun entry => bool_decide (replay_validator entry = v))
+             entries)).
+
+  (**
+    The finite replay used by a watched liveness window contains only watched
+    slots.  This is intentionally a finite-window predicate: total Conductor
+    schedule requests grow over a long execution even when active concurrency
+    remains bounded.
+  *)
+  Definition acs_timed_open_replay_entries_in_watched
+      (watched_slots : list SlotT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall entry,
+      In entry entries ->
+      In (replay_slot entry) watched_slots.
+
+  (**
     ACS-side schedule-output count bound.  This is closer to the Conductor
     invariant than [acs_timed_open_replay_count_bound]: it counts the local
     schedule requests emitted by ACS/median Conductor before the timed replay
@@ -454,6 +483,39 @@ Section McpConductorAcsTimedOpen.
     {
       rewrite List.length_map.
       apply Hcount.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_count_bound_from_watched_slots
+      watched_slots entries :
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    acs_timed_open_replay_count_bound entries (length watched_slots).
+  Proof.
+    intros Hnodup Hwatched Hunique v.
+    set
+      (entries_for_v :=
+         List.filter
+           (fun entry => bool_decide (replay_validator entry = v))
+           entries).
+    rewrite <- (List.length_map replay_slot entries_for_v).
+    eapply NoDup_incl_length.
+    {
+      change
+        (List.NoDup (List.map replay_slot entries_for_v)).
+      apply Hunique.
+    }
+    {
+      unfold incl.
+      intros s Hin.
+      apply in_map_iff in Hin.
+      destruct Hin as [entry [Hs HinEntryForV]].
+      subst s.
+      unfold entries_for_v in HinEntryForV.
+      apply List.filter_In in HinEntryForV.
+      destruct HinEntryForV as [HinEntry _Hvalidator].
+      exact (Hwatched entry HinEntry).
     }
   Qed.
 

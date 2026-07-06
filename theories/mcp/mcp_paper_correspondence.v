@@ -147,6 +147,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     count of replay entries, while
     [acs_timed_open_replay_count_bound_from_schedule_count] derives that
     replay-entry count from ACS schedule-output counts plus replay dedup, and
+    [acs_timed_open_replay_count_bound_from_watched_slots] gives the finite
+    watched-window version: a replay containing only duplicate-free watched
+    slots is bounded by the watched set itself.  This finite replay fact should
+    not be confused with the paper's unbounded active-concurrency property;
+    long executions can schedule many historical slots while keeping only a
+    bounded number active at any time.
     [acs_timed_open_replay_adapter_with_active_slot_bound], which packages
     those two replay consequences together.
 
@@ -167,8 +173,8 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   Conductor safety plus the timed-open handoff already derive the paper's
   scheduled-opening, no-early, and recovery slices.  The remaining Conductor
   work is to instantiate the replay from a real distributed/timed Conductor
-  wrapper, prove the per-validator ACS schedule-output count bound from that
-  wrapper's concurrency invariant, and then derive the remaining paper-style
+  wrapper, prove the active-slot bound from that wrapper's concurrency and
+  completion invariants, and then derive the remaining paper-style
   orchestrator records,
   especially prefix agreement and prefix resolution, without carrying them as
   public Chorus-environment fields.
