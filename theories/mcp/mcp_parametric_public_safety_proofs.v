@@ -14,7 +14,7 @@
 *)
 
 From Stdlib Require Import List.
-From stdpp Require Import base.
+From stdpp Require Import base decidable.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
@@ -56,6 +56,8 @@ Section McpParametricPublicSafetyProofs.
     @MetaBlock Validator Root Sig0.
   Let McpSlotStateT (Sig0 : Type) : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig0.
+  Let McpLocalStateT (Sig0 : Type) : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig0.
   Let McpMessageT (Sig0 : Type) : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig0
       FastCommitCert MvbaCert.
@@ -297,6 +299,13 @@ Section McpParametricPublicSafetyProofs.
     Forall
       (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t)
       (mss_votes slot_state).
+
+  Definition mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (st : McpLocalStateT Sig) : Prop :=
+    forall s,
+      mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+        tr t (get_slot_state s st).
 
   Lemma mcp_signature_vote_provenance_by_time_monotone
       (tr : list McpParametricEventT) (t t' : nat) (sig : Sig) :
@@ -627,6 +636,149 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact Hslot.
+      }
+    }
+  Qed.
+
+  Lemma lookup_slot_state_upsert_same
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (states : list (SlotT * McpSlotStateT Sig)) :
+    lookup_slot_state s (upsert_slot_state s slot_state states) =
+    Some slot_state.
+  Proof.
+    induction states as [| [s' old_slot_state] states IH].
+    {
+      simpl.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+    {
+      simpl.
+      destruct (decide (s' = s)) as [Heq|Hneq].
+      {
+        subst s'.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+      {
+        rewrite bool_decide_eq_false_2 by exact Hneq.
+        simpl.
+        rewrite bool_decide_eq_false_2 by exact Hneq.
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma lookup_slot_state_upsert_other
+      (target s : SlotT) (slot_state : McpSlotStateT Sig)
+      (states : list (SlotT * McpSlotStateT Sig)) :
+    target <> s ->
+    lookup_slot_state target (upsert_slot_state s slot_state states) =
+    lookup_slot_state target states.
+  Proof.
+    intro Hneq.
+    induction states as [| [s' old_slot_state] states IH].
+    {
+      simpl.
+      rewrite bool_decide_eq_false_2.
+      {
+        reflexivity.
+      }
+      {
+        intro Heq.
+        apply Hneq.
+        symmetry.
+        exact Heq.
+      }
+    }
+    {
+      simpl.
+      destruct (decide (s' = s)) as [Heq|Hs_ne].
+      {
+        subst s'.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        simpl.
+        repeat rewrite bool_decide_eq_false_2.
+        {
+          reflexivity.
+        }
+        {
+          intro Heq.
+          apply Hneq.
+          symmetry.
+          exact Heq.
+        }
+      }
+      {
+        rewrite bool_decide_eq_false_2 by exact Hs_ne.
+        simpl.
+        destruct (decide (s' = target)) as [Heq|Ht_ne].
+        {
+          rewrite bool_decide_eq_true_2 by exact Heq.
+          reflexivity.
+        }
+        {
+          rewrite bool_decide_eq_false_2 by exact Ht_ne.
+          exact IH.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_put_slot_state_preserves_local_votes_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_slot_votes_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      tr t (put_slot_state s slot_state st).
+  Proof.
+    intros Hlocal Hslot target.
+    destruct (decide (target = s)) as [Heq|Hneq].
+    {
+      subst target.
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_same.
+      exact Hslot.
+    }
+    {
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_other.
+      {
+        apply Hlocal.
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_vote_preserves_local_votes_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (vote : VoteMessageT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      tr t (put_slot_state s (record_vote vote (get_slot_state s st)) st).
+  Proof.
+    intros Hvote Hlocal.
+    eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
+    {
+      apply Hlocal.
+    }
+    {
+      eapply mcp_record_vote_preserves_slot_votes_sigs_safe.
+      {
+        exact Hvote.
+      }
+      {
+        apply Hlocal.
       }
     }
   Qed.
