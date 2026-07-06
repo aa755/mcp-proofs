@@ -353,6 +353,27 @@ Section McpParametricPublicSafetyProofs.
       mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
         tr t (get_slot_state s st).
 
+  Definition mcp_evidence_item_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (item : Validator * EvidenceT Sig) : Prop :=
+    @EvidenceItem_R Validator Root Sig Sig
+      (mcp_signature_safe_R (mcp_signature_vote_provenance_by_time tr t))
+      item item.
+
+  Definition mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) : Prop :=
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      (mss_evidence slot_state).
+
+  Definition mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (st : McpLocalStateT Sig) : Prop :=
+    forall s,
+      mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+        tr t (get_slot_state s st).
+
   Definition mcp_message_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (msg : McpMessageT Sig) : Prop :=
@@ -410,6 +431,29 @@ Section McpParametricPublicSafetyProofs.
       (net : McpParametricNetworkT) : Prop :=
     forall v,
       mcp_parametric_node_state_chunks_sigs_safe tr t (tn_state net v).
+
+  Definition mcp_parametric_node_state_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (st : @McpNodeState
+              Validator Payload Root Chunk MerkleProof Share Sig
+              (McpByzantineData PrivateKey Sig)) : Prop :=
+    match st with
+    | McpHonestState honest_state =>
+        mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+          tr t honest_state
+    | McpByzantineState byzantine_state =>
+        @ByzantineStateSafe
+          PrivateKey Sig
+          mcp_byzantine_initial_key
+          (mcp_signature_vote_provenance_by_time tr t)
+          byzantine_state
+    end.
+
+  Definition mcp_parametric_network_state_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      mcp_parametric_node_state_evidence_sigs_safe tr t (tn_state net v).
 
   Definition mcp_parametric_node_state_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
@@ -2450,6 +2494,228 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_evidence_item_sigs_safe_for_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat)
+      (item : Validator * EvidenceT Sig) :
+    t <= t' ->
+    mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t item ->
+    mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t' item.
+  Proof.
+    intros Hle Hitem.
+    unfold mcp_evidence_item_sigs_safe_for_vote_provenance_by_time in *.
+    eapply evidence_item_signature_safe_R_impl.
+    {
+      intros sig Hsig.
+      eapply mcp_signature_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    {
+      exact Hitem.
+    }
+  Qed.
+
+  Lemma mcp_lookup_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (proposer : Validator) (old_evidence : EvidenceT Sig)
+      (evidence : list (Validator * EvidenceT Sig)) :
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      evidence ->
+    lookup_evidence proposer evidence = Some old_evidence ->
+    mcp_evidence_item_sigs_safe_for_vote_provenance_by_time
+      tr t (proposer, old_evidence).
+  Proof.
+    intros Hsafe.
+    induction Hsafe as [| item evidence Hitem _ IH];
+      intros Hlookup.
+    {
+      simpl in Hlookup.
+      discriminate.
+    }
+    {
+      destruct item as [p ev].
+      simpl in Hlookup.
+      case_bool_decide.
+      {
+        subst p.
+        inversion Hlookup; subst old_evidence; clear Hlookup.
+        exact Hitem.
+      }
+      {
+        eapply IH.
+        exact Hlookup.
+      }
+    }
+  Qed.
+
+  Lemma mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (item : Validator * EvidenceT Sig)
+      (evidence : list (Validator * EvidenceT Sig)) :
+    mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t item ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      evidence ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      (insert_evidence s item evidence).
+  Proof.
+    intros Hitem Hevidence.
+    unfold insert_evidence.
+    destruct item as [proposer ev].
+    destruct (evidence_for_slot_proposer s proposer ev).
+    {
+      destruct (lookup_evidence proposer evidence) as [old |].
+      {
+        destruct (bool_decide (evidence_rank old < evidence_rank ev)).
+        {
+          constructor.
+          {
+            exact Hitem.
+          }
+          {
+            exact Hevidence.
+          }
+        }
+        {
+          exact Hevidence.
+        }
+      }
+      {
+        constructor.
+        {
+          exact Hitem.
+        }
+        {
+          exact Hevidence.
+        }
+      }
+    }
+    {
+      exact Hevidence.
+    }
+  Qed.
+
+  Lemma mcp_merge_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (items evidence : list (Validator * EvidenceT Sig)) :
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      items ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      evidence ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      (merge_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [| item items Hitem _ IH];
+      intros evidence Hevidence.
+    {
+      exact Hevidence.
+    }
+    {
+      simpl.
+      eapply IH.
+      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        exact Hitem.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma mcp_insert_fallback_harvested_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (item : Validator * EvidenceT Sig)
+      (evidence : list (Validator * EvidenceT Sig)) :
+    mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t item ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      evidence ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      (insert_fallback_harvested_evidence s item evidence).
+  Proof.
+    intros Hitem Hevidence.
+    unfold insert_fallback_harvested_evidence.
+    destruct item as [proposer ev].
+    destruct ev.
+    {
+      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        exact Hitem.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+    {
+      exact Hevidence.
+    }
+    {
+      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        exact Hitem.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+    {
+      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        exact Hitem.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma mcp_merge_fallback_harvested_evidence_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (items evidence : list (Validator * EvidenceT Sig)) :
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      items ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      evidence ->
+    Forall
+      (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
+      (merge_fallback_harvested_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [| item items Hitem _ IH];
+      intros evidence Hevidence.
+    {
+      exact Hevidence.
+    }
+    {
+      simpl.
+      eapply IH.
+      eapply
+        mcp_insert_fallback_harvested_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        exact Hitem.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
   Lemma mcp_input_sigs_safe_for_vote_provenance_by_time_monotone
       (tr : list McpParametricEventT) (t t' : nat)
       (inp : McpInputT Sig) :
@@ -2673,6 +2939,37 @@ Section McpParametricPublicSafetyProofs.
     mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
     mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t (put_slot_state s slot_state st).
+  Proof.
+    intros Hlocal Hslot target.
+    destruct (decide (target = s)) as [Heq|Hneq].
+    {
+      subst target.
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_same.
+      exact Hslot.
+    }
+    {
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_other.
+      {
+        apply Hlocal.
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_put_slot_state_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
       tr t (put_slot_state s slot_state st).
   Proof.
     intros Hlocal Hslot target.
@@ -3184,6 +3481,29 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact IH.
+      }
+    }
+  Qed.
+
+  Lemma mcp_forall2_self_forall
+      {A : Type} (R : A -> A -> Prop) (xs : list A) :
+    Forall2 R xs xs ->
+    Forall (fun x => R x x) xs.
+  Proof.
+    revert xs.
+    induction xs as [| x xs IH]; intros Hforall2.
+    {
+      constructor.
+    }
+    {
+      inversion Hforall2; subst; clear Hforall2.
+      constructor.
+      {
+        assumption.
+      }
+      {
+        apply IH.
+        assumption.
       }
     }
   Qed.
@@ -7976,6 +8296,213 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_slot_vote_phase_step_preserves_slot_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_vote_phase_step
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false)).
+    {
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      exact Hsafe.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_fallback_phase_step_preserves_slot_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall proposer root proposer_sig,
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Henv Hhonest Hdecoded_safe Hstep Hsafe.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      unfold fallback_vote_and_messages_for in Hfallback.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           me s slot_state (slot_proposers s))
+        as [evidence messages] eqn:Hevidence.
+      inversion Hfallback; subst fallback_vote sent_chunks; clear Hfallback.
+      eapply mcp_merge_evidence_sigs_safe_for_vote_provenance_by_time.
+      {
+        eapply mcp_forall2_self_forall.
+        eapply mcp_fallback_evidence_for_proposers_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          intros proposer old_evidence Hlookup.
+          eapply mcp_lookup_evidence_sigs_safe_for_vote_provenance_by_time.
+          {
+            exact Hsafe.
+          }
+          {
+            exact Hlookup.
+          }
+        }
+        {
+          exact Hdecoded_safe.
+        }
+        {
+          exact Hevidence.
+        }
+      }
+      {
+        exact Hsafe.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_mvba_phase_step_preserves_slot_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (s : SlotT) (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig)) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state = (slot_state', outs) ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    {
+      destruct (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [fast_mb|] eqn:Hfast.
+      {
+        destruct
+          (decidable.bool_decide
+             (valid_fast_metablock fast_mb = true /\
+              valid_mvba_input fast_mb = true)).
+        {
+          inversion Hstep; subst; clear Hstep.
+          exact Hsafe.
+        }
+        {
+          destruct (try_fallback_metablock s (mss_fallback_votes slot_state))
+            as [fallback_mb|] eqn:Hfallback.
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true)).
+            {
+              inversion Hstep; subst; clear Hstep.
+              exact Hsafe.
+            }
+            {
+              inversion Hstep; subst; clear Hstep.
+              exact Hsafe.
+            }
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hsafe.
+          }
+        }
+      }
+      {
+        destruct (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb|] eqn:Hfallback.
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)).
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hsafe.
+          }
+          {
+            inversion Hstep; subst; clear Hstep.
+            exact Hsafe.
+          }
+        }
+        {
+          inversion Hstep; subst; clear Hstep.
+          exact Hsafe.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
   Lemma mcp_slot_mvba_phase_step_preserves_slot_votes_vote_provenance_by_time
       (tr : list McpParametricEventT) (t now : nat)
       (s : SlotT) (slot_state slot_state' : McpSlotStateT Sig)
@@ -11510,6 +12037,123 @@ Section McpParametricPublicSafetyProofs.
           }
           {
             eapply mcp_slot_vote_phase_step_preserves_slot_chunks_sigs_safe.
+            {
+              exact Hvote_step.
+            }
+            {
+              apply Hlocal.
+            }
+          }
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_slot_phase_step_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    @slot_phase_step
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+      MvbaCert _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    (forall slot_state1 sent_vote proposer root proposer_sig,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        me now s (get_slot_state s st) = (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Henv Hhonest Hstep Hdecoded_safe Hlocal.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (@slot_vote_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+           validators decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote_step.
+      destruct
+        (@slot_fallback_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert
+           MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback_step.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba] eqn:Hmvba_step.
+      inversion Hstep; subst; clear Hstep.
+      eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
+      {
+        exact Hlocal.
+      }
+      {
+        eapply mcp_slot_mvba_phase_step_preserves_slot_evidence_sigs_safe.
+        {
+          exact Hmvba_step.
+        }
+        {
+          eapply
+            mcp_slot_fallback_phase_step_preserves_slot_evidence_sigs_safe.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            intros proposer root proposer_sig Hin_proposer Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              reflexivity.
+            }
+            {
+              exact Hin_proposer.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            exact Hfallback_step.
+          }
+          {
+            eapply mcp_slot_vote_phase_step_preserves_slot_evidence_sigs_safe.
             {
               exact Hvote_step.
             }
