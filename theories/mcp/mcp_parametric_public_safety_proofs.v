@@ -315,12 +315,69 @@ Section McpParametricPublicSafetyProofs.
       mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
         tr t (get_slot_state s st).
 
+  Definition mcp_message_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (msg : McpMessageT Sig) : Prop :=
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert Sig
+      (mcp_signature_vote_provenance_by_time tr t) msg.
+
+  Definition mcp_input_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (inp : McpInputT Sig) : Prop :=
+    @InputSigsSafe
+      Validator Payload Root MvbaCert Sig
+      (mcp_signature_vote_provenance_by_time tr t) inp.
+
+  Definition mcp_byzantine_initial_key (key : PrivateKey) : Prop :=
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key).
+
+  Definition mcp_parametric_node_state_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (st : @McpNodeState
+              Validator Payload Root Chunk MerkleProof Share Sig
+              (McpByzantineData PrivateKey Sig)) : Prop :=
+    match st with
+    | McpHonestState honest_state =>
+        mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+          tr t honest_state
+    | McpByzantineState byzantine_state =>
+        @ByzantineStateSafe
+          PrivateKey Sig
+          mcp_byzantine_initial_key
+          (mcp_signature_vote_provenance_by_time tr t)
+          byzantine_state
+    end.
+
+  Definition mcp_parametric_network_state_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      mcp_parametric_node_state_sigs_safe tr t (tn_state net v).
+
+  Definition mcp_parametric_network_state_shape_consistent
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      match tn_state net v with
+      | McpHonestState _ =>
+          @honest_node Validator node_is_honest v
+      | McpByzantineState _ =>
+          node_is_honest v = false
+      end.
+
+  Definition mcp_parametric_network_packets_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall p,
+      In p (tn_packets net) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr t (tp_body p).
+
   Lemma mcp_byzantine_initial_keys_forall_in :
     Forall
-      (fun key =>
-        In key
-          (mcp_byzantine_initial_keys
-             validators node_is_honest validator_private_key))
+      mcp_byzantine_initial_key
       (mcp_byzantine_initial_keys
          validators node_is_honest validator_private_key).
   Proof.
@@ -537,6 +594,121 @@ Section McpParametricPublicSafetyProofs.
     {
       exact Hkeys.
     }
+  Qed.
+
+  Lemma mcp_initial_local_votes_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      tr t initial_mcp_local_state.
+  Proof.
+    intros s.
+    unfold mcp_slot_votes_sigs_safe_for_vote_provenance_by_time.
+    unfold get_slot_state, initial_mcp_local_state.
+    simpl.
+    constructor.
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_sigs_safe
+      (tr : list McpParametricEventT) (t : nat) :
+    McpParametricAdversaryEnvironmentT ->
+    mcp_parametric_network_state_sigs_safe
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros Henv v.
+    unfold mcp_parametric_network_state_sigs_safe.
+    unfold mcp_parametric_node_state_sigs_safe.
+    simpl.
+    unfold initial_node_state.
+    destruct (node_is_honest v) eqn:Hhonest.
+    {
+      apply mcp_initial_local_votes_sigs_safe_for_vote_provenance_by_time.
+    }
+    {
+      eapply mcp_parametric_byzantine_init_safe.
+      {
+        intros key slot root Hkey.
+        eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key entry Hkey.
+        eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot Hkey.
+        eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        intros key slot entries Hkey.
+        eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hkey.
+        }
+      }
+      {
+        exact Henv.
+      }
+      {
+        apply mcp_byzantine_initial_keys_forall_in.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_shape_consistent :
+    mcp_parametric_network_state_shape_consistent
+      (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros v.
+    simpl.
+    unfold initial_node_state.
+    destruct (node_is_honest v) eqn:Hhonest.
+    {
+      unfold honest_node.
+      exact Hhonest.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_parametric_initial_network_packets_sigs_safe
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_parametric_network_packets_sigs_safe
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros p Hin.
+    simpl in Hin.
+    contradiction.
   Qed.
 
   Lemma mcp_parametric_byzantine_net_handler_preserves_sigs_safe
@@ -3708,6 +3880,186 @@ Section McpParametricPublicSafetyProofs.
     | TimedEventDrop _
     | TimedEventIdle => True
     end.
+
+  Lemma mcp_vote_sigs_safe_from_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) :
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (MMsgVote vote) ->
+    mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote.
+  Proof.
+    intros Hmsg.
+    unfold mcp_message_sigs_safe_for_vote_provenance_by_time in Hmsg.
+    unfold mcp_vote_sigs_safe_for_vote_provenance_by_time.
+    inversion Hmsg; subst.
+    assumption.
+  Qed.
+
+  Lemma mcp_timed_step_fast_block_sigs_safe_pre_from_network_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_sigs_safe tr t net ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    (forall h inp outputs new_packets timer_commands,
+      te_kind ev =
+        @TimedEventInput McpParametricTimedParamsT
+          h inp outputs new_packets timer_commands ->
+      mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp) ->
+    mcp_timed_step_fast_block_sigs_safe_pre
+      mcp_byzantine_initial_key tr t net ev.
+  Proof.
+    intros Hstep Hshape Hstate_safe Hpackets_safe Hinput_safe.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      unfold mcp_timed_step_fast_block_sigs_safe_pre;
+      simpl.
+    {
+      destruct (tn_state net0 (tp_dst p)) as [honest_state | byz_state]
+        eqn:Hdst_state.
+      {
+        split.
+        {
+          specialize (Hshape (tp_dst p)).
+          rewrite Hdst_state in Hshape.
+          exact Hshape.
+        }
+        split.
+        {
+          assert (Hin_packet : In p (tn_packets net0)).
+          {
+            rewrite Hpackets.
+            apply in_or_app.
+            right.
+            simpl.
+            left.
+            reflexivity.
+          }
+          specialize (Hpackets_safe p Hin_packet).
+          destruct (tp_body p) eqn:Hbody; simpl;
+            try exact I.
+          {
+            eapply mcp_vote_sigs_safe_from_message_sigs_safe.
+            exact Hpackets_safe.
+          }
+          {
+            exact Hpackets_safe.
+          }
+        }
+        {
+          specialize (Hstate_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hdst_state in Hstate_safe.
+          exact Hstate_safe.
+        }
+      }
+      {
+        split.
+        {
+          assert (Hin_packet : In p (tn_packets net0)).
+          {
+            rewrite Hpackets.
+            apply in_or_app.
+            right.
+            simpl.
+            left.
+            reflexivity.
+          }
+          exact (Hpackets_safe p Hin_packet).
+        }
+        {
+          specialize (Hstate_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hdst_state in Hstate_safe.
+          exact Hstate_safe.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [honest_state | byz_state]
+        eqn:Hinput_state.
+      {
+        exact I.
+      }
+      {
+        split.
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          specialize (Hstate_safe h).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hinput_state in Hstate_safe.
+          exact Hstate_safe.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [honest_state | byz_state]
+        eqn:Hinput_state.
+      {
+        exact I.
+      }
+      {
+        split.
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          specialize (Hstate_safe h).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hinput_state in Hstate_safe.
+          exact Hstate_safe.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [honest_state | byz_state]
+        eqn:Hstartup_state.
+      {
+        exact I.
+      }
+      {
+        specialize (Hstate_safe h).
+        unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+        rewrite Hstartup_state in Hstate_safe.
+        exact Hstate_safe.
+      }
+    }
+    {
+      destruct (tn_state net0 (st_owner scheduled))
+        as [honest_state | byz_state] eqn:Htimer_state.
+      {
+        exact I.
+      }
+      {
+        specialize (Hstate_safe (st_owner scheduled)).
+        unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+        rewrite Htimer_state in Hstate_safe.
+        exact Hstate_safe.
+      }
+    }
+    {
+      exact I.
+    }
+    {
+      exact I.
+    }
+  Qed.
 
   Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe
       (KeySafe : PrivateKey -> Prop)
