@@ -196,7 +196,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
     [McpSafetyEnvironment] and [McpLivenessEnvironment] records consumed by the
-    Chorus safety/liveness theorem scripts.
+    Chorus safety/liveness theorem scripts.  The theorem
+    [mcp_properties_from_executable_acs_replay_embedding] then feeds those
+    environments to the public Chorus proofs and concludes the actual safety
+    and finite-observation liveness properties for the target trace, leaving
+    only the generic FastBlock authenticity boundary explicit for the
+    non-parametric model.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
