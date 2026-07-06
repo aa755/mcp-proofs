@@ -85,6 +85,22 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 *)
 
 (**
+  ** ACS must not decide slot zero
+
+  The active Conductor model receives ACS decisions as external callbacks.  If
+  the safety statement allowed ACS to decide first slot number [0], Conductor
+  would schedule [slot_at 0].  That is not a paper slot: the MCP problem uses
+  positive slot numbers, and [slot_schedule_wf] only constrains [slot_at n]
+  for [0 < n].
+
+  The active Conductor safety environment therefore includes
+  [acs_conductor_all_decisions_positive].  This is ACS output well-formedness,
+  not a progress assumption.  The paper obtains it because correct validators
+  propose slots and ACS validity/median selection keeps the decided slot within
+  the range of honest estimates.
+*)
+
+(**
   ** Slot records must come from one canonical schedule
 
   The paper schedule has one slot record for each positive slot number, with a

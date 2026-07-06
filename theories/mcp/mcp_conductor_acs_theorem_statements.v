@@ -160,6 +160,21 @@ Section McpConductorAcsTheoremStatements.
       acs_conductor_decision_range_valid cfg Honest pairs.
 
   (**
+    ACS decisions select positive slot numbers.  The MCP problem defines slots
+    with positive numbers; without this well-formedness condition, an external
+    ACS callback could make Conductor schedule [slot_at 0], which is outside
+    the canonical paper schedule.
+  *)
+  Definition acs_conductor_all_decisions_positive
+      (cfg : @AcsConductorConfig Validator)
+      (tr : list AcsConductorEvent) : Prop :=
+    forall ev window pairs now,
+      In ev tr ->
+      acs_event_input ev =
+        Some (AcsCInputAcsDecided window pairs now) ->
+      0 < acs_conductor_decision_first_slot cfg pairs.
+
+  (**
     Non-overlap condition for ACS decisions.
 
     The paper proves this from correct-validator proposal discipline and ACS
@@ -199,6 +214,8 @@ Section McpConductorAcsTheoremStatements.
       acs_conductor_first_slot_oracle_correct cfg;
     acs_conductor_safety_decisions_range_valid :
       acs_conductor_all_decisions_range_valid cfg Honest tr;
+    acs_conductor_safety_decisions_positive :
+      acs_conductor_all_decisions_positive cfg tr;
     acs_conductor_safety_decisions_nonoverlap :
       acs_conductor_acs_decisions_nonoverlap cfg tr;
   }.
