@@ -208,6 +208,14 @@ Section McpTheoremStatements.
   Variable valid_mvba_certificate :
     @MetaBlock Validator Root Sig -> MvbaCert -> bool.
 
+  (**
+    Construct a fast-path meta-block from the first-round votes currently
+    stored by an honest validator.  This is an abstract aggregation hook, not
+    Byzantine code, so the Byzantine-handler parametricity theorem does not
+    constrain it.  Any final proof of FastBlock vote provenance therefore has
+    to either make this hook concrete or add a preservation theorem saying that
+    every signature in a returned meta-block came from the supplied vote list.
+  *)
   Variable try_fast_metablock :
     SlotT ->
     list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->

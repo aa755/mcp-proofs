@@ -381,6 +381,43 @@ The remaining honest liveness proof should derive the first from verifier
 soundness, honest vote handlers, Byzantine parametricity, and the second input
 boundary.
 
+### Local aggregation hooks must be signature-preserving
+
+Byzantine-handler parametricity is not enough by itself to prove FastBlock
+vote provenance, because honest handlers call abstract local aggregation hooks.
+In particular, the honest fast-path handler may broadcast a `FastBlock` whose
+payload is returned by:
+
+```coq
+try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock
+```
+
+This hook is currently a monomorphic section variable in the executable model.
+It is not covered by the Byzantine-handler relational theorem.  Therefore a
+Coq instantiation could choose a degenerate `try_fast_metablock` that ignores
+the local vote list and returns `Some mb`, where `mb` contains a FastQC whose
+signed entries name honest validators but whose signatures were never emitted
+in an honest `MMsgVote`.  An honest validator would then broadcast that
+`FastBlock`.  The Byzantine code has not forged anything in this
+counterexample; the unconstrained local aggregation oracle fabricated the
+evidence inside honest code.
+
+This is not a protocol-progress issue.  It is an interface/soundness condition
+for the abstract certificate-construction hooks.  To close the provenance
+proof honestly, the model needs one of the following:
+
+- make `try_fast_metablock` concrete enough that the returned meta-block is
+  built only from the supplied vote messages, then prove the preservation
+  lemma directly; or
+- add a ParamCoq-style relational/preservation theorem for
+  `try_fast_metablock`, saying that if the input votes contain only safe
+  signatures then every signature in the returned meta-block is safe.
+
+The same audit applies to any other abstract hook that can copy or construct
+evidence-carrying payloads.  For current fast-path liveness, the immediate
+blocking hook is `try_fast_metablock`, because it is the honest-code source of
+sent `MMsgFastBlock` messages.
+
 ## Replay needs deduplication under bounded queues
 
 The bounded-queue network model only promises delivery for packets that are
