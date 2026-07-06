@@ -13,16 +13,18 @@
   - [p2_chorus.tex] and the algorithm files [alg_proposer.tex],
     [alg_voting.tex], [alg_fast.tex], [alg_fallback.tex], [alg_da.tex], and
     [alg_mvba.tex], which describe the slot-consensus/Chorus behavior; and
-  - [p2_conductor.tex], [p2_conductor_alg.tex],
-    [p2_conductor_module.tex], and [p2_conductor_proofs.tex], which describe
-    the Conductor/window layer used to decide which slots are opened or
-    skipped.
+  - [p2_conductor_proofs.tex], which is the Conductor appendix actually
+    included by [main.tex].  It presents the ACS/median Conductor algorithm
+    and proves the orchestrator properties.  The older [p2_conductor.tex] path
+    is commented out in [main.tex].
 *)
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
@@ -95,14 +97,20 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
 (**
   ** Conductor/window layer
 
-  The current Coq development now contains a pure local model of the Conductor
-  main loop from [p2_conductor_alg.tex] in [mcp_conductor_protocol], together
-  with local structural facts in [mcp_conductor_protocol_proofs] and a
-  Conductor-local statement surface in [mcp_conductor_theorem_statements].
-  The corresponding local proof file [mcp_conductor_theorem_proofs] proves
-  those properties over the pure Conductor execution model.
-  This model covers genesis window openings, deadline-agreement callbacks,
-  completion-prefix tracking, and next-window deadline proposals.
+  The active paper appendix uses the ACS/median Conductor algorithm from
+  [p2_conductor_proofs.tex].  The local protocol definitions for that active
+  algorithm live in [mcp_conductor_acs_protocol], and the corresponding local
+  statement surface is [mcp_conductor_acs_theorem_statements].  That model
+  covers the paper's readiness guard, one ACS proposal per window, median
+  extraction from ACS decisions, asynchronous scheduling of slot openings, and
+  buffering of ACS decisions that arrive before the readiness guard becomes
+  true.
+
+  The older file [mcp_conductor_protocol] is a model of the commented-out
+  deadline-agreement presentation from [p2_conductor_alg.tex].  Its local
+  proofs remain useful as a small sanity check for the window-opening pattern,
+  but it should not be read as the full Conductor model for the active paper
+  build.
 
   The full composed Conductor/Chorus proof is still not complete.  In the
   executable Chorus model, [MInputOpenSlot] is still the input by which

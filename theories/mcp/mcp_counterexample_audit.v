@@ -22,6 +22,8 @@
 
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 
 (**
   ** Out-of-order finalization is not enough for log liveness
@@ -62,6 +64,24 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
   observation deadline used in the liveness conclusion.  These are Conductor
   obligations, not claims that Chorus votes or certificates have already
   happened.
+*)
+
+(**
+  ** Conductor ACS decisions must survive event reordering
+
+  The active Conductor pseudocode has a conjunctive trigger:
+  "upon ACS decides and [ready_for_next_window()] is true".  In an executable
+  event model, those two facts can become true in either order.  If an ACS
+  decision arrives first and the handler drops it because readiness is still
+  false, a later completion can make readiness true but leave the validator
+  with no remembered decision.  The next window is then never entered even
+  though the paper's conjunctive guard should fire once both sides hold.
+
+  [mcp_conductor_acs_protocol] therefore records early ACS decisions in
+  [acs_pending_decisions], and the completion handler checks pending decisions
+  after it updates the completed-prefix state.  This is the same modeling
+  lesson as for Chorus phase guards: paper-level conjunctive events need
+  explicit buffering or rechecking in a functional event-handler model.
 *)
 
 (**
