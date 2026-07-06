@@ -159,7 +159,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [acs_timed_open_replay_adapter_with_active_slot_bound], which packages
     those two replay consequences from an explicit per-validator replay-count
     bound, remains available for callers that prove a stronger scheduler-count
-    invariant directly.
+    invariant directly.  The theorem
+    [mcp_paper_orchestrator_liveness_from_watched_replay] composes the watched
+    replay bridge with the Chorus-facing interface adapter, leaving only local
+    ACS safety, watched scheduling, and the remaining prefix-discipline facts
+    as explicit premises.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
