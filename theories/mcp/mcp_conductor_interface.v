@@ -918,6 +918,62 @@ Section McpConductorInterface.
   Qed.
 
   (**
+    Operational variant of
+    [mcp_paper_orchestrator_liveness_from_acs_adapter].  A future full timed
+    Conductor wrapper can target [mcp_paper_orchestrator_lower_resolved_at_open]
+    instead of the more abstract paper prefix-resolution predicate: lower slots
+    are either completed by the watched-slot observation deadline or skipped by
+    the watched open event itself.
+  *)
+  Lemma mcp_paper_orchestrator_liveness_from_acs_adapter_lower_resolved_at_open
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    acs_honest_local_safety cfg local_tr ->
+    acs_watched_slots_scheduled GST ell watched_slots local_tr ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_honest_active_slot_bound
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      tr active_slot_bound ->
+    mcp_paper_orchestrator_open_skip_agreement tr ->
+    mcp_paper_orchestrator_lower_resolved_at_open
+      GST ell conductor_open_lag mvba_latency watched_slots tr ->
+    McpPaperOrchestratorLiveness
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr.
+  Proof.
+    intros Hcfg Hskew Hlocal Hscheduled Hadapter Hbounded
+      Hopen_skip Hlower_resolved.
+    eapply mcp_paper_orchestrator_liveness_from_acs_adapter;
+      try eassumption.
+    eapply mcp_paper_orchestrator_prefix_resolution_from_lower_resolved_at_open.
+    {
+      eapply mcp_paper_orchestrator_recovery_from_acs_adapter.
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      exact Hlower_resolved.
+    }
+  Qed.
+
+  (**
     Safety-side Conductor obligations.  They say honest Conductor openings are
     schedule-canonical, and that the log layer never lets one honest validator
     treat a slot number as skipped while another honest validator opens or

@@ -294,7 +294,10 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   isolates that intended route: recovery supplies the watched open event, and
   the wrapper proves that every lower slot is either completed by the
   observation deadline or absent from the opening pre-state and therefore
-  skipped by that same open.
+  skipped by that same open.  The ACS adapter variant
+  [mcp_paper_orchestrator_liveness_from_acs_adapter_lower_resolved_at_open]
+  composes that bridge with the existing timed-open adapter, so a wrapper proof
+  can target the operational completion-or-skip condition directly.
 *)
 
 (**
