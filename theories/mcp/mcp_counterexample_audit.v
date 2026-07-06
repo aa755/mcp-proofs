@@ -796,6 +796,61 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    The two DA-recovery assumptions in [McpSafetyEnvironment] are independent.
+    Returning a vector whose [pv_slot] is the committed slot does not guarantee
+    that the vector has one well-formed entry per slot proposer.
+  *)
+  Definition audit_missing_proposers_vector : @ProposalVector bool bool :=
+    {|
+      pv_slot := audit_slot1;
+      pv_entries := [];
+    |}.
+
+  Lemma audit_recovered_slot_does_not_imply_recovered_vector_wf :
+    pv_slot audit_missing_proposers_vector = audit_slot1 /\
+    ~ proposal_vector_wf audit_missing_proposers_vector.
+  Proof.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      intros [_Hnodup [_Hentries Hcomplete]].
+      assert (Hproposer : In true (slot_proposers audit_slot1)).
+      {
+        simpl.
+        auto.
+      }
+      specialize (Hcomplete true Hproposer).
+      destruct Hcomplete as [maybe_proposal Hin].
+      unfold audit_missing_proposers_vector in Hin.
+      destruct Hin.
+    }
+  Qed.
+
+  (**
+    Conversely, well-formedness alone does not identify the slot being
+    recovered.  A DA hook could return a well-formed vector for another slot
+    unless [mcp_recover_proposals_slot] pins the result to the committed slot.
+  *)
+  Lemma audit_recovered_vector_wf_does_not_imply_recovered_slot :
+    proposal_vector_wf audit_vector1 /\
+    pv_slot audit_vector1 <> audit_slot2.
+  Proof.
+    split.
+    {
+      exact audit_vector1_wf.
+    }
+    {
+      unfold audit_vector1.
+      simpl.
+      intros Heq.
+      unfold audit_slot1, audit_slot2 in Heq.
+      discriminate Heq.
+    }
+  Qed.
+
+  (**
     The current finite liveness statement is deliberately only log progress:
     it asks for a well-formed proposal vector for the watched slot, not for
     inclusion of a particular proposal payload.  A vector may be perfectly
