@@ -33408,12 +33408,14 @@ Section McpLivenessProofs.
     In p (@event_sent_packets McpTimedParamsT ev) ->
     tp_src p = sender ->
     tp_body p = MMsgVote vote ->
-    vote_message_voter vote = sender ->
+    tp_sender p = sender /\
+    vote_message_voter vote = sender /\
+    tp_sent_at p = te_time ev /\
     slot_deadline (vote_message_slot vote) <=
       local_clock sender (te_time ev).
   Proof.
     intros Hexec Hhonest_sender Hin_event Hin_packet Hsrc_sender
-      Hbody_vote _Hvoter_sender.
+      Hbody_vote.
     unfold initialized_timed_execution in Hexec.
     pose proof
       (@timed_step_star_event_step
@@ -33442,7 +33444,17 @@ Section McpLivenessProofs.
         (@tag_packets_from_in McpTimedParamsT
            event_time (tn_next_id net0) (tp_dst delivered)
            sent new_packets next_id' p Htag Hin_packet)
-        as [dst [body [Hsent [Hsrc_tag [_Hdst [Hbody_tag _Hsent_at]]]]]].
+        as [dst [body [Hsent [Hsrc_tag [_Hdst [Hbody_tag Hsent_at_tag]]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           event_time (tn_next_id net0) (tp_dst delivered)
+           sent new_packets next_id' p Htag Hin_packet)
+        as Hsender_packet.
+      pose proof
+        (@tag_packets_from_sent_at McpTimedParamsT
+           event_time (tn_next_id net0) (tp_dst delivered)
+           sent new_packets next_id' p Htag Hin_packet)
+        as Hsent_at_packet.
       assert (Hactor : tp_dst delivered = sender) by congruence.
       assert
         (Hhonest_actor :
@@ -33540,7 +33552,23 @@ Section McpLivenessProofs.
       }
       destruct Hnet_deadline as [_Hvoter Hdeadline].
       rewrite Hactor in Hdeadline.
-      exact Hdeadline.
+      rewrite Hactor in _Hvoter.
+      rewrite Hactor in Hsender_packet.
+      split.
+      {
+        exact Hsender_packet.
+      }
+      split.
+      {
+        exact _Hvoter.
+      }
+      split.
+      {
+        exact Hsent_at_packet.
+      }
+      {
+        exact Hdeadline.
+      }
     }
     {
       destruct
@@ -33740,7 +33768,17 @@ Section McpLivenessProofs.
         (@tag_packets_from_in McpTimedParamsT
            event_time (tn_next_id net0) (st_owner scheduled)
            sent new_packets next_id' p Htag Hin_packet)
-        as [dst [body [Hsent [Hsrc_tag [_Hdst [Hbody_tag _Hsent_at]]]]]].
+        as [dst [body [Hsent [Hsrc_tag [_Hdst [Hbody_tag Hsent_at_tag]]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           event_time (tn_next_id net0) (st_owner scheduled)
+           sent new_packets next_id' p Htag Hin_packet)
+        as Hsender_packet.
+      pose proof
+        (@tag_packets_from_sent_at McpTimedParamsT
+           event_time (tn_next_id net0) (st_owner scheduled)
+           sent new_packets next_id' p Htag Hin_packet)
+        as Hsent_at_packet.
       assert (Hactor : st_owner scheduled = sender) by congruence.
       assert
         (Hhonest_actor :
@@ -33831,13 +33869,71 @@ Section McpLivenessProofs.
       }
       destruct Htimer_deadline as [_Hvoter Hdeadline].
       rewrite Hactor in Hdeadline.
-      exact Hdeadline.
+      rewrite Hactor in _Hvoter.
+      rewrite Hactor in Hsender_packet.
+      split.
+      {
+        exact Hsender_packet.
+      }
+      split.
+      {
+        exact _Hvoter.
+      }
+      split.
+      {
+        exact Hsent_at_packet.
+      }
+      {
+        exact Hdeadline.
+      }
     }
     {
       contradiction.
     }
     {
       contradiction.
+    }
+  Qed.
+
+  Lemma mcp_liveness_honest_vote_packet_message_vote_provenance
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev : McpEventT) (p : @timed_packet McpTimedParamsT)
+      (sender : Validator) (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest sender ->
+    In ev tr ->
+    In p (@event_sent_packets McpTimedParamsT ev) ->
+    tp_src p = sender ->
+    tp_body p = MMsgVote vote ->
+    mcp_message_vote_provenance_by_time
+      tr (te_time ev) (MMsgVote vote).
+  Proof.
+    intros Hexec Hhonest_sender Hev Hp Hsrc Hbody.
+    destruct
+      (@mcp_liveness_honest_sent_vote_packet_local_deadline
+         tr net ev p sender vote
+         Hexec Hhonest_sender Hev Hp Hsrc Hbody)
+      as [Hpacket_sender [Hvote_voter [Hsent_at _Hdeadline]]].
+    eapply mcp_vote_packet_self_message_vote_provenance.
+    {
+      exact Hev.
+    }
+    {
+      exact Hp.
+    }
+    {
+      rewrite Hvote_voter.
+      exact Hpacket_sender.
+    }
+    {
+      rewrite Hvote_voter.
+      exact Hsrc.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
     }
   Qed.
 
@@ -33868,28 +33964,12 @@ Section McpLivenessProofs.
         slot_deadline (vote_message_slot vote) <=
           local_clock (signed_entry_voter signed0) (te_time ev)).
     {
-      eapply mcp_liveness_honest_sent_vote_packet_local_deadline.
-      {
-        exact Hexec.
-      }
-      {
-        exact Hhonest_signed.
-      }
-      {
-        exact Hev.
-      }
-      {
-        exact Hpacket.
-      }
-      {
-        exact Hsrc.
-      }
-      {
-        exact Hbody.
-      }
-      {
-        exact Hvoter.
-      }
+      destruct
+        (@mcp_liveness_honest_sent_vote_packet_local_deadline
+           tr net ev p (signed_entry_voter signed0) vote
+           Hexec Hhonest_signed Hev Hpacket Hsrc Hbody)
+        as [_Hpacket_sender [_Hvote_voter [_Hsent_at Hdeadline]]].
+      exact Hdeadline.
     }
     rewrite Hvote_slot in Hlocal_deadline.
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
