@@ -412,6 +412,43 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    Matching slot numbers are not enough to identify the paper slot.  The fake
+    slot below has the same [slot_number] as [audit_positive_slot_at 1], but a
+    different deadline.  Any statement that accepts full slot records from
+    traces, certificates, or callbacks must therefore require
+    [slot_in_schedule], not just equality of slot numbers.
+  *)
+  Definition audit_fake_slot1 : @Slot bool :=
+    {|
+      slot_number := 1;
+      slot_deadline := 11;
+      slot_proposers := audit_validators;
+    |}.
+
+  Lemma audit_same_number_not_canonical_schedule :
+    slot_schedule_wf audit_positive_slot_at /\
+    slot_number audit_fake_slot1 = slot_number (audit_positive_slot_at 1) /\
+    ~ slot_in_schedule audit_positive_slot_at audit_fake_slot1.
+  Proof.
+    split.
+    {
+      exact audit_positive_slot_schedule_wf.
+    }
+    split.
+    {
+      unfold audit_fake_slot1, audit_positive_slot_at.
+      case_bool_decide; simpl; lia.
+    }
+    {
+      intros [_Hpositive Hcanonical].
+      cbv
+        [audit_positive_slot_at audit_fake_slot1 audit_slot0 audit_validators]
+        in Hcanonical.
+      discriminate Hcanonical.
+    }
+  Qed.
+
+  (**
     [slot_schedule_wf] checks positive slot numbers, per-slot proposer
     deduplication, and deadline monotonicity.  It intentionally does not know the
     validator set.  The separate proposer-subset environment field is therefore
