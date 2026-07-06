@@ -1215,6 +1215,43 @@ Section McpConductorInterface.
   Qed.
 
   (**
+    Combined transfer for the remaining Conductor-to-Chorus composition
+    boundary.  A concrete Conductor wrapper can prove the two trace-embedding
+    records from its small replay trace into a larger Chorus trace; this lemma
+    then transfers both Conductor interfaces consumed by the public MCP
+    safety/liveness environments.  It deliberately says nothing about Chorus
+    votes, certificates, MVBA callbacks, or network delivery: those remain in
+    the module/network environments below.
+  *)
+  Lemma mcp_conductor_interfaces_transfer
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (source target : list McpEventT) :
+    McpConductorSafetyTraceEmbedding source target ->
+    McpConductorLivenessTraceEmbedding
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots source target ->
+    McpConductorSafetyInterface source ->
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots source ->
+    McpConductorSafetyInterface target /\
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots target.
+  Proof.
+    intros HsafetyEmbed HlivenessEmbed Hsafety Hliveness.
+    split.
+    {
+      eapply mcp_conductor_safety_interface_transfer; eauto.
+    }
+    {
+      eapply mcp_conductor_liveness_interface_transfer; eauto.
+    }
+  Qed.
+
+  (**
     Safety assumptions owned by the Chorus modules rather than by the
     Conductor/log layer.  Combining this record with a proved
     [McpConductorSafetyInterface] reconstructs the existing
