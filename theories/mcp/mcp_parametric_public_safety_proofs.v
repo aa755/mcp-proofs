@@ -11388,6 +11388,145 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_timer_handler_preserves_local_votes_sigs_safe_from_sent
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    (forall s dst,
+      In
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry
+                 validator_private_key sign_entry_with_key)
+              me s (get_slot_state s st)))
+        sent ->
+      mcp_vote_sigs_safe_for_vote_provenance_by_time
+        tr t
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s (get_slot_state s st))) ->
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outs, st', sent, timer_commands) ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hsent Hhandler Hlocal.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s_start | s_vote | s_fallback | s_mvba].
+    {
+      eapply mcp_slot_start_timer_step_preserves_local_votes_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_vote st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
+      {
+        exact Hphase.
+      }
+      {
+        intros dst Hin.
+        eapply Hsent.
+        exact Hin.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_fallback st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
+      {
+        exact Hphase.
+      }
+      {
+        intros dst Hin.
+        eapply Hsent.
+        exact Hin.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_mvba st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
+      {
+        exact Hphase.
+      }
+      {
+        intros dst Hin.
+        eapply Hsent.
+        exact Hin.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+  Qed.
+
   Lemma mcp_honest_timer_handler_preserves_local_chunks_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (tm : McpTimerT)
@@ -11853,6 +11992,248 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact (Hnet (st_owner scheduled)).
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_timer_step_preserves_network_state_sigs_safe_from_event
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (tm : McpTimerT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventTimer McpParametricTimedParamsT
+        h tm outputs new_packets timer_commands ->
+    In ev tr ->
+    te_time ev <= t ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr t net ->
+    mcp_parametric_network_state_sigs_safe tr t net ->
+    mcp_parametric_network_state_sigs_safe tr t net'.
+  Proof.
+    intros Henv Hstep Hkind Hev Hle Hshape Hchunks Hnet.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs0 d sent new_packets0 next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs0 d sent new_packets0 next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; try discriminate;
+      inversion Hkind; subst; clear Hkind;
+      autorewrite with timed_network_state.
+    unfold mcp_parametric_network_state_sigs_safe.
+    intro v.
+    autorewrite with timed_network_state.
+    refine
+      (mcp_update_node_state_preserves_node_state_sigs_safe
+         tr t (tn_state net0) (st_owner scheduled) d _ _ v).
+    {
+      intro v0.
+      exact (Hnet v0).
+    }
+    {
+      destruct (tn_state net0 (st_owner scheduled))
+        as [honest_state | byz_state] eqn:Hstate.
+      {
+        cbn in Hhandler.
+        destruct
+          (@honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             (mcp_validator_sign_proposal_root
+                validator_private_key sign_proposal_root_with_key)
+             (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             (mcp_validator_sign_fallback_slot
+                validator_private_key sign_fallback_slot_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) honest_state)
+          as [[[outputs_h st_after] sent_h] timer_commands_h]
+          eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        cbn.
+        eapply
+          mcp_honest_timer_handler_preserves_local_votes_sigs_safe_from_sent.
+        {
+          intros s dst Hin_sent.
+          destruct
+            (@tag_packets_from_out McpParametricTimedParamsT
+               event_time (tn_next_id net0) (st_owner scheduled)
+               sent new_packets next_id'
+               dst
+               (MMsgVote
+                  (vote_message_for decrypt_share
+                     (mcp_validator_sign_entry
+                        validator_private_key sign_entry_with_key)
+                     (st_owner scheduled) s
+                     (get_slot_state s honest_state)))
+               Htag Hin_sent)
+            as [p_sent [Hp_sent [Hsrc [Hdst [Hbody Hsent_at]]]]].
+          pose proof
+            (@tag_packets_from_sender McpParametricTimedParamsT
+               event_time (tn_next_id net0) (st_owner scheduled)
+               sent new_packets next_id' p_sent Htag Hp_sent)
+            as Hsender.
+          eapply mcp_vote_message_for_sigs_safe_from_self_packet_by_time.
+          {
+            exact Henv.
+          }
+          {
+            exact Hle.
+          }
+          {
+            exact Hev.
+          }
+          {
+            simpl.
+            exact Hp_sent.
+          }
+          {
+            exact Hsender.
+          }
+          {
+            exact Hsrc.
+          }
+          {
+            exact Hbody.
+          }
+          {
+            exact Hsent_at.
+          }
+          {
+            specialize (Hshape (st_owner scheduled)).
+            unfold mcp_parametric_network_state_shape_consistent in Hshape.
+            rewrite Hstate in Hshape.
+            exact Hshape.
+          }
+          {
+            specialize (Hchunks (st_owner scheduled)).
+            unfold mcp_parametric_node_state_chunks_sigs_safe in Hchunks.
+            rewrite Hstate in Hchunks.
+            apply Hchunks.
+          }
+        }
+        {
+          exact Hhonest_handler.
+        }
+        {
+          specialize (Hnet (st_owner scheduled)).
+          unfold mcp_parametric_node_state_sigs_safe in Hnet.
+          rewrite Hstate in Hnet.
+          exact Hnet.
+        }
+      }
+      {
+        cbn in Hhandler.
+        destruct
+          (mcp_parametric_byzantine_timer_handler
+             sign_proposal_root_with_key
+             sign_entry_with_key sign_fallback_entry_with_key
+             sign_fallback_slot_with_key sign_commit_entries_with_key
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate
+             byzantine_timer_handler
+             (st_owner scheduled) (st_timer scheduled) byz_state)
+          as [[[outputs_b st_after] sent_b] timer_commands_b]
+          eqn:Hbyz_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        cbn.
+        assert
+          (@ByzantineStateSafe
+             PrivateKey Sig
+             mcp_byzantine_initial_key
+             (mcp_signature_vote_provenance_by_time tr t)
+             st_after /\
+           @SentMessagesSigsSafe
+             Validator Root Chunk MerkleProof Share FastCommitCert
+             MvbaCert Sig
+             (mcp_signature_vote_provenance_by_time tr t)
+             sent) as Hpres.
+        {
+          eapply mcp_parametric_byzantine_timer_handler_preserves_sigs_safe.
+          {
+            intros key slot root Hkey.
+            eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hkey.
+            }
+          }
+          {
+            intros key entry Hkey.
+            eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hkey.
+            }
+          }
+          {
+            intros key entry Hkey.
+            eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hkey.
+            }
+          }
+          {
+            intros key slot Hkey.
+            eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hkey.
+            }
+          }
+          {
+            intros key slot entries Hkey.
+            eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hkey.
+            }
+          }
+          {
+            exact Henv.
+          }
+          {
+            specialize (Hnet (st_owner scheduled)).
+            unfold mcp_parametric_node_state_sigs_safe in Hnet.
+            rewrite Hstate in Hnet.
+            exact Hnet.
+          }
+          {
+            exact Hbyz_handler.
+          }
+        }
+        destruct Hpres as [Hst_after _Hsent_safe].
+        exact Hst_after.
       }
     }
   Qed.
