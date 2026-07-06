@@ -7321,6 +7321,67 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT)
+      (final_net net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_sigs_safe tr (te_time ev) net ->
+    mcp_parametric_network_packets_sigs_safe tr (te_time ev) net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr final_net ->
+    In ev tr ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr (te_time ev) s_sent mb_sent.
+  Proof.
+    intros Hparametric Hstep Hshape Hstate_safe Hpackets_safe Hlive
+      Hev Hin Hbody.
+    eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hshape.
+    }
+    {
+      exact Hstate_safe.
+    }
+    {
+      exact Hpackets_safe.
+    }
+    {
+      intros h inp outputs new_packets timer_commands Hkind.
+      eapply mcp_liveness_environment_input_sigs_safe.
+      {
+        exact Hlive.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hkind.
+      }
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hbody.
+    }
+  Qed.
+
   Lemma mcp_parametric_timed_step_sent_fast_block_honest_vote_causality_from_network_invariants
       (tr : list McpParametricEventT)
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
