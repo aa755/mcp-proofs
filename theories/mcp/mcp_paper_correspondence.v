@@ -209,7 +209,10 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     the replay theorem with the private-key/parametric Byzantine-handler
     wrapper and, because the replay trace emits no network packets, does not
     need the adversary-parametricity premise used for arbitrary full target
-    traces.
+    traces.  [mcp_parametric_properties_from_realizable_executable_acs_replay]
+    is the corresponding key-parametric variant whose replay execution is
+    derived from local handler-step realizability rather than assumed as an
+    initialized timed execution.
     [mcp_environments_from_executable_acs_replay_embedding] composes that same
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
