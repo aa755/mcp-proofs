@@ -1740,6 +1740,389 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma option_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall sigA sigB,
+      @option_sig_R Sig Sig
+        (mcp_signature_safe_R SignatureSafe) sigA sigB ->
+      @option_sig_R Sig Sig
+        (mcp_signature_safe_R SignatureSafe') sigA sigB.
+  Proof.
+    intros Himpl sigA sigB Hopt.
+    destruct sigA as [sigA |], sigB as [sigB |];
+      simpl in Hopt |- *; try contradiction; try exact I.
+    eapply mcp_signature_safe_R_impl.
+    {
+      exact Himpl.
+    }
+    {
+      exact Hopt.
+    }
+  Qed.
+
+  Lemma evidence_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall evA evB,
+      @Evidence_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) evA evB ->
+      @Evidence_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') evA evB.
+  Proof.
+    intros Himpl evA evB Hev.
+    induction Hev as
+      [ entry votesA votesB Hvotes
+      | entry voter sigA sigB proposer_sigA proposer_sigB
+        Hsig Hproposer_sig
+      | entry votesA votesB Hvotes
+      | slot proposer root1 sig1A sig1B root2 sig2A sig2B Hsig1 Hsig2 ].
+    {
+      constructor.
+      eapply forall2_signed_entry_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hvotes.
+      }
+    }
+    {
+      constructor.
+      {
+        eapply mcp_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hsig.
+        }
+      }
+      {
+        eapply option_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hproposer_sig.
+        }
+      }
+    }
+    {
+      constructor.
+      eapply forall2_signed_entry_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hvotes.
+      }
+    }
+    {
+      constructor.
+      {
+        eapply mcp_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hsig1.
+        }
+      }
+      {
+        eapply mcp_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hsig2.
+        }
+      }
+    }
+  Qed.
+
+  Lemma evidence_item_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall itemA itemB,
+      @EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) itemA itemB ->
+      @EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') itemA itemB.
+  Proof.
+    intros Himpl itemA itemB Hitem.
+    destruct Hitem as [Hproposer Hevidence].
+    split.
+    {
+      exact Hproposer.
+    }
+    {
+      eapply evidence_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma forall2_evidence_item_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall itemsA itemsB,
+      Forall2
+        (@EvidenceItem_R Validator Root Sig Sig
+          (mcp_signature_safe_R SignatureSafe))
+        itemsA itemsB ->
+      Forall2
+        (@EvidenceItem_R Validator Root Sig Sig
+          (mcp_signature_safe_R SignatureSafe'))
+        itemsA itemsB.
+  Proof.
+    intros Himpl itemsA itemsB Hitems.
+    induction Hitems as [| itemA itemB itemsA itemsB Hitem _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        eapply evidence_item_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hitem.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma metablock_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall mbA mbB,
+      @MetaBlock_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) mbA mbB ->
+      @MetaBlock_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') mbA mbB.
+  Proof.
+    intros Himpl mbA mbB Hmb.
+    destruct Hmb as [Hslot Hevidence Hfallback].
+    constructor.
+    {
+      exact Hslot.
+    }
+    {
+      eapply forall2_evidence_item_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+    {
+      eapply option_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hfallback.
+      }
+    }
+  Qed.
+
+  Lemma commit_vote_record_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall voteA voteB,
+      @CommitVoteRecord_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) voteA voteB ->
+      @CommitVoteRecord_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') voteA voteB.
+  Proof.
+    intros Himpl voteA voteB Hvote.
+    destruct Hvote as [Hslot Hvoter Hentries Hsig].
+    constructor.
+    {
+      exact Hslot.
+    }
+    {
+      exact Hvoter.
+    }
+    {
+      exact Hentries.
+    }
+    {
+      eapply mcp_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hsig.
+      }
+    }
+  Qed.
+
+  Lemma fallback_vote_message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall voteA voteB,
+      @FallbackVoteMessage_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) voteA voteB ->
+      @FallbackVoteMessage_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') voteA voteB.
+  Proof.
+    intros Himpl voteA voteB Hvote.
+    destruct Hvote as [Hslot Hvoter Hsig Hevidence].
+    constructor.
+    {
+      exact Hslot.
+    }
+    {
+      exact Hvoter.
+    }
+    {
+      eapply mcp_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    {
+      eapply forall2_evidence_item_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall msgA msgB,
+      @McpMessage_R
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig Sig (mcp_signature_safe_R SignatureSafe) msgA msgB ->
+      @McpMessage_R
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig Sig (mcp_signature_safe_R SignatureSafe') msgA msgB.
+  Proof.
+    intros Himpl msgA msgB Hmsg.
+    induction Hmsg as
+      [ chunkA chunkB Hchunk
+      | voteA voteB Hvote
+      | s mbA mbB Hmb
+      | voteA voteB Hvote
+      | s entries cert
+      | voteA voteB Hvote
+      | s mbA mbB cert Hmb ].
+    {
+      constructor.
+      eapply chunk_message_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hchunk.
+      }
+    }
+    {
+      constructor.
+      eapply vote_message_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hvote.
+      }
+    }
+    {
+      constructor.
+      eapply metablock_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hmb.
+      }
+    }
+    {
+      constructor.
+      eapply commit_vote_record_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hvote.
+      }
+    }
+    {
+      constructor.
+    }
+    {
+      constructor.
+      eapply fallback_vote_message_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hvote.
+      }
+    }
+    {
+      constructor.
+      eapply metablock_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hmb.
+      }
+    }
+  Qed.
+
+  Lemma input_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall inpA inpB,
+      @McpInput_R
+        Validator Payload Root MvbaCert Sig Sig
+        (mcp_signature_safe_R SignatureSafe) inpA inpB ->
+      @McpInput_R
+        Validator Payload Root MvbaCert Sig Sig
+        (mcp_signature_safe_R SignatureSafe') inpA inpB.
+  Proof.
+    intros Himpl inpA inpB Hinp.
+    induction Hinp as [proposal | s | s mbA mbB cert Hmb].
+    {
+      constructor.
+    }
+    {
+      constructor.
+    }
+    {
+      constructor.
+      eapply metablock_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hmb.
+      }
+    }
+  Qed.
+
   Lemma mcp_vote_sigs_safe_for_vote_provenance_by_time_monotone
       (tr : list McpParametricEventT) (t t' : nat)
       (vote : VoteMessageT Sig) :
@@ -1795,6 +2178,56 @@ Section McpParametricPublicSafetyProofs.
       {
         exact IH.
       }
+    }
+  Qed.
+
+  Lemma mcp_message_sigs_safe_for_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat)
+      (msg : McpMessageT Sig) :
+    t <= t' ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t' msg.
+  Proof.
+    intros Hle Hmsg.
+    unfold mcp_message_sigs_safe_for_vote_provenance_by_time in *.
+    eapply message_signature_safe_R_impl.
+    {
+      intros sig Hsig.
+      eapply mcp_signature_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    {
+      exact Hmsg.
+    }
+  Qed.
+
+  Lemma mcp_input_sigs_safe_for_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat)
+      (inp : McpInputT Sig) :
+    t <= t' ->
+    mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp ->
+    mcp_input_sigs_safe_for_vote_provenance_by_time tr t' inp.
+  Proof.
+    intros Hle Hinp.
+    unfold mcp_input_sigs_safe_for_vote_provenance_by_time in *.
+    eapply input_signature_safe_R_impl.
+    {
+      intros sig Hsig.
+      eapply mcp_signature_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    {
+      exact Hinp.
     }
   Qed.
 
@@ -6790,6 +7223,46 @@ Section McpParametricPublicSafetyProofs.
       rewrite Hkind.
       simpl.
       split; reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_liveness_environment_input_sigs_safe_at_later_time
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT)
+      (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (t : nat) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In ev tr ->
+    te_time ev <= t ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp.
+  Proof.
+    intros Henv Hev Hle Hkind.
+    eapply mcp_input_sigs_safe_for_vote_provenance_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      eapply mcp_liveness_environment_input_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hkind.
+      }
     }
   Qed.
 
