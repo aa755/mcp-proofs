@@ -268,6 +268,22 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     expose the same route with the invariant-shaped wrapper obligation
     [mcp_paper_orchestrator_open_input_lower_resolved], so callers do not need
     to construct the existential lower-resolved witness by hand.
+    The preferred full-trace prefix route is now the prior-open completion
+    bridge:
+    [mcp_paper_orchestrator_prior_lower_open_completed] asks the wrapper to
+    prove completion only for lower slot numbers that were actually opened
+    before the watched open.  If a lower slot was not opened and not completed
+    before the watched [MInputOpenSlot] event, the executable open handler's
+    skip rule accounts for it.  The theorem
+    [mcp_paper_orchestrator_open_input_lower_resolved_from_prior_lower_open_completed]
+    proves this conversion once and the interface/environment/property
+    adapters
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_prior_lower_open_completed],
+    [mcp_environments_from_executable_acs_replay_embedding_prior_lower_open_completed],
+    [mcp_properties_from_executable_acs_replay_embedding_prior_lower_open_completed],
+    and
+    [mcp_parametric_properties_from_executable_acs_replay_embedding_prior_lower_open_completed]
+    expose it directly.
     [mcp_parametric_properties_from_realizable_executable_acs_replay_watched_prefix_ordered]
     is the strongest corresponding key-parametric pure replay variant: replay
     execution is derived from local handler-step realizability rather than
@@ -332,6 +348,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_paper_orchestrator_liveness_from_acs_adapter_open_input_lower_resolved]
   combines that invariant with ACS-sourced recovery, avoiding a separate
   existential prefix-resolution premise at the call site.
+  [mcp_paper_orchestrator_prior_lower_open_completed] is the sharper full-trace
+  obligation behind that invariant: prior lower opens must complete, while
+  non-prior lower opens are handled by the watched opening's skip side effect.
 *)
 
 (**
