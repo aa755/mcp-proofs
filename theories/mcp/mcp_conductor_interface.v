@@ -934,6 +934,13 @@ Section McpConductorInterface.
         mcp_slot_skipped_by_time source t v slot_no
   }.
 
+  Lemma mcp_conductor_safety_trace_embedding_refl
+      (tr : list McpEventT) :
+    McpConductorSafetyTraceEmbedding tr tr.
+  Proof.
+    constructor; auto.
+  Qed.
+
   Lemma mcp_conductor_safety_interface_transfer
       (source target : list McpEventT) :
     McpConductorSafetyTraceEmbedding source target ->
@@ -1077,6 +1084,50 @@ Section McpConductorInterface.
                network_delta phase_gap conductor_open_lag mvba_latency s)
             v slot_no
   }.
+
+  Lemma mcp_conductor_liveness_trace_embedding_refl
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) :
+    mcp_honest_active_slot_bound
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      tr active_slot_bound ->
+    McpConductorLivenessTraceEmbedding
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr tr.
+  Proof.
+    intros Hactive.
+    constructor.
+    {
+      intros v s ev Hin Hout.
+      exists ev.
+      repeat split; assumption.
+    }
+    {
+      auto.
+    }
+    {
+      auto.
+    }
+    {
+      intros s v ev _Hwatched _Heligible _Hhonest
+        Hin Hinput Hout Htime.
+      exists ev.
+      repeat split; assumption.
+    }
+    {
+      exact Hactive.
+    }
+    {
+      auto.
+    }
+  Qed.
 
   Lemma mcp_conductor_liveness_interface_transfer
       (GST ell conductor_open_lag mvba_latency

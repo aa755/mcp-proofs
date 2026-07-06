@@ -192,6 +192,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_conductor_interfaces_from_executable_acs_replay_embedding] composes
     those embedding obligations with executable ACS replay to produce the
     Conductor interfaces on the larger trace.
+    [mcp_environments_from_executable_acs_replay] and
+    [mcp_properties_from_executable_acs_replay] give the corresponding
+    no-embedding form for the pure replay trace itself.  In that special trace,
+    FastBlock causality is discharged by
+    [acs_timed_open_replay_trace_fast_block_honest_vote_causality], because
+    replayed open events emit no network packets.
     [mcp_environments_from_executable_acs_replay_embedding] composes that same
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
