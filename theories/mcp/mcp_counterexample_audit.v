@@ -1092,6 +1092,175 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  Definition audit_mvba_metablock : @MetaBlock bool bool bool :=
+    {|
+      metablock_slot := audit_slot1;
+      metablock_evidence :=
+        [(true, EvidenceFastQC audit_commit_entry [])];
+      metablock_fallback_certificate := None;
+    |}.
+
+  Definition audit_conflicting_mvba_metablock : @MetaBlock bool bool bool :=
+    {|
+      metablock_slot := audit_slot1;
+      metablock_evidence :=
+        [(false, EvidenceFastQC audit_conflicting_commit_entry [])];
+      metablock_fallback_certificate := None;
+    |}.
+
+  Definition audit_permissive_mvba_certificate_verifier
+      (mb : @MetaBlock bool bool bool) (cert : bool) : bool :=
+    if bool_decide (metablock_slot mb = audit_slot1) then cert else false.
+
+  (**
+    MVBA scheduledness is likewise weaker than MVBA agreement.  A verifier can
+    accept only meta-blocks for a scheduled slot while ignoring the evidence
+    list that determines [metablock_entries].  This witnesses why
+    [mcp_mvba_certificate_agreement] is separate from
+    [mcp_mvba_certificate_scheduled].
+  *)
+  Lemma audit_scheduled_mvba_verifier_does_not_imply_agreement :
+    (forall mb cert,
+      audit_permissive_mvba_certificate_verifier mb cert = true ->
+      slot_in_schedule audit_positive_slot_at (metablock_slot mb)) /\
+    audit_permissive_mvba_certificate_verifier
+      audit_mvba_metablock true = true /\
+    audit_permissive_mvba_certificate_verifier
+      audit_conflicting_mvba_metablock true = true /\
+    metablock_slot audit_mvba_metablock =
+      metablock_slot audit_conflicting_mvba_metablock /\
+    metablock_entries audit_mvba_metablock <>
+      metablock_entries audit_conflicting_mvba_metablock.
+  Proof.
+    split.
+    {
+      intros mb cert Hvalid.
+      unfold audit_permissive_mvba_certificate_verifier in Hvalid.
+      case_bool_decide.
+      {
+        match goal with
+        | Hslot : metablock_slot mb = audit_slot1 |- _ =>
+            rewrite Hslot
+        end.
+        exact audit_slot1_in_positive_schedule.
+      }
+      {
+        discriminate Hvalid.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_mvba_certificate_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_mvba_certificate_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    split.
+    {
+      reflexivity.
+    }
+    {
+      intros Heq.
+      discriminate Heq.
+    }
+  Qed.
+
+  (**
+    Even if the fast and MVBA verifiers separately accept only scheduled slots,
+    cross-path agreement does not follow.  The fast verifier below accepts one
+    entry list for [audit_slot1], while the MVBA verifier accepts a meta-block
+    for the same slot whose derived entries differ.
+  *)
+  Lemma audit_scheduled_fast_mvba_verifiers_do_not_imply_cross_path_agreement :
+    (forall s entries cert,
+      audit_permissive_fast_commit_verifier s entries cert = true ->
+      slot_in_schedule audit_positive_slot_at s) /\
+    (forall mb cert,
+      audit_permissive_mvba_certificate_verifier mb cert = true ->
+      slot_in_schedule audit_positive_slot_at (metablock_slot mb)) /\
+    audit_permissive_fast_commit_verifier
+      audit_slot1 [audit_commit_entry] true = true /\
+    audit_permissive_mvba_certificate_verifier
+      audit_conflicting_mvba_metablock true = true /\
+    metablock_slot audit_conflicting_mvba_metablock = audit_slot1 /\
+    [audit_commit_entry] <>
+      metablock_entries audit_conflicting_mvba_metablock.
+  Proof.
+    split.
+    {
+      intros s entries cert Hvalid.
+      unfold audit_permissive_fast_commit_verifier in Hvalid.
+      case_bool_decide; subst.
+      {
+        exact audit_slot1_in_positive_schedule.
+      }
+      {
+        discriminate Hvalid.
+      }
+    }
+    split.
+    {
+      intros mb cert Hvalid.
+      unfold audit_permissive_mvba_certificate_verifier in Hvalid.
+      case_bool_decide.
+      {
+        match goal with
+        | Hslot : metablock_slot mb = audit_slot1 |- _ =>
+            rewrite Hslot
+        end.
+        exact audit_slot1_in_positive_schedule.
+      }
+      {
+        discriminate Hvalid.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_fast_commit_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_mvba_certificate_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    split.
+    {
+      reflexivity.
+    }
+    {
+      intros Heq.
+      discriminate Heq.
+    }
+  Qed.
+
   Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
 
   Definition audit_empty_log : @McpLog bool bool := [].
