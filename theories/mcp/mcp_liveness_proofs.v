@@ -64226,6 +64226,105 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_honest_input_handler_completed_output_broadcasts_valid_commit
+      (v dst : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate v inp st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    In dst validators ->
+    exists s mb cert,
+      inp = MInputMvbaDecision s mb cert /\
+      slot_number s = slot_no /\
+      valid_mvba_input mb = true /\
+      valid_mvba_certificate mb cert = true /\
+      metablock_slot mb = s /\
+      In (dst, MMsgCommit s mb cert) sent.
+  Proof.
+    destruct inp as [proposal | opened | decision_slot mb cert];
+      simpl; intros Hhandler Hcompleted Hdst.
+    {
+      destruct
+        (own_slot_proposal v proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st);
+        inversion Hhandler; subst; simpl in Hcompleted.
+      {
+        contradiction.
+      }
+      destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+        discriminate.
+    }
+    destruct
+      (decidable.bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = decision_slot /\
+          active_participating decision_slot st = true /\
+          mss_mvba_invoked (get_slot_state decision_slot st) = true /\
+          slot_finalized decision_slot st = false)) eqn:Hguard;
+      simpl in Hhandler.
+    {
+      apply decidable.bool_decide_eq_true_1 in Hguard.
+      destruct Hguard as
+        [Hvalid_input [Hvalid_cert [Hslot _Hguard]]].
+      set (decision_slot0 := decision_slot).
+      assert (Hslot0 : metablock_slot mb = decision_slot0).
+      {
+        subst decision_slot0.
+        exact Hslot.
+      }
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals decision_slot mb st) as [commit_outs commit_st]
+        eqn:Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      simpl in Hcompleted.
+      destruct Hcompleted as
+        [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+      {
+        discriminate.
+      }
+      {
+        discriminate.
+      }
+      inversion Hcompleted; subst slot_no; clear Hcompleted.
+      exists decision_slot0, mb, cert.
+      split.
+      {
+        rewrite <- Hslot0.
+        reflexivity.
+      }
+      split.
+      {
+        rewrite <- Hslot0.
+        reflexivity.
+      }
+      split; [ exact Hvalid_input | ].
+      split; [ exact Hvalid_cert | ].
+      split; [ exact Hslot0 | ].
+      {
+        rewrite <- Hslot0.
+        apply mcp_liveness_broadcast_in.
+        exact Hdst.
+      }
+    }
+    {
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+  Qed.
+
   Lemma mcp_honest_net_handler_completed_output_broadcasts_commit_evidence
       (now : LocalTime) (me src dst : Validator)
       (msg : McpMessageT) (st st' : McpLocalStateT)
@@ -64422,6 +64521,270 @@ Section McpLivenessProofs.
           right.
           exists s, entries, cert.
           reflexivity.
+        }
+      }
+      {
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_completed_output_broadcasts_valid_commit_evidence
+      (now : LocalTime) (me src dst : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    In dst validators ->
+    exists commit_msg,
+      In (dst, commit_msg) sent /\
+      ((exists s mb cert,
+          commit_msg = MMsgCommit s mb cert /\
+          valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          slot_number s = slot_no) \/
+       (exists s entries cert,
+          commit_msg = MMsgFastCommitQC s entries cert /\
+          valid_fast_commit_certificate s entries cert = true /\
+          slot_number s = slot_no)).
+  Proof.
+    intros Hhandler Hcompleted Hdst.
+    assert
+      (Hsource :
+        (exists s mb cert, msg = MMsgCommit s mb cert) \/
+        (exists commit_vote, msg = MMsgCommitVote commit_vote) \/
+        (exists s entries cert, msg = MMsgFastCommitQC s entries cert)).
+    {
+      eapply mcp_honest_net_handler_completed_output_message_source.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    destruct Hsource as [[s [mb [cert Hmsg]]]
+      | [[commit_vote Hmsg] | [s [entries [cert Hmsg]]]]].
+    {
+      subst msg.
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false)) eqn:Hguard;
+        simpl in Hhandler.
+      {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [Hvalid_input [Hvalid_cert [Hslot _Hguard]]].
+        set (commit_msg := (MMsgCommit s mb cert : McpMessageT)).
+        assert
+          (Hcommit_msg :
+            commit_msg = MMsgCommit (metablock_slot mb) mb cert).
+        {
+          subst commit_msg.
+          rewrite Hslot.
+          reflexivity.
+        }
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s mb st) as [commit_outs commit_st]
+          eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold emit_commit_outputs in Hemit.
+        inversion Hemit; subst; clear Hemit.
+        simpl in Hcompleted.
+        destruct Hcompleted as
+          [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+        {
+          discriminate.
+        }
+        {
+          discriminate.
+        }
+        inversion Hcompleted; subst slot_no; clear Hcompleted.
+        exists commit_msg.
+        split.
+        {
+          apply mcp_liveness_broadcast_in.
+          exact Hdst.
+        }
+        {
+          left.
+          exists (metablock_slot mb), mb, cert.
+          split; [ exact Hcommit_msg | ].
+          repeat split; try assumption; reflexivity.
+        }
+      }
+      {
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+    }
+    {
+      subst msg.
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators
+              (commit_vote_voter commit_vote) = true /\
+            valid_commit_vote
+              (commit_vote_voter commit_vote) commit_vote = true /\
+            active_participating (commit_vote_slot commit_vote) st = true /\
+            commit_vote_seen commit_vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot commit_vote) st)) =
+            false)) eqn:Hguard;
+        simpl in Hhandler.
+      {
+        set (slot_state :=
+          record_commit_vote commit_vote
+            (get_slot_state (commit_vote_slot commit_vote) st)).
+        fold slot_state in Hhandler.
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot commit_vote)
+             (commit_vote_entries commit_vote)
+             (mss_commit_votes slot_state)) as [cert |] eqn:Hcert;
+          simpl in Hhandler.
+        {
+          set (st_before_commit :=
+            put_slot_state (commit_vote_slot commit_vote) slot_state st).
+          fold st_before_commit in Hhandler.
+          destruct
+            (decidable.bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot commit_vote)
+                  (commit_vote_entries commit_vote) cert = true))
+            eqn:Hvalid_cert;
+            simpl in Hhandler.
+          {
+            apply decidable.bool_decide_eq_true_1 in Hvalid_cert.
+            set (mb :=
+              @mkMetaBlock Validator Root Sig
+                (commit_vote_slot commit_vote)
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry,
+                       EvidenceFastQC entry []))
+                   (commit_vote_entries commit_vote))
+                None).
+            fold mb in Hhandler.
+            destruct
+              (@emit_commit_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 recover_proposals
+                 (commit_vote_slot commit_vote) mb st_before_commit)
+              as [commit_outs commit_st] eqn:Hemit.
+            inversion Hhandler; subst; clear Hhandler.
+            unfold emit_commit_outputs in Hemit.
+            inversion Hemit; subst; clear Hemit.
+            simpl in Hcompleted.
+            destruct Hcompleted as
+              [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+            {
+              discriminate.
+            }
+            {
+              discriminate.
+            }
+            inversion Hcompleted; subst slot_no; clear Hcompleted.
+            exists
+              (MMsgFastCommitQC
+                 (commit_vote_slot commit_vote)
+                 (commit_vote_entries commit_vote)
+                 cert).
+            split.
+            {
+              apply mcp_liveness_broadcast_in.
+              exact Hdst.
+            }
+            {
+              right.
+              exists
+                (commit_vote_slot commit_vote),
+                (commit_vote_entries commit_vote),
+                cert.
+              repeat split; assumption.
+            }
+          }
+          {
+            inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+    }
+    {
+      subst msg.
+      simpl in Hhandler.
+      destruct
+        (decidable.bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s st = false /\
+            slot_skipped s st = false)) eqn:Hguard;
+        simpl in Hhandler.
+      {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [Hvalid_cert _Hguard].
+        set (mb :=
+          @mkMetaBlock Validator Root Sig
+            s
+            (List.map
+               (fun entry =>
+                  (entry_proposer entry, EvidenceFastQC entry []))
+               entries)
+            None).
+        fold mb in Hhandler.
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s mb st) as [commit_outs commit_st]
+          eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold emit_commit_outputs in Hemit.
+        inversion Hemit; subst; clear Hemit.
+        simpl in Hcompleted.
+        destruct Hcompleted as
+          [Hcompleted | [Hcompleted | [Hcompleted | []]]].
+        {
+          discriminate.
+        }
+        {
+          discriminate.
+        }
+        inversion Hcompleted; subst slot_no; clear Hcompleted.
+        exists (MMsgFastCommitQC s entries cert).
+        split.
+        {
+          apply mcp_liveness_broadcast_in.
+          exact Hdst.
+        }
+        {
+          right.
+          exists s, entries, cert.
+          repeat split; assumption.
         }
       }
       {
@@ -64834,6 +65197,220 @@ Section McpLivenessProofs.
           exists s, entries, cert.
           rewrite Hbody.
           exact Hcommit.
+        }
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+  Qed.
+
+  Lemma mcp_completion_event_broadcasts_valid_commit_evidence_packet
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    In dst validators ->
+    exists p_out,
+      @sent_in_trace McpTimedParamsT p_out tr /\
+      In p_out (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p_out = v /\
+      tp_src p_out = v /\
+      tp_dst p_out = dst /\
+      ((exists s mb cert,
+          tp_body p_out = MMsgCommit s mb cert /\
+          valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          slot_number s = slot_no) \/
+       (exists s entries cert,
+          tp_body p_out = MMsgFastCommitQC s entries cert /\
+          valid_fast_commit_certificate s entries cert = true /\
+          slot_number s = slot_no)) /\
+      tp_sent_at p_out = te_time ev.
+  Proof.
+    intros Hexec Hhonest Hin Hcompleted Hdst.
+    pose proof
+      (@mcp_completion_event_source
+         tr net v ev slot_no Hexec Hhonest Hin Hcompleted)
+      as Hsource.
+    destruct Hsource as [[inp Hinput]
+      | [p_in [outputs [new_packets [Hkind [Hdst_in
+          [Hcompleted_output _Hbody]]]]]]].
+    {
+      destruct
+        (@mcp_honest_input_event_runs_honest_handler_with_packet_tags
+           tr net v inp ev Hexec Hhonest Hin Hinput)
+        as [st_before Hinput_tags].
+      destruct Hinput_tags as [outputs Hinput_tags].
+      destruct Hinput_tags as [st_after Hinput_tags].
+      destruct Hinput_tags as [sent Hinput_tags].
+      destruct Hinput_tags as [new_packets Hinput_tags].
+      destruct Hinput_tags as [timer_commands Hinput_tags].
+      destruct Hinput_tags as [next_id Hinput_tags].
+      destruct Hinput_tags as [next_id_after [Hkind [Hhandler Htag]]].
+      change (@event_outputs McpTimedParamsT v (MOutputCompleted slot_no) ev)
+        in Hcompleted.
+      unfold event_outputs in Hcompleted.
+      rewrite Hkind in Hcompleted.
+      simpl in Hcompleted.
+      destruct Hcompleted as [_Heq Hcompleted_output].
+      destruct
+        (@mcp_honest_input_handler_completed_output_broadcasts_valid_commit
+           v dst inp st_before st_after outputs sent slot_no
+           Hhandler Hcompleted_output Hdst)
+        as [s [mb [cert [Hinp [Hslot_no [Hvalid_input
+          [Hvalid_cert [Hmb_slot Hsent]]]]]]]].
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev) next_id v sent new_packets next_id_after
+           dst (MMsgCommit s mb cert) Htag Hsent)
+        as [p_out [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev) next_id v sent new_packets next_id_after
+           p_out Htag Hp_in)
+        as Hsender.
+      assert
+        (Hp_event :
+          In p_out (@event_sent_packets McpTimedParamsT ev)).
+      {
+        unfold event_sent_packets.
+        rewrite Hkind.
+        simpl.
+        exact Hp_in.
+      }
+      exists p_out.
+      repeat split.
+      {
+        unfold sent_in_trace.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        {
+          exact Hp_event.
+        }
+      }
+      {
+        exact Hp_event.
+      }
+      {
+        exact Hsender.
+      }
+      {
+        exact Hsrc.
+      }
+      {
+        exact Hdst_packet.
+      }
+      {
+        left.
+        exists s, mb, cert.
+        repeat split; assumption.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+    {
+      assert
+        (Hhonest_dst :
+          @honest_node Validator node_is_honest (tp_dst p_in)).
+      {
+        unfold honest_node in Hhonest |- *.
+        rewrite Hdst_in.
+        exact Hhonest.
+      }
+      destruct
+        (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           tr net p_in outputs new_packets ev
+           Hexec Hhonest_dst Hin Hkind)
+        as [pre [post [net_before [net_after [st_before [st_after
+          [sent [next_id [next_id' Hbridge]]]]]]]]].
+      destruct Hbridge as
+        [_Htr [_Hprefix [_Hstep [_Hsuffix
+          [_Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
+      destruct
+        (@mcp_honest_net_handler_completed_output_broadcasts_valid_commit_evidence
+           (local_clock (tp_dst p_in) (te_time ev))
+           (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
+           st_before st_after outputs sent slot_no
+           Hhandler Hcompleted_output Hdst)
+        as [commit_msg [Hsent Hcommit_kind]].
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
+           dst commit_msg Htag Hsent)
+        as [p_out [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
+           p_out Htag Hp_in)
+        as Hsender.
+      assert
+        (Hp_event :
+          In p_out (@event_sent_packets McpTimedParamsT ev)).
+      {
+        unfold event_sent_packets.
+        rewrite Hkind.
+        simpl.
+        exact Hp_in.
+      }
+      exists p_out.
+      repeat split.
+      {
+        unfold sent_in_trace.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        {
+          exact Hp_event.
+        }
+      }
+      {
+        exact Hp_event.
+      }
+      {
+        rewrite Hdst_in in Hsender.
+        exact Hsender.
+      }
+      {
+        rewrite Hdst_in in Hsrc.
+        exact Hsrc.
+      }
+      {
+        exact Hdst_packet.
+      }
+      {
+        destruct Hcommit_kind as
+          [[s [mb [cert [Hcommit [Hvalid_input [Hvalid_cert
+              [Hmb_slot Hslot_no]]]]]]]
+          | [s [entries [cert [Hcommit [Hvalid_cert Hslot_no]]]]]].
+        {
+          left.
+          exists s, mb, cert.
+          split.
+          {
+            rewrite Hbody.
+            exact Hcommit.
+          }
+          repeat split; assumption.
+        }
+        {
+          right.
+          exists s, entries, cert.
+          split.
+          {
+            rewrite Hbody.
+            exact Hcommit.
+          }
+          split; assumption.
         }
       }
       {
