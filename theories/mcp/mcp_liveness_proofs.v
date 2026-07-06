@@ -140,6 +140,78 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_vote_packet_self_message_vote_provenance
+      (tr : list McpEventT) (ev : McpEventT)
+      (p : @timed_packet McpTimedParamsT)
+      (vote : VoteMessageT) :
+    In ev tr ->
+    In p (@event_sent_packets McpTimedParamsT ev) ->
+    tp_sender p = vote_message_voter vote ->
+    tp_src p = vote_message_voter vote ->
+    tp_body p = MMsgVote vote ->
+    tp_sent_at p = te_time ev ->
+    mcp_message_vote_provenance_by_time
+      tr (te_time ev) (MMsgVote vote).
+  Proof.
+    intros Hev Hp Hsender Hsrc Hbody Hsent_at signed Hcarries _Hhonest.
+    exists vote.
+    split.
+    {
+      exact Hcarries.
+    }
+    {
+      destruct Hcarries as [_Hslot [_Hin Hvoter]].
+      unfold mcp_vote_message_sent_by_time.
+      split.
+      {
+        symmetry.
+        exact Hvoter.
+      }
+      exists ev, p.
+      split.
+      {
+        exact Hev.
+      }
+      split.
+      {
+        apply PeanoNat.Nat.le_refl.
+      }
+      split.
+      {
+        exact Hp.
+      }
+      split.
+      {
+        transitivity (vote_message_voter vote).
+        {
+          exact Hsender.
+        }
+        {
+          symmetry.
+          exact Hvoter.
+        }
+      }
+      split.
+      {
+        transitivity (vote_message_voter vote).
+        {
+          exact Hsrc.
+        }
+        {
+          symmetry.
+          exact Hvoter.
+        }
+      }
+      split.
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+  Qed.
+
   Lemma mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
       (tr : list McpEventT) :
     mcp_trace_sent_message_vote_provenance tr ->
