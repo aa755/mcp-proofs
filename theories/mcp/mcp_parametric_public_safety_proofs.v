@@ -701,6 +701,296 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_timed_step_preserves_network_state_shape_consistent
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_shape_consistent net'.
+  Proof.
+    intros Hstep Hshape v.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        specialize (Hshape (tp_dst p)).
+        destruct (tn_state net0 (tp_dst p)) as [honest_state | byz_state]
+          eqn:Hstate.
+        {
+          cbn in Hhandler.
+          destruct
+            (honest_net_handler
+               validators phase_gap fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof decrypt_share recover_proposals
+               fallback_decoded_root
+               (mcp_validator_sign_entry
+                  validator_private_key sign_entry_with_key)
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_fallback_slot
+                  validator_private_key sign_fallback_slot_with_key)
+               (mcp_validator_sign_commit_entries
+                  validator_private_key sign_commit_entries_with_key)
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fast_commit_certificate
+               valid_fallback_vote valid_mvba_input valid_mvba_certificate
+               try_fast_metablock try_fast_commit_certificate
+               try_fallback_metablock
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p) honest_state)
+            as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+        {
+          cbn in Hhandler.
+          destruct
+            (mcp_parametric_byzantine_net_handler
+               sign_proposal_root_with_key
+               sign_entry_with_key sign_fallback_entry_with_key
+               sign_fallback_slot_with_key sign_commit_entries_with_key
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate
+               byzantine_net_handler
+               (tp_dst p) (tp_src p) (tp_body p) byz_state)
+            as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exact (Hshape v).
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        specialize (Hshape h).
+        destruct (tn_state net0 h) as [honest_state | byz_state]
+          eqn:Hstate.
+        {
+          cbn in Hhandler.
+          destruct
+            (honest_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate h inp honest_state)
+            as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+        {
+          cbn in Hhandler.
+          destruct
+            (mcp_parametric_byzantine_input_handler
+               sign_proposal_root_with_key
+               sign_entry_with_key sign_fallback_entry_with_key
+               sign_fallback_slot_with_key sign_commit_entries_with_key
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate
+               byzantine_input_handler h inp byz_state)
+            as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exact (Hshape v).
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        specialize (Hshape h).
+        destruct (tn_state net0 h) as [honest_state | byz_state]
+          eqn:Hstate.
+        {
+          cbn in Hhandler.
+          destruct
+            (honest_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate h inp honest_state)
+            as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+        {
+          cbn in Hhandler.
+          destruct
+            (mcp_parametric_byzantine_input_handler
+               sign_proposal_root_with_key
+               sign_entry_with_key sign_fallback_entry_with_key
+               sign_fallback_slot_with_key sign_commit_entries_with_key
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate
+               byzantine_input_handler h inp byz_state)
+            as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exact (Hshape v).
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        specialize (Hshape h).
+        destruct (tn_state net0 h) as [honest_state | byz_state]
+          eqn:Hstate.
+        {
+          cbn in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+        {
+          cbn in Hhandler.
+          destruct
+            (mcp_parametric_byzantine_startup_handler
+               sign_proposal_root_with_key
+               sign_entry_with_key sign_fallback_entry_with_key
+               sign_fallback_slot_with_key sign_commit_entries_with_key
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate
+               byzantine_startup_handler h byz_state)
+            as [[[outputs0 st_after] sent0] timer_commands0]
+            eqn:Hbyz_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exact (Hshape v).
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        specialize (Hshape (st_owner scheduled)).
+        destruct (tn_state net0 (st_owner scheduled))
+          as [honest_state | byz_state] eqn:Hstate.
+        {
+          cbn in Hhandler.
+          destruct
+            (honest_timer_handler
+               validators network_delta phase_gap
+               proposal_root proposal_chunk proposal_merkle_proof
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root
+               (mcp_validator_sign_proposal_root
+                  validator_private_key sign_proposal_root_with_key)
+               (mcp_validator_sign_entry
+                  validator_private_key sign_entry_with_key)
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_fallback_slot
+                  validator_private_key sign_fallback_slot_with_key)
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               (local_clock (st_owner scheduled) event_time)
+               (st_owner scheduled) (st_timer scheduled) honest_state)
+            as [[[outputs0 st_after] sent0] timer_commands0]
+            eqn:Hhonest_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+        {
+          cbn in Hhandler.
+          destruct
+            (mcp_parametric_byzantine_timer_handler
+               sign_proposal_root_with_key
+               sign_entry_with_key sign_fallback_entry_with_key
+               sign_fallback_slot_with_key sign_commit_entries_with_key
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fallback_vote
+               valid_mvba_input valid_mvba_certificate
+               byzantine_timer_handler
+               (st_owner scheduled) (st_timer scheduled) byz_state)
+            as [[[outputs0 st_after] sent0] timer_commands0]
+            eqn:Hbyz_handler.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exact (Hshape v).
+      }
+    }
+    all:
+      exact (Hshape v).
+  Qed.
+
+  Lemma mcp_parametric_timed_step_star_preserves_network_state_shape_consistent
+      (net net' : McpParametricNetworkT) (tr : list McpParametricEventT) :
+    @timed_step_star McpParametricTimedParamsT net net' tr ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_shape_consistent net'.
+  Proof.
+    intros Hsteps.
+    induction Hsteps as [net0 | net1 net2 net3 ev tr0 Hstep _ IH].
+    {
+      intros Hshape.
+      exact Hshape.
+    }
+    {
+      intros Hshape.
+      apply IH.
+      eapply mcp_parametric_timed_step_preserves_network_state_shape_consistent.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hshape.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initialized_network_state_shape_consistent
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT) :
+    @initialized_timed_execution McpParametricTimedParamsT tr net ->
+    mcp_parametric_network_state_shape_consistent net.
+  Proof.
+    intros Hexec.
+    unfold initialized_timed_execution in Hexec.
+    eapply mcp_parametric_timed_step_star_preserves_network_state_shape_consistent.
+    {
+      exact Hexec.
+    }
+    {
+      apply mcp_parametric_initial_network_state_shape_consistent.
+    }
+  Qed.
+
   Lemma mcp_parametric_initial_network_packets_sigs_safe
       (tr : list McpParametricEventT) (t : nat) :
     mcp_parametric_network_packets_sigs_safe
