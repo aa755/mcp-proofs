@@ -883,6 +883,127 @@ Section PrefixAgreementCounterexample.
     [audit_log_event 1 true audit_empty_log;
      audit_log_event 2 true audit_singleton_log].
 
+  Definition audit_fake_liveness_trace : list AuditEvent :=
+    [audit_log_event 1 true audit_fake_singleton_log;
+     audit_log_event 1 false audit_fake_singleton_log].
+
+  (**
+    The finite liveness conclusion alone does not say that the watched slot is
+    a paper-schedule slot.  A trace can contain a well-formed log snapshot for
+    a fake slot record, and that is a valid observation unless the environment
+    separately requires watched slots to satisfy [slot_in_schedule].
+  *)
+  Lemma audit_liveness_observation_does_not_imply_watched_slot_scheduled :
+    mcp_liveness_property
+      0 0 0 0 [audit_fake_slot1] audit_fake_liveness_trace /\
+    ~ (forall s,
+        In s [audit_fake_slot1] ->
+        slot_in_schedule audit_positive_slot_at s).
+  Proof.
+    split.
+    {
+      unfold mcp_liveness_property.
+      intros s v Hin _Hhonest _Helig.
+      destruct Hin as [Hin | []].
+      subst s.
+      exists audit_fake_vector1.
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        exact audit_fake_vector1_wf.
+      }
+      {
+        unfold mcp_vector_in_log_by_time.
+        exists audit_fake_singleton_log.
+        split.
+        {
+          unfold mcp_log_output_by_time.
+          destruct v.
+          {
+            exists (audit_log_event 1 true audit_fake_singleton_log).
+            split.
+            {
+              simpl; auto.
+            }
+            split.
+            {
+              unfold mcp_liveness_observation_deadline, slot_start,
+                audit_fake_slot1.
+              simpl.
+              lia.
+            }
+            {
+              simpl.
+              split.
+              {
+                reflexivity.
+              }
+              {
+                left.
+                reflexivity.
+              }
+            }
+          }
+          {
+            exists (audit_log_event 1 false audit_fake_singleton_log).
+            split.
+            {
+              simpl; auto.
+            }
+            split.
+            {
+              unfold mcp_liveness_observation_deadline, slot_start,
+                audit_fake_slot1.
+              simpl.
+              lia.
+            }
+            {
+              simpl.
+              split.
+              {
+                reflexivity.
+              }
+              {
+                left.
+                reflexivity.
+              }
+            }
+          }
+        }
+        split.
+        {
+          exact (proj1 audit_log_wf_does_not_imply_scheduled_slots).
+        }
+        {
+          unfold audit_fake_singleton_log.
+          simpl.
+          left.
+          unfold proposal_vectors_identical.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            intros p _Hin.
+            reflexivity.
+          }
+        }
+      }
+    }
+    {
+      intros Hscheduled.
+      pose proof
+        (Hscheduled audit_fake_slot1 (or_introl eq_refl))
+        as Hfake_scheduled.
+      exact
+        (proj2 (proj2 audit_same_number_not_canonical_schedule)
+           Hfake_scheduled).
+    }
+  Qed.
+
   (**
     The existential [mcp_log_output_by_time] predicate is appropriate for
     liveness observations, but not for append-only ordering.  At time [2], both
