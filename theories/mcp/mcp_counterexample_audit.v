@@ -1795,6 +1795,162 @@ Section AcsSlotZeroAudit.
 End AcsSlotZeroAudit.
 
 (**
+  ** Consecutive ACS decisions must not select overlapping windows
+
+  Positivity and per-decision range validity are local facts about each ACS
+  decision.  They do not relate two consecutive ACS decisions to each other.
+  Without the separate non-overlap condition, two individually valid median
+  decisions can schedule windows that share a slot number.
+*)
+
+Section AcsOverlappingWindowAudit.
+  Definition audit_acs_overlap_median (slots : list nat) : nat :=
+    match slots with
+    | 3 :: _ => 3
+    | _ => 4
+    end.
+
+  Definition audit_acs_overlap_cfg : @AcsConductorConfig bool :=
+    {|
+      acs_conductor_window_size := 2;
+      acs_conductor_readiness_threshold := 1;
+      acs_conductor_network_delta := 1;
+      acs_conductor_clock_epsilon := 0;
+      acs_slot_at := audit_positive_slot_at;
+      acs_first_slot_starting_at_or_after := fun _ => 3;
+      acs_median_slot_number := audit_acs_overlap_median;
+    |}.
+
+  Definition audit_acs_overlap_pairs_2 : list (bool * nat) :=
+    [(true, 3); (false, 3)].
+
+  Definition audit_acs_overlap_pairs_3 : list (bool * nat) :=
+    [(true, 4); (false, 4)].
+
+  Definition audit_acs_overlap_event_2 :
+      @AcsConductorEvent bool :=
+    {|
+      acs_event_before := acs_conductor_init;
+      acs_event_input :=
+        Some (AcsCInputAcsDecided 2 audit_acs_overlap_pairs_2 0);
+      acs_event_outputs := [];
+      acs_event_after := acs_conductor_init;
+    |}.
+
+  Definition audit_acs_overlap_event_3 :
+      @AcsConductorEvent bool :=
+    {|
+      acs_event_before := acs_conductor_init;
+      acs_event_input :=
+        Some (AcsCInputAcsDecided 3 audit_acs_overlap_pairs_3 0);
+      acs_event_outputs := [];
+      acs_event_after := acs_conductor_init;
+    |}.
+
+  Definition audit_acs_overlap_trace :
+      list (@AcsConductorEvent bool) :=
+    [audit_acs_overlap_event_2; audit_acs_overlap_event_3].
+
+  Lemma audit_acs_overlap_config_wf :
+    acs_conductor_config_wf audit_acs_overlap_cfg.
+  Proof.
+    unfold acs_conductor_config_wf, audit_acs_overlap_cfg.
+    simpl.
+    split.
+    {
+      lia.
+    }
+    split.
+    {
+      lia.
+    }
+    {
+      exact audit_positive_slot_schedule_wf.
+    }
+  Qed.
+
+  Lemma audit_acs_overlap_decisions_range_valid :
+    acs_conductor_all_decisions_range_valid
+      audit_acs_overlap_cfg (fun _ => True) audit_acs_overlap_trace.
+  Proof.
+    intros ev window pairs now Hin Hinput.
+    simpl in Hin.
+    destruct Hin as [Hin | [Hin | []]]; subst ev;
+      simpl in Hinput; inversion Hinput; subst window pairs now;
+      unfold acs_conductor_decision_range_valid,
+        acs_conductor_decision_first_slot,
+        audit_acs_overlap_median;
+      simpl.
+    {
+      exists true, 3, false, 3.
+      repeat split; simpl; auto; lia.
+    }
+    {
+      exists true, 4, false, 4.
+      repeat split; simpl; auto; lia.
+    }
+  Qed.
+
+  Lemma audit_acs_overlap_decisions_positive :
+    acs_conductor_all_decisions_positive
+      audit_acs_overlap_cfg audit_acs_overlap_trace.
+  Proof.
+    intros ev window pairs now Hin Hinput.
+    simpl in Hin.
+    destruct Hin as [Hin | [Hin | []]]; subst ev;
+      simpl in Hinput; inversion Hinput; subst window pairs now;
+      unfold acs_conductor_decision_first_slot,
+        audit_acs_overlap_median;
+      simpl; lia.
+  Qed.
+
+  (**
+    Both ACS decisions above satisfy the per-decision range and positivity
+    checks, but they violate the cross-window condition: window 2 selects first
+    slot [3], window 3 selects first slot [4], and with window size [2] those
+    windows overlap at slot [4].
+  *)
+  Lemma audit_acs_range_positive_do_not_imply_nonoverlap :
+    acs_conductor_config_wf audit_acs_overlap_cfg /\
+    acs_conductor_all_decisions_range_valid
+      audit_acs_overlap_cfg (fun _ => True) audit_acs_overlap_trace /\
+    acs_conductor_all_decisions_positive
+      audit_acs_overlap_cfg audit_acs_overlap_trace /\
+    ~ acs_conductor_acs_decisions_nonoverlap
+        audit_acs_overlap_cfg audit_acs_overlap_trace.
+  Proof.
+    split.
+    {
+      exact audit_acs_overlap_config_wf.
+    }
+    split.
+    {
+      exact audit_acs_overlap_decisions_range_valid.
+    }
+    split.
+    {
+      exact audit_acs_overlap_decisions_positive.
+    }
+    {
+      intros Hnonoverlap.
+      pose proof
+        (Hnonoverlap
+           audit_acs_overlap_event_2 audit_acs_overlap_event_3
+           2 3 audit_acs_overlap_pairs_2 audit_acs_overlap_pairs_3
+           0 0) as Hbad.
+      simpl in Hbad.
+      specialize
+        (Hbad
+           (or_introl eq_refl)
+           (or_intror (or_introl eq_refl))
+           eq_refl eq_refl).
+      simpl in Hbad.
+      lia.
+    }
+  Qed.
+End AcsOverlappingWindowAudit.
+
+(**
   ** Slot records must come from one canonical schedule
 
   The paper schedule has one slot record for each positive slot number, with a
