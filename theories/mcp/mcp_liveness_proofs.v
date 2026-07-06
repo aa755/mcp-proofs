@@ -65823,6 +65823,378 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_valid_commit_evidence_delivery_event_outputs_completed_if_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = dst ->
+    ((exists s mb cert,
+        tp_body p = MMsgCommit s mb cert /\
+        valid_mvba_input mb = true /\
+        valid_mvba_certificate mb cert = true /\
+        metablock_slot mb = s /\
+        slot_number s = slot_no) \/
+     (exists s entries cert,
+        tp_body p = MMsgFastCommitQC s entries cert /\
+        valid_fast_commit_certificate s entries cert = true /\
+        slot_number s = slot_no)) ->
+    ~ mcp_slot_completed_by_time tr (te_time ev) dst slot_no ->
+    ~ mcp_slot_skipped_by_time tr (te_time ev) dst slot_no ->
+    mcp_event_outputs dst (MOutputCompleted slot_no) ev.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hdst Hevidence
+      Hnot_completed Hnot_skipped.
+    assert
+      (Hhonest_packet_dst :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest_dst.
+    }
+    destruct
+      (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         tr net p outputs new_packets ev
+         Hexec Hhonest_packet_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after [st_before [st_after
+        [sent [next_id [next_id' Hbridge]]]]]]]]].
+    destruct Hbridge as
+      [Htr [Hprefix [Hstep [Hsuffix
+        [Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+    rewrite Hdst in Hstate_before.
+    destruct Hevidence as
+      [[s [mb [cert [Hbody [Hvalid_input [Hvalid_cert
+          [Hslot Hslot_no]]]]]]]
+      | [s [entries [cert [Hbody [Hvalid_cert Hslot_no]]]]]].
+    {
+      assert
+        (Hnot_completed_s :
+          ~ mcp_slot_completed_by_time tr (te_time ev) dst
+              (slot_number s)).
+      {
+        intro Hcompleted_s.
+        apply Hnot_completed.
+        rewrite <- Hslot_no.
+        exact Hcompleted_s.
+      }
+      assert
+        (Hnot_skipped_s :
+          ~ mcp_slot_skipped_by_time tr (te_time ev) dst
+              (slot_number s)).
+      {
+        intro Hskipped_s.
+        apply Hnot_skipped.
+        rewrite <- Hslot_no.
+        exact Hskipped_s.
+      }
+      assert
+        (Hcompleted_false :
+          slot_number_completed
+            (slot_number s) (mls_completed_slots st_before) = false).
+      {
+        eapply mcp_liveness_completed_state_false_from_no_completed_by_later_time.
+        {
+          exact Htr.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hhonest_dst.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hnot_completed_s.
+        }
+      }
+      assert (Hnot_finalized : slot_finalized s st_before = false).
+      {
+        destruct (slot_finalized s st_before) eqn:Hfinalized.
+        {
+          exfalso.
+          destruct
+            (mcp_liveness_initialized_finalized_slots_completed_state
+               (tr:=pre) (net:=net_before) (v:=dst)
+               Hhonest_dst Hprefix)
+            as [st_inv [Hstate_inv Hinv]].
+          rewrite Hstate_before in Hstate_inv.
+          inversion Hstate_inv; subst st_inv; clear Hstate_inv.
+          pose proof (Hinv s Hfinalized) as Hcompleted_true.
+          rewrite Hcompleted_false in Hcompleted_true.
+          discriminate.
+        }
+        {
+          reflexivity.
+        }
+      }
+      assert
+        (Hnot_skipped_state :
+          slot_skipped s st_before = false).
+      {
+        unfold slot_skipped.
+        eapply mcp_liveness_skipped_state_false_from_no_skipped_by_later_time.
+        {
+          exact Htr.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hhonest_dst.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hnot_skipped_s.
+        }
+      }
+      rewrite Hbody in Hhandler.
+      pose proof
+        (@mcp_liveness_honest_net_handler_commit_outputs_completed
+           (local_clock (tp_dst p) (te_time ev))
+           (tp_dst p) (tp_src p) s mb cert
+           st_before st_after outputs sent
+           Hvalid_input Hvalid_cert Hslot Hnot_finalized
+           Hnot_skipped_state Hhandler) as Hcompleted.
+      destruct ev as [event_time event_kind].
+      simpl in Hdeliver |- *.
+      subst event_kind.
+      simpl.
+      split.
+      {
+        exact Hdst.
+      }
+      {
+        rewrite Hslot_no in Hcompleted.
+        exact Hcompleted.
+      }
+    }
+    {
+      assert
+        (Hnot_completed_s :
+          ~ mcp_slot_completed_by_time tr (te_time ev) dst
+              (slot_number s)).
+      {
+        intro Hcompleted_s.
+        apply Hnot_completed.
+        rewrite <- Hslot_no.
+        exact Hcompleted_s.
+      }
+      assert
+        (Hnot_skipped_s :
+          ~ mcp_slot_skipped_by_time tr (te_time ev) dst
+              (slot_number s)).
+      {
+        intro Hskipped_s.
+        apply Hnot_skipped.
+        rewrite <- Hslot_no.
+        exact Hskipped_s.
+      }
+      assert
+        (Hcompleted_false :
+          slot_number_completed
+            (slot_number s) (mls_completed_slots st_before) = false).
+      {
+        eapply mcp_liveness_completed_state_false_from_no_completed_by_later_time.
+        {
+          exact Htr.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hhonest_dst.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hnot_completed_s.
+        }
+      }
+      assert (Hnot_finalized : slot_finalized s st_before = false).
+      {
+        destruct (slot_finalized s st_before) eqn:Hfinalized.
+        {
+          exfalso.
+          destruct
+            (mcp_liveness_initialized_finalized_slots_completed_state
+               (tr:=pre) (net:=net_before) (v:=dst)
+               Hhonest_dst Hprefix)
+            as [st_inv [Hstate_inv Hinv]].
+          rewrite Hstate_before in Hstate_inv.
+          inversion Hstate_inv; subst st_inv; clear Hstate_inv.
+          pose proof (Hinv s Hfinalized) as Hcompleted_true.
+          rewrite Hcompleted_false in Hcompleted_true.
+          discriminate.
+        }
+        {
+          reflexivity.
+        }
+      }
+      assert
+        (Hnot_skipped_state :
+          slot_skipped s st_before = false).
+      {
+        unfold slot_skipped.
+        eapply mcp_liveness_skipped_state_false_from_no_skipped_by_later_time.
+        {
+          exact Htr.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hhonest_dst.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hnot_skipped_s.
+        }
+      }
+      rewrite Hbody in Hhandler.
+      pose proof
+        (@mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed
+           (local_clock (tp_dst p) (te_time ev))
+           (tp_dst p) (tp_src p) s entries cert
+           st_before st_after outputs sent
+           Hvalid_cert Hnot_finalized Hnot_skipped_state Hhandler)
+        as Hcompleted.
+      destruct ev as [event_time event_kind].
+      simpl in Hdeliver |- *.
+      subst event_kind.
+      simpl.
+      split.
+      {
+        exact Hdst.
+      }
+      {
+        rewrite Hslot_no in Hcompleted.
+        exact Hcompleted.
+      }
+    }
+  Qed.
+
+  Lemma
+    mcp_completion_event_propagates_valid_commit_evidence_to_honest_receiver
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (ev : McpEventT) (slot_no deadline : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    In dst validators ->
+    GST <= te_time ev ->
+    gst_delivery_deadline GST network_delta (te_time ev) <= deadline ->
+    deadline <= tn_time net ->
+    ~ mcp_slot_completed_by_time tr deadline dst slot_no ->
+    ~ mcp_slot_skipped_by_time tr deadline dst slot_no ->
+    mcp_slot_completed_by_time tr deadline dst slot_no.
+  Proof.
+    intros Hexec Henv Hhonest_v Hhonest_dst Hin Hcompleted Hdst_in
+      Hpost_gst Hdelivery_bound Htrace_reaches Hnot_completed_deadline
+      Hnot_skipped_deadline.
+    assert
+      (Hdelivery_reached :
+        gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net)
+      by lia.
+    destruct
+      (@mcp_completion_event_broadcasts_valid_commit_evidence_packet_delivered_by_deadline
+         GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity watched_slots tr net
+         v dst ev slot_no
+         Hexec Henv Hhonest_v Hhonest_dst Hin Hcompleted Hdst_in
+         Hpost_gst Hdelivery_reached)
+      as [p_out [deliver_ev [outputs [new_packets Hdelivered]]]].
+    destruct Hdelivered as
+      [_Hsent [_Hp_event [_Hsender [_Hsrc [Hdst_packet
+        [Hevidence [Hsent_at [Hdeliver_in [Hdeliver_kind
+          Hdeliver_time]]]]]]]]].
+    assert (Hdeliver_by_deadline : te_time deliver_ev <= deadline).
+    {
+      eapply PeanoNat.Nat.le_trans.
+      {
+        exact Hdeliver_time.
+      }
+      {
+        rewrite Hsent_at.
+        exact Hdelivery_bound.
+      }
+    }
+    assert
+      (Hnot_completed_deliver :
+        ~ mcp_slot_completed_by_time
+            tr (te_time deliver_ev) dst slot_no).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hdeliver_by_deadline.
+      }
+      {
+        exact Hnot_completed_deadline.
+      }
+    }
+    assert
+      (Hnot_skipped_deliver :
+        ~ mcp_slot_skipped_by_time tr (te_time deliver_ev) dst slot_no).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hdeliver_by_deadline.
+      }
+      {
+        exact Hnot_skipped_deadline.
+      }
+    }
+    pose proof
+      (@mcp_valid_commit_evidence_delivery_event_outputs_completed_if_unresolved
+         tr net dst p_out outputs new_packets deliver_ev slot_no
+         Hexec Hhonest_dst Hdeliver_in Hdeliver_kind Hdst_packet
+         Hevidence Hnot_completed_deliver Hnot_skipped_deliver)
+      as Hout.
+    unfold mcp_slot_completed_by_time.
+    exists deliver_ev.
+    split; [ exact Hdeliver_in | ].
+    split; [ exact Hdeliver_by_deadline | exact Hout ].
+  Qed.
+
   Lemma mcp_completion_event_with_source_resolved_vector_in_log_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT) (slot_no : nat) :
