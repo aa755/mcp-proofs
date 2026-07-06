@@ -152,9 +152,14 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     slots is bounded by the watched set itself.  This finite replay fact should
     not be confused with the paper's unbounded active-concurrency property;
     long executions can schedule many historical slots while keeping only a
-    bounded number active at any time.
+    bounded number active at any time.  For finite windows,
+    [acs_timed_open_replay_adapter_with_watched_active_slot_bound] packages the
+    watched-set conditions into both the timed-open adapter and the
+    Chorus-facing active-slot bound.
     [acs_timed_open_replay_adapter_with_active_slot_bound], which packages
-    those two replay consequences together.
+    those two replay consequences from an explicit per-validator replay-count
+    bound, remains available for callers that prove a stronger scheduler-count
+    invariant directly.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named

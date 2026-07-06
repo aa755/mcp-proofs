@@ -824,4 +824,79 @@ Section McpConductorAcsTimedOpen.
       exact Hbound.
     }
   Qed.
+
+  (**
+    Finite-window replay bridge for liveness.  In a liveness window the caller
+    usually knows a finite watched set of slots, not an abstract per-validator
+    replay count.  If each replay entry is for a watched slot and each
+    validator replays a watched slot at most once, this packages the timed-open
+    adapter together with the active-slot bound [length watched_slots].
+  *)
+  Theorem acs_timed_open_replay_adapter_with_watched_active_slot_bound
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    AcsConductorTimedOpenAdapter
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (proposal_root:=proposal_root)
+      (proposal_chunk:=proposal_chunk)
+      (proposal_merkle_proof:=proposal_merkle_proof)
+      (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+      (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+      (decrypt_share:=decrypt_share)
+      (recover_proposals:=recover_proposals)
+      (fallback_decoded_root:=fallback_decoded_root)
+      (sign_proposal_root:=sign_proposal_root)
+      (sign_entry:=sign_entry)
+      (sign_fallback_entry:=sign_fallback_entry)
+      (sign_fallback_slot:=sign_fallback_slot)
+      (sign_commit_entries:=sign_commit_entries)
+      (valid_chunk_message:=valid_chunk_message)
+      (valid_vote_message:=valid_vote_message)
+      (valid_fast_metablock:=valid_fast_metablock)
+      (valid_commit_vote:=valid_commit_vote)
+      (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+      (valid_fallback_vote:=valid_fallback_vote)
+      (valid_mvba_input:=valid_mvba_input)
+      (valid_mvba_certificate:=valid_mvba_certificate)
+      (try_fast_metablock:=try_fast_metablock)
+      (try_fast_commit_certificate:=try_fast_commit_certificate)
+      (try_fallback_metablock:=try_fallback_metablock)
+      (byzantine_init:=byzantine_init)
+      (byzantine_net_handler:=byzantine_net_handler)
+      (byzantine_input_handler:=byzantine_input_handler)
+      (byzantine_startup_handler:=byzantine_startup_handler)
+      (byzantine_timer_handler:=byzantine_timer_handler)
+      (local_clock:=local_clock)
+      GST ell conductor_open_lag watched_slots local_tr
+      (acs_timed_open_replay_trace entries) /\
+    mcp_honest_active_slot_bound
+      (acs_timed_open_replay_trace entries) (length watched_slots).
+  Proof.
+    intros Hwf Hcovers Hnodup Hwatched Hunique.
+    eapply acs_timed_open_replay_adapter_with_active_slot_bound.
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      apply acs_timed_open_replay_count_bound_from_watched_slots;
+        assumption.
+    }
+  Qed.
 End McpConductorAcsTimedOpen.
