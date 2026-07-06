@@ -2347,6 +2347,37 @@ Section McpParametricPublicSafetyProofs.
     exact Hlocal.
   Qed.
 
+  Lemma mcp_slot_start_timer_step_preserves_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    slot_start_timer_step
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      me now s st = (outs, st', sent, timer_commands) ->
+    mcp_local_votes_vote_provenance_by_time tr t st ->
+    mcp_local_votes_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hhandler Hlocal.
+    unfold slot_start_timer_step in Hhandler.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         me now st (mls_pending_proposals st))
+      as [remaining sent_proposals] eqn:Hpartition.
+    inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
+    apply mcp_set_pending_proposals_preserves_local_votes_vote_provenance_by_time.
+    exact Hlocal.
+  Qed.
+
   Lemma mcp_slot_vote_phase_step_preserves_slot_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)
@@ -5953,6 +5984,131 @@ Section McpParametricPublicSafetyProofs.
     {
       inversion Hstep; subst; clear Hstep.
       exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_honest_timer_handler_preserves_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    (forall (s : SlotT) (st_for_vote : McpLocalStateT Sig),
+      mcp_vote_message_vote_provenance_by_time
+        tr t
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s (get_slot_state s st_for_vote))) ->
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outs, st', sent, timer_commands) ->
+    mcp_local_votes_vote_provenance_by_time tr t st ->
+    mcp_local_votes_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hown_vote Hhandler Hlocal.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s_start | s_vote | s_fallback | s_mvba].
+    {
+      eapply mcp_slot_start_timer_step_preserves_local_votes_vote_provenance_by_time.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_vote st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_vote_provenance_by_time.
+      {
+        exact Hphase.
+      }
+      {
+        apply Hown_vote.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_fallback st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_vote_provenance_by_time.
+      {
+        exact Hphase.
+      }
+      {
+        apply Hown_vote.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_mvba st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_votes_vote_provenance_by_time.
+      {
+        exact Hphase.
+      }
+      {
+        apply Hown_vote.
+      }
+      {
+        exact Hlocal.
+      }
     }
   Qed.
 
