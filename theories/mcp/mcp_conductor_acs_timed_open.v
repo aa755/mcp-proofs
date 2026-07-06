@@ -169,6 +169,8 @@ Section McpConductorAcsTimedOpen.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
   Let AcsEventT : Type := @AcsConductorEvent Validator.
   Let ScheduleKeyT : Type := SlotT * LocalTime.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
       Validator Payload Root Sig FastCommitCert MvbaCert
@@ -208,6 +210,58 @@ Section McpConductorAcsTimedOpen.
           (slot_phase_timer_commands
              network_delta phase_gap clock_epsilon (replay_slot entry));
     |}.
+
+  (**
+    Local realizability condition for the replayed open event.
+
+    A replay entry records the log snapshot that the timed MCP input event
+    emits together with [MOutputOpened].  That snapshot is executable only when
+    it is the log produced by the honest [MInputOpenSlot] handler from the
+    local Chorus state just before the input, and when that state has not
+    already opened or resolved the slot.
+  *)
+  Definition acs_timed_open_entry_realizable_from_state
+      (st : McpLocalStateT) (entry : AcsTimedOpenReplayEntry) : Prop :=
+    slot_opened (replay_slot entry) st = false /\
+    slot_resolved (replay_slot entry) st = false /\
+    replay_log_after_open entry =
+      mls_log (open_slot_and_skip_lower (replay_slot entry) st).
+
+  Lemma acs_timed_open_entry_realizable_honest_handler
+      (st : McpLocalStateT) (entry : AcsTimedOpenReplayEntry) :
+    acs_timed_open_entry_realizable_from_state st entry ->
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate
+      (replay_validator entry)
+      (MInputOpenSlot (replay_slot entry))
+      st =
+      ([ MOutputOpened (replay_slot entry);
+         MOutputLog (replay_log_after_open entry) ],
+       open_slot_and_skip_lower (replay_slot entry) st,
+       []) /\
+    honest_input_timer_commands (MvbaCert:=MvbaCert)
+      network_delta phase_gap clock_epsilon
+      (replay_validator entry)
+      (MInputOpenSlot (replay_slot entry))
+      st =
+      slot_phase_timer_commands
+        network_delta phase_gap clock_epsilon (replay_slot entry).
+  Proof.
+    intros [Hopened [Hresolved Hlog]].
+    simpl.
+    rewrite Hopened, Hresolved.
+    split.
+    {
+      rewrite Hlog.
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
 
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
