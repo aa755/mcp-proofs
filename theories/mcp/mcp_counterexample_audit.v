@@ -410,6 +410,99 @@ Section PrefixAgreementCounterexample.
       lia.
     }
   Qed.
+
+  (**
+    Log consistency is a common-prefix relation.  It is symmetric for a
+    singleton log and the empty log, because the common prefix is empty, but it
+    does not say that a validator may later erase an already emitted entry.  The
+    separate append-only property rules out exactly that regression.
+  *)
+  Definition audit_vector1 : @ProposalVector bool bool :=
+    {|
+      pv_slot := audit_slot1;
+      pv_entries := [(true, None); (false, None)];
+    |}.
+
+  Lemma audit_vector1_wf :
+    proposal_vector_wf audit_vector1.
+  Proof.
+    unfold proposal_vector_wf, proposal_vector_entry_wf, audit_vector1.
+    simpl.
+    repeat split.
+    {
+      exact audit_validators_nodup.
+    }
+    {
+      intros [p maybe_proposal] Hin.
+      destruct Hin as [Hin | [Hin | []]]; inversion Hin; subst;
+        simpl; auto.
+    }
+    {
+      intros p Hin.
+      destruct Hin as [Hin | [Hin | []]]; subst.
+      {
+        exists None.
+        simpl; auto.
+      }
+      {
+        exists None.
+        simpl; auto.
+      }
+    }
+  Qed.
+
+  Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
+
+  Definition audit_empty_log : @McpLog bool bool := [].
+
+  Lemma audit_consistency_does_not_imply_append_only :
+    log_wf audit_singleton_log /\
+    log_wf audit_empty_log /\
+    logs_consistent audit_singleton_log audit_empty_log /\
+    logs_consistent audit_empty_log audit_singleton_log /\
+    ~ log_extends audit_singleton_log audit_empty_log.
+  Proof.
+    split.
+    {
+      unfold audit_singleton_log, log_wf.
+      simpl.
+      split.
+      {
+        lia.
+      }
+      split.
+      {
+        exact audit_vector1_wf.
+      }
+      {
+        exact I.
+      }
+    }
+    split.
+    {
+      unfold audit_empty_log, log_wf.
+      simpl.
+      exact I.
+    }
+    split.
+    {
+      unfold audit_singleton_log, audit_empty_log.
+      simpl.
+      exact I.
+    }
+    split.
+    {
+      unfold audit_singleton_log, audit_empty_log.
+      simpl.
+      exact I.
+    }
+    {
+      unfold log_extends, audit_singleton_log, audit_empty_log.
+      simpl.
+      intros [_ Hlength].
+      lia.
+    }
+  Qed.
 End PrefixAgreementCounterexample.
 
 (**
