@@ -496,4 +496,74 @@ Section McpConductorAcsTimedOpen.
       eapply acs_timed_open_replay_fires_scheduled; eauto.
     }
   Qed.
+
+  (**
+    Combined replay bridge for the two Chorus-facing facts that the replay
+    layer can prove by itself: the timed-open adapter and the active-slot
+    bound.  Prefix agreement and lower-prefix resolution are deliberately not
+    included here; they are properties of the Conductor/slot-completion
+    composition, not of the replay list alone.
+  *)
+  Theorem acs_timed_open_replay_adapter_with_active_slot_bound
+      (GST ell conductor_open_lag active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    acs_timed_open_replay_slot_bound entries active_slot_bound ->
+    AcsConductorTimedOpenAdapter
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (proposal_root:=proposal_root)
+      (proposal_chunk:=proposal_chunk)
+      (proposal_merkle_proof:=proposal_merkle_proof)
+      (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+      (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+      (decrypt_share:=decrypt_share)
+      (recover_proposals:=recover_proposals)
+      (fallback_decoded_root:=fallback_decoded_root)
+      (sign_proposal_root:=sign_proposal_root)
+      (sign_entry:=sign_entry)
+      (sign_fallback_entry:=sign_fallback_entry)
+      (sign_fallback_slot:=sign_fallback_slot)
+      (sign_commit_entries:=sign_commit_entries)
+      (valid_chunk_message:=valid_chunk_message)
+      (valid_vote_message:=valid_vote_message)
+      (valid_fast_metablock:=valid_fast_metablock)
+      (valid_commit_vote:=valid_commit_vote)
+      (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+      (valid_fallback_vote:=valid_fallback_vote)
+      (valid_mvba_input:=valid_mvba_input)
+      (valid_mvba_certificate:=valid_mvba_certificate)
+      (try_fast_metablock:=try_fast_metablock)
+      (try_fast_commit_certificate:=try_fast_commit_certificate)
+      (try_fallback_metablock:=try_fallback_metablock)
+      (byzantine_init:=byzantine_init)
+      (byzantine_net_handler:=byzantine_net_handler)
+      (byzantine_input_handler:=byzantine_input_handler)
+      (byzantine_startup_handler:=byzantine_startup_handler)
+      (byzantine_timer_handler:=byzantine_timer_handler)
+      (local_clock:=local_clock)
+      GST ell conductor_open_lag watched_slots local_tr
+      (acs_timed_open_replay_trace entries) /\
+    mcp_honest_active_slot_bound
+      (acs_timed_open_replay_trace entries) active_slot_bound.
+  Proof.
+    intros Hwf Hcovers Hbound.
+    split.
+    {
+      apply acs_timed_open_replay_adapter; assumption.
+    }
+    {
+      apply acs_timed_open_replay_active_slot_bound.
+      exact Hbound.
+    }
+  Qed.
 End McpConductorAcsTimedOpen.

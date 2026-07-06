@@ -140,7 +140,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [acs_timed_open_replay_adapter] proves that a concrete replay list of
     timed open inputs instantiates this handoff when each replay entry is
     sourced from a local ACS schedule output and the replay list covers the
-    watched finite liveness set.
+    watched finite liveness set.  The same replay file also proves
+    [acs_timed_open_replay_active_slot_bound], which derives the Chorus-facing
+    bounded-active-slot property from a concrete per-validator cardinality
+    bound on the replay entries, and
+    [acs_timed_open_replay_adapter_with_active_slot_bound], which packages
+    those two replay consequences together.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
@@ -158,10 +163,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_paper_orchestrator_liveness_from_acs_adapter] show that local ACS
   Conductor safety plus the timed-open handoff already derive the paper's
   scheduled-opening, no-early, and recovery slices.  The remaining Conductor
-  work is to instantiate [AcsConductorTimedOpenAdapter] from a real
-  distributed/timed Conductor wrapper and then derive the remaining
-  paper-style orchestrator records, especially bounded active slots and prefix
-  resolution, without carrying them as public Chorus-environment fields.
+  work is to instantiate the replay from a real distributed/timed Conductor
+  wrapper, prove the replay cardinality bound from that wrapper's concurrency
+  invariant, and then derive the remaining paper-style orchestrator records,
+  especially prefix agreement and prefix resolution, without carrying them as
+  public Chorus-environment fields.
 *)
 
 (**
