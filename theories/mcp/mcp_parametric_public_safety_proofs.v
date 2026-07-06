@@ -947,6 +947,19 @@ Section McpParametricPublicSafetyProofs.
     inversion Heq.
   Qed.
 
+  Lemma mcp_no_fast_block_in_commit_broadcast
+      (dst : Validator) (s_fast s : SlotT)
+      (mb mb_commit : MetaBlockT Sig) (cert : MvbaCert) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (broadcast validators (MMsgCommit s mb_commit cert : McpMessageT Sig)).
+  Proof.
+    intro Hin.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq.
+  Qed.
+
   Lemma mcp_no_fast_block_in_vote_broadcast
       (dst : Validator) (s_fast : SlotT)
       (mb : MetaBlockT Sig) (vote : VoteMessageT Sig) :
@@ -971,6 +984,103 @@ Section McpParametricPublicSafetyProofs.
     apply in_map_iff in Hin.
     destruct Hin as [dst' [Heq _Hin_dst]].
     inversion Heq.
+  Qed.
+
+  Lemma mcp_no_fast_block_in_dissemination_messages
+      (proposal : ProposalT) (dst : Validator)
+      (s_fast : SlotT) (mb : MetaBlockT Sig) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (dissemination_messages
+           validators proposal_root proposal_chunk proposal_merkle_proof
+           (mcp_validator_sign_proposal_root
+              validator_private_key sign_proposal_root_with_key)
+           proposal).
+  Proof.
+    intro Hin.
+    unfold dissemination_messages in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq.
+  Qed.
+
+  Lemma mcp_partition_due_proposals_no_sent_fast_block
+      (me : Validator) (now : nat) (st : McpLocalStateT Sig)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (s_fast : SlotT) (mb : MetaBlockT Sig) :
+    partition_due_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      me now st pending = (remaining, sent) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    revert remaining sent.
+    induction pending as [| proposal rest IH];
+      intros remaining sent Hpartition Hin.
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hpartition.
+      destruct
+        (partition_due_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof
+           (mcp_validator_sign_proposal_root
+              validator_private_key sign_proposal_root_with_key)
+           me now st rest)
+        as [remaining_rest sent_rest] eqn:Hrest.
+      destruct
+        (decidable.bool_decide
+           (slot_resolved (proposal_slot proposal) st = true)).
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+      destruct
+        (decidable.bool_decide
+           (own_slot_proposal me proposal = true /\
+            active_participating (proposal_slot proposal) st = true /\
+            slot_start network_delta (proposal_slot proposal) <= now)).
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin_proposal|Hin_rest].
+        {
+          eapply mcp_no_fast_block_in_dissemination_messages.
+          exact Hin_proposal.
+        }
+        {
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin_rest.
+          }
+        }
+      }
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
   Qed.
 
   Lemma mcp_no_fast_block_in_fallback_redissemination_messages
@@ -1219,6 +1329,41 @@ Section McpParametricPublicSafetyProofs.
       inversion Hstep; subst slot_state' sent; clear Hstep.
       simpl in Hin.
       contradiction.
+    }
+  Qed.
+
+  Lemma mcp_slot_start_timer_step_no_sent_fast_block
+      (dst : Validator) (s_fast s : SlotT)
+      (mb : MetaBlockT Sig) (me : Validator) (now : nat)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    slot_start_timer_step
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      me now s st = (outs, st', sent, timer_commands) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_start_timer_step in Hstep.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         me now st (mls_pending_proposals st))
+      as [remaining sent_proposals] eqn:Hpartition.
+    inversion Hstep; subst outs st' sent timer_commands; clear Hstep.
+    eapply mcp_partition_due_proposals_no_sent_fast_block.
+    {
+      exact Hpartition.
+    }
+    {
+      exact Hin.
     }
   Qed.
 
@@ -2143,6 +2288,420 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hlocal.
+    }
+    {
+      exact Hin_sent.
+    }
+  Qed.
+
+  Lemma mcp_honest_input_handler_no_sent_fast_block
+      (me dst : Validator) (inp : McpInputT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (s_fast : SlotT) (mb : MetaBlockT Sig) :
+    honest_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      me inp st = (outs, st', sent) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s_open | s_commit commit_mb commit_cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst outs st' sent; clear Hhandler;
+        simpl in Hin; contradiction.
+    }
+    {
+      destruct (slot_opened s_open st || slot_resolved s_open st);
+        inversion Hhandler; subst outs st' sent; clear Hhandler;
+        simpl in Hin; contradiction.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input commit_mb = true /\
+            valid_mvba_certificate commit_mb commit_cert = true /\
+            metablock_slot commit_mb = s_commit /\
+            active_participating s_commit st = true /\
+            mss_mvba_invoked (get_slot_state s_commit st) = true /\
+            slot_finalized s_commit st = false)).
+      {
+        destruct (emit_commit_outputs recover_proposals s_commit commit_mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_no_fast_block_in_commit_broadcast.
+        exact Hin.
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_startup_handler_no_sent_fast_block
+      (me dst : Validator) (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT))
+      (s_fast : SlotT) (mb : MetaBlockT Sig) :
+    honest_startup_handler me st = (outs, st', sent, timer_commands) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_startup_handler in Hhandler.
+    inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
+    simpl in Hin.
+    contradiction.
+  Qed.
+
+  Lemma mcp_honest_timer_handler_no_sent_fast_block
+      (me dst : Validator) (now : nat) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT))
+      (s_fast : SlotT) (mb : MetaBlockT Sig) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outs, st', sent, timer_commands) ->
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s_start | s_vote | s_fallback | s_mvba].
+    {
+      eapply mcp_slot_start_timer_step_no_sent_fast_block.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_vote st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_no_sent_fast_block.
+      {
+        exact Hphase.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_fallback st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_no_sent_fast_block.
+      {
+        exact Hphase.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_mvba st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_no_sent_fast_block.
+      {
+        exact Hphase.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_input_step_no_sent_fast_block
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    False.
+  Proof.
+    intros Hstep Hkind Hstate Hin_packet Hbody_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    {
+      simpl in Hin_packet.
+      destruct
+        (@tag_packets_from_in
+           McpParametricTimedParamsT
+           event_time (tn_next_id net0) h
+           sent new_packets next_id' p_sent Htag Hin_packet)
+        as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+          [Hbody_sent _Hsent_at]]]]]].
+      rewrite Hbody_sent in Hbody_packet.
+      subst body_sent.
+      replace (tn_state net0 h) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           (McpByzantineData PrivateKey Sig) st_before)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_honest_input_handler_no_sent_fast_block.
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Hin_sent.
+      }
+    }
+    {
+      simpl in Hin_packet.
+      destruct
+        (@tag_packets_from_in
+           McpParametricTimedParamsT
+           event_time (tn_next_id net0) h
+           sent new_packets next_id' p_sent Htag Hin_packet)
+        as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+          [Hbody_sent _Hsent_at]]]]]].
+      rewrite Hbody_sent in Hbody_packet.
+      subst body_sent.
+      replace (tn_state net0 h) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           (McpByzantineData PrivateKey Sig) st_before)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_honest_input_handler_no_sent_fast_block.
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Hin_sent.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_startup_step_no_sent_fast_block
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventStartup McpParametricTimedParamsT
+        h outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    False.
+  Proof.
+    intros Hstep Hkind Hstate Hin_packet Hbody_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time (tn_next_id net0) h
+         sent new_packets next_id' p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent in Hbody_packet.
+    subst body_sent.
+    replace (tn_state net0 h) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hin_sent.
+    contradiction.
+  Qed.
+
+  Lemma mcp_honest_timer_step_no_sent_fast_block
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (tm : McpTimerT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventTimer McpParametricTimedParamsT
+        h tm outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    False.
+  Proof.
+    intros Hstep Hkind Hstate Hin_packet Hbody_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time (tn_next_id net0) (st_owner scheduled)
+         sent new_packets next_id' p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent in Hbody_packet.
+    subst body_sent.
+    replace (tn_state net0 (st_owner scheduled)) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    destruct
+      (@honest_timer_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         (mcp_validator_sign_fallback_slot
+            validator_private_key sign_fallback_slot_with_key)
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st_before)
+      as [[[outputs0 st_after] sent0] timer_commands0] eqn:Hhonest_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply mcp_honest_timer_handler_no_sent_fast_block.
+    {
+      exact Hhonest_handler.
     }
     {
       exact Hin_sent.
