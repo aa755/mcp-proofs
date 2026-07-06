@@ -6520,6 +6520,242 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_fallback_signed_evidence_for_proposer_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me proposer : Validator)
+      (slot_state : McpSlotStateT Sig)
+      (evidence : Validator * EvidenceT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall root proposer_sig,
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposer = (evidence, messages) ->
+    @EvidenceItem_R Validator Root Sig Sig
+      (mcp_signature_safe_R
+         (mcp_signature_vote_provenance_by_time tr t))
+      evidence evidence.
+  Proof.
+    intros Henv Hhonest Hdecoded_safe Hevidence.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hevidence.
+    destruct
+      (fallback_decoded_root
+         me s proposer (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_sig]|] eqn:Hdecoded.
+    {
+      inversion Hevidence; subst evidence messages; clear Hevidence.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        constructor.
+        {
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply mcp_honest_fallback_entry_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest.
+            }
+          }
+        }
+        {
+          simpl.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply Hdecoded_safe.
+            reflexivity.
+          }
+        }
+      }
+    }
+    {
+      inversion Hevidence; subst evidence messages; clear Hevidence.
+      unfold fallback_signed_evidence_for_proposer.
+      unfold fallback_entry_and_proposer_signature.
+      rewrite Hdecoded.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        constructor.
+        {
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply mcp_honest_fallback_entry_signature_vote_provenance_by_time.
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest.
+            }
+          }
+        }
+        {
+          exact I.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_fallback_evidence_for_proposers_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me : Validator)
+      (slot_state : McpSlotStateT Sig) (proposers : list Validator)
+      (evidence : list (Validator * EvidenceT Sig))
+      (messages : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall proposer old_evidence,
+      lookup_evidence proposer (mss_evidence slot_state) =
+      Some old_evidence ->
+      @EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr t))
+        (proposer, old_evidence) (proposer, old_evidence)) ->
+    (forall proposer root proposer_sig,
+      In proposer proposers ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      me s slot_state proposers = (evidence, messages) ->
+    Forall2
+      (@EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr t)))
+      evidence evidence.
+  Proof.
+    intros Henv Hhonest Hstored_safe Hdecoded_safe.
+    revert evidence messages.
+    induction proposers as [| proposer proposers IH];
+      intros evidence messages Hevidence.
+    {
+      simpl in Hevidence.
+      inversion Hevidence; subst evidence.
+      constructor.
+    }
+    {
+      simpl in Hevidence.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           me s slot_state proposers)
+        as [rest_evidence rest_messages] eqn:Hrest.
+      destruct (lookup_evidence proposer (mss_evidence slot_state))
+        as [old_evidence|] eqn:Hlookup.
+      {
+        inversion Hevidence; subst evidence messages; clear Hevidence.
+        constructor.
+        {
+          eapply Hstored_safe.
+          exact Hlookup.
+        }
+        {
+          eapply IH.
+          {
+            intros proposer' root proposer_sig Hin_prop Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              right.
+              exact Hin_prop.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            reflexivity.
+          }
+        }
+      }
+      {
+        destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             me s slot_state proposer)
+          as [new_evidence new_messages] eqn:Hnew.
+        inversion Hevidence; subst evidence messages; clear Hevidence.
+        constructor.
+        {
+          eapply mcp_fallback_signed_evidence_for_proposer_evidence_sigs_safe.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            intros root proposer_sig Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              left.
+              reflexivity.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            exact Hnew.
+          }
+        }
+        {
+          eapply IH.
+          {
+            intros proposer' root proposer_sig Hin_prop Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              right.
+              exact Hin_prop.
+            }
+            {
+              exact Hdecoded.
+            }
+          }
+          {
+            reflexivity.
+          }
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_fallback_vote_messages_for_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (me : Validator)
@@ -6564,6 +6800,189 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_fallback_vote_for_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me : Validator)
+      (slot_state : McpSlotStateT Sig)
+      (fallback_vote : FallbackVoteMessageT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall proposer old_evidence,
+      lookup_evidence proposer (mss_evidence slot_state) =
+      Some old_evidence ->
+      @EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr t))
+        (proposer, old_evidence) (proposer, old_evidence)) ->
+    (forall proposer root proposer_sig,
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me s slot_state = (fallback_vote, messages) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (MMsgFallbackVote fallback_vote).
+  Proof.
+    intros Henv Hhonest Hstored_safe Hdecoded_safe Hfallback.
+    unfold fallback_vote_and_messages_for in Hfallback.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         me s slot_state (slot_proposers s))
+      as [evidence messages0] eqn:Hevidence.
+    inversion Hfallback; subst fallback_vote messages; clear Hfallback.
+    unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+    constructor.
+    constructor.
+    {
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+    {
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply mcp_honest_fallback_slot_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+    }
+    {
+      eapply mcp_fallback_evidence_for_proposers_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstored_safe.
+      }
+      {
+        exact Hdecoded_safe.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma mcp_slot_fallback_phase_step_message_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (s : SlotT) (me : Validator)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall proposer old_evidence,
+      lookup_evidence proposer (mss_evidence slot_state) =
+      Some old_evidence ->
+      @EvidenceItem_R Validator Root Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr t))
+        (proposer, old_evidence) (proposer, old_evidence)) ->
+    (forall proposer root proposer_sig,
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Henv Hhonest Hstored_safe Hdecoded_safe Hstep dst msg Hin.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_chunks|Hin_fallback].
+      {
+        eapply mcp_fallback_vote_messages_for_sigs_safe.
+        {
+          exact Hdecoded_safe.
+        }
+        {
+          exact Hfallback.
+        }
+        {
+          exact Hin_chunks.
+        }
+      }
+      {
+        unfold broadcast in Hin_fallback.
+        apply in_map_iff in Hin_fallback.
+        destruct Hin_fallback as [dst' [Heq _Hin_dst]].
+        inversion Heq; subst dst msg; clear Heq.
+        eapply mcp_fallback_vote_for_message_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hstored_safe.
+        }
+        {
+          exact Hdecoded_safe.
+        }
+        {
+          exact Hfallback.
+        }
+      }
+    }
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      simpl in Hin.
+      contradiction.
     }
   Qed.
 
