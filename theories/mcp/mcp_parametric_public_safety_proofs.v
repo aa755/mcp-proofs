@@ -277,15 +277,6 @@ Section McpParametricPublicSafetyProofs.
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler.
 
-  Definition mcp_signature_vote_provenance_by_time
-      (tr : list McpParametricEventT) (t : nat) (sig : Sig) : Prop :=
-    forall s signed,
-      signed_entry_signature signed = sig ->
-      entry_slot (signed_entry_entry signed) = s ->
-      @honest_node Validator node_is_honest
-        (signed_entry_voter signed) ->
-      mcp_signed_entry_sent_by_signer_by_time tr t s signed.
-
   Definition mcp_fast_block_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (mb : MetaBlockT Sig) : Prop :=
@@ -343,13 +334,6 @@ Section McpParametricPublicSafetyProofs.
     @MessageSigsSafe
       Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert Sig
       (mcp_signature_vote_provenance_by_time tr t) msg.
-
-  Definition mcp_input_sigs_safe_for_vote_provenance_by_time
-      (tr : list McpParametricEventT) (t : nat)
-      (inp : McpInputT Sig) : Prop :=
-    @InputSigsSafe
-      Validator Payload Root MvbaCert Sig
-      (mcp_signature_vote_provenance_by_time tr t) inp.
 
   Definition mcp_byzantine_initial_key (key : PrivateKey) : Prop :=
     In key
