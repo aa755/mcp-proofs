@@ -1851,6 +1851,47 @@ Section PrefixAgreementCounterexample.
            Hprov).
     }
   Qed.
+
+  Definition audit_mvba_decision_event
+      (t : nat) (v : bool)
+      (mb : @MetaBlock bool bool bool) (cert : bool) : AuditEvent :=
+    {|
+      te_time := t;
+      te_kind :=
+        @TimedEventInput AuditParams
+          v (MInputMvbaDecision audit_slot1 mb cert) [] [] [];
+    |}.
+
+  (**
+    MVBA callback liveness must be causal, not merely "some decision appeared
+    by the deadline".  A decision input at time [1] is an input by time [5],
+    but it is not a callback between a later MVBA proposal time [3] and the
+    deadline.  The public liveness environment therefore uses
+    [mcp_mvba_decision_input_between], whose lower bound rules out callbacks
+    that the executable handler could have ignored before MVBA was invoked.
+  *)
+  Lemma audit_mvba_decision_by_time_does_not_imply_causal_callback :
+    mcp_mvba_decision_input_by_time
+      [audit_mvba_decision_event 1 true audit_mvba_metablock true] 5
+      true audit_slot1 audit_mvba_metablock true /\
+    ~ mcp_mvba_decision_input_between
+        [audit_mvba_decision_event 1 true audit_mvba_metablock true] 3 5
+        true audit_slot1 audit_mvba_metablock true.
+  Proof.
+    split.
+    {
+      unfold mcp_mvba_decision_input_by_time.
+      exists (audit_mvba_decision_event 1 true audit_mvba_metablock true).
+      repeat split; simpl; auto; lia.
+    }
+    {
+      intros Hbetween.
+      unfold mcp_mvba_decision_input_between in Hbetween.
+      destruct Hbetween as [ev [Hin [Hstart _Hrest]]].
+      simpl in Hin.
+      destruct Hin as [Hin | []]; subst ev; simpl in Hstart; lia.
+    }
+  Qed.
 End PrefixAgreementCounterexample.
 
 (**
