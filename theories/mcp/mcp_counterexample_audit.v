@@ -412,6 +412,74 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    [slot_schedule_wf] checks positive slot numbers, per-slot proposer
+    deduplication, and deadline monotonicity.  It intentionally does not know the
+    validator set.  The separate proposer-subset environment field is therefore
+    necessary: otherwise a well-formed schedule could name a non-validator as a
+    proposer.
+  *)
+  Definition audit_single_validator_set : list bool := [true].
+
+  Definition audit_extra_proposer_slot_at (n : nat) : @Slot bool :=
+    {|
+      slot_number := n;
+      slot_deadline := 10 * n;
+      slot_proposers := [false];
+    |}.
+
+  Lemma audit_extra_proposer_schedule_wf :
+    slot_schedule_wf audit_extra_proposer_slot_at.
+  Proof.
+    unfold slot_schedule_wf.
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_extra_proposer_slot_at.
+      reflexivity.
+    }
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_extra_proposer_slot_at.
+      simpl.
+      repeat constructor.
+      intros [].
+    }
+    {
+      intros i j Hpositive Hlt.
+      unfold audit_extra_proposer_slot_at.
+      simpl.
+      lia.
+    }
+  Qed.
+
+  Lemma audit_slot_schedule_wf_does_not_imply_proposer_subset :
+    slot_schedule_wf audit_extra_proposer_slot_at /\
+    ~ slot_schedule_proposers_subset
+        audit_single_validator_set audit_extra_proposer_slot_at.
+  Proof.
+    split.
+    {
+      exact audit_extra_proposer_schedule_wf.
+    }
+    {
+      intros Hsubset.
+      assert (Hpositive : 0 < 1) by lia.
+      assert
+        (HinProposer :
+           In false (slot_proposers (audit_extra_proposer_slot_at 1))).
+      {
+        simpl.
+        auto.
+      }
+      pose proof (Hsubset 1 false Hpositive HinProposer) as Hbad.
+      simpl in Hbad.
+      destruct Hbad as [Hsame | []].
+      exact (audit_true_neq_false Hsame).
+    }
+  Qed.
+
+  (**
     Log consistency is a common-prefix relation.  It is symmetric for a
     singleton log and the empty log, because the common prefix is empty, but it
     does not say that a validator may later erase an already emitted entry.  The
