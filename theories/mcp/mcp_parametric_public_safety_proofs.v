@@ -328,6 +328,31 @@ Section McpParametricPublicSafetyProofs.
       mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
         tr t (get_slot_state s st).
 
+  Definition mcp_chunk_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (chunk : ChunkMessageT Sig) : Prop :=
+    @ChunkMessage_R
+      Validator Root Chunk MerkleProof Sig Sig
+      (mcp_signature_safe_R (mcp_signature_vote_provenance_by_time tr t))
+      chunk chunk.
+
+  Definition mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) : Prop :=
+    Forall
+      (mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t)
+      (mss_chunks slot_state) /\
+    Forall
+      (mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t)
+      (mss_vote_chunks slot_state).
+
+  Definition mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (st : McpLocalStateT Sig) : Prop :=
+    forall s,
+      mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+        tr t (get_slot_state s st).
+
   Definition mcp_message_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (msg : McpMessageT Sig) : Prop :=
@@ -642,6 +667,18 @@ Section McpParametricPublicSafetyProofs.
     unfold get_slot_state, initial_mcp_local_state.
     simpl.
     constructor.
+  Qed.
+
+  Lemma mcp_initial_local_chunks_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t initial_mcp_local_state.
+  Proof.
+    intros s.
+    unfold mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time.
+    unfold get_slot_state, initial_mcp_local_state.
+    simpl.
+    split; constructor.
   Qed.
 
   Lemma mcp_parametric_initial_network_state_sigs_safe
@@ -2420,6 +2457,167 @@ Section McpParametricPublicSafetyProofs.
       simpl.
       exact Hsafe.
     }
+  Qed.
+
+  Lemma mcp_put_slot_state_preserves_local_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t (put_slot_state s slot_state st).
+  Proof.
+    intros Hlocal Hslot target.
+    destruct (decide (target = s)) as [Heq|Hneq].
+    {
+      subst target.
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_same.
+      exact Hslot.
+    }
+    {
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_other.
+      {
+        apply Hlocal.
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_chunk_preserves_slot_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (eligible_for_vote : bool) (chunk : ChunkMessageT Sig)
+      (slot_state : McpSlotStateT Sig) :
+    mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t (record_chunk eligible_for_vote chunk slot_state).
+  Proof.
+    intros Hchunk Hsafe.
+    unfold mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time in *.
+    unfold record_chunk.
+    destruct Hsafe as [Hchunks Hvote_chunks].
+    destruct (chunk_seen chunk (mss_chunks slot_state)).
+    {
+      split.
+      {
+        exact Hchunks.
+      }
+      {
+        exact Hvote_chunks.
+      }
+    }
+    {
+      simpl.
+      split.
+      {
+        constructor.
+        {
+          exact Hchunk.
+        }
+        {
+          exact Hchunks.
+        }
+      }
+      {
+        destruct eligible_for_vote.
+        {
+          destruct (chunk_seen chunk (mss_vote_chunks slot_state)).
+          {
+            exact Hvote_chunks.
+          }
+          {
+            simpl.
+            constructor.
+            {
+              exact Hchunk.
+            }
+            {
+              exact Hvote_chunks.
+            }
+          }
+        }
+        {
+          exact Hvote_chunks.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_chunk_preserves_local_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (eligible_for_vote : bool)
+      (chunk : ChunkMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t
+      (put_slot_state
+         s (record_chunk eligible_for_vote chunk (get_slot_state s st)) st).
+  Proof.
+    intros Hchunk Hlocal.
+    eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      eapply mcp_record_chunk_preserves_slot_chunks_sigs_safe.
+      {
+        exact Hchunk.
+      }
+      {
+        apply Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_chunks_for_vote_preserves_chunk_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT)
+      (chunks : list (ChunkMessageT Sig)) :
+    Forall
+      (mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t)
+      chunks ->
+    Forall
+      (mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t)
+      (chunks_for_vote me s chunks).
+  Proof.
+    intros Hchunks.
+    unfold chunks_for_vote.
+    apply Forall_forall.
+    intros chunk Hin.
+    apply filter_In in Hin.
+    destruct Hin as [Hin _Hfilter].
+    rewrite Forall_forall in Hchunks.
+    eapply Hchunks.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_vote_message_for_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT)
+      (slot_state : McpSlotStateT Sig) :
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    Forall
+      (mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t)
+      (vote_message_chunks
+         (vote_message_for decrypt_share
+            (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+            me s slot_state)).
+  Proof.
+    intros Hslot.
+    destruct Hslot as [_Hchunks Hvote_chunks].
+    unfold vote_message_for.
+    simpl.
+    eapply mcp_chunks_for_vote_preserves_chunk_sigs_safe.
+    exact Hvote_chunks.
   Qed.
 
   Lemma mcp_record_commit_vote_preserves_slot_votes_sigs_safe
