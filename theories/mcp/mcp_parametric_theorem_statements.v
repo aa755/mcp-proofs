@@ -336,6 +336,28 @@ Section McpParametricTheoremStatements.
       mcp_try_fast_metablock_signature_preserving
     ;
     (**
+      Honest first-round vote signatures bind to the validator and entry that
+      produced them.  This is the usual unforgeability/no-misbinding property
+      for the entry-signing domain: if a raw signature made by validator
+      [signer]'s configured key can be interpreted as an honest signed entry,
+      then that interpretation has the same voter and entry.
+
+      This field is not a progress assumption.  It does not say that any vote
+      was sent; it only rules out degenerate signature schemes where one raw
+      signature can be reused as a different honest validator's first-round
+      vote.
+    *)
+    mcp_parametric_honest_entry_signature_binding :
+      forall signer entry (signed : @SignedEntry Validator Root Sig),
+        @honest_node Validator node_is_honest signer ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_entry_with_key (validator_private_key signer) entry ->
+        signed_entry_voter signed = signer /\
+        signed_entry_entry signed = entry
+    ;
+    (**
       Domain separation for signatures produced by private keys initially
       available to Byzantine code.  Byzantine validators may sign and
       equivocate with their own keys, but those signatures must not be accepted

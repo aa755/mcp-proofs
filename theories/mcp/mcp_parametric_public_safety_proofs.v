@@ -3060,6 +3060,307 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_forall_forall2_self
+      {A : Type} (R : A -> A -> Prop) (xs : list A) :
+    Forall (fun x => R x x) xs ->
+    Forall2 R xs xs.
+  Proof.
+    induction 1 as [| x xs Hx _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        exact Hx.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma mcp_vote_message_for_entries_sigs_safe_from_self_packet
+      (tr : list McpParametricEventT) (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    In ev tr ->
+    In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_sender p = me ->
+    tp_src p = me ->
+    tp_body p =
+      MMsgVote
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s slot_state) ->
+    tp_sent_at p = te_time ev ->
+    @honest_node Validator node_is_honest me ->
+    Forall2
+      (@SignedEntry_R Validator Root Sig Sig
+        (mcp_signature_safe_R
+           (mcp_signature_vote_provenance_by_time tr (te_time ev))))
+      (vote_message_entries
+         (vote_message_for decrypt_share
+            (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+            me s slot_state))
+      (vote_message_entries
+         (vote_message_for decrypt_share
+            (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+            me s slot_state)).
+  Proof.
+    intros Henv Hev Hp Hsender Hsrc Hbody Hsent_at Hhonest_me.
+    apply mcp_forall_forall2_self.
+    apply Forall_forall.
+    intros signed0 Hin_signed0.
+    unfold vote_message_for in Hin_signed0.
+    simpl in Hin_signed0.
+    unfold signed_entries_for_vote in Hin_signed0.
+    apply in_map_iff in Hin_signed0.
+    destruct Hin_signed0 as [proposer [Hsigned0 Hin_proposer]].
+    subst signed0.
+    constructor; simpl; try reflexivity.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      unfold mcp_signature_vote_provenance_by_time.
+      intros s_interpreted signed Hsig Hslot Hhonest_signed.
+      pose proof
+        (mcp_parametric_honest_entry_signature_binding
+           (signer:=me)
+           Henv
+           (entry_for_proposer
+              me s (mss_vote_chunks slot_state) proposer)
+           signed Hhonest_me Hhonest_signed Hsig)
+        as [Hvoter Hentry].
+      assert
+        (Hsigned :
+          signed =
+          mkSignedEntry
+            (entry_for_proposer
+               me s (mss_vote_chunks slot_state) proposer)
+            me
+            (sign_entry_with_key
+               (validator_private_key me)
+               (entry_for_proposer
+                  me s (mss_vote_chunks slot_state) proposer))).
+      {
+        destruct signed as [entry_signed voter_signed sig_signed].
+        simpl in *.
+        subst.
+        reflexivity.
+      }
+      subst signed.
+      exists
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s slot_state).
+      split.
+      {
+        unfold mcp_vote_message_carries_signed_entry.
+        simpl.
+        split.
+        {
+          simpl in Hslot.
+          exact Hslot.
+        }
+        split.
+        {
+          unfold vote_message_for.
+          simpl.
+          unfold signed_entries_for_vote.
+          apply in_map_iff.
+          exists proposer.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin_proposer.
+          }
+        }
+        {
+          reflexivity.
+        }
+      }
+      {
+        unfold mcp_vote_message_sent_by_time.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        exists ev, p.
+        split.
+        {
+          exact Hev.
+        }
+        split.
+        {
+          apply PeanoNat.Nat.le_refl.
+        }
+        split.
+        {
+          exact Hp.
+        }
+        split.
+        {
+          exact Hsender.
+        }
+        split.
+        {
+          exact Hsrc.
+        }
+        split.
+        {
+          exact Hbody.
+        }
+        {
+          exact Hsent_at.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_vote_message_for_sigs_safe_from_self_packet
+      (tr : list McpParametricEventT) (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    In ev tr ->
+    In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_sender p = me ->
+    tp_src p = me ->
+    tp_body p =
+      MMsgVote
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s slot_state) ->
+    tp_sent_at p = te_time ev ->
+    @honest_node Validator node_is_honest me ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr (te_time ev) slot_state ->
+    mcp_vote_sigs_safe_for_vote_provenance_by_time
+      tr (te_time ev)
+      (vote_message_for decrypt_share
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         me s slot_state).
+  Proof.
+    intros Henv Hev Hp Hsender Hsrc Hbody Hsent_at Hhonest_me Hchunks.
+    unfold mcp_vote_sigs_safe_for_vote_provenance_by_time.
+    constructor; simpl; try reflexivity.
+    {
+      eapply mcp_vote_message_for_entries_sigs_safe_from_self_packet.
+      {
+        exact Henv.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hp.
+      }
+      {
+        exact Hsender.
+      }
+      {
+        exact Hsrc.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+      {
+        exact Hhonest_me.
+      }
+    }
+    {
+      apply mcp_forall_forall2_self.
+      eapply mcp_vote_message_for_chunks_sigs_safe.
+      exact Hchunks.
+    }
+  Qed.
+
+  Lemma mcp_vote_message_for_sigs_safe_from_self_packet_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    te_time ev <= t ->
+    In ev tr ->
+    In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_sender p = me ->
+    tp_src p = me ->
+    tp_body p =
+      MMsgVote
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s slot_state) ->
+    tp_sent_at p = te_time ev ->
+    @honest_node Validator node_is_honest me ->
+    mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_vote_sigs_safe_for_vote_provenance_by_time
+      tr t
+      (vote_message_for decrypt_share
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         me s slot_state).
+  Proof.
+    intros Henv Hle Hev Hp Hsender Hsrc Hbody Hsent_at Hhonest_me Hchunks.
+    unfold mcp_vote_sigs_safe_for_vote_provenance_by_time.
+    constructor; simpl; try reflexivity.
+    {
+      eapply forall2_signed_entry_signature_safe_R_impl.
+      {
+        intros sig Hsafe.
+        eapply mcp_signature_vote_provenance_by_time_monotone.
+        {
+          exact Hle.
+        }
+        {
+          exact Hsafe.
+        }
+      }
+      {
+        eapply mcp_vote_message_for_entries_sigs_safe_from_self_packet.
+        {
+          exact Henv.
+        }
+        {
+          exact Hev.
+        }
+        {
+          exact Hp.
+        }
+        {
+          exact Hsender.
+        }
+        {
+          exact Hsrc.
+        }
+        {
+          exact Hbody.
+        }
+        {
+          exact Hsent_at.
+        }
+        {
+          exact Hhonest_me.
+        }
+      }
+    }
+    {
+      apply mcp_forall_forall2_self.
+      eapply mcp_vote_message_for_chunks_sigs_safe.
+      exact Hchunks.
+    }
+  Qed.
+
   Lemma mcp_record_vote_preserves_slot_votes_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (vote : VoteMessageT Sig) (slot_state : McpSlotStateT Sig) :
@@ -5086,6 +5387,69 @@ Section McpParametricPublicSafetyProofs.
       constructor.
       {
         exact Hvote.
+      }
+      {
+        exact Hsafe.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_vote_phase_step_preserves_slot_votes_sigs_safe_from_sent
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    @slot_vote_phase_step
+      Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    (forall dst,
+      In
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry
+                 validator_private_key sign_entry_with_key)
+              me s slot_state))
+        sent ->
+      mcp_vote_sigs_safe_for_vote_provenance_by_time
+        tr t
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s slot_state)) ->
+    mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state'.
+  Proof.
+    intros Hstep Hsent Hsafe.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false)).
+    {
+      inversion Hstep; subst; clear Hstep.
+      unfold mcp_slot_votes_sigs_safe_for_vote_provenance_by_time in *.
+      simpl.
+      constructor.
+      {
+        eapply Hsent.
+        unfold broadcast.
+        apply in_map_iff.
+        exists me.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply validators_all.
+        }
       }
       {
         exact Hsafe.
@@ -8952,6 +9316,112 @@ Section McpParametricPublicSafetyProofs.
             }
             {
               exact Hvote.
+            }
+            {
+              apply Hlocal.
+            }
+          }
+        }
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    @slot_phase_step
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+      MvbaCert _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    (forall dst,
+      In
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry
+                 validator_private_key sign_entry_with_key)
+              me s (get_slot_state s st)))
+        sent ->
+      mcp_vote_sigs_safe_for_vote_provenance_by_time
+        tr t
+        (vote_message_for decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me s (get_slot_state s st))) ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hstep Hsent Hlocal.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (@slot_vote_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+           validators decrypt_share
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote_step.
+      destruct
+        (@slot_fallback_phase_step
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert
+           MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback_step.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba] eqn:Hmvba_step.
+      inversion Hstep; subst; clear Hstep.
+      eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
+      {
+        exact Hlocal.
+      }
+      {
+        eapply mcp_slot_mvba_phase_step_preserves_slot_votes_sigs_safe.
+        {
+          exact Hmvba_step.
+        }
+        {
+          eapply mcp_slot_fallback_phase_step_preserves_slot_votes_sigs_safe.
+          {
+            exact Hfallback_step.
+          }
+          {
+            eapply
+              mcp_slot_vote_phase_step_preserves_slot_votes_sigs_safe_from_sent.
+            {
+              exact Hvote_step.
+            }
+            {
+              intros dst Hin_sent_vote.
+              eapply Hsent.
+              apply in_or_app.
+              left.
+              exact Hin_sent_vote.
             }
             {
               apply Hlocal.
