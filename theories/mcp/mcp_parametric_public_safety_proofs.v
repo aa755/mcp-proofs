@@ -6520,6 +6520,53 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_fallback_vote_messages_for_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (me : Validator)
+      (slot_state : McpSlotStateT Sig)
+      (fallback_vote : FallbackVoteMessageT Sig)
+      (messages : list (Validator * McpMessageT Sig)) :
+    (forall proposer root proposer_sig,
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me s slot_state = (fallback_vote, messages) ->
+    forall dst msg,
+      In (dst, msg) messages ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hdecoded_safe Hfallback dst msg Hin.
+    unfold fallback_vote_and_messages_for in Hfallback.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         fallback_decoded_root
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         me s slot_state (slot_proposers s))
+      as [evidence messages0] eqn:Hevidence.
+    inversion Hfallback; subst fallback_vote messages; clear Hfallback.
+    eapply mcp_fallback_evidence_messages_for_proposers_sigs_safe.
+    {
+      exact Hdecoded_safe.
+    }
+    {
+      exact Hevidence.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma mcp_no_fast_block_in_fallback_evidence_messages_for_proposers
       (dst : Validator) (s_fast s : SlotT)
       (mb : MetaBlockT Sig) (me : Validator)
