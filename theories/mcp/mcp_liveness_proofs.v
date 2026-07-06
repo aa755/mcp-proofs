@@ -65632,6 +65632,197 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_valid_commit_delivery_event_outputs_completed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = dst ->
+    tp_body p = MMsgCommit s mb cert ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      slot_finalized s st_before = false ->
+      slot_skipped s st_before = false ->
+      mcp_event_outputs dst (MOutputCompleted (slot_number s)) ev.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hdst Hbody Hvalid_input
+      Hvalid_cert Hslot.
+    assert
+      (Hhonest_packet_dst :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest_dst.
+    }
+    destruct
+      (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         tr net p outputs new_packets ev
+         Hexec Hhonest_packet_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after [st_before [st_after
+        [sent [next_id [next_id' Hbridge]]]]]]]]].
+    destruct Hbridge as
+      [_Htr [_Hprefix [_Hstep [_Hsuffix
+        [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+    exists st_before.
+    intros Hnot_finalized Hnot_skipped.
+    rewrite Hbody in Hhandler.
+    pose proof
+      (@mcp_liveness_honest_net_handler_commit_outputs_completed
+         (local_clock (tp_dst p) (te_time ev))
+         (tp_dst p) (tp_src p) s mb cert
+         st_before st_after outputs sent
+         Hvalid_input Hvalid_cert Hslot Hnot_finalized Hnot_skipped
+         Hhandler) as Hcompleted.
+    destruct ev as [event_time event_kind].
+    simpl in Hdeliver |- *.
+    subst event_kind.
+    simpl.
+    split.
+    {
+      exact Hdst.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
+  Lemma mcp_valid_fast_commit_qc_delivery_event_outputs_completed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (s : SlotT) (entries : list EntryT) (cert : FastCommitCert) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = dst ->
+    tp_body p = MMsgFastCommitQC s entries cert ->
+    valid_fast_commit_certificate s entries cert = true ->
+    exists st_before : McpLocalStateT,
+      slot_finalized s st_before = false ->
+      slot_skipped s st_before = false ->
+      mcp_event_outputs dst (MOutputCompleted (slot_number s)) ev.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hdst Hbody Hvalid_cert.
+    assert
+      (Hhonest_packet_dst :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest_dst.
+    }
+    destruct
+      (@mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         tr net p outputs new_packets ev
+         Hexec Hhonest_packet_dst Hin Hdeliver)
+      as [pre [post [net_before [net_after [st_before [st_after
+        [sent [next_id [next_id' Hbridge]]]]]]]]].
+    destruct Hbridge as
+      [_Htr [_Hprefix [_Hstep [_Hsuffix
+        [_Hstate_before [_Hstate_after [Hhandler _Htag]]]]]]].
+    exists st_before.
+    intros Hnot_finalized Hnot_skipped.
+    rewrite Hbody in Hhandler.
+    pose proof
+      (@mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed
+         (local_clock (tp_dst p) (te_time ev))
+         (tp_dst p) (tp_src p) s entries cert
+         st_before st_after outputs sent
+         Hvalid_cert Hnot_finalized Hnot_skipped Hhandler)
+      as Hcompleted.
+    destruct ev as [event_time event_kind].
+    simpl in Hdeliver |- *.
+    subst event_kind.
+    simpl.
+    split.
+    {
+      exact Hdst.
+    }
+    {
+      exact Hcompleted.
+    }
+  Qed.
+
+  Lemma mcp_valid_commit_evidence_delivery_event_outputs_completed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator)
+      (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_dst p = dst ->
+    ((exists s mb cert,
+        tp_body p = MMsgCommit s mb cert /\
+        valid_mvba_input mb = true /\
+        valid_mvba_certificate mb cert = true /\
+        metablock_slot mb = s /\
+        slot_number s = slot_no) \/
+     (exists s entries cert,
+        tp_body p = MMsgFastCommitQC s entries cert /\
+        valid_fast_commit_certificate s entries cert = true /\
+        slot_number s = slot_no)) ->
+    exists s (st_before : McpLocalStateT),
+      slot_number s = slot_no /\
+      (slot_finalized s st_before = false ->
+       slot_skipped s st_before = false ->
+       mcp_event_outputs dst (MOutputCompleted slot_no) ev).
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hdst Hevidence.
+    destruct Hevidence as
+      [[s [mb [cert [Hbody [Hvalid_input [Hvalid_cert
+          [Hslot Hslot_no]]]]]]]
+      | [s [entries [cert [Hbody [Hvalid_cert Hslot_no]]]]]].
+    {
+      destruct
+        (@mcp_valid_commit_delivery_event_outputs_completed
+           tr net dst p outputs new_packets ev s mb cert
+           Hexec Hhonest_dst Hin Hdeliver Hdst Hbody
+           Hvalid_input Hvalid_cert Hslot)
+        as [st_before Hcompleted].
+      exists s, st_before.
+      split.
+      {
+        exact Hslot_no.
+      }
+      intros Hnot_finalized Hnot_skipped.
+      pose proof (Hcompleted Hnot_finalized Hnot_skipped) as Hout.
+      rewrite Hslot_no in Hout.
+      exact Hout.
+    }
+    {
+      destruct
+        (@mcp_valid_fast_commit_qc_delivery_event_outputs_completed
+           tr net dst p outputs new_packets ev s entries cert
+           Hexec Hhonest_dst Hin Hdeliver Hdst Hbody Hvalid_cert)
+        as [st_before Hcompleted].
+      exists s, st_before.
+      split.
+      {
+        exact Hslot_no.
+      }
+      intros Hnot_finalized Hnot_skipped.
+      pose proof (Hcompleted Hnot_finalized Hnot_skipped) as Hout.
+      rewrite Hslot_no in Hout.
+      exact Hout.
+    }
+  Qed.
+
   Lemma mcp_completion_event_with_source_resolved_vector_in_log_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT) (slot_no : nat) :
