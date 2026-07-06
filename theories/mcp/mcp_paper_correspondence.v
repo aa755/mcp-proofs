@@ -1,0 +1,161 @@
+(**
+  * MCP/Cadence paper-to-Coq correspondence
+
+  This page records how the compiled Coq development corresponds to the LaTeX
+  sources in [~/Downloads/MCP.zip].  The goal is to make the formalization
+  navigable from the paper structure, not to add another wrapper around the
+  theorem statements.
+
+  The active paper sources used by this development are:
+
+  - [p2_problem_definition.tex], especially the formal MCP definitions of
+    slots, proposal vectors, logs, safety, and [ell]-liveness;
+  - [p2_chorus.tex] and the algorithm files [alg_proposer.tex],
+    [alg_voting.tex], [alg_fast.tex], [alg_fallback.tex], [alg_da.tex], and
+    [alg_mvba.tex], which describe the slot-consensus/Chorus behavior; and
+  - [p2_conductor.tex], [p2_conductor_alg.tex],
+    [p2_conductor_module.tex], and [p2_conductor_proofs.tex], which describe
+    the Conductor/window layer used to decide which slots are opened or
+    skipped.
+*)
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
+Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
+Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
+
+(**
+  ** Problem definition
+
+  The paper's MCP problem definition starts with slots, proposals, proposal
+  vectors, and logs.  These objects live in [core]:
+
+  - [Slot] models the paper slot record: slot number, deadline, and proposer
+    set.
+  - [Proposal] models a proposer payload for one slot.
+  - [ProposalVector] represents the paper's mapping from slot proposers to
+    either a recovered proposal or bottom.  Since the executable representation
+    is an association list, [proposal_vectors_identical] gives the paper's
+    extensional equality rather than raw list equality.
+  - [McpLog] is the observable local log.  [logs_consistent] is the prefix-style
+    consistency relation from the paper.
+
+  The public safety statement in [mcp_theorem_statements] turns those paper
+  objects into trace properties:
+
+  - [mcp_log_wf_property] says observed honest logs are well-formed paper logs.
+  - [mcp_log_append_only_property] captures the interface requirement that each
+    correct validator's local log is append-only over time.
+  - [mcp_log_consistency_property] is the paper's cross-validator safety
+    condition.
+  - [mcp_safety_property] packages those three properties, and
+    [mcp_safety_statement] states that they follow from initialized timed
+    execution plus [McpSafetyEnvironment].
+
+  The liveness side is [mcp_liveness_property].  It is a finite-observation
+  version of the paper's [ell]-liveness: every watched slot whose start is at
+  least [ell] after GST must appear in every honest validator's emitted log by
+  the explicit observation deadline.
+*)
+
+(**
+  ** Chorus executable model
+
+  The executable handler model in [mcp_protocol] corresponds to the paper's
+  Chorus/slot-consensus algorithms.
+
+  - [MInputProposal] is the application/proposer input.  The honest handler
+    records only the local validator's valid proposal and disseminates it only
+    after the slot is opened and the slot-start phase is due, corresponding to
+    [alg_proposer.tex].
+  - [MMsgChunk] and the chunk state in [McpSlotState] correspond to the data
+    availability module in [alg_da.tex].  The actual encoding, Merkle proof
+    checking, and recovery function are abstract hooks; their safety/liveness
+    contracts appear in [McpSafetyEnvironment] and [McpLivenessEnvironment].
+  - [MMsgVote] and [vote_message_for] model the first-round vote broadcast in
+    [alg_voting.tex].
+  - [MMsgFastBlock], [MMsgCommitVote], and [MMsgCommit] model the fast-path
+    meta-block, fast commit votes, and transferable commit certificate flow in
+    [alg_fast.tex].
+  - [MMsgFallbackVote] and the fallback evidence fields in [McpSlotState] model
+    the transition to the fallback/MVBA path in [alg_fallback.tex].
+  - [MOutputMvbaPropose] and [MInputMvbaDecision] are the boundary to the
+    black-box MVBA module described in [alg_mvba.tex].
+
+  The generic timed execution model calls [mcp_net_handler],
+  [mcp_input_handler], [mcp_startup_handler], and [mcp_timer_handler].  Timers
+  are absolute one-shot timers scheduled when the Conductor opens a slot; this
+  avoids the unit-heartbeat counterexample described in
+  [mcp_counterexample_audit].
+*)
+
+(**
+  ** Conductor/window layer
+
+  The current Coq development does not yet implement the full Conductor
+  algorithm from [p2_conductor*.tex].  Instead, the Conductor boundary is made
+  explicit.
+
+  In the executable protocol, [MInputOpenSlot] is the input by which Conductor
+  opens a slot locally, and [MOutputOpened], [MOutputCompleted], and
+  [MOutputLog] expose the resulting external behavior.  The proof-facing
+  Conductor obligations are isolated in [mcp_conductor_interface]:
+
+  - [McpConductorSafetyInterface] captures canonical openings and the absence
+    of honest open/skip or complete/skip conflicts.
+  - [McpConductorLivenessInterface] captures bounded active slots, timely
+    non-early opening of watched slots, open/skip consistency, and resolution
+    of lower slot numbers by the liveness deadline.
+
+  The existing public environments still carry the individual fields because
+  the large proof scripts project those fields directly.  The adapter lemmas
+  [mcp_conductor_safety_interface_from_safety_environment] and
+  [mcp_conductor_liveness_interface_from_liveness_environment] show that the
+  factored interface is exactly the current Conductor slice.  A later concrete
+  Conductor formalization should prove these records from the window/ACS
+  algorithm and then feed them to the existing Chorus proofs.
+*)
+
+(**
+  ** Abstract modules and cryptographic boundaries
+
+  The model intentionally leaves several paper modules abstract while exposing
+  their required contracts:
+
+  - certificate verification and aggregation hooks for fast commits, fast
+    meta-blocks, fallback votes, and MVBA certificates;
+  - DA recovery through [recover_proposals];
+  - MVBA termination through the trace-level callback condition in
+    [McpLivenessEnvironment]; and
+  - signatures and Byzantine behavior through the key-parametric public model
+    in [mcp_parametric_theorem_statements].
+
+  The key-parametric theorem surface gives Byzantine handlers only Byzantine
+  private keys and a polymorphic interface over private keys and signatures.
+  [McpParametricAdversaryEnvironment] packages the relational parametricity and
+  signature-soundness contracts needed to derive FastBlock vote provenance.
+  The closed theorem adapters
+  [mcp_parametric_safety_statement_holds],
+  [mcp_parametric_liveness_statement_holds], and
+  [mcp_parametric_correctness_statement_holds] prove the public safety and
+  liveness statements for that key-parametric model.
+*)
+
+(**
+  ** Current proof boundary
+
+  The current verified bundle covers MCP safety and finite-observation
+  liveness for the executable Chorus model under explicit environment/module
+  contracts.  It does not yet claim the paper's censorship-resistance or hiding
+  properties, and it does not yet replace the Conductor interface with a
+  concrete proof of the Conductor/window algorithm.
+
+  Counterexamples that were found while shaping the statements are recorded in
+  [mcp_counterexample_audit].  That audit is part of the compiled Coq
+  development so readers can check why the statement includes append-only log
+  output, canonical slot schedules, timer-lag budgets, FastQC provenance,
+  bounded sender queues, and MVBA input signature safety.
+*)
