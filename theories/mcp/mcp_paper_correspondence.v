@@ -95,14 +95,18 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
 (**
   ** Conductor/window layer
 
-  The current Coq development does not yet implement the full Conductor
-  algorithm from [p2_conductor*.tex].  Instead, the Conductor boundary is made
-  explicit.
+  The current Coq development now contains a pure local model of the Conductor
+  main loop from [p2_conductor_alg.tex] in [mcp_conductor_protocol], together
+  with local structural facts in [mcp_conductor_protocol_proofs] and a
+  Conductor-local statement surface in [mcp_conductor_theorem_statements].
+  This model covers genesis window openings, deadline-agreement callbacks,
+  completion-prefix tracking, and next-window deadline proposals.
 
-  In the executable protocol, [MInputOpenSlot] is the input by which Conductor
-  opens a slot locally, and [MOutputOpened], [MOutputCompleted], and
-  [MOutputLog] expose the resulting external behavior.  The proof-facing
-  Conductor obligations are isolated in [mcp_conductor_interface]:
+  The full composed Conductor proof is still not complete.  In the executable
+  Chorus model, [MInputOpenSlot] is still the input by which Conductor opens a
+  slot locally, and [MOutputOpened], [MOutputCompleted], and [MOutputLog] expose
+  the resulting external behavior.  The proof-facing Conductor obligations are
+  therefore still isolated in [mcp_conductor_interface]:
 
   - [McpConductorSafetyInterface] captures canonical openings and the absence
     of honest open/skip or complete/skip conflicts.
