@@ -236,6 +236,19 @@ Section McpConductorInterface.
       mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
       False.
 
+  Lemma mcp_paper_orchestrator_open_skip_from_prefix_agreement
+      (tr : list McpEventT) :
+    mcp_paper_orchestrator_prefix_agreement tr ->
+    mcp_paper_orchestrator_open_skip_agreement tr.
+  Proof.
+    intros Hprefix v_open v_skip t_open t_skip slot_no
+      HopenHonest HskipHonest Hopened Hskipped.
+    exact
+      (Hprefix
+         v_open v_skip t_open t_skip slot_no
+         HopenHonest HskipHonest (or_introl Hopened) Hskipped).
+  Qed.
+
   (**
     Paper-style recovery for a finite observation set.
 

@@ -170,7 +170,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_paper_orchestrator_liveness_from_watched_replay_triggers] further
     derives watched scheduling from the local ACS liveness theorem surface plus
     explicit startup/ACS-decision/completion trigger evidence for the watched
-    slots.
+    slots.  The theorem
+    [mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers]
+    packages the safety and finite-liveness replay bridges together, using the
+    full prefix-agreement fact once and deriving the open/skip fragment needed
+    by liveness from it.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
