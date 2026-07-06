@@ -2994,6 +2994,151 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_mark_slot_finalized_preserves_slot_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) :
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t slot_state ->
+    mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (mark_slot_finalized slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time in *.
+    unfold mark_slot_finalized.
+    simpl.
+    exact Hsafe.
+  Qed.
+
+  Lemma mcp_update_slot_state_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (f : McpSlotStateT Sig -> McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    (mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+       tr t (get_slot_state s st) ->
+     mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+       tr t (f (get_slot_state s st))) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (update_slot_state s f st).
+  Proof.
+    intros Hlocal Hf.
+    unfold update_slot_state.
+    eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      apply Hf.
+      apply Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_emit_commit_outputs_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (mb : MetaBlockT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig)) :
+    emit_commit_outputs recover_proposals s mb st = (outs, st') ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hemit Hlocal target.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst outs st'; clear Hemit.
+    unfold mcp_local_evidence_sigs_safe_for_vote_provenance_by_time in Hlocal.
+    unfold get_slot_state.
+    simpl.
+    apply Hlocal.
+  Qed.
+
+  Lemma mcp_set_pending_proposals_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (pending : list ProposalT)
+      (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (set_pending_proposals pending st).
+  Proof.
+    intros Hlocal s.
+    unfold mcp_local_evidence_sigs_safe_for_vote_provenance_by_time in Hlocal.
+    unfold get_slot_state, set_pending_proposals.
+    simpl.
+    apply Hlocal.
+  Qed.
+
+  Lemma mcp_add_pending_proposal_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (proposal : ProposalT)
+      (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (add_pending_proposal proposal st).
+  Proof.
+    intros Hlocal.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
+    {
+      exact Hlocal.
+    }
+    {
+      apply mcp_set_pending_proposals_preserves_local_evidence_sigs_safe.
+      exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_add_open_slot_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (add_open_slot s st).
+  Proof.
+    intros Hlocal.
+    unfold add_open_slot.
+    destruct (slot_opened s st).
+    {
+      exact Hlocal.
+    }
+    {
+      fold (put_slot_state s (get_slot_state s st) st).
+      eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
+      {
+        exact Hlocal.
+      }
+      {
+        apply Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_mark_skipped_many_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_nos : list nat) (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (mark_skipped_many slot_nos st).
+  Proof.
+    intros Hlocal s.
+    unfold mcp_local_evidence_sigs_safe_for_vote_provenance_by_time in Hlocal.
+    unfold get_slot_state, mark_skipped_many.
+    simpl.
+    apply Hlocal.
+  Qed.
+
+  Lemma mcp_open_slot_and_skip_lower_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (open_slot_and_skip_lower s st).
+  Proof.
+    intros Hlocal.
+    unfold open_slot_and_skip_lower.
+    apply mcp_mark_skipped_many_preserves_local_evidence_sigs_safe.
+    apply mcp_add_open_slot_preserves_local_evidence_sigs_safe.
+    exact Hlocal.
+  Qed.
+
   Lemma mcp_record_chunk_preserves_slot_chunks_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (eligible_for_vote : bool) (chunk : ChunkMessageT Sig)
@@ -12259,6 +12404,310 @@ Section McpParametricPublicSafetyProofs.
     {
       inversion Hstep; subst; clear Hstep.
       exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_slot_start_timer_step_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (now : nat) (s : SlotT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    slot_start_timer_step
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      me now s st = (outs, st', sent, timer_commands) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hstep Hlocal.
+    unfold slot_start_timer_step in Hstep.
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         me now st (mls_pending_proposals st))
+      as [remaining sent_proposals] eqn:Hpartition.
+    inversion Hstep; subst outs st' sent timer_commands; clear Hstep.
+    apply mcp_set_pending_proposals_preserves_local_evidence_sigs_safe.
+    exact Hlocal.
+  Qed.
+
+  Lemma mcp_honest_input_handler_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (inp : McpInputT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    honest_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      me inp st = (outs, st', sent) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hhandler Hlocal.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s_open | s_commit commit_mb commit_cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+      {
+        apply mcp_add_pending_proposal_preserves_local_evidence_sigs_safe.
+        exact Hlocal.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct (slot_opened s_open st || slot_resolved s_open st);
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+      {
+        exact Hlocal.
+      }
+      {
+        apply mcp_open_slot_and_skip_lower_preserves_local_evidence_sigs_safe.
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input commit_mb = true /\
+            valid_mvba_certificate commit_mb commit_cert = true /\
+            metablock_slot commit_mb = s_commit /\
+            active_participating s_commit st = true /\
+            mss_mvba_invoked (get_slot_state s_commit st) = true /\
+            slot_finalized s_commit st = false)).
+      {
+        destruct (emit_commit_outputs recover_proposals s_commit commit_mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        eapply mcp_update_slot_state_preserves_local_evidence_sigs_safe.
+        {
+          eapply mcp_emit_commit_outputs_preserves_local_evidence_sigs_safe.
+          {
+            exact Hemit.
+          }
+          {
+            exact Hlocal.
+          }
+        }
+        {
+          apply mcp_mark_slot_finalized_preserves_slot_evidence_sigs_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_honest_startup_handler_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    honest_startup_handler me st = (outs, st', sent, timer_commands) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Hhandler Hlocal.
+    unfold honest_startup_handler in Hhandler.
+    inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
+    exact Hlocal.
+  Qed.
+
+  Lemma mcp_honest_timer_handler_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    (forall s slot_state1 sent_vote proposer root proposer_sig,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        me now s (get_slot_state s st) = (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        me s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outs, st', sent, timer_commands) ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st'.
+  Proof.
+    intros Henv Hhonest Hdecoded_safe Hhandler Hlocal.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s_start | s_vote | s_fallback | s_mvba].
+    {
+      eapply mcp_slot_start_timer_step_preserves_local_evidence_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_vote st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_evidence_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hphase.
+      }
+      {
+        intros slot_state1 sent_vote proposer root proposer_sig
+          Hvote Hin_proposer Hdecoded.
+        eapply Hdecoded_safe.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hin_proposer.
+        }
+        {
+          exact Hdecoded.
+        }
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_fallback st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_evidence_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hphase.
+      }
+      {
+        intros slot_state1 sent_vote proposer root proposer_sig
+          Hvote Hin_proposer Hdecoded.
+        eapply Hdecoded_safe.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hin_proposer.
+        }
+        {
+          exact Hdecoded.
+        }
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s_mvba st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst outs st' sent timer_commands;
+        clear Hhandler.
+      eapply mcp_slot_phase_step_preserves_local_evidence_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hphase.
+      }
+      {
+        intros slot_state1 sent_vote proposer root proposer_sig
+          Hvote Hin_proposer Hdecoded.
+        eapply Hdecoded_safe.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hin_proposer.
+        }
+        {
+          exact Hdecoded.
+        }
+      }
+      {
+        exact Hlocal.
+      }
     }
   Qed.
 
