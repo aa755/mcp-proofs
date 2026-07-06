@@ -2270,6 +2270,43 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_process_fast_metablock_preserves_slot_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock
+      validators recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state'.
+  Proof.
+    intros Hprocess Hprovenance.
+    unfold process_fast_metablock in Hprocess.
+    simpl in Hprocess.
+    destruct (decidable.bool_decide (mss_fast_block_sent slot_state = false)).
+    {
+      destruct (decidable.bool_decide (mss_path_vote slot_state = PathVoteNone)).
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        unfold set_path_vote_fast, record_commit_vote.
+        destruct (commit_vote_seen _ _);
+          exact Hprovenance.
+      }
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        exact Hprovenance.
+      }
+    }
+    {
+      inversion Hprocess; subst; clear Hprocess.
+      exact Hprovenance.
+    }
+  Qed.
+
   Lemma mcp_fast_block_in_broadcast_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (dst : Validator) (s s_sent : SlotT)
@@ -3080,6 +3117,52 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact Hsafe.
+      }
+    }
+  Qed.
+
+  Lemma
+    mcp_process_fast_metablock_and_due_mvba_preserves_slot_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_votes_vote_provenance_by_time tr t slot_state'.
+  Proof.
+    intros Hprocess Hprovenance.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst; clear Hprocess.
+    eapply mcp_slot_mvba_phase_step_preserves_slot_votes_vote_provenance_by_time.
+    {
+      exact Hmvba.
+    }
+    {
+      eapply mcp_process_fast_metablock_preserves_slot_votes_vote_provenance_by_time.
+      {
+        exact Hfast.
+      }
+      {
+        exact Hprovenance.
       }
     }
   Qed.
