@@ -282,6 +282,40 @@ Section PrefixAgreementCounterexample.
           v (MInputOpenSlot s) [MOutputOpened s] [] [];
     |}.
 
+  (**
+    The timed network semantics serializes real events: once an event happens
+    at time [t], the next event must choose a strictly larger timestamp.  Hence
+    a liveness environment cannot literally require every honest validator to
+    open the same watched slot at exactly [slot_start].  The public MCP
+    liveness statement instead allows a bounded [conductor_open_lag] window.
+  *)
+  Lemma audit_exact_same_time_openings_not_serialized :
+    forall net0 net2 s t,
+      ~ @timed_step_star AuditParams net0 net2
+          [{|
+             te_time := t;
+             te_kind :=
+               @TimedEventInput AuditParams
+                 true (MInputOpenSlot s) [MOutputOpened s] [] [];
+           |};
+           {|
+             te_time := t;
+             te_kind :=
+               @TimedEventInput AuditParams
+                 false (MInputOpenSlot s) [MOutputOpened s] [] [];
+           |}].
+  Proof.
+    intros net0 net2 s t Hstar.
+    inversion Hstar as [| net0' net1 net2' ev1 tr Hstep1 Htail].
+    subst.
+    inversion Htail as [| net1' net_mid net2'' ev2 tr2 Hstep2 _Htail2].
+    subst.
+    destruct (timed_step_time Hstep1) as [_ Htime1].
+    destruct (timed_step_time Hstep2) as [Hlt2 _].
+    simpl in *.
+    lia.
+  Qed.
+
   Definition audit_prefix_counterexample_trace : list AuditEvent :=
     [audit_open_event true audit_slot1;
      audit_open_event false audit_slot2].
