@@ -289,6 +289,312 @@ Section McpParametricPublicSafetyProofs.
          (mcp_signature_vote_provenance_by_time tr t))
       vote vote.
 
+  Lemma mcp_signature_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat) (sig : Sig) :
+    t <= t' ->
+    mcp_signature_vote_provenance_by_time tr t sig ->
+    mcp_signature_vote_provenance_by_time tr t' sig.
+  Proof.
+    intros Hle Hprov s signed Hsig Hslot Hhonest.
+    eapply mcp_signed_entry_sent_by_signer_by_time_monotone.
+    {
+      exact Hle.
+    }
+    {
+      eapply Hprov.
+      {
+        exact Hsig.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hhonest.
+      }
+    }
+  Qed.
+
+  Lemma mcp_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall sigA sigB,
+      mcp_signature_safe_R SignatureSafe sigA sigB ->
+      mcp_signature_safe_R SignatureSafe' sigA sigB.
+  Proof.
+    intros Himpl sigA sigB Hsafe.
+    destruct Hsafe as [Heq Hsig].
+    split.
+    {
+      exact Heq.
+    }
+    {
+      exact (Himpl sigB Hsig).
+    }
+  Qed.
+
+  Lemma signed_entry_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall signedA signedB,
+      @SignedEntry_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) signedA signedB ->
+      @SignedEntry_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') signedA signedB.
+  Proof.
+    intros Himpl signedA signedB Hsigned.
+    destruct Hsigned as [Hentry Hvoter Hsig].
+    constructor.
+    {
+      exact Hentry.
+    }
+    {
+      exact Hvoter.
+    }
+    {
+      eapply mcp_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hsig.
+      }
+    }
+  Qed.
+
+  Lemma chunk_header_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall headerA headerB,
+      @ChunkHeader_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) headerA headerB ->
+      @ChunkHeader_R Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe') headerA headerB.
+  Proof.
+    intros Himpl headerA headerB Hheader.
+    destruct Hheader as [Hslot Hproposer Hroot Hsig].
+    constructor.
+    {
+      exact Hslot.
+    }
+    {
+      exact Hproposer.
+    }
+    {
+      exact Hroot.
+    }
+    {
+      eapply mcp_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hsig.
+      }
+    }
+  Qed.
+
+  Lemma chunk_message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall chunkA chunkB,
+      @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+        (mcp_signature_safe_R SignatureSafe) chunkA chunkB ->
+      @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+        (mcp_signature_safe_R SignatureSafe') chunkA chunkB.
+  Proof.
+    intros Himpl chunkA chunkB Hchunk.
+    destruct Hchunk as [Hheader Hrecipient Hchunk_payload Hproof].
+    constructor.
+    {
+      eapply chunk_header_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hheader.
+      }
+    }
+    {
+      exact Hrecipient.
+    }
+    {
+      exact Hchunk_payload.
+    }
+    {
+      exact Hproof.
+    }
+  Qed.
+
+  Lemma forall2_signed_entry_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall signedA signedB,
+      Forall2
+        (@SignedEntry_R Validator Root Sig Sig
+          (mcp_signature_safe_R SignatureSafe))
+        signedA signedB ->
+      Forall2
+        (@SignedEntry_R Validator Root Sig Sig
+          (mcp_signature_safe_R SignatureSafe'))
+        signedA signedB.
+  Proof.
+    intros Himpl signedA signedB Hforall.
+    induction Hforall as [| signed1 signed2 signedA signedB
+      Hsigned _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        eapply signed_entry_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hsigned.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma forall2_chunk_message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall chunksA chunksB,
+      Forall2
+        (@ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+          (mcp_signature_safe_R SignatureSafe))
+        chunksA chunksB ->
+      Forall2
+        (@ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+          (mcp_signature_safe_R SignatureSafe'))
+        chunksA chunksB.
+  Proof.
+    intros Himpl chunksA chunksB Hforall.
+    induction Hforall as [| chunk1 chunk2 chunksA chunksB Hchunk _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        eapply chunk_message_signature_safe_R_impl.
+        {
+          exact Himpl.
+        }
+        {
+          exact Hchunk.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma vote_message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall voteA voteB,
+      @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+        (mcp_signature_safe_R SignatureSafe) voteA voteB ->
+      @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+        (mcp_signature_safe_R SignatureSafe') voteA voteB.
+  Proof.
+    intros Himpl voteA voteB Hvote.
+    destruct Hvote as [Hslot Hvoter Hentries Hchunks Hshare].
+    constructor.
+    {
+      exact Hslot.
+    }
+    {
+      exact Hvoter.
+    }
+    {
+      eapply forall2_signed_entry_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hentries.
+      }
+    }
+    {
+      eapply forall2_chunk_message_signature_safe_R_impl.
+      {
+        exact Himpl.
+      }
+      {
+        exact Hchunks.
+      }
+    }
+    {
+      exact Hshare.
+    }
+  Qed.
+
+  Lemma mcp_vote_sigs_safe_for_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat)
+      (vote : VoteMessageT Sig) :
+    t <= t' ->
+    mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote ->
+    mcp_vote_sigs_safe_for_vote_provenance_by_time tr t' vote.
+  Proof.
+    intros Hle Hvote.
+    unfold mcp_vote_sigs_safe_for_vote_provenance_by_time in *.
+    eapply vote_message_signature_safe_R_impl.
+    {
+      intros sig Hsig.
+      eapply mcp_signature_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hsig.
+      }
+    }
+    {
+      exact Hvote.
+    }
+  Qed.
+
+  Lemma mcp_vote_list_sigs_safe_for_vote_provenance_by_time_monotone
+      (tr : list McpParametricEventT) (t t' : nat)
+      (votes : list (VoteMessageT Sig)) :
+    t <= t' ->
+    Forall
+      (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t)
+      votes ->
+    Forall
+      (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t')
+      votes.
+  Proof.
+    intros Hle Hvotes.
+    induction Hvotes as [| vote votes Hvote _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        eapply mcp_vote_sigs_safe_for_vote_provenance_by_time_monotone.
+        {
+          exact Hle.
+        }
+        {
+          exact Hvote.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
   Lemma mcp_try_fast_metablock_sigs_safe_from_votes
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (votes : list (VoteMessageT Sig))
@@ -309,6 +615,37 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hvotes.
+    }
+    {
+      exact Htry.
+    }
+  Qed.
+
+  Lemma mcp_try_fast_metablock_sigs_safe_from_earlier_votes
+      (tr : list McpParametricEventT) (t_votes t_emit : nat)
+      (s : SlotT) (votes : list (VoteMessageT Sig))
+      (mb : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    t_votes <= t_emit ->
+    Forall
+      (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t_votes)
+      votes ->
+    try_fast_metablock s votes = Some mb ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t_emit s mb.
+  Proof.
+    intros Henv Hle Hvotes Htry.
+    eapply mcp_try_fast_metablock_sigs_safe_from_votes.
+    {
+      exact Henv.
+    }
+    {
+      eapply mcp_vote_list_sigs_safe_for_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact Hvotes.
+      }
     }
     {
       exact Htry.
