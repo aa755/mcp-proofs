@@ -54,6 +54,8 @@ Section McpParametricPublicSafetyProofs.
     @FallbackVoteMessage Validator Root Sig0.
   Let MetaBlockT (Sig0 : Type) : Type :=
     @MetaBlock Validator Root Sig0.
+  Let McpSlotStateT (Sig0 : Type) : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig0.
   Let McpMessageT (Sig0 : Type) : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig0
       FastCommitCert MvbaCert.
@@ -288,6 +290,13 @@ Section McpParametricPublicSafetyProofs.
       (mcp_signature_safe_R
          (mcp_signature_vote_provenance_by_time tr t))
       vote vote.
+
+  Definition mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) : Prop :=
+    Forall
+      (mcp_vote_sigs_safe_for_vote_provenance_by_time tr t)
+      (mss_votes slot_state).
 
   Lemma mcp_signature_vote_provenance_by_time_monotone
       (tr : list McpParametricEventT) (t t' : nat) (sig : Sig) :
@@ -591,6 +600,33 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact IH.
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_vote_preserves_slot_votes_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) (slot_state : McpSlotStateT Sig) :
+    mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote ->
+    mcp_slot_votes_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
+    mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
+      tr t (record_vote vote slot_state).
+  Proof.
+    intros Hvote Hslot.
+    unfold mcp_slot_votes_sigs_safe_for_vote_provenance_by_time in *.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes slot_state)).
+    {
+      exact Hslot.
+    }
+    {
+      simpl.
+      constructor.
+      {
+        exact Hvote.
+      }
+      {
+        exact Hslot.
       }
     }
   Qed.
