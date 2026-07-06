@@ -265,51 +265,53 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t : nat) (sig : Sig) : Prop :=
     forall s signed,
       signed_entry_signature signed = sig ->
+      entry_slot (signed_entry_entry signed) = s ->
       @honest_node Validator node_is_honest
         (signed_entry_voter signed) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed.
 
-  Definition mcp_message_sigs_safe_for_vote_provenance_by_time
+  Definition mcp_fast_block_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
-      (msg : McpMessageT Sig) : Prop :=
+      (s : SlotT) (mb : MetaBlockT Sig) : Prop :=
     @MessageSigsSafe
       Validator Root Chunk MerkleProof Share
       FastCommitCert MvbaCert Sig
-      (mcp_signature_vote_provenance_by_time tr t) msg.
+      (mcp_signature_vote_provenance_by_time tr t) (MMsgFastBlock s mb).
 
-  Lemma mcp_fast_block_honest_vote_causality_from_sent_message_sigs_safe
+  Lemma mcp_fast_block_honest_vote_causality_from_sent_fast_block_sigs_safe
       (tr : list McpParametricEventT) :
-    (forall ev p,
+    (forall ev p s mb,
       In ev tr ->
       In p (@event_sent_packets McpParametricTimedParamsT ev) ->
-      mcp_message_sigs_safe_for_vote_provenance_by_time
-        tr (te_time ev) (tp_body p)) ->
+      tp_body p = MMsgFastBlock s mb ->
+      mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+        tr (te_time ev) s mb) ->
     mcp_fast_block_honest_vote_causality tr.
   Proof.
     intros Hsafe ev p sender s mb proposer entry votes signed
       Hev Hp _Hsender Hbody _Hvalid Hqc Hsigned_in Hhonest_signed.
-    specialize (Hsafe ev p Hev Hp).
-    assert
-      (Hsafe_fast :
-        mcp_message_sigs_safe_for_vote_provenance_by_time
-          tr (te_time ev) (MMsgFastBlock s mb)).
-    {
-      rewrite <- Hbody.
-      exact Hsafe.
-    }
-    unfold mcp_message_sigs_safe_for_vote_provenance_by_time
-      in Hsafe_fast.
-    destruct Hqc as [_Hslot [_Hproposer [Hqc_in _Hfast_qc]]].
+    specialize (Hsafe ev p s mb Hev Hp Hbody).
+    unfold mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      in Hsafe.
+    destruct Hqc as [_Hslot [_Hproposer [Hqc_in [_Hentry_proposer Hfast_qc]]]].
+    destruct Hfast_qc as [Hentry_slot [_Hin_proposer
+      [_Hquorum [_Hnodup Hvoters]]]].
+    specialize (Hvoters signed Hsigned_in).
+    destruct Hvoters as [Hsigned_entry _Hsigned_voter_in].
     pose proof
       (@message_fast_block_fast_qc_signature_safe
          Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert Sig
          (mcp_signature_vote_provenance_by_time tr (te_time ev))
-         s mb proposer entry votes signed Hsafe_fast Hqc_in Hsigned_in)
+         s mb proposer entry votes signed Hsafe Hqc_in Hsigned_in)
       as Hsig_safe.
     unfold mcp_signature_vote_provenance_by_time in Hsig_safe.
     eapply Hsig_safe.
     {
       reflexivity.
+    }
+    {
+      rewrite Hsigned_entry.
+      exact Hentry_slot.
     }
     {
       exact Hhonest_signed.
@@ -437,7 +439,7 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
-  Theorem mcp_parametric_liveness_statement_holds_from_sent_message_sigs_safe :
+  Theorem mcp_parametric_liveness_statement_holds_from_sent_fast_block_sigs_safe :
     (McpParametricAdversaryEnvironmentT ->
       forall GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots
@@ -446,11 +448,12 @@ Section McpParametricPublicSafetyProofs.
         McpLivenessEnvironment
           slot_at GST ell conductor_open_lag timer_lag mvba_latency
           active_slot_bound queue_capacity watched_slots tr net ->
-        forall ev p,
+        forall ev p s mb,
           In ev tr ->
           In p (@event_sent_packets McpParametricTimedParamsT ev) ->
-          mcp_message_sigs_safe_for_vote_provenance_by_time
-            tr (te_time ev) (tp_body p)) ->
+          tp_body p = MMsgFastBlock s mb ->
+          mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+            tr (te_time ev) s mb) ->
     @mcp_parametric_liveness_statement
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert PrivateKey
@@ -476,8 +479,8 @@ Section McpParametricPublicSafetyProofs.
     eapply mcp_liveness_statement_holds_from_fast_block_causality.
     intros GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
-    eapply mcp_fast_block_honest_vote_causality_from_sent_message_sigs_safe.
-    intros ev p Hev Hp.
+    eapply mcp_fast_block_honest_vote_causality_from_sent_fast_block_sigs_safe.
+    intros ev p s mb Hev Hp Hbody.
     eapply Hsafe.
     {
       exact Hparametric.
@@ -493,6 +496,9 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hp.
+    }
+    {
+      exact Hbody.
     }
   Qed.
 End McpParametricPublicSafetyProofs.
