@@ -22102,4 +22102,94 @@ Section McpParametricPublicSafetyProofs.
          watched_slots startup_time inputs entries net);
       eauto.
   Qed.
+
+  (**
+    Realizable pure ACS replay bridge for the key-parametric model with an
+    operational replay-order premise.  This is the parametric counterpart of
+    [mcp_properties_from_realizable_executable_acs_replay_watched_prefix_ordered].
+  *)
+  Theorem mcp_parametric_properties_from_realizable_executable_acs_replay_watched_prefix_ordered
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (net : McpParametricNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpParametricTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf node_is_honest local_clock
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched node_is_honest network_delta
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_parametric_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_watched_prefix_ordered watched_slots entries ->
+    acs_timed_open_replay_realizable_execution
+      (@timed_init_network McpParametricTimedParamsT) net entries ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots
+      (acs_parametric_timed_open_replay_trace entries) net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at (acs_parametric_timed_open_replay_trace entries) /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots (acs_parametric_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hordered
+      Hreplay_exec Hmodule_safety Hmodule_liveness.
+    eapply
+      mcp_parametric_properties_from_realizable_executable_acs_replay_no_lower_open_before;
+      eauto.
+    eapply acs_timed_open_replay_no_lower_from_watched_prefix_ordered.
+    exact Hordered.
+  Qed.
 End McpParametricPublicSafetyProofs.

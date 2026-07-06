@@ -645,6 +645,49 @@ Section McpConductorAcsTimedOpen.
       False.
 
   (**
+    Operational replay-order condition that implies
+    [acs_timed_open_replay_no_lower_open_before_watched].
+
+    For each validator, if the replay opens a watched slot [s], then every
+    replay entry for a smaller positive slot number must occur no earlier than
+    the watched-slot open.  This is the kind of condition a real timed
+    Conductor wrapper should prove from its per-validator timer/open queue:
+    it does not mention the paper's prefix-resolution predicate, only the
+    concrete replay order.
+  *)
+  Definition acs_timed_open_replay_watched_prefix_ordered
+      (watched_slots : list SlotT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall s v slot_no entry entry_lower,
+      In s watched_slots ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      In entry entries ->
+      replay_validator entry = v ->
+      replay_slot entry = s ->
+      In entry_lower entries ->
+      replay_validator entry_lower = v ->
+      slot_number (replay_slot entry_lower) = slot_no ->
+      replay_time entry <= replay_time entry_lower.
+
+  Lemma acs_timed_open_replay_no_lower_from_watched_prefix_ordered
+      watched_slots entries :
+    acs_timed_open_replay_watched_prefix_ordered watched_slots entries ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries.
+  Proof.
+    intros Hordered s v slot_no entry entry_lower
+      Hwatched Hpositive Hlower HinEntry Hv Hs HinLower HvLower
+      HslotLower Hbefore.
+    pose proof
+      (Hordered s v slot_no entry entry_lower
+         Hwatched Hpositive Hlower HinEntry Hv Hs HinLower HvLower
+         HslotLower)
+      as Hnot_before.
+    lia.
+  Qed.
+
+  (**
     ACS-side schedule-output count bound.  This is closer to the Conductor
     invariant than [acs_timed_open_replay_count_bound]: it counts the local
     schedule requests emitted by ACS/median Conductor before the timed replay
@@ -4354,5 +4397,97 @@ Section McpConductorAcsTimedOpen.
     unfold initialized_timed_execution.
     apply acs_timed_open_replay_realizable_execution_step_star.
     exact Hreplay_exec.
+  Qed.
+
+  (**
+    Realizable pure replay property theorem with an operational replay-order
+    premise.  This is the same endpoint as
+    [mcp_properties_from_realizable_executable_acs_replay_no_lower_open_before],
+    but callers prove the concrete per-validator replay ordering condition
+    [acs_timed_open_replay_watched_prefix_ordered].  The theorem derives the
+    no-lower-open condition internally.
+  *)
+  Theorem mcp_properties_from_realizable_executable_acs_replay_watched_prefix_ordered
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry)
+      (net : McpNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_watched_prefix_ordered watched_slots entries ->
+    acs_timed_open_replay_realizable_execution
+      (@timed_init_network McpTimedParamsT) net entries ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots
+      (acs_timed_open_replay_trace entries) net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at (acs_timed_open_replay_trace entries) /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hordered
+      Hreplay_exec Hmodule_safety Hmodule_liveness.
+    eapply mcp_properties_from_realizable_executable_acs_replay_no_lower_open_before;
+      eauto.
+    eapply acs_timed_open_replay_no_lower_from_watched_prefix_ordered.
+    exact Hordered.
   Qed.
 End McpConductorAcsTimedOpen.
