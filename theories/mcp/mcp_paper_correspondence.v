@@ -317,6 +317,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_paper_orchestrator_liveness_from_acs_adapter_lower_resolved_at_open]
   composes that bridge with the existing timed-open adapter, so a wrapper proof
   can target the operational completion-or-skip condition directly.
+  [mcp_paper_orchestrator_open_input_lower_resolved] is the invariant-shaped
+  version for such a wrapper: every timely watched [MInputOpenSlot] event from
+  an honest validator must either see each lower positive slot completed by the
+  observation deadline or skip it at that open boundary.  The theorem
+  [mcp_paper_orchestrator_liveness_from_acs_adapter_open_input_lower_resolved]
+  combines that invariant with ACS-sourced recovery, avoiding a separate
+  existential prefix-resolution premise at the call site.
 *)
 
 (**

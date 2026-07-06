@@ -315,6 +315,47 @@ Section McpConductorInterface.
         v slot_no.
 
   (**
+    Invariant-style sufficient condition for prefix resolution.
+
+    This is the form a full timed Conductor/Chorus wrapper is expected to prove:
+    whenever an honest validator opens an eligible watched slot through the
+    actual [MInputOpenSlot] boundary by the liveness deadline, every lower
+    positive slot number is already completed or is skipped by that open event.
+    It is stronger than the existential bridge below, but it is operationally
+    natural because it talks about every relevant wrapper-generated open input.
+  *)
+  Definition mcp_paper_orchestrator_open_input_lower_resolved
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v slot_no ev,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      In ev tr ->
+      mcp_open_slot_input_event v s ev ->
+      mcp_event_outputs v (MOutputOpened s) ev ->
+      te_time ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s ->
+      mcp_slot_completed_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v slot_no \/
+      ((~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower < te_time ev /\
+          mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+       ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed < te_time ev /\
+          mcp_event_outputs v (MOutputCompleted slot_no) ev_completed).
+
+  (**
     Operational sufficient condition for the prefix-resolution obligation.
 
     For each watched slot [s] and lower positive slot number, the wrapper
@@ -364,6 +405,50 @@ Section McpConductorInterface.
             In ev_completed tr /\
             te_time ev_completed < te_time ev /\
             mcp_event_outputs v (MOutputCompleted slot_no) ev_completed)).
+
+  Lemma mcp_paper_orchestrator_lower_resolved_at_open_from_open_input_lower_resolved
+      GST ell conductor_open_lag mvba_latency watched_slots tr :
+    mcp_paper_orchestrator_recovery
+      GST ell conductor_open_lag watched_slots tr ->
+    mcp_paper_orchestrator_open_input_lower_resolved
+      GST ell conductor_open_lag mvba_latency watched_slots tr ->
+    mcp_paper_orchestrator_lower_resolved_at_open
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof.
+    intros Hrecovery Hresolved s v slot_no
+      Hwatched Heligible Hhonest Hpositive Hlower.
+    destruct (Hrecovery s v Hwatched Heligible Hhonest)
+      as [ev [Hin [Hinput [Hopened Hopen_time]]]].
+    exists ev.
+    split.
+    {
+      exact Hin.
+    }
+    split.
+    {
+      exact Hinput.
+    }
+    split.
+    {
+      exact Hopened.
+    }
+    assert
+      (Hdeadline :
+        te_time ev <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    {
+      unfold mcp_liveness_observation_deadline.
+      lia.
+    }
+    split.
+    {
+      exact Hdeadline.
+    }
+    {
+      eapply Hresolved; eauto.
+    }
+  Qed.
 
   Lemma mcp_paper_orchestrator_prefix_resolution_from_lower_resolved_at_open
       GST ell conductor_open_lag mvba_latency watched_slots tr :
@@ -965,6 +1050,61 @@ Section McpConductorInterface.
     }
     {
       exact Hlower_resolved.
+    }
+  Qed.
+
+  (**
+    Liveness adapter for the invariant-style prefix condition.  This is the
+    form most convenient for a concrete timed wrapper proof: prove that every
+    relevant open-input event resolves its lower prefix, and use the ACS
+    adapter's recovery fact to pick the event needed by finite liveness.
+  *)
+  Lemma mcp_paper_orchestrator_liveness_from_acs_adapter_open_input_lower_resolved
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    acs_honest_local_safety cfg local_tr ->
+    acs_watched_slots_scheduled GST ell watched_slots local_tr ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_honest_active_slot_bound
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      tr active_slot_bound ->
+    mcp_paper_orchestrator_open_skip_agreement tr ->
+    mcp_paper_orchestrator_open_input_lower_resolved
+      GST ell conductor_open_lag mvba_latency watched_slots tr ->
+    McpPaperOrchestratorLiveness
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr.
+  Proof.
+    intros Hcfg Hskew Hlocal Hscheduled Hadapter Hbounded
+      Hopen_skip Hopen_input_resolved.
+    eapply mcp_paper_orchestrator_liveness_from_acs_adapter_lower_resolved_at_open;
+      try eassumption.
+    eapply
+      mcp_paper_orchestrator_lower_resolved_at_open_from_open_input_lower_resolved.
+    {
+      eapply mcp_paper_orchestrator_recovery_from_acs_adapter.
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hadapter.
+      }
+    }
+    {
+      exact Hopen_input_resolved.
     }
   Qed.
 
