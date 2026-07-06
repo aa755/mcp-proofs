@@ -3505,6 +3505,398 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Definition mcp_timed_step_fast_block_sigs_safe_pre
+      (KeySafe : PrivateKey -> Prop)
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) (ev : McpParametricEventT) : Prop :=
+    let SignatureSafe := mcp_signature_vote_provenance_by_time tr t in
+    match te_kind ev with
+    | TimedEventDeliver p _ _ =>
+        match tn_state net (tp_dst p) with
+        | McpHonestState st =>
+            @honest_node Validator node_is_honest (tp_dst p) /\
+            (match tp_body p with
+             | MMsgVote vote =>
+                 mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
+             | MMsgFastBlock s mb =>
+                 mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+                   tr t s mb
+             | _ => True
+             end) /\
+            mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st
+        | McpByzantineState st =>
+            @MessageSigsSafe
+              Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+              Sig SignatureSafe (tp_body p) /\
+            @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
+        end
+    | TimedEventInput h inp _ _ _ =>
+        match tn_state net h with
+        | McpHonestState _ => True
+        | McpByzantineState st =>
+            @InputSigsSafe
+              Validator Payload Root MvbaCert Sig SignatureSafe inp /\
+            @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
+        end
+    | TimedEventStartup h _ _ _ =>
+        match tn_state net h with
+        | McpHonestState _ => True
+        | McpByzantineState st =>
+            @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
+        end
+    | TimedEventTimer h _ _ _ _ =>
+        match tn_state net h with
+        | McpHonestState _ => True
+        | McpByzantineState st =>
+            @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
+        end
+    | TimedEventDrop _
+    | TimedEventIdle => True
+    end.
+
+  Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    (forall key slot root,
+      KeySafe key ->
+      mcp_signature_vote_provenance_by_time tr t
+        (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      mcp_signature_vote_provenance_by_time tr t
+        (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      mcp_signature_vote_provenance_by_time tr t
+        (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      mcp_signature_vote_provenance_by_time tr t
+        (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      mcp_signature_vote_provenance_by_time tr t
+        (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_timed_step_fast_block_sigs_safe_pre KeySafe tr t net ev ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr t s_sent mb_sent.
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv Hstep Hpre Hin Hbody.
+    destruct ev as [event_time kind].
+    destruct kind as
+      [ delivered outputs new_packets
+      | h inp outputs new_packets timer_commands
+      | h outputs new_packets timer_commands
+      | h tm outputs new_packets timer_commands
+      | dropped
+      | ];
+      unfold mcp_timed_step_fast_block_sigs_safe_pre in Hpre;
+      simpl in Hpre, Hin, Hbody.
+    {
+      destruct (tn_state net (tp_dst delivered)) as [st_honest | st_byz]
+        eqn:Hstate.
+      {
+        destruct Hpre as [Hhonest_dst [Hmsg_safe Hlocal]].
+        eapply mcp_honest_deliver_step_sent_fast_block_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hhonest_dst.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hmsg_safe.
+        }
+        {
+          exact Hlocal.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hbody.
+        }
+      }
+      {
+        destruct Hpre as [Hmsg_safe Hbyz_safe].
+        assert
+          (@MessageSigsSafe
+             Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+             Sig (mcp_signature_vote_provenance_by_time tr t)
+             (tp_body p_sent)) as Hsafe.
+        {
+          eapply mcp_parametric_byzantine_deliver_step_sent_packet_sigs_safe.
+          {
+            exact Hsign_root.
+          }
+          {
+            exact Hsign_entry.
+          }
+          {
+            exact Hsign_fallback_entry.
+          }
+          {
+            exact Hsign_fallback_slot.
+          }
+          {
+            exact Hsign_commit.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            reflexivity.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hmsg_safe.
+          }
+          {
+            exact Hbyz_safe.
+          }
+          {
+            exact Hin.
+          }
+        }
+        rewrite Hbody in Hsafe.
+        exact Hsafe.
+      }
+    }
+    {
+      destruct (tn_state net h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        exfalso.
+        eapply mcp_honest_input_step_no_sent_fast_block.
+        {
+          exact Hstep.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hbody.
+        }
+      }
+      {
+        destruct Hpre as [Hinp_safe Hbyz_safe].
+        assert
+          (@MessageSigsSafe
+             Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+             Sig (mcp_signature_vote_provenance_by_time tr t)
+             (tp_body p_sent)) as Hsafe.
+        {
+          eapply mcp_parametric_byzantine_input_step_sent_packet_sigs_safe.
+          {
+            exact Hsign_root.
+          }
+          {
+            exact Hsign_entry.
+          }
+          {
+            exact Hsign_fallback_entry.
+          }
+          {
+            exact Hsign_fallback_slot.
+          }
+          {
+            exact Hsign_commit.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            reflexivity.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hinp_safe.
+          }
+          {
+            exact Hbyz_safe.
+          }
+          {
+            exact Hin.
+          }
+        }
+        rewrite Hbody in Hsafe.
+        exact Hsafe.
+      }
+    }
+    {
+      destruct (tn_state net h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        exfalso.
+        eapply mcp_honest_startup_step_no_sent_fast_block.
+        {
+          exact Hstep.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hbody.
+        }
+      }
+      {
+        assert
+          (@MessageSigsSafe
+             Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+             Sig (mcp_signature_vote_provenance_by_time tr t)
+             (tp_body p_sent)) as Hsafe.
+        {
+          eapply mcp_parametric_byzantine_startup_step_sent_packet_sigs_safe.
+          {
+            exact Hsign_root.
+          }
+          {
+            exact Hsign_entry.
+          }
+          {
+            exact Hsign_fallback_entry.
+          }
+          {
+            exact Hsign_fallback_slot.
+          }
+          {
+            exact Hsign_commit.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            reflexivity.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hpre.
+          }
+          {
+            exact Hin.
+          }
+        }
+        rewrite Hbody in Hsafe.
+        exact Hsafe.
+      }
+    }
+    {
+      destruct (tn_state net h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        exfalso.
+        eapply mcp_honest_timer_step_no_sent_fast_block.
+        {
+          exact Hstep.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hbody.
+        }
+      }
+      {
+        assert
+          (@MessageSigsSafe
+             Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+             Sig (mcp_signature_vote_provenance_by_time tr t)
+             (tp_body p_sent)) as Hsafe.
+        {
+          eapply mcp_parametric_byzantine_timer_step_sent_packet_sigs_safe.
+          {
+            exact Hsign_root.
+          }
+          {
+            exact Hsign_entry.
+          }
+          {
+            exact Hsign_fallback_entry.
+          }
+          {
+            exact Hsign_fallback_slot.
+          }
+          {
+            exact Hsign_commit.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            reflexivity.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hpre.
+          }
+          {
+            exact Hin.
+          }
+        }
+        rewrite Hbody in Hsafe.
+        exact Hsafe.
+      }
+    }
+    {
+      contradiction.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_slot_phase_step_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)
