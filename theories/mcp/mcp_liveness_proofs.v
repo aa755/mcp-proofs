@@ -4383,6 +4383,134 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_mvba_decision_input_event_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input
+      McpTimedParamsT v (MInputMvbaDecision s mb cert) ev ->
+    valid_mvba_input mb = true ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      mss_mvba_invoked (get_slot_state s st_before) = true ->
+      slot_finalized s st_before = false ->
+      slot_number_resolved
+        (S (last_log_slot_number (mls_log st_before)))
+        (slot_number s :: mls_completed_slots st_before)
+        (mls_skipped_slots st_before) = false ->
+      ~ log_contains_vector
+          (recover_proposals s (metablock_entries mb))
+          (mls_log st_before) ->
+      exists log,
+        @mcp_event_outputs
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ _ _ _ _ _ _ _
+          validators validators_all validators_nodup node_is_honest
+          network_delta phase_gap clock_epsilon
+          proposal_root proposal_chunk proposal_merkle_proof
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+          sign_commit_entries
+          valid_chunk_message valid_vote_message valid_fast_metablock
+          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+          valid_mvba_input valid_mvba_certificate
+          try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+          byzantine_init byzantine_net_handler byzantine_input_handler
+          byzantine_startup_handler byzantine_timer_handler local_clock
+          v
+          (MOutputFinalized
+             (recover_proposals s (metablock_entries mb))) ev /\
+        @mcp_event_outputs
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ _ _ _ _ _ _ _
+          validators validators_all validators_nodup node_is_honest
+          network_delta phase_gap clock_epsilon
+          proposal_root proposal_chunk proposal_merkle_proof
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+          sign_commit_entries
+          valid_chunk_message valid_vote_message valid_fast_metablock
+          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+          valid_mvba_input valid_mvba_certificate
+          try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+          byzantine_init byzantine_net_handler byzantine_input_handler
+          byzantine_startup_handler byzantine_timer_handler local_clock
+          v (MOutputLog log) ev /\
+        @mcp_event_outputs
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ _ _ _ _ _ _ _
+          validators validators_all validators_nodup node_is_honest
+          network_delta phase_gap clock_epsilon
+          proposal_root proposal_chunk proposal_merkle_proof
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+          sign_commit_entries
+          valid_chunk_message valid_vote_message valid_fast_metablock
+          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+          valid_mvba_input valid_mvba_certificate
+          try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+          byzantine_init byzantine_net_handler byzantine_input_handler
+          byzantine_startup_handler byzantine_timer_handler local_clock
+          v (MOutputCompleted (slot_number s)) ev /\
+        ~ log_contains_vector
+            (recover_proposals s (metablock_entries mb)) log.
+  Proof.
+    intros Hexec Hhonest Hin Hinput Hvalid Hcert Hslot.
+    destruct
+      (@mcp_honest_input_event_runs_honest_handler
+         tr net v (MInputMvbaDecision s mb cert) ev
+         Hexec Hhonest Hin Hinput)
+      as [st_before [outputs [st_after [sent [new_packets
+        [timer_commands [Hkind Hhandler]]]]]]].
+    exists st_before.
+    intros Hactive Hmvba_invoked Hnot_finalized Hunresolved Hnot_logged.
+    destruct
+      (@honest_input_handler_mvba_decision_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _
+         recover_proposals valid_mvba_input valid_mvba_certificate
+         v s mb cert st_before st_after outputs sent
+         Hhandler Hvalid Hcert Hslot Hactive Hmvba_invoked
+         Hnot_finalized Hunresolved Hnot_logged)
+      as [log [Hfinalized [Hlog [Hcompleted Hnot_logged_after]]]].
+    destruct ev as [ev_time ev_kind].
+    simpl in Hkind.
+    exists log.
+    repeat split.
+    {
+      unfold mcp_event_outputs.
+      rewrite Hkind.
+      simpl.
+      split; [ reflexivity | exact Hfinalized ].
+    }
+    {
+      unfold mcp_event_outputs.
+      rewrite Hkind.
+      simpl.
+      split; [ reflexivity | exact Hlog ].
+    }
+    {
+      unfold mcp_event_outputs.
+      rewrite Hkind.
+      simpl.
+      split; [ reflexivity | exact Hcompleted ].
+    }
+    {
+      exact Hnot_logged_after.
+    }
+  Qed.
+
   Theorem mcp_mvba_decision_input_by_time_outputs_commit_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
