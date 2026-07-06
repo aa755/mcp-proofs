@@ -1662,25 +1662,7 @@ Section McpConductorAcsTimedOpen.
          Hwf Hcovers Hnodup Hwatched Hunique
          Hprefix_agreement Hprefix_resolution)
       as [Hsafety Hliveness].
-    split.
-    {
-      eapply mcp_conductor_safety_interface_transfer.
-      {
-        exact Hsafety_embedding.
-      }
-      {
-        exact Hsafety.
-      }
-    }
-    {
-      eapply mcp_conductor_liveness_interface_transfer.
-      {
-        exact Hliveness_embedding.
-      }
-      {
-        exact Hliveness.
-      }
-    }
+    eapply mcp_conductor_interfaces_transfer; eauto.
   Qed.
 
   (**
