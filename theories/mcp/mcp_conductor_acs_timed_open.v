@@ -18,6 +18,7 @@ From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
@@ -1300,6 +1301,138 @@ Section McpConductorAcsTimedOpen.
       {
         exact Hprefix_resolution.
       }
+    }
+  Qed.
+
+  (**
+    Executable-local-trace version of the combined replay bridge.  The generic
+    bridge above is useful for arbitrary local ACS traces.  This theorem is
+    closer to the active paper algorithm: each honest validator's local trace
+    is produced by [acs_conductor_execution], so the local ACS safety and
+    liveness properties are discharged by
+    [acs_conductor_safety_statement_holds] and
+    [acs_conductor_liveness_statement_holds].
+
+    The remaining premises are exactly the timed-wrapper and cross-validator
+    obligations that are not local properties of the ACS state machine:
+    replay source/coverage, watched-slot trigger evidence, clock skew, and the
+    prefix-discipline facts.
+  *)
+  Theorem
+    mcp_paper_orchestrator_safety_and_liveness_from_executable_acs_replay
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    mcp_paper_orchestrator_prefix_resolution
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots
+      (acs_timed_open_replay_trace entries) ->
+    McpPaperOrchestratorSafety
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      (acs_timed_open_replay_trace entries) /\
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hprefix_resolution.
+    eapply
+      (mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers
+         (local_tr:=fun v =>
+            acs_conductor_execution cfg (startup_time v) (inputs v))).
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hskew.
+    }
+    {
+      intros v Hhonest.
+      eapply acs_conductor_safety_statement_holds.
+      exact (HsafetyEnv v Hhonest).
+    }
+    {
+      intros v _Hhonest.
+      apply acs_conductor_liveness_statement_holds.
+    }
+    {
+      exact HslotsScheduled.
+    }
+    {
+      exact Htriggers.
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      exact Hnodup.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hunique.
+    }
+    {
+      exact Hprefix_agreement.
+    }
+    {
+      exact Hprefix_resolution.
     }
   Qed.
 End McpConductorAcsTimedOpen.

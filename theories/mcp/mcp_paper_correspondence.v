@@ -174,7 +174,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_paper_orchestrator_safety_and_liveness_from_watched_replay_triggers]
     packages the safety and finite-liveness replay bridges together, using the
     full prefix-agreement fact once and deriving the open/skip fragment needed
-    by liveness from it.
+    by liveness from it.  The executable-local variant
+    [mcp_paper_orchestrator_safety_and_liveness_from_executable_acs_replay]
+    additionally discharges local ACS safety and liveness from the proved
+    [acs_conductor_execution] theorem surface, so callers no longer need to
+    assume those local properties for executable ACS/median Conductor traces.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
@@ -191,11 +195,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   lemmas [mcp_paper_orchestrator_safety_from_acs_adapter] and
   [mcp_paper_orchestrator_liveness_from_acs_adapter] show that local ACS
   Conductor safety plus the timed-open handoff already derive the paper's
-  scheduled-opening, no-early, and recovery slices.  The remaining Conductor
-  work is to instantiate the replay from a real distributed/timed Conductor
-  wrapper, prove the active-slot bound from that wrapper's concurrency and
-  completion invariants, and then derive the remaining paper-style
-  orchestrator records,
+  scheduled-opening, no-early, and recovery slices.  For executable local ACS
+  traces, the replay theorem above now derives the local ACS safety/liveness
+  components from the standalone ACS proof.  The remaining Conductor work is
+  to instantiate the replay from a real distributed/timed Conductor wrapper,
+  prove the active-slot bound from that wrapper's concurrency and completion
+  invariants, and then derive the remaining paper-style orchestrator records,
   especially prefix agreement and prefix resolution, without carrying them as
   public Chorus-environment fields.
 *)
