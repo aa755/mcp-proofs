@@ -1012,6 +1012,86 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  Lemma audit_slot1_in_positive_schedule :
+    slot_in_schedule audit_positive_slot_at audit_slot1.
+  Proof.
+    unfold slot_in_schedule, audit_positive_slot_at, audit_slot1.
+    simpl.
+    split.
+    {
+      lia.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  (**
+    Scheduledness of fast-commit certificates is not enough to get certificate
+    agreement.  The verifier below accepts only the canonical first slot, so
+    every accepted certificate is scheduled.  It still ignores the committed
+    entries and accepts two different entry lists for the same slot.  This is
+    the compiled witness for why [mcp_fast_commit_certificate_agreement] is a
+    separate public safety contract while certificates remain abstract.
+  *)
+  Definition audit_conflicting_commit_entry : @Entry bool bool :=
+    mkEntry audit_slot1 false None.
+
+  Definition audit_permissive_fast_commit_verifier
+      (s : @Slot bool) (_entries : list (@Entry bool bool))
+      (cert : bool) : bool :=
+    if bool_decide (s = audit_slot1) then cert else false.
+
+  Lemma audit_scheduled_fast_commit_verifier_does_not_imply_agreement :
+    (forall s entries cert,
+      audit_permissive_fast_commit_verifier s entries cert = true ->
+      slot_in_schedule audit_positive_slot_at s) /\
+    audit_permissive_fast_commit_verifier
+      audit_slot1 [audit_commit_entry] true = true /\
+    audit_permissive_fast_commit_verifier
+      audit_slot1 [audit_conflicting_commit_entry] true = true /\
+    [audit_commit_entry] <> [audit_conflicting_commit_entry].
+  Proof.
+    split.
+    {
+      intros s entries cert Hvalid.
+      unfold audit_permissive_fast_commit_verifier in Hvalid.
+      case_bool_decide; subst.
+      {
+        exact audit_slot1_in_positive_schedule.
+      }
+      {
+        discriminate Hvalid.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_fast_commit_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    split.
+    {
+      unfold audit_permissive_fast_commit_verifier.
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      intros Heq.
+      discriminate Heq.
+    }
+  Qed.
+
   Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
 
   Definition audit_empty_log : @McpLog bool bool := [].
