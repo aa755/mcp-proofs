@@ -1059,11 +1059,16 @@ Section McpTheoremStatements.
     end.
 
   (**
-    Trace-level sent-message provenance.  This is the invariant the final
-    key-parametric adversary proof should establish from honest handlers,
-    Byzantine handler parametricity, and the private-key registry.  Unlike the
-    narrower FastBlock condition below, it is closed under messages that carry
-    evidence without immediately triggering the fast path.
+    Trace-level sent-message provenance.  This is a strong proof-adapter
+    predicate: every sent message that carries vote evidence must carry only
+    causally justified first-round vote signatures.  Unlike the narrower
+    FastBlock condition below, it is closed under messages that carry evidence
+    without immediately triggering the fast path.
+
+    The key-parametric public liveness proof no longer assumes this predicate
+    directly.  It derives the FastBlock signature-safety fact it needs from
+    timed execution invariants, input/decoder signature safety, and Byzantine
+    handler parametricity.
   *)
   Definition mcp_trace_sent_message_vote_provenance
       (tr : list McpEventT) : Prop :=
@@ -1080,9 +1085,10 @@ Section McpTheoremStatements.
     carried FastQC evidence must already have been emitted by its signer by
     the packet's send event.
 
-    This is the obligation that should ultimately follow from the abstract
-    FastBlock verifier plus the honest-vote and Byzantine-parametricity
-    invariants.
+    This is the smaller causality fact consumed by the generic liveness proof.
+    The key-parametric public proof establishes the corresponding
+    signature-safety version for sent [FastBlock] packets, then converts it to
+    honest-vote causality.
   *)
   Definition mcp_sent_fast_block_vote_provenance
       (tr : list McpEventT) : Prop :=
