@@ -1290,6 +1290,59 @@ Section McpConductorInterface.
     }
   Qed.
 
+  Lemma acs_conductor_timed_open_adapter_transfer
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (source target : list McpEventT) :
+    McpConductorLivenessTraceEmbedding
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots source target ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr source ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr target.
+  Proof.
+    intros Hembed Hadapter.
+    constructor.
+    {
+      intros v s ev Hhonest HinTarget HopenedTarget.
+      destruct
+        (mcp_conductor_liveness_embedding_opened_event_to_source
+           Hembed v s ev HinTarget HopenedTarget)
+        as [ev_source [HinSource [HopenedSource Htime]]].
+      destruct
+        (acs_adapter_open_output_source
+           Hadapter (v:=v) s ev_source
+           Hhonest HinSource HopenedSource)
+        as [acs_ev [not_before [HacsIn [HacsOut Hdue]]]].
+      exists acs_ev, not_before.
+      split.
+      {
+        exact HacsIn.
+      }
+      split.
+      {
+        exact HacsOut.
+      }
+      {
+        rewrite <- Htime.
+        exact Hdue.
+      }
+    }
+    {
+      intros s v not_before Hwatched Heligible Hhonest Hscheduled.
+      destruct
+        (acs_adapter_scheduled_open_fires_by
+           Hadapter (s:=s) (v:=v) (not_before:=not_before)
+           Hwatched Heligible Hhonest Hscheduled)
+        as [ev_source [HinSource [Hinput [Hopened Htime]]]].
+      eapply (mcp_conductor_liveness_embedding_watched_open_to_target Hembed);
+        eauto.
+    }
+  Qed.
+
   Lemma mcp_conductor_liveness_interface_transfer
       (GST ell conductor_open_lag mvba_latency
        active_slot_bound : nat)

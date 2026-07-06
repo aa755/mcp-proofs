@@ -209,17 +209,28 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_conductor_interfaces_from_executable_acs_replay_embedding_no_lower_open_before]
     compose those embedding obligations with executable ACS replay to produce
     the Conductor interfaces on the larger trace, again offering both the raw
-    paper-prefix premise and the replay-local no-lower-open premise.  The
-    environment and end-to-end property bridges have the same split:
+    paper-prefix premise and the replay-local no-lower-open premise.
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_lower_resolved_at_open]
+    is the stronger full-trace route: it uses replay only for ACS-sourced
+    openings and safety transfer, and gets prefix resolution from target-side
+    completion-or-skip evidence.  The environment bridges have the analogous
+    split:
     [mcp_environments_from_executable_acs_replay_embedding] and
-    [mcp_properties_from_executable_acs_replay_embedding] keep the raw
-    prefix-resolution premise, while
     [mcp_environments_from_executable_acs_replay_embedding_no_lower_open_before]
-    and [mcp_properties_from_executable_acs_replay_embedding_no_lower_open_before]
-    use the replay-local no-lower-open condition.  For the pure replay trace,
-    [mcp_environments_from_executable_acs_replay_no_lower_open_before] and
-    [mcp_properties_from_executable_acs_replay_no_lower_open_before] are the
-    corresponding no-embedding forms.  In that special trace, FastBlock
+    keep the raw prefix-resolution and pure-replay no-lower-open routes, while
+    [mcp_environments_from_executable_acs_replay_embedding_lower_resolved_at_open]
+    uses the target-side completion-or-skip condition.  The end-to-end property
+    bridges still have the older split:
+    [mcp_properties_from_executable_acs_replay_embedding] keeps the raw
+    prefix-resolution premise, while
+    [mcp_properties_from_executable_acs_replay_embedding_no_lower_open_before]
+    uses the replay-local no-lower-open condition.  The pure replay trace has
+    the corresponding no-embedding forms
+    [mcp_environments_from_executable_acs_replay],
+    [mcp_environments_from_executable_acs_replay_no_lower_open_before],
+    [mcp_properties_from_executable_acs_replay], and
+    [mcp_properties_from_executable_acs_replay_no_lower_open_before].  In that
+    special trace, FastBlock
     causality is discharged by
     [acs_timed_open_replay_trace_fast_block_honest_vote_causality], because
     replayed open events emit no network packets.  The replay layer also proves
