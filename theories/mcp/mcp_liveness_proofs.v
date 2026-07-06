@@ -66428,6 +66428,206 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_liveness_no_sender_completion_before_fallback_from_receiver_unresolved
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator) (t : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    In s watched_slots ->
+    mcp_liveness_slot_eligible network_delta GST ell s ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In dst validators ->
+    t <= slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag ->
+    ~ mcp_slot_completed_by_time
+        tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+        dst (slot_number s) ->
+    ~ mcp_slot_completed_by_time tr t sender (slot_number s).
+  Proof using Type.
+    intros Hexec Henv Hin Helig Hsender_honest Hdst_honest Hdst_in
+      Htime_upper Hdst_not_completed Hsender_completed.
+    destruct
+      (mcp_liveness_conductor_opens_watched_slots
+         Henv (s:=s) (v:=sender) Hin Helig Hsender_honest)
+      as [ev_open [Hopen_in [Hinput [Hopened _Hopen_upper]]]].
+    destruct
+      (@mcp_slot_completed_by_time_witness_after_open
+         tr net sender s t ev_open
+         Hexec Hsender_honest Hopen_in Hinput Hopened Hsender_completed)
+      as [ev_completed [Hcompleted_in [Hcompleted_output
+        [Hafter_open Hbefore_t]]]].
+    assert (Hopen_lower : slot_start network_delta s <= te_time ev_open).
+    {
+      eapply mcp_liveness_conductor_no_early_open.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hsender_honest.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hopened.
+      }
+    }
+    assert (Hpost_gst : GST <= te_time ev_completed).
+    {
+      unfold mcp_liveness_slot_eligible in Helig.
+      transitivity (slot_start network_delta s).
+      {
+        lia.
+      }
+      transitivity (te_time ev_open).
+      {
+        exact Hopen_lower.
+      }
+      {
+        exact Hafter_open.
+      }
+    }
+    assert
+      (Hdelivery_bound :
+        gst_delivery_deadline GST network_delta (te_time ev_completed) <=
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    {
+      pose proof
+        (mcp_liveness_network_delta_le_watched_slot_deadline
+           (GST:=GST) (ell:=ell)
+           (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (active_slot_bound:=active_slot_bound)
+           (queue_capacity:=queue_capacity)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) s Henv Hin)
+        as Hdeadline.
+      assert
+        (Hdeadline_start :
+          slot_deadline s = slot_start network_delta s + network_delta).
+      {
+        unfold slot_start.
+        lia.
+      }
+      assert
+        (Hcompleted_delivery_before_observation :
+          te_time ev_completed + network_delta <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s).
+      {
+        pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
+        pose proof (mcp_liveness_mvba_latency_lower Henv) as Hmvba.
+        unfold mcp_liveness_observation_deadline.
+        unfold mcp_timer_reaction_lag in Hphase_gap.
+        rewrite Hdeadline_start in Htime_upper.
+        lia.
+      }
+      unfold gst_delivery_deadline.
+      apply PeanoNat.Nat.max_lub.
+      {
+        transitivity (te_time ev_completed).
+        {
+          exact Hpost_gst.
+        }
+        {
+          transitivity (te_time ev_completed + network_delta).
+          {
+            lia.
+          }
+          {
+            exact Hcompleted_delivery_before_observation.
+          }
+        }
+      }
+      {
+        exact Hcompleted_delivery_before_observation.
+      }
+    }
+    assert
+      (Htrace_reaches :
+        mcp_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s <=
+        tn_time net).
+    {
+      exact (mcp_liveness_trace_reaches_deadline Henv Hin Helig).
+    }
+    assert
+      (Hdst_not_skipped :
+        ~ mcp_slot_skipped_by_time
+            tr
+              (mcp_liveness_observation_deadline
+                 network_delta phase_gap conductor_open_lag mvba_latency s)
+            dst (slot_number s)).
+    {
+      eapply mcp_liveness_watched_slot_not_skipped_after_open.
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Helig.
+      }
+      {
+        exact Hdst_honest.
+      }
+    }
+    apply Hdst_not_completed.
+    eapply mcp_completion_event_propagates_valid_commit_evidence_to_honest_receiver.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hsender_honest.
+    }
+    {
+      exact Hdst_honest.
+    }
+    {
+      exact Hcompleted_in.
+    }
+    {
+      exact Hcompleted_output.
+    }
+    {
+      exact Hdst_in.
+    }
+    {
+      exact Hpost_gst.
+    }
+    {
+      exact Hdelivery_bound.
+    }
+    {
+      exact Htrace_reaches.
+    }
+    {
+      exact Hdst_not_completed.
+    }
+    {
+      exact Hdst_not_skipped.
+    }
+  Qed.
+
   Lemma mcp_slot_completed_by_time_has_matching_outputs_after_open
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (t : nat)
