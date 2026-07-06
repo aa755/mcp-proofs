@@ -80780,7 +80780,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_sender_preconditions_from_all_unresolved
+  Lemma mcp_liveness_sender_preconditions_from_timer_noncompletion
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -80824,14 +80824,17 @@ Section McpLivenessProofs.
       (sender_slot_state_after_vote, sender_sent_vote) ->
     te_time ev_fallback_timer <=
       slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag ->
-    (forall voter,
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_fallback_timer) sender (slot_number s) ->
+    (forall voter ev_vote_timer,
       In voter validators ->
       @honest_node Validator node_is_honest voter ->
+      In ev_vote_timer tr ->
+      @event_timer McpTimedParamsT voter (MTimerVote s) ev_vote_timer ->
+      te_time ev_vote_timer <=
+        slot_deadline s + 2 * clock_epsilon + timer_lag ->
       ~ mcp_slot_completed_by_time
-          tr
-            (mcp_liveness_observation_deadline
-               network_delta phase_gap conductor_open_lag mvba_latency s)
-          voter (slot_number s)) ->
+          tr (te_time ev_vote_timer) voter (slot_number s)) ->
     (active_participating s sender_st_before = true /\
      mss_path_vote (get_slot_state s sender_st_before) =
        PathVoteNone /\
@@ -80849,7 +80852,7 @@ Section McpLivenessProofs.
     intros Hexec Henv Hin Helig Hsender_in Hsender_honest
       Hfallback_in Hfallback_timer Htr_fallback Hprefix_fallback
       Hstep_fallback Hsuffix_fallback Hstate_fallback Hsender_vote_step
-      Hfallback_upper Hnot_completed_deadline.
+      Hfallback_upper Hnot_completed_timer Hnot_completed_vote_timer.
     destruct (mss_path_vote (get_slot_state s sender_st_before))
       eqn:Hpath_sender.
     {
@@ -80888,27 +80891,6 @@ Section McpLivenessProofs.
           }
         }
         lia.
-      }
-      assert
-        (Hnot_completed_timer :
-          ~ mcp_slot_completed_by_time
-              tr (te_time ev_fallback_timer) sender (slot_number s)).
-      {
-        eapply mcp_liveness_no_completion_at_fallback_timer_from_deadline.
-        {
-          exact Henv.
-        }
-        {
-          exact Hin.
-        }
-        {
-          exact Hfallback_upper.
-        }
-        {
-          exact
-            (Hnot_completed_deadline
-               sender Hsender_in Hsender_honest).
-        }
       }
       assert
         (Hnot_skipped_timer :
@@ -81035,20 +81017,21 @@ Section McpLivenessProofs.
           Hvoter_in Hhonest_voter _Hneq Hvote_in Hvote_timer
           _Htr_vote _Hprefix_vote _Hstep_vote _Hsuffix_vote
           _Hstate_vote _Hvote_lower Hvote_upper.
-        eapply mcp_liveness_no_completion_at_vote_timer_from_deadline.
+        eapply Hnot_completed_vote_timer.
         {
-          exact Henv.
+          exact Hvoter_in.
         }
         {
-          exact Hin.
+          exact Hhonest_voter.
+        }
+        {
+          exact Hvote_in.
+        }
+        {
+          exact Hvote_timer.
         }
         {
           exact Hvote_upper.
-        }
-        {
-          exact
-            (Hnot_completed_deadline
-               voter Hvoter_in Hhonest_voter).
         }
       }
     }
@@ -81323,7 +81306,7 @@ Section McpLivenessProofs.
         Hin Helig Hsender_in Hsender_honest Hfallback_in
         Hfallback_timer Htr_fallback Hprefix_fallback Hstep_fallback
         Hsuffix_fallback Hstate_fallback Hsender_vote_step Hfallback_upper.
-      eapply mcp_liveness_sender_preconditions_from_all_unresolved.
+      eapply mcp_liveness_sender_preconditions_from_timer_noncompletion.
       {
         exact Hexec.
       }
@@ -81370,10 +81353,40 @@ Section McpLivenessProofs.
         exact Hfallback_upper.
       }
       {
-        intros voter Hvoter_in Hhonest_voter.
-        exact
-          (Hnot_completed_deadline
-             s voter Hin Hvoter_in Hhonest_voter).
+        eapply mcp_liveness_no_completion_at_fallback_timer_from_deadline.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hfallback_upper.
+        }
+        {
+          exact
+            (Hnot_completed_deadline
+               s sender Hin Hsender_in Hsender_honest).
+        }
+      }
+      {
+        intros voter ev_vote_timer Hvoter_in Hhonest_voter Hvote_in
+          Hvote_timer Hvote_upper.
+        eapply mcp_liveness_no_completion_at_vote_timer_from_deadline.
+        {
+          exact Henv.
+        }
+        {
+          exact Hin.
+        }
+        {
+          exact Hvote_upper.
+        }
+        {
+          exact
+            (Hnot_completed_deadline
+               s voter Hin Hvoter_in Hhonest_voter).
+        }
       }
     }
   Qed.
