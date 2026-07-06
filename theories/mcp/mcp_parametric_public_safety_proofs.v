@@ -8281,6 +8281,69 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_input_handler_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (inp : McpInputT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp ->
+    honest_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      me inp st = (outs, st', sent) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hinput Hhandler dst msg Hin.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s_open | s_commit commit_mb commit_cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst outs st' sent; clear Hhandler;
+        simpl in Hin; contradiction.
+    }
+    {
+      destruct (slot_opened s_open st || slot_resolved s_open st);
+        inversion Hhandler; subst outs st' sent; clear Hhandler;
+        simpl in Hin; contradiction.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (valid_mvba_input commit_mb = true /\
+            valid_mvba_certificate commit_mb commit_cert = true /\
+            metablock_slot commit_mb = s_commit /\
+            active_participating s_commit st = true /\
+            mss_mvba_invoked (get_slot_state s_commit st) = true /\
+            slot_finalized s_commit st = false)).
+      {
+        destruct (emit_commit_outputs recover_proposals s_commit commit_mb st)
+          as [outs_commit st_commit] eqn:Hemit.
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin.
+        destruct Hin as [dst' [Heq _Hin_dst]].
+        inversion Heq; subst dst msg; clear Heq.
+        unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+        unfold mcp_input_sigs_safe_for_vote_provenance_by_time in Hinput.
+        inversion Hinput; subst.
+        constructor.
+        match goal with
+        | Hmb : @MetaBlock_R _ _ _ _ _ _ _ |- _ =>
+            exact Hmb
+        end.
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+    }
+  Qed.
+
   Lemma mcp_honest_startup_handler_no_sent_fast_block
       (me dst : Validator) (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
@@ -8291,6 +8354,25 @@ Section McpParametricPublicSafetyProofs.
     ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
   Proof.
     intros Hhandler Hin.
+    unfold honest_startup_handler in Hhandler.
+    inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
+    simpl in Hin.
+    contradiction.
+  Qed.
+
+  Lemma mcp_honest_startup_handler_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator)
+      (st st' : McpLocalStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    honest_startup_handler me st = (outs, st', sent, timer_commands) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hhandler dst msg Hin.
     unfold honest_startup_handler in Hhandler.
     inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
     simpl in Hin.
@@ -8509,6 +8591,114 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_input_step_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p_sent).
+  Proof.
+    intros Hstep Hkind Hstate Hinput Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    {
+      simpl in Hin_packet.
+      destruct
+        (@tag_packets_from_in
+           McpParametricTimedParamsT
+           event_time (tn_next_id net0) h
+           sent new_packets next_id' p_sent Htag Hin_packet)
+        as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+          [Hbody_sent _Hsent_at]]]]]].
+      rewrite Hbody_sent.
+      replace (tn_state net0 h) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           (McpByzantineData PrivateKey Sig) st_before)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_honest_input_handler_message_sigs_safe.
+      {
+        exact Hinput.
+      }
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Hin_sent.
+      }
+    }
+    {
+      simpl in Hin_packet.
+      destruct
+        (@tag_packets_from_in
+           McpParametricTimedParamsT
+           event_time (tn_next_id net0) h
+           sent new_packets next_id' p_sent Htag Hin_packet)
+        as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+          [Hbody_sent _Hsent_at]]]]]].
+      rewrite Hbody_sent.
+      replace (tn_state net0 h) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           (McpByzantineData PrivateKey Sig) st_before)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_honest_input_handler_message_sigs_safe.
+      {
+        exact Hinput.
+      }
+      {
+        exact Hhonest_handler.
+      }
+      {
+        exact Hin_sent.
+      }
+    }
+  Qed.
+
   Lemma mcp_honest_startup_step_no_sent_fast_block
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
       (h : Validator)
@@ -8554,6 +8744,61 @@ Section McpParametricPublicSafetyProofs.
         [Hbody_sent _Hsent_at]]]]]].
     rewrite Hbody_sent in Hbody_packet.
     subst body_sent.
+    replace (tn_state net0 h) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hin_sent.
+    contradiction.
+  Qed.
+
+  Lemma mcp_honest_startup_step_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventStartup McpParametricTimedParamsT
+        h outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p_sent).
+  Proof.
+    intros Hstep Hkind Hstate Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time (tn_next_id net0) h
+         sent new_packets next_id' p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent.
     replace (tn_state net0 h) with
       (@McpHonestState
          Validator Payload Root Chunk MerkleProof Share Sig
