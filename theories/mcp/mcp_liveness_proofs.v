@@ -83252,7 +83252,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_fast_block_honest_vote_causality tr ->
     (forall s sender ev_fallback_timer pre_fallback_timer
        post_fallback_timer net_before_fallback_timer
        net_after_fallback_timer
@@ -83304,10 +83304,7 @@ Section McpLivenessProofs.
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hprovenance Hsender_preconditions.
-    pose proof
-      (mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
-         (tr:=tr) Hprovenance) as Hcausal.
+    intros Hexec Henv Hcausal Hsender_preconditions.
     eapply mcp_liveness_property_from_watched_slot_progress_by_deadline.
     {
       exact Hexec.
@@ -83472,7 +83469,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_fast_block_honest_vote_causality tr ->
     (forall s sender ev_fallback_timer,
       In s watched_slots ->
       mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -83499,7 +83496,7 @@ Section McpLivenessProofs.
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hprovenance Hnot_completed_fallback
+    intros Hexec Henv Hcausal Hnot_completed_fallback
       Hnot_completed_vote.
     eapply mcp_liveness_property_from_sender_preconditions.
     {
@@ -83509,7 +83506,7 @@ Section McpLivenessProofs.
       exact Henv.
     }
     {
-      exact Hprovenance.
+      exact Hcausal.
     }
     {
       intros s sender ev_fallback_timer pre_fallback_timer
@@ -83627,7 +83624,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_fast_block_honest_vote_causality tr ->
     (forall s voter,
       In s watched_slots ->
       In voter validators ->
@@ -83640,7 +83637,7 @@ Section McpLivenessProofs.
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hprovenance Hnot_completed_deadline.
+    intros Hexec Henv Hcausal Hnot_completed_deadline.
     eapply mcp_liveness_property_from_sender_preconditions.
     {
       exact Hexec.
@@ -83649,7 +83646,7 @@ Section McpLivenessProofs.
       exact Henv.
     }
     {
-      exact Hprovenance.
+      exact Hcausal.
     }
     {
       intros s sender ev_fallback_timer pre_fallback_timer
