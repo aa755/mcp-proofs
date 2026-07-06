@@ -853,7 +853,7 @@ Section McpParametricity.
         forall keys,
           Forall KeySafe keys ->
           Forall2 KeySafe_R keys keys.
-      Proof.
+      Proof using Type.
         induction 1 as [| key keys Hkey _ IH].
         {
           constructor.
@@ -874,7 +874,7 @@ Section McpParametricity.
         forall xs ys,
           Forall2 R xs ys ->
           xs = ys.
-      Proof.
+      Proof using Type.
         intros Hrel_eq xs ys Hforall.
         induction Hforall as [| x y xs ys Hxy _ IH].
         {
@@ -897,7 +897,7 @@ Section McpParametricity.
           Forall2 R xs xs ->
           In x xs ->
           R x x.
-      Proof.
+      Proof using Type.
         induction xs as [| y ys IH]; intros x Hforall Hin.
         {
           contradiction.
@@ -927,7 +927,7 @@ Section McpParametricity.
         forall sigA sigB,
           option_sig_R SignatureSafe_R sigA sigB ->
           sigA = sigB.
-      Proof.
+      Proof using Type.
         intros [sigA |] [sigB |] Hrel; simpl in Hrel;
           try contradiction;
           try reflexivity.
@@ -940,7 +940,7 @@ Section McpParametricity.
         forall signedA signedB,
           @SignedEntry_R Sig Sig SignatureSafe_R signedA signedB ->
           signedA = signedB.
-      Proof.
+      Proof using Type.
         intros [entryA voterA sigA] [entryB voterB sigB] Hrel.
         destruct Hrel as [Hentry Hvoter Hsig].
         simpl in *.
@@ -953,7 +953,7 @@ Section McpParametricity.
         forall signed,
           @SignedEntry_R Sig Sig SignatureSafe_R signed signed ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros signed Hrel.
         destruct Hrel as [_Hentry _Hvoter Hsig].
         exact (proj2 Hsig).
@@ -965,7 +965,7 @@ Section McpParametricity.
             (@SignedEntry_R Sig Sig SignatureSafe_R) votes votes ->
           In signed votes ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros votes signed Hvotes Hin.
         eapply signed_entry_R_signature_safe.
         eapply forall2_self_in_rel.
@@ -984,7 +984,7 @@ Section McpParametricity.
             (metablock_evidence mb) ->
           In signed votes ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros mb proposer entry votes signed Hmb Hin_evidence Hin_signed.
         destruct Hmb as [_Hslot Hevidence _Hcert].
         pose proof
@@ -1014,7 +1014,7 @@ Section McpParametricity.
             (metablock_evidence mb) ->
           In signed votes ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros s mb proposer entry votes signed Hmsg Hin_evidence
           Hin_signed.
         inversion Hmsg; subst.
@@ -1034,7 +1034,7 @@ Section McpParametricity.
             (metablock_evidence mb) ->
           In signed votes ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros sent dst s mb proposer entry votes signed Hsent Hin_sent
           Hin_evidence Hin_signed.
         pose proof
@@ -1064,7 +1064,7 @@ Section McpParametricity.
             (metablock_evidence mb) ->
           In signed votes ->
           SignatureSafe (signed_entry_signature signed).
-      Proof.
+      Proof using Type.
         intros s mb cert proposer entry votes signed Hinput
           Hin_evidence Hin_signed.
         inversion Hinput; subst.
