@@ -9,6 +9,7 @@
   [mcp_conductor_theorem_proofs],
   [mcp_conductor_acs_protocol],
   [mcp_conductor_acs_theorem_statements],
+  [mcp_conductor_acs_theorem_proofs],
   [mcp_conductor_interface],
   [mcp_counterexample_audit], [mcp_paper_correspondence],
   [mcp_parametricity],
@@ -31,6 +32,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.

@@ -315,6 +315,49 @@ Section McpConductorAcsTheoremStatements.
              (acs_slot_at cfg slot_no) not_before) ev.
 
   (**
+    If the ACS decision for the next window arrived before readiness, then the
+    completion transition that first observes readiness must consume that
+    buffered decision and schedule the median-selected window.  This is the
+    executable version of the paper's conjunctive trigger: the handler must
+    work regardless of whether "ACS decided" or "ready" becomes true first.
+  *)
+  Definition acs_conductor_ready_completion_with_pending_decision_schedules_window
+      (cfg : @AcsConductorConfig Validator)
+      (tr : list AcsConductorEvent) : Prop :=
+    forall ev now slot_no next_window pairs scheduled_slot_no,
+      In ev tr ->
+      acs_event_input ev =
+        Some (AcsCInputCompleted slot_no now) ->
+      next_window = S (acs_current_window (acs_event_before ev)) ->
+      let marked :=
+        {|
+          acs_current_window :=
+            acs_current_window (acs_event_before ev);
+          acs_scheduled_slots :=
+            acs_scheduled_slots (acs_event_before ev);
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              slot_no (acs_completed_slots (acs_event_before ev));
+          acs_last_slots :=
+            acs_last_slots (acs_event_before ev);
+          acs_proposed_windows :=
+            acs_proposed_windows (acs_event_before ev);
+          acs_pending_decisions :=
+            acs_pending_decisions (acs_event_before ev);
+        |} in
+      acs_conductor_ready cfg marked = true ->
+      acs_conductor_lookup_decision
+        next_window (acs_pending_decisions (acs_event_before ev)) =
+        Some pairs ->
+      In scheduled_slot_no
+        (acs_conductor_window_slots
+           cfg (acs_conductor_decision_first_slot cfg pairs)) ->
+      exists not_before,
+        acs_conductor_event_output
+          (AcsCOutputScheduleOpen
+             (acs_slot_at cfg scheduled_slot_no) not_before) ev.
+
+  (**
     Local liveness obligations for the active Conductor.
 
     This is still a finite-trace statement: it says the local handler emits
@@ -326,7 +369,9 @@ Section McpConductorAcsTheoremStatements.
       (tr : list AcsConductorEvent) : Prop :=
     acs_conductor_initial_window_scheduled cfg tr /\
     acs_conductor_ready_transitions_propose cfg tr /\
-    acs_conductor_ready_decisions_schedule_window cfg tr.
+    acs_conductor_ready_decisions_schedule_window cfg tr /\
+    acs_conductor_ready_completion_with_pending_decision_schedules_window
+      cfg tr.
 
   Definition acs_conductor_safety_statement : Prop :=
     forall

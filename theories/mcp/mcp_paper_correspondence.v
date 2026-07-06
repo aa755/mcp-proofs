@@ -25,6 +25,7 @@ Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
@@ -100,11 +101,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   The active paper appendix uses the ACS/median Conductor algorithm from
   [p2_conductor_proofs.tex].  The local protocol definitions for that active
   algorithm live in [mcp_conductor_acs_protocol], and the corresponding local
-  statement surface is [mcp_conductor_acs_theorem_statements].  That model
-  covers the paper's readiness guard, one ACS proposal per window, median
-  extraction from ACS decisions, asynchronous scheduling of slot openings, and
-  buffering of ACS decisions that arrive before the readiness guard becomes
-  true.
+  statement surface is [mcp_conductor_acs_theorem_statements].  The local
+  liveness facts proved in [mcp_conductor_acs_theorem_proofs] cover the paper's
+  readiness guard, one ACS proposal per window, median extraction from ACS
+  decisions, asynchronous scheduling of slot openings, and buffering of ACS
+  decisions that arrive before the readiness guard becomes true.
 
   The older file [mcp_conductor_protocol] is a model of the commented-out
   deadline-agreement presentation from [p2_conductor_alg.tex].  Its local
