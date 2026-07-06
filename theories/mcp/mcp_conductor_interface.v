@@ -317,51 +317,53 @@ Section McpConductorInterface.
   (**
     Operational sufficient condition for the prefix-resolution obligation.
 
-    Recovery gives a concrete [MInputOpenSlot] event for a watched slot [s].
-    At that event, every lower positive slot number must already be accounted
-    for in one of the two ways the executable trace understands: either it has
-    a completion output by the watched-slot observation deadline, or the
-    watched opening can itself serve as a skip witness because no lower opening
-    or completion happened strictly before that opening.
+    For each watched slot [s] and lower positive slot number, the wrapper
+    exhibits a concrete [MInputOpenSlot] event for [s].  At that event, the
+    lower slot number must already be accounted for in one of the two ways the
+    executable trace understands: either it has a completion output by the
+    watched-slot observation deadline, or the watched opening can itself serve
+    as a skip witness because no lower opening or completion happened strictly
+    before that opening.
 
     This is deliberately stronger than [mcp_paper_orchestrator_prefix_resolution]
     but more directly tied to a future timed Conductor wrapper: the wrapper can
     prove the first disjunct from slot-completion events and the second from
-    its open-frontier state.  The [mcp_open_slot_input_event] guard matters:
-    liveness only uses openings caused by the Conductor-to-Chorus boundary, so
-    this premise need not constrain every possible [MOutputOpened] observation
-    in the trace.
+    its open-frontier state.  This is an existential per lower-slot obligation,
+    not a universal obligation over every [MOutputOpened] observation: liveness
+    only needs one timely Conductor-to-Chorus opening that resolves the relevant
+    prefix.
   *)
   Definition mcp_paper_orchestrator_lower_resolved_at_open
       (GST ell conductor_open_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list McpEventT) : Prop :=
-    forall s v slot_no ev,
+    forall s v slot_no,
       In s watched_slots ->
       mcp_liveness_slot_eligible network_delta GST ell s ->
       honest_node node_is_honest v ->
       0 < slot_no ->
       slot_no < slot_number s ->
-      In ev tr ->
-      mcp_open_slot_input_event v s ev ->
-      mcp_event_outputs v (MOutputOpened s) ev ->
-      te_time ev <=
-        mcp_liveness_observation_deadline
-          network_delta phase_gap conductor_open_lag mvba_latency s ->
-      mcp_slot_completed_by_time
-        tr
-        (mcp_liveness_observation_deadline
-           network_delta phase_gap conductor_open_lag mvba_latency s)
-        v slot_no \/
-      ((~ exists lower ev_lower,
-          slot_number lower = slot_no /\
-          In ev_lower tr /\
-          te_time ev_lower < te_time ev /\
-          mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
-       ~ exists ev_completed,
-          In ev_completed tr /\
-          te_time ev_completed < te_time ev /\
-          mcp_event_outputs v (MOutputCompleted slot_no) ev_completed).
+      exists ev,
+        In ev tr /\
+        mcp_open_slot_input_event v s ev /\
+        mcp_event_outputs v (MOutputOpened s) ev /\
+        te_time ev <=
+          mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency s /\
+        (mcp_slot_completed_by_time
+          tr
+          (mcp_liveness_observation_deadline
+             network_delta phase_gap conductor_open_lag mvba_latency s)
+          v slot_no \/
+         ((~ exists lower ev_lower,
+            slot_number lower = slot_no /\
+            In ev_lower tr /\
+            te_time ev_lower < te_time ev /\
+            mcp_event_outputs v (MOutputOpened lower) ev_lower) /\
+          ~ exists ev_completed,
+            In ev_completed tr /\
+            te_time ev_completed < te_time ev /\
+            mcp_event_outputs v (MOutputCompleted slot_no) ev_completed)).
 
   Lemma mcp_paper_orchestrator_prefix_resolution_from_lower_resolved_at_open
       GST ell conductor_open_lag mvba_latency watched_slots tr :
@@ -372,24 +374,13 @@ Section McpConductorInterface.
     mcp_paper_orchestrator_prefix_resolution
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof.
-    intros Hrecovery Hlower_resolved s v slot_no
+    intros _Hrecovery Hlower_resolved s v slot_no
       Hwatched Heligible Hhonest Hpositive Hlower.
-    destruct (Hrecovery s v Hwatched Heligible Hhonest)
-      as [ev [Hin [Hinput [Hopened Hopen_time]]]].
-    assert
-      (Hdeadline :
-        te_time ev <=
-        mcp_liveness_observation_deadline
-          network_delta phase_gap conductor_open_lag mvba_latency s).
-    {
-      unfold mcp_liveness_observation_deadline.
-      lia.
-    }
-    specialize
+    destruct
       (Hlower_resolved
-         s v slot_no ev Hwatched Heligible Hhonest Hpositive Hlower
-         Hin Hinput Hopened Hdeadline).
-    destruct Hlower_resolved as [Hcompleted | [Hnot_opened Hnot_completed]].
+         s v slot_no Hwatched Heligible Hhonest Hpositive Hlower)
+      as [ev [Hin [_Hinput [Hopened [Hdeadline Hresolved]]]]].
+    destruct Hresolved as [Hcompleted | [Hnot_opened Hnot_completed]].
     {
       left.
       exact Hcompleted.
