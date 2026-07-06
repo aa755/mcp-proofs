@@ -3853,6 +3853,33 @@ Section McpCommitOutputProofs.
       reflexivity. }
     { discriminate. }
   Qed.
+
+  Lemma emit_commit_outputs_log_output_omits_recovered_vector_when_next_unresolved
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (log : McpLogT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    slot_number_resolved
+      (S (last_log_slot_number (mls_log st)))
+      (slot_number s :: mls_completed_slots st)
+      (mls_skipped_slots st) = false ->
+    ~ log_contains_vector
+        (recover_proposals s (metablock_entries mb)) (mls_log st) ->
+    In (MOutputLog log) outs ->
+    ~ log_contains_vector
+        (recover_proposals s (metablock_entries mb)) log.
+  Proof.
+    intros Hemit Hunresolved Hnot_logged Hlog_output Hlogged.
+    pose proof
+      (emit_commit_outputs_log_output_matches_state
+         (s:=s) (mb:=mb) (st:=st) (st':=st') (outs:=outs)
+         log Hemit Hlog_output)
+      as Hlog_state.
+    subst log.
+    eapply emit_commit_outputs_recovered_vector_not_logged_when_next_unresolved;
+      eauto.
+  Qed.
 End McpCommitOutputProofs.
 
 Section McpCertifiedVectorProofs.
