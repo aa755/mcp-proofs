@@ -2475,8 +2475,10 @@ End AcsOverlappingWindowAudit.
   [honest_input_handler_proposal_outputs_no_messages] and
   [honest_proposal_input_timer_commands_empty] show that proposal inputs cannot
   bypass opening by broadcasting or scheduling timers themselves; the checked
-  trace theorem [mcp_open_slot_input_event_schedules_phase_timers] is the
-  corresponding open-slot scheduling fact.
+  trace theorem [mcp_honest_proposal_input_event_no_packets_or_timers] lifts
+  that to timed executions.  The checked trace theorem
+  [mcp_open_slot_input_event_schedules_phase_timers] is the corresponding
+  open-slot scheduling fact.
 
   The phase budget must absorb timer reaction lag as well as network delay.
   Otherwise the fallback timer could fire before first-round vote packets sent

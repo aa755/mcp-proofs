@@ -3950,6 +3950,138 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Theorem mcp_honest_proposal_input_event_no_packets_or_timers
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (proposal : ProposalT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_input McpTimedParamsT v (MInputProposal proposal) ev ->
+    @event_sent_packets McpTimedParamsT ev = [] /\
+    @event_timer_commands McpTimedParamsT v [] ev.
+  Proof.
+    intros Hexec Hhonest Hin Hinput.
+    unfold initialized_timed_execution in Hexec.
+    pose proof
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         v (st:=initial_mcp_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp_step outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp_step outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput; try contradiction.
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v (MInputProposal proposal) (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      assert (Hsent_empty : sent = []).
+      {
+        destruct
+          (own_slot_proposal v proposal &&
+           negb (slot_resolved (proposal_slot proposal) st_before));
+          inversion Hhandler; reflexivity.
+      }
+      subst sent.
+      simpl in Htag.
+      inversion Htag; subst; clear Htag.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        simpl.
+        split; reflexivity.
+      }
+    }
+    {
+      destruct Hinput as [Heq_h Heq_inp].
+      subst h inp_step.
+      change
+        (mcp_input_handler
+          validators recover_proposals valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v (MInputProposal proposal) (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           ByzantineData st_before)
+        in Htimer_commands by (symmetry; exact Hstate_before).
+      cbn in Hhandler, Htimer_commands.
+      assert (Hsent_empty : sent = []).
+      {
+        destruct
+          (own_slot_proposal v proposal &&
+           negb (slot_resolved (proposal_slot proposal) st_before));
+          inversion Hhandler; reflexivity.
+      }
+      subst sent.
+      simpl in Htag.
+      inversion Htag; subst; clear Htag.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        simpl.
+        split; reflexivity.
+      }
+    }
+  Qed.
+
   Theorem mcp_open_slot_input_event_pre_state_unresolved
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (s : SlotT) (ev : McpEventT) :
