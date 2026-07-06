@@ -5,7 +5,7 @@
   [mcp_protocol_proofs], [mcp_pending_proofs], [mcp_safety_proofs],
   [mcp_theorem_statements], [mcp_parametricity],
   [mcp_parametric_theorem_statements], [mcp_public_safety_proofs],
-  [mcp_parametric_public_safety_proofs], then [mcp_liveness_proofs].
+  [mcp_liveness_proofs], then [mcp_parametric_public_safety_proofs].
 *)
 
 Set Default Goal Selector "!".
@@ -20,5 +20,5 @@ Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_public_safety_proofs.
-Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.

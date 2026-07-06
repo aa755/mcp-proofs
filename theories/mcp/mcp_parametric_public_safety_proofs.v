@@ -1,5 +1,5 @@
 (**
-  Public MCP safety theorem for the key-parametric adversary model.
+  Public MCP theorem adapters for the key-parametric adversary model.
 
   [mcp_public_safety_proofs.v] proves safety for the executable MCP model once
   the signature and Byzantine-handler hooks have already been instantiated.
@@ -7,9 +7,10 @@
   honest signing uses validators' configured private keys, and Byzantine code is
   supplied by polymorphic handlers that initially receive only Byzantine keys.
 
-  The theorem in this file connects those two layers.  It is intentionally a
-  small adapter: the safety invariant itself remains the one proved in
-  [mcp_public_safety_proofs.v].
+  The safety theorem in this file connects those two layers.  The liveness
+  theorem records the remaining public proof obligation after the finite-window
+  progress argument in [mcp_liveness_proofs.v]: derive FastBlock honest-vote
+  causality from the key-parametric adversary model and verifier soundness.
 *)
 
 From Stdlib Require Import List.
@@ -19,6 +20,7 @@ Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_public_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -192,6 +194,73 @@ Section McpParametricPublicSafetyProofs.
 
   Variable local_clock : Validator -> GlobalTime -> LocalTime.
 
+  Let McpParametricTimedParamsT : TimedParams :=
+    McpTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest network_delta
+      phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry
+         validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      (mcp_parametric_byzantine_init
+         validators node_is_honest validator_private_key byzantine_init)
+      (mcp_parametric_byzantine_net_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_net_handler)
+      (mcp_parametric_byzantine_input_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_input_handler)
+      (mcp_parametric_byzantine_startup_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_startup_handler)
+      (mcp_parametric_byzantine_timer_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_timer_handler)
+      local_clock.
+
+  Let McpParametricEventT : Type :=
+    @timed_event McpParametricTimedParamsT.
+  Let McpParametricNetworkT : Type :=
+    @timed_network McpParametricTimedParamsT.
+  Let McpParametricAdversaryEnvironmentT : Prop :=
+    McpParametricAdversaryEnvironment
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler.
+
   Theorem mcp_parametric_safety_statement_holds :
     @mcp_parametric_safety_statement
       Validator Payload Root Chunk MerkleProof Share Sig
@@ -217,5 +286,52 @@ Section McpParametricPublicSafetyProofs.
     clear Hparametric.
     unfold mcp_parametric_safety_statement.
     apply mcp_safety_statement_holds.
+  Qed.
+
+  Theorem mcp_parametric_liveness_statement_holds_from_fast_block_causality :
+    (McpParametricAdversaryEnvironmentT ->
+      forall GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots
+        (tr : list McpParametricEventT) (net : McpParametricNetworkT),
+        @initialized_timed_execution McpParametricTimedParamsT tr net ->
+        McpLivenessEnvironment
+          slot_at GST ell conductor_open_lag timer_lag mvba_latency
+          active_slot_bound queue_capacity watched_slots tr net ->
+        mcp_fast_block_honest_vote_causality tr) ->
+    @mcp_parametric_liveness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert PrivateKey
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key
+      sign_proposal_root_with_key sign_entry_with_key
+      sign_fallback_entry_with_key sign_fallback_slot_with_key
+      sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof.
+    intros Hcausality Hparametric.
+    unfold mcp_parametric_liveness_statement.
+    eapply mcp_liveness_statement_holds_from_fast_block_causality.
+    intros GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
+    eapply Hcausality.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
   Qed.
 End McpParametricPublicSafetyProofs.
