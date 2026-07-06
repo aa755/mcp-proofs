@@ -163,6 +163,140 @@ Section McpConductorInterface.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
   (**
+    Paper-style integrity slice for orchestrator openings.
+
+    The paper's orchestrator integrity includes more than this definition:
+    each correct validator acts on a slot at most once.  The Chorus proof only
+    needs the two parts below: honest openings use the public slot schedule,
+    and they do not happen before the slot's starting time.  Keeping this
+    slice named after the paper property makes the remaining Conductor
+    composition boundary explicit without forcing the current Chorus proofs to
+    consume unused clauses.
+  *)
+  Definition mcp_paper_orchestrator_open_integrity
+      (tr : list McpEventT) : Prop :=
+    forall v t s,
+      honest_node node_is_honest v ->
+      mcp_slot_opened_by_time tr t v s ->
+      mcp_slot_in_schedule slot_at s /\
+      slot_start network_delta s <= t.
+
+  (**
+    Prefix-agreement consequence of orchestrator totality and monotonicity.
+
+    In the paper, totality says an honest opening propagates to every honest
+    validator, and monotonicity says validators process slot numbers in order.
+    Together they imply that honest validators cannot disagree about a lower
+    slot's fate before opening a higher one.  The executable Chorus trace uses
+    implicit skip observations rather than an explicit skip output, so this
+    predicate states the exact no-conflict consequence consumed by log safety.
+  *)
+  Definition mcp_paper_orchestrator_prefix_agreement
+      (tr : list McpEventT) : Prop :=
+    forall v_resolved v_skip t_resolved t_skip slot_no,
+      honest_node node_is_honest v_resolved ->
+      honest_node node_is_honest v_skip ->
+      (mcp_slot_number_opened_by_time
+         tr t_resolved v_resolved slot_no \/
+       mcp_slot_completed_by_time
+         tr t_resolved v_resolved slot_no) ->
+      mcp_slot_skipped_by_time tr t_skip v_skip slot_no ->
+      False.
+
+  (**
+    Paper-style recovery for a finite observation set.
+
+    The paper states recovery for all sufficiently post-GST slots.  The
+    executable theorem is finite-observation: [watched_slots] is the finite
+    set whose deadlines the current trace is long enough to inspect.  This
+    predicate says every eligible watched slot is opened for every honest
+    validator by the configured Conductor-open lag, and identifies the concrete
+    timed input event that performs the opening in the Chorus wrapper.
+  *)
+  Definition mcp_paper_orchestrator_recovery
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      exists ev,
+        In ev tr /\
+        mcp_open_slot_input_event v s ev /\
+        mcp_event_outputs v (MOutputOpened s) ev /\
+        te_time ev <= slot_start network_delta s + conductor_open_lag.
+
+  (**
+    Finite-prefix form of the paper's "no permanent skipping after recovery"
+    reasoning.  For a watched slot [s], every smaller positive slot number must
+    already be resolved by the same observation deadline used for [s].  This
+    combines the orchestrator's prefix discipline with the slot-consensus
+    completion facts needed by the Cadence composition proof.
+  *)
+  Definition mcp_paper_orchestrator_prefix_resolution
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop :=
+    forall s v slot_no,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      mcp_slot_resolved_by_time
+        tr
+        (mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency s)
+        v slot_no.
+
+  (**
+    Paper-named safety slice of the orchestrator properties needed by Chorus.
+    It packages the integrity and prefix-agreement facts above.  The standalone
+    ACS/median Conductor proof currently proves local schedule properties; the
+    future distributed/timed wrapper should establish this record over actual
+    MCP traces.
+  *)
+  Record McpPaperOrchestratorSafety
+      (tr : list McpEventT) : Prop := {
+    mcp_paper_orchestrator_safety_open_integrity :
+      mcp_paper_orchestrator_open_integrity tr;
+    mcp_paper_orchestrator_safety_prefix_agreement :
+      mcp_paper_orchestrator_prefix_agreement tr
+  }.
+
+  (**
+    Paper-named liveness slice of the orchestrator properties needed by
+    Chorus.  It consists of bounded concurrency, finite-set recovery, non-early
+    openings from integrity, prefix agreement, and finite-prefix resolution.
+  *)
+  Record McpPaperOrchestratorLiveness
+      (GST ell conductor_open_lag mvba_latency
+       active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) : Prop := {
+    mcp_paper_orchestrator_liveness_open_integrity :
+      mcp_paper_orchestrator_open_integrity tr;
+    mcp_paper_orchestrator_liveness_prefix_agreement :
+      mcp_paper_orchestrator_prefix_agreement tr;
+    mcp_paper_orchestrator_liveness_bounded_active_slots :
+      mcp_honest_active_slot_bound
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        tr active_slot_bound;
+    mcp_paper_orchestrator_liveness_recovery :
+      mcp_paper_orchestrator_recovery
+        GST ell conductor_open_lag watched_slots tr;
+    mcp_paper_orchestrator_liveness_prefix_resolution :
+      mcp_paper_orchestrator_prefix_resolution
+        GST ell conductor_open_lag mvba_latency watched_slots tr
+  }.
+
+  (**
     Safety-side Conductor obligations.  They say honest Conductor openings are
     schedule-canonical, and that the log layer never lets one honest validator
     treat a slot number as skipped while another honest validator opens or
@@ -255,6 +389,89 @@ Section McpConductorInterface.
                network_delta phase_gap conductor_open_lag mvba_latency s)
             v slot_no
   }.
+
+  Lemma mcp_conductor_safety_interface_from_paper_orchestrator_safety
+      (tr : list McpEventT) :
+    McpPaperOrchestratorSafety tr ->
+    McpConductorSafetyInterface tr.
+  Proof.
+    intros Horch.
+    destruct Horch as [Hintegrity Hprefix].
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      destruct (Hintegrity v t s Hhonest Hopened) as [Hscheduled _].
+      exact Hscheduled.
+    }
+    {
+      intros v_open v_skip t_open t_skip slot_no
+        HopenHonest HskipHonest Hopened Hskipped.
+      exact
+        (Hprefix
+           v_open v_skip t_open t_skip slot_no
+           HopenHonest HskipHonest (or_introl Hopened) Hskipped).
+    }
+    {
+      intros v_complete v_skip t_complete t_skip slot_no
+        HcompleteHonest HskipHonest Hcompleted Hskipped.
+      exact
+        (Hprefix
+           v_complete v_skip t_complete t_skip slot_no
+           HcompleteHonest HskipHonest (or_intror Hcompleted) Hskipped).
+    }
+  Qed.
+
+  Lemma mcp_conductor_liveness_interface_from_paper_orchestrator_liveness
+      (GST ell conductor_open_lag mvba_latency active_slot_bound : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) :
+    McpPaperOrchestratorLiveness
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr ->
+    McpConductorLivenessInterface
+      GST ell conductor_open_lag mvba_latency active_slot_bound
+      watched_slots tr.
+  Proof.
+    intros Horch.
+    destruct Horch as
+      [Hintegrity Hprefix Hbounded Hrecovery Hprefix_resolution].
+    constructor.
+    {
+      intros v t s Hhonest Hopened.
+      destruct (Hintegrity v t s Hhonest Hopened) as [Hscheduled _].
+      exact Hscheduled.
+    }
+    {
+      exact Hbounded.
+    }
+    {
+      intros s v Hwatched Heligible Hhonest.
+      exact (Hrecovery s v Hwatched Heligible Hhonest).
+    }
+    {
+      intros s v ev Hwatched Heligible Hhonest Hin Hopened.
+      destruct (Hintegrity v (te_time ev) s Hhonest) as [_ Hnot_early].
+      {
+        exists ev.
+        repeat split; auto.
+      }
+      exact Hnot_early.
+    }
+    {
+      intros v_open v_skip t_open t_skip slot_no
+        HopenHonest HskipHonest Hopened Hskipped.
+      exact
+        (Hprefix
+           v_open v_skip t_open t_skip slot_no
+           HopenHonest HskipHonest (or_introl Hopened) Hskipped).
+    }
+    {
+      intros s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
+      exact
+        (Hprefix_resolution
+           s v slot_no Hwatched Heligible Hhonest Hpositive Hlower).
+    }
+  Qed.
 
   Lemma mcp_conductor_safety_interface_from_safety_environment
       (tr : list McpEventT) :
