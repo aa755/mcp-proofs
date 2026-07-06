@@ -9549,16 +9549,26 @@ Section McpParametricPublicSafetyProofs.
          mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
      | _ => True
      end) ->
-    (forall (s : SlotT) (st_for_vote : McpLocalStateT Sig),
+    (forall (s : SlotT) (st_for_vote : McpLocalStateT Sig) dst,
+      mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+        tr t st_for_vote ->
+      In
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share
+              (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+              me s (get_slot_state s st_for_vote)))
+        sent ->
       mcp_vote_sigs_safe_for_vote_provenance_by_time
         tr t
         (vote_message_for decrypt_share
            (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
            me s (get_slot_state s st_for_vote))) ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
     mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
     mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st'.
   Proof.
-    intros Hhandler Hmsg_safe Hown_vote Hlocal.
+    intros Hhandler Hmsg_safe Hsent_vote Hlocal_chunks Hlocal.
     destruct msg as
       [ chunk
       | vote
@@ -9651,6 +9661,38 @@ Section McpParametricPublicSafetyProofs.
             }
           }
         }
+        assert
+          (Hslot_chunks_safe :
+            mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state slot_state0 s.
+          destruct
+            (vote_seen
+               vote
+               (mss_votes (get_slot_state (vote_message_slot vote) st)))
+            eqn:Hseen.
+          {
+            apply Hlocal_chunks.
+          }
+          {
+            eapply mcp_record_vote_preserves_slot_chunks_sigs_safe.
+            apply Hlocal_chunks.
+          }
+        }
+        assert
+          (Hput_chunks :
+            mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t (put_slot_state s slot_state st)).
+        {
+          eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+          {
+            exact Hlocal_chunks.
+          }
+          {
+            exact Hslot_chunks_safe.
+          }
+        }
         destruct (try_fast_metablock s (mss_votes slot_state))
           as [mb|] eqn:Htry_fast.
         {
@@ -9700,12 +9742,19 @@ Section McpParametricPublicSafetyProofs.
                  me now s (put_slot_state s slot_state st))
               as [[outs_phase st_phase] sent_phase] eqn:Hphase.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
-            eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
+            eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
             {
               exact Hphase.
             }
             {
-              apply Hown_vote.
+              intros dst Hin_sent.
+              eapply Hsent_vote.
+              {
+                exact Hput_chunks.
+              }
+              {
+                exact Hin_sent.
+              }
             }
             {
               eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
@@ -9734,12 +9783,19 @@ Section McpParametricPublicSafetyProofs.
                me now s (put_slot_state s slot_state st))
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           inversion Hhandler; subst outs st' sent; clear Hhandler.
-          eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
+          eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
           {
             exact Hphase.
           }
           {
-            apply Hown_vote.
+            intros dst Hin_sent.
+            eapply Hsent_vote.
+            {
+              exact Hput_chunks.
+            }
+            {
+              exact Hin_sent.
+            }
           }
           {
             eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
@@ -9978,6 +10034,28 @@ Section McpParametricPublicSafetyProofs.
           eapply mcp_record_fallback_vote_preserves_slot_votes_sigs_safe.
           apply Hlocal.
         }
+        assert
+          (Hslot_chunks_safe :
+            mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t slot_state).
+        {
+          subst slot_state s.
+          eapply mcp_record_fallback_vote_preserves_slot_chunks_sigs_safe.
+          apply Hlocal_chunks.
+        }
+        assert
+          (Hput_chunks :
+            mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+              tr t (put_slot_state s slot_state st)).
+        {
+          eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+          {
+            exact Hlocal_chunks.
+          }
+          {
+            exact Hslot_chunks_safe.
+          }
+        }
         destruct
           (slot_phase_step
              validators phase_gap
@@ -9992,12 +10070,19 @@ Section McpParametricPublicSafetyProofs.
              me now s (put_slot_state s slot_state st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
-        eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
+        eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe_from_sent.
         {
           exact Hphase.
         }
         {
-          apply Hown_vote.
+          intros dst Hin_sent.
+          eapply Hsent_vote.
+          {
+            exact Hput_chunks.
+          }
+          {
+            exact Hin_sent.
+          }
         }
         {
           eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
@@ -10586,17 +10671,14 @@ Section McpParametricPublicSafetyProofs.
       @TimedEventDeliver McpParametricTimedParamsT
         p outputs new_packets ->
     mcp_message_sigs_safe_for_vote_provenance_by_time tr t (tp_body p) ->
-    (forall (me : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
+    In ev tr ->
+    te_time ev <= t ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr t net ->
     mcp_parametric_network_state_sigs_safe tr t net ->
     mcp_parametric_network_state_sigs_safe tr t net'.
   Proof.
-    intros Henv Hstep Hkind Hmsg_safe Hown_vote Hnet.
+    intros Henv Hstep Hkind Hmsg_safe Hev Hle Hshape Hchunks Hnet.
     assert
       (Hbody_safe :
         match tp_body p with
@@ -10678,8 +10760,65 @@ Section McpParametricPublicSafetyProofs.
           exact Hbody_safe.
         }
         {
-          intros s st_for_vote.
-          apply Hown_vote.
+          intros s st_for_vote dst Hchunks_for_vote Hin_sent.
+          destruct
+            (@tag_packets_from_out McpParametricTimedParamsT
+               event_time (tn_next_id net0) (tp_dst p)
+               sent new_packets next_id'
+               dst
+               (MMsgVote
+                  (vote_message_for decrypt_share
+                     (mcp_validator_sign_entry
+                        validator_private_key sign_entry_with_key)
+                     (tp_dst p) s (get_slot_state s st_for_vote)))
+               Htag Hin_sent)
+            as [p_sent [Hp_sent [Hsrc [Hdst [Hbody Hsent_at]]]]].
+          pose proof
+            (@tag_packets_from_sender McpParametricTimedParamsT
+               event_time (tn_next_id net0) (tp_dst p)
+               sent new_packets next_id' p_sent Htag Hp_sent)
+            as Hsender.
+          eapply mcp_vote_message_for_sigs_safe_from_self_packet_by_time.
+          {
+            exact Henv.
+          }
+          {
+            exact Hle.
+          }
+          {
+            exact Hev.
+          }
+          {
+            simpl.
+            exact Hp_sent.
+          }
+          {
+            exact Hsender.
+          }
+          {
+            exact Hsrc.
+          }
+          {
+            exact Hbody.
+          }
+          {
+            exact Hsent_at.
+          }
+          {
+            specialize (Hshape (tp_dst p)).
+            unfold mcp_parametric_network_state_shape_consistent in Hshape.
+            rewrite Hstate in Hshape.
+            exact Hshape.
+          }
+          {
+            apply Hchunks_for_vote.
+          }
+        }
+        {
+          specialize (Hchunks (tp_dst p)).
+          unfold mcp_parametric_node_state_chunks_sigs_safe in Hchunks.
+          rewrite Hstate in Hchunks.
+          exact Hchunks.
         }
         {
           specialize (Hnet (tp_dst p)).
@@ -11263,131 +11402,6 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
-  Lemma mcp_honest_timer_handler_preserves_local_votes_sigs_safe
-      (tr : list McpParametricEventT) (t now : nat)
-      (me : Validator) (tm : McpTimerT)
-      (st st' : McpLocalStateT Sig)
-      (outs : list (McpOutputT Sig))
-      (sent : list (Validator * McpMessageT Sig))
-      (timer_commands : list (timer_command McpTimerT)) :
-    (forall (s : SlotT) (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
-    honest_timer_handler
-      validators network_delta phase_gap
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share fallback_decoded_root
-      (mcp_validator_sign_proposal_root
-         validator_private_key sign_proposal_root_with_key)
-      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-      (mcp_validator_sign_fallback_entry
-         validator_private_key sign_fallback_entry_with_key)
-      (mcp_validator_sign_fallback_slot
-         validator_private_key sign_fallback_slot_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
-      now me tm st = (outs, st', sent, timer_commands) ->
-    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
-    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st'.
-  Proof.
-    intros Hown_vote Hhandler Hlocal.
-    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
-    destruct tm as [s_start | s_vote | s_fallback | s_mvba].
-    {
-      eapply mcp_slot_start_timer_step_preserves_local_votes_sigs_safe.
-      {
-        exact Hhandler.
-      }
-      {
-        exact Hlocal.
-      }
-    }
-    {
-      destruct
-        (slot_phase_step
-           validators phase_gap
-           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share fallback_decoded_root
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           (mcp_validator_sign_fallback_entry
-              validator_private_key sign_fallback_entry_with_key)
-           (mcp_validator_sign_fallback_slot
-              validator_private_key sign_fallback_slot_with_key)
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
-           me now s_vote st)
-        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
-      inversion Hhandler; subst outs st' sent timer_commands;
-        clear Hhandler.
-      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
-      {
-        exact Hphase.
-      }
-      {
-        apply Hown_vote.
-      }
-      {
-        exact Hlocal.
-      }
-    }
-    {
-      destruct
-        (slot_phase_step
-           validators phase_gap
-           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share fallback_decoded_root
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           (mcp_validator_sign_fallback_entry
-              validator_private_key sign_fallback_entry_with_key)
-           (mcp_validator_sign_fallback_slot
-              validator_private_key sign_fallback_slot_with_key)
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
-           me now s_fallback st)
-        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
-      inversion Hhandler; subst outs st' sent timer_commands;
-        clear Hhandler.
-      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
-      {
-        exact Hphase.
-      }
-      {
-        apply Hown_vote.
-      }
-      {
-        exact Hlocal.
-      }
-    }
-    {
-      destruct
-        (slot_phase_step
-           validators phase_gap
-           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share fallback_decoded_root
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           (mcp_validator_sign_fallback_entry
-              validator_private_key sign_fallback_entry_with_key)
-           (mcp_validator_sign_fallback_slot
-              validator_private_key sign_fallback_slot_with_key)
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
-           me now s_mvba st)
-        as [[outs_phase st_phase] sent_phase] eqn:Hphase.
-      inversion Hhandler; subst outs st' sent timer_commands;
-        clear Hhandler.
-      eapply mcp_slot_phase_step_preserves_local_votes_sigs_safe.
-      {
-        exact Hphase.
-      }
-      {
-        apply Hown_vote.
-      }
-      {
-        exact Hlocal.
-      }
-    }
-  Qed.
-
   Lemma mcp_honest_timer_handler_preserves_local_votes_sigs_safe_from_sent
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (tm : McpTimerT)
@@ -11637,158 +11651,6 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
-  Lemma mcp_parametric_timer_handler_preserves_node_state_sigs_safe
-      (tr : list McpParametricEventT) (t now : nat)
-      (me : Validator) (tm : McpTimerT)
-      (st d : @McpNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
-                (McpByzantineData PrivateKey Sig))
-      (outputs : list (McpOutputT Sig))
-      (sent : list (Validator * McpMessageT Sig))
-      (timer_commands : list (timer_command McpTimerT)) :
-    McpParametricAdversaryEnvironmentT ->
-    (forall (me0 : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me0 s (get_slot_state s st_for_vote))) ->
-    @handle_timer McpParametricTimedParamsT
-      now me tm st = (outputs, d, sent, timer_commands) ->
-    mcp_parametric_node_state_sigs_safe tr t st ->
-    mcp_parametric_node_state_sigs_safe tr t d.
-  Proof.
-    intros Henv Hown_vote Hhandler Hstate_safe.
-    destruct st as [honest_state | byz_state].
-    {
-      cbn in Hhandler.
-      destruct
-        (@honest_timer_handler
-           Validator Payload Root Chunk MerkleProof Share Sig
-           FastCommitCert MvbaCert _
-           validators network_delta phase_gap
-           proposal_root proposal_chunk proposal_merkle_proof
-           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share fallback_decoded_root
-           (mcp_validator_sign_proposal_root
-              validator_private_key sign_proposal_root_with_key)
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           (mcp_validator_sign_fallback_entry
-              validator_private_key sign_fallback_entry_with_key)
-           (mcp_validator_sign_fallback_slot
-              validator_private_key sign_fallback_slot_with_key)
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
-           now me tm honest_state)
-        as [[[outputs_h st_after] sent_h] timer_commands_h]
-        eqn:Hhonest_handler.
-      inversion Hhandler; subst; clear Hhandler.
-      cbn.
-      eapply mcp_honest_timer_handler_preserves_local_votes_sigs_safe.
-      {
-        intros s st_for_vote.
-        apply Hown_vote.
-      }
-      {
-        exact Hhonest_handler.
-      }
-      {
-        exact Hstate_safe.
-      }
-    }
-    {
-      cbn in Hhandler.
-      destruct
-        (mcp_parametric_byzantine_timer_handler
-           sign_proposal_root_with_key
-           sign_entry_with_key sign_fallback_entry_with_key
-           sign_fallback_slot_with_key sign_commit_entries_with_key
-           valid_chunk_message valid_vote_message valid_fast_metablock
-           valid_commit_vote valid_fallback_vote
-           valid_mvba_input valid_mvba_certificate
-           byzantine_timer_handler me tm byz_state)
-        as [[[outputs_b st_after] sent_b] timer_commands_b]
-        eqn:Hbyz_handler.
-      inversion Hhandler; subst; clear Hhandler.
-      cbn.
-      assert
-        (@ByzantineStateSafe
-           PrivateKey Sig
-           mcp_byzantine_initial_key
-           (mcp_signature_vote_provenance_by_time tr t)
-           st_after /\
-         @SentMessagesSigsSafe
-           Validator Root Chunk MerkleProof Share FastCommitCert
-           MvbaCert Sig
-           (mcp_signature_vote_provenance_by_time tr t)
-           sent) as Hpres.
-      {
-        eapply mcp_parametric_byzantine_timer_handler_preserves_sigs_safe.
-        {
-          intros key slot root Hkey.
-          eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
-          {
-            exact Henv.
-          }
-          {
-            exact Hkey.
-          }
-        }
-        {
-          intros key entry Hkey.
-          eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
-          {
-            exact Henv.
-          }
-          {
-            exact Hkey.
-          }
-        }
-        {
-          intros key entry Hkey.
-          eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
-          {
-            exact Henv.
-          }
-          {
-            exact Hkey.
-          }
-        }
-        {
-          intros key slot Hkey.
-          eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
-          {
-            exact Henv.
-          }
-          {
-            exact Hkey.
-          }
-        }
-        {
-          intros key slot entries Hkey.
-          eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
-          {
-            exact Henv.
-          }
-          {
-            exact Hkey.
-          }
-        }
-        {
-          exact Henv.
-        }
-        {
-          exact Hstate_safe.
-        }
-        {
-          exact Hbyz_handler.
-        }
-      }
-      destruct Hpres as [Hst_after _Hsent_safe].
-      exact Hst_after.
-    }
-  Qed.
-
   Lemma mcp_parametric_timer_handler_preserves_node_state_chunks_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (tm : McpTimerT)
@@ -11927,72 +11789,6 @@ Section McpParametricPublicSafetyProofs.
       }
       destruct Hpres as [Hst_after _Hsent_safe].
       exact Hst_after.
-    }
-  Qed.
-
-  Lemma mcp_parametric_timer_step_preserves_network_state_sigs_safe
-      (tr : list McpParametricEventT) (t : nat)
-      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
-      (h : Validator) (tm : McpTimerT)
-      (outputs : list (McpOutputT Sig))
-      (new_packets : list (@timed_packet McpParametricTimedParamsT))
-      (timer_commands : list (timer_command McpTimerT)) :
-    McpParametricAdversaryEnvironmentT ->
-    @timed_step McpParametricTimedParamsT net net' ev ->
-    te_kind ev =
-      @TimedEventTimer McpParametricTimedParamsT
-        h tm outputs new_packets timer_commands ->
-    (forall (me : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
-    mcp_parametric_network_state_sigs_safe tr t net ->
-    mcp_parametric_network_state_sigs_safe tr t net'.
-  Proof.
-    intros Henv Hstep Hkind Hown_vote Hnet.
-    destruct Hstep as
-      [ net0 event_time pre post p outputs0 d sent new_packets0 next_id'
-        Htime Hpackets Hhandler Htag
-      | net0 event_time h0 inp0 outputs0 d sent new_packets0 next_id'
-        Htime Hhandler Htimer_commands_empty Htag
-      | net0 event_time h0 inp0 outputs0 d sent timer_commands0
-        new_packets0 next_id' Htime Hhandler Htimer_commands Htag
-      | net0 event_time h0 outputs0 d sent timer_commands0
-        new_packets0 next_id' Htime Hnot_started Hhandler Htag
-      | net0 event_time pre post scheduled outputs0 d sent timer_commands0
-        new_packets0 next_id' Htime Htimers Hdeadline Hhandler Htag
-      | net0 event_time pre post p Htime Hpackets
-      | net0 event_time Htime ];
-      simpl in Hkind; try discriminate;
-      inversion Hkind; subst; clear Hkind;
-      autorewrite with timed_network_state.
-    unfold mcp_parametric_network_state_sigs_safe.
-    intro v.
-    autorewrite with timed_network_state.
-    refine
-      (mcp_update_node_state_preserves_node_state_sigs_safe
-         tr t (tn_state net0) (st_owner scheduled) d _ _ v).
-    {
-      intro v0.
-      exact (Hnet v0).
-    }
-    {
-      eapply mcp_parametric_timer_handler_preserves_node_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hown_vote.
-      }
-      {
-        exact Hhandler.
-      }
-      {
-        exact (Hnet (st_owner scheduled)).
-      }
     }
   Qed.
 
@@ -12294,331 +12090,6 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
-  Lemma mcp_parametric_timed_step_preserves_network_state_sigs_safe
-      (tr : list McpParametricEventT) (t : nat)
-      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
-    McpParametricAdversaryEnvironmentT ->
-    @timed_step McpParametricTimedParamsT net net' ev ->
-    mcp_parametric_network_packets_sigs_safe tr t net ->
-    (match te_kind ev with
-     | TimedEventInput _ inp _ _ _ =>
-         mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp
-     | _ => True
-     end) ->
-    (forall (me : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
-    mcp_parametric_network_state_sigs_safe tr t net ->
-    mcp_parametric_network_state_sigs_safe tr t net'.
-  Proof.
-    intros Henv Hstep Hpackets_safe Hinput_safe Hown_vote Hnet_safe.
-    pose proof Hstep as Hstep_for_event.
-    destruct Hstep as
-      [ net0 event_time pre post delivered outputs d sent new_packets
-        next_id' Htime Hpackets Hhandler Htag
-      | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
-      | net0 event_time h inp outputs d sent timer_commands new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
-      | net0 event_time h outputs d sent timer_commands new_packets next_id'
-        Htime Hnot_started Hhandler Htag
-      | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
-      | net0 event_time pre post dropped Htime Hpackets
-      | net0 event_time Htime ];
-      simpl in Hinput_safe.
-    {
-      eapply mcp_parametric_deliver_step_preserves_network_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hstep_for_event.
-      }
-      {
-        reflexivity.
-      }
-      {
-        eapply Hpackets_safe.
-        rewrite Hpackets.
-        apply in_app_iff.
-        right.
-        simpl.
-        left.
-        reflexivity.
-      }
-      {
-        intros me s st_for_vote.
-        apply Hown_vote.
-      }
-      {
-        exact Hnet_safe.
-      }
-    }
-    {
-      eapply mcp_parametric_input_step_preserves_network_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hstep_for_event.
-      }
-      {
-        reflexivity.
-      }
-      {
-        exact Hinput_safe.
-      }
-      {
-        exact Hnet_safe.
-      }
-    }
-    {
-      eapply mcp_parametric_input_step_preserves_network_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hstep_for_event.
-      }
-      {
-        reflexivity.
-      }
-      {
-        exact Hinput_safe.
-      }
-      {
-        exact Hnet_safe.
-      }
-    }
-    {
-      eapply mcp_parametric_startup_step_preserves_network_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hstep_for_event.
-      }
-      {
-        reflexivity.
-      }
-      {
-        exact Hnet_safe.
-      }
-    }
-    {
-      eapply mcp_parametric_timer_step_preserves_network_state_sigs_safe.
-      {
-        exact Henv.
-      }
-      {
-        exact Hstep_for_event.
-      }
-      {
-        reflexivity.
-      }
-      {
-        intros me s st_for_vote.
-        apply Hown_vote.
-      }
-      {
-        exact Hnet_safe.
-      }
-    }
-    {
-      unfold mcp_parametric_network_state_sigs_safe in *.
-      intro v.
-      autorewrite with timed_network_state.
-      exact (Hnet_safe v).
-    }
-    {
-      unfold mcp_parametric_network_state_sigs_safe in *.
-      intro v.
-      autorewrite with timed_network_state.
-      exact (Hnet_safe v).
-    }
-  Qed.
-
-  Lemma mcp_parametric_timed_step_star_preserves_network_state_sigs_safe
-      (tr_full : list McpParametricEventT) (t : nat)
-      (net net' : McpParametricNetworkT)
-      (tr : list McpParametricEventT) :
-    McpParametricAdversaryEnvironmentT ->
-    @timed_step_star McpParametricTimedParamsT net net' tr ->
-    mcp_parametric_network_state_sigs_safe tr_full t net ->
-    mcp_parametric_network_packets_sigs_safe tr_full t net ->
-    (forall ev,
-      In ev tr ->
-      match te_kind ev with
-      | TimedEventInput _ inp _ _ _ =>
-          mcp_input_sigs_safe_for_vote_provenance_by_time tr_full t inp
-      | _ => True
-      end) ->
-    (forall ev p,
-      In ev tr ->
-      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
-      mcp_message_sigs_safe_for_vote_provenance_by_time
-        tr_full t (tp_body p)) ->
-    (forall (me : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr_full t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
-    mcp_parametric_network_state_sigs_safe tr_full t net'.
-  Proof.
-    intros Henv Hstar.
-    induction Hstar as [net0 | net1 net2 net3 ev tr_tail Hstep _ IH].
-    {
-      intros Hstate _Hpackets _Hinput _Hsent _Hown_vote.
-      exact Hstate.
-    }
-    {
-      intros Hstate Hpackets Hinput Hsent Hown_vote.
-      assert
-        (Hstate_after :
-          mcp_parametric_network_state_sigs_safe tr_full t net2).
-      {
-        eapply mcp_parametric_timed_step_preserves_network_state_sigs_safe.
-        {
-          exact Henv.
-        }
-        {
-          exact Hstep.
-        }
-        {
-          exact Hpackets.
-        }
-        {
-          eapply Hinput.
-          simpl.
-          left.
-          reflexivity.
-        }
-        {
-          intros me s st_for_vote.
-          apply Hown_vote.
-        }
-        {
-          exact Hstate.
-        }
-      }
-      assert
-        (Hpackets_after :
-          mcp_parametric_network_packets_sigs_safe tr_full t net2).
-      {
-        eapply mcp_parametric_timed_step_preserves_network_packets_sigs_safe.
-        {
-          exact Hstep.
-        }
-        {
-          exact Hpackets.
-        }
-        {
-          intros p Hp.
-          eapply Hsent.
-          {
-            simpl.
-            left.
-            reflexivity.
-          }
-          {
-            exact Hp.
-          }
-        }
-      }
-      eapply IH.
-      {
-        exact Hstate_after.
-      }
-      {
-        exact Hpackets_after.
-      }
-      {
-        intros ev0 Hev0.
-        eapply Hinput.
-        simpl.
-        right.
-        exact Hev0.
-      }
-      {
-        intros ev0 p Hp_ev0 Hp_sent.
-        eapply Hsent.
-        {
-          simpl.
-          right.
-          exact Hp_ev0.
-        }
-        {
-          exact Hp_sent.
-        }
-      }
-      {
-        intros me s st_for_vote.
-        apply Hown_vote.
-      }
-    }
-  Qed.
-
-  Lemma mcp_parametric_initialized_network_state_sigs_safe
-      (tr : list McpParametricEventT) (t : nat)
-      (net : McpParametricNetworkT) :
-    McpParametricAdversaryEnvironmentT ->
-    @initialized_timed_execution McpParametricTimedParamsT tr net ->
-    (forall ev,
-      In ev tr ->
-      match te_kind ev with
-      | TimedEventInput _ inp _ _ _ =>
-          mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp
-      | _ => True
-      end) ->
-    (forall ev p,
-      In ev tr ->
-      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
-      mcp_message_sigs_safe_for_vote_provenance_by_time
-        tr t (tp_body p)) ->
-    (forall (me : Validator) (s : SlotT)
-            (st_for_vote : McpLocalStateT Sig),
-      mcp_vote_sigs_safe_for_vote_provenance_by_time
-        tr t
-        (vote_message_for decrypt_share
-           (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
-           me s (get_slot_state s st_for_vote))) ->
-    mcp_parametric_network_state_sigs_safe tr t net.
-  Proof.
-    intros Henv Hexec Hinput Hsent Hown_vote.
-    unfold initialized_timed_execution in Hexec.
-    eapply mcp_parametric_timed_step_star_preserves_network_state_sigs_safe.
-    {
-      exact Henv.
-    }
-    {
-      exact Hexec.
-    }
-    {
-      apply mcp_parametric_initial_network_state_sigs_safe.
-      exact Henv.
-    }
-    {
-      apply mcp_parametric_initial_network_packets_sigs_safe.
-    }
-    {
-      exact Hinput.
-    }
-    {
-      exact Hsent.
-    }
-    {
-      intros me s st_for_vote.
-      apply Hown_vote.
-    }
-  Qed.
-
   Lemma mcp_parametric_timed_step_preserves_network_state_chunks_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
@@ -12750,6 +12221,413 @@ Section McpParametricPublicSafetyProofs.
       intro v.
       autorewrite with timed_network_state.
       exact (Hnet_safe v).
+    }
+  Qed.
+
+  Lemma mcp_parametric_timed_step_preserves_network_state_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    (match te_kind ev with
+     | TimedEventInput _ inp _ _ _ =>
+         mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp
+     | _ => True
+     end) ->
+    In ev tr ->
+    te_time ev <= t ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr t net ->
+    mcp_parametric_network_state_sigs_safe tr t net ->
+    mcp_parametric_network_state_sigs_safe tr t net'.
+  Proof.
+    intros Henv Hstep Hpackets_safe Hinput_safe Hev Hle Hshape
+      Hchunks_safe Hnet_safe.
+    pose proof Hstep as Hstep_for_event.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands new_packets next_id'
+        Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput_safe.
+    {
+      eapply mcp_parametric_deliver_step_preserves_network_state_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep_for_event.
+      }
+      {
+        reflexivity.
+      }
+      {
+        eapply Hpackets_safe.
+        rewrite Hpackets.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hle.
+      }
+      {
+        exact Hshape.
+      }
+      {
+        exact Hchunks_safe.
+      }
+      {
+        exact Hnet_safe.
+      }
+    }
+    {
+      eapply mcp_parametric_input_step_preserves_network_state_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep_for_event.
+      }
+      {
+        reflexivity.
+      }
+      {
+        exact Hinput_safe.
+      }
+      {
+        exact Hnet_safe.
+      }
+    }
+    {
+      eapply mcp_parametric_input_step_preserves_network_state_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep_for_event.
+      }
+      {
+        reflexivity.
+      }
+      {
+        exact Hinput_safe.
+      }
+      {
+        exact Hnet_safe.
+      }
+    }
+    {
+      eapply mcp_parametric_startup_step_preserves_network_state_sigs_safe.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep_for_event.
+      }
+      {
+        reflexivity.
+      }
+      {
+        exact Hnet_safe.
+      }
+    }
+    {
+      eapply mcp_parametric_timer_step_preserves_network_state_sigs_safe_from_event.
+      {
+        exact Henv.
+      }
+      {
+        exact Hstep_for_event.
+      }
+      {
+        reflexivity.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hle.
+      }
+      {
+        exact Hshape.
+      }
+      {
+        exact Hchunks_safe.
+      }
+      {
+        exact Hnet_safe.
+      }
+    }
+    {
+      unfold mcp_parametric_network_state_sigs_safe in *.
+      intro v.
+      autorewrite with timed_network_state.
+      exact (Hnet_safe v).
+    }
+    {
+      unfold mcp_parametric_network_state_sigs_safe in *.
+      intro v.
+      autorewrite with timed_network_state.
+      exact (Hnet_safe v).
+    }
+  Qed.
+
+  Lemma mcp_parametric_timed_step_star_preserves_network_state_sigs_safe
+      (tr_full : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT)
+      (tr : list McpParametricEventT) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step_star McpParametricTimedParamsT net net' tr ->
+    mcp_parametric_network_state_sigs_safe tr_full t net ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr_full t net ->
+    mcp_parametric_network_packets_sigs_safe tr_full t net ->
+    (forall ev,
+      In ev tr ->
+      match te_kind ev with
+      | TimedEventInput _ inp _ _ _ =>
+          mcp_input_sigs_safe_for_vote_provenance_by_time tr_full t inp
+      | _ => True
+      end) ->
+    (forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr_full t (tp_body p)) ->
+    (forall ev, In ev tr -> In ev tr_full) ->
+    (forall ev, In ev tr -> te_time ev <= t) ->
+    mcp_parametric_network_state_sigs_safe tr_full t net'.
+  Proof.
+    intros Henv Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev tr_tail Hstep _ IH].
+    {
+      intros Hstate _Hshape _Hchunks _Hpackets _Hinput _Hsent _Hin_full
+        _Htime.
+      exact Hstate.
+    }
+    {
+      intros Hstate Hshape Hchunks Hpackets Hinput Hsent Hin_full Htime.
+      assert
+        (Hstate_after :
+          mcp_parametric_network_state_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          eapply Hinput.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          eapply Hin_full.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          eapply Htime.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hshape.
+        }
+        {
+          exact Hchunks.
+        }
+        {
+          exact Hstate.
+        }
+      }
+      assert
+        (Hshape_after :
+          mcp_parametric_network_state_shape_consistent net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_shape_consistent.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hshape.
+        }
+      }
+      assert
+        (Hchunks_after :
+          mcp_parametric_network_state_chunks_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_state_chunks_sigs_safe.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          eapply Hinput.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hchunks.
+        }
+      }
+      assert
+        (Hpackets_after :
+          mcp_parametric_network_packets_sigs_safe tr_full t net2).
+      {
+        eapply mcp_parametric_timed_step_preserves_network_packets_sigs_safe.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          intros p Hp.
+          eapply Hsent.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hp.
+          }
+        }
+      }
+      eapply IH.
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hshape_after.
+      }
+      {
+        exact Hchunks_after.
+      }
+      {
+        exact Hpackets_after.
+      }
+      {
+        intros ev0 Hev0.
+        eapply Hinput.
+        simpl.
+        right.
+        exact Hev0.
+      }
+      {
+        intros ev0 p Hp_ev0 Hp_sent.
+        eapply Hsent.
+        {
+          simpl.
+          right.
+          exact Hp_ev0.
+        }
+        {
+          exact Hp_sent.
+        }
+      }
+      {
+        intros ev0 Hev0.
+        eapply Hin_full.
+        simpl.
+        right.
+        exact Hev0.
+      }
+      {
+        intros ev0 Hev0.
+        eapply Htime.
+        simpl.
+        right.
+        exact Hev0.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initialized_network_state_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) :
+    McpParametricAdversaryEnvironmentT ->
+    @initialized_timed_execution McpParametricTimedParamsT tr net ->
+    (forall ev,
+      In ev tr ->
+      match te_kind ev with
+      | TimedEventInput _ inp _ _ _ =>
+          mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp
+      | _ => True
+      end) ->
+    (forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr t (tp_body p)) ->
+    (forall ev, In ev tr -> te_time ev <= t) ->
+    mcp_parametric_network_state_sigs_safe tr t net.
+  Proof.
+    intros Henv Hexec Hinput Hsent Htime.
+    unfold initialized_timed_execution in Hexec.
+    eapply mcp_parametric_timed_step_star_preserves_network_state_sigs_safe.
+    {
+      exact Henv.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      apply mcp_parametric_initial_network_state_sigs_safe.
+      exact Henv.
+    }
+    {
+      apply mcp_parametric_initial_network_state_shape_consistent.
+    }
+    {
+      apply mcp_parametric_initial_network_state_chunks_sigs_safe.
+      exact Henv.
+    }
+    {
+      apply mcp_parametric_initial_network_packets_sigs_safe.
+    }
+    {
+      exact Hinput.
+    }
+    {
+      exact Hsent.
+    }
+    {
+      intros ev Hev.
+      exact Hev.
+    }
+    {
+      exact Htime.
     }
   Qed.
 
