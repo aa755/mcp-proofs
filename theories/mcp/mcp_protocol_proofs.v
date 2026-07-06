@@ -3356,6 +3356,30 @@ Section McpCommitOutputProofs.
     split; reflexivity.
   Qed.
 
+  Lemma emit_commit_outputs_recovered_vector_not_logged_when_next_unresolved
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    slot_number_resolved
+      (S (last_log_slot_number (mls_log st)))
+      (slot_number s :: mls_completed_slots st)
+      (mls_skipped_slots st) = false ->
+    ~ log_contains_vector
+        (recover_proposals s (metablock_entries mb)) (mls_log st) ->
+    ~ log_contains_vector
+        (recover_proposals s (metablock_entries mb)) (mls_log st').
+  Proof.
+    intros Hemit Hunresolved Hnot_logged Hlogged_after.
+    destruct
+      (emit_commit_outputs_log_unchanged_when_next_unresolved
+         Hemit Hunresolved)
+      as [_ Hlog].
+    rewrite Hlog in Hlogged_after.
+    exact (Hnot_logged Hlogged_after).
+  Qed.
+
   Lemma emit_commit_outputs_log_wf
       (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) :
