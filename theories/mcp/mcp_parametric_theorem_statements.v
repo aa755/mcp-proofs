@@ -358,6 +358,55 @@ Section McpParametricTheoremStatements.
         signed_entry_entry signed = entry
     ;
     (**
+      Domain separation for non-vote signatures produced by honest
+      validators.  Byzantine code may later receive these raw signatures in
+      proposal chunks, fallback evidence, or commit votes and replay them in a
+      different message field.  The proof therefore needs the cryptographic
+      fact that those raw signatures cannot be accepted as honest first-round
+      signed entries.
+
+      The actual first-round entry-signing domain is handled by
+      [mcp_parametric_honest_entry_signature_binding] above: a valid
+      interpretation of an honest entry signature is forced to have the same
+      signer and entry, so the trace proof can point back to the honest vote
+      packet that created it.
+    *)
+    mcp_parametric_honest_proposal_root_not_honest_vote :
+      forall signer s root (signed : @SignedEntry Validator Root Sig),
+        @honest_node Validator node_is_honest signer ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_proposal_root_with_key (validator_private_key signer) s root ->
+        False;
+    mcp_parametric_honest_fallback_entry_not_honest_vote :
+      forall signer entry (signed : @SignedEntry Validator Root Sig),
+        @honest_node Validator node_is_honest signer ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_fallback_entry_with_key
+            (validator_private_key signer) entry ->
+        False;
+    mcp_parametric_honest_fallback_slot_not_honest_vote :
+      forall signer s (signed : @SignedEntry Validator Root Sig),
+        @honest_node Validator node_is_honest signer ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_fallback_slot_with_key (validator_private_key signer) s ->
+        False;
+    mcp_parametric_honest_commit_entries_not_honest_vote :
+      forall signer s entries (signed : @SignedEntry Validator Root Sig),
+        @honest_node Validator node_is_honest signer ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_commit_entries_with_key
+            (validator_private_key signer) s entries ->
+        False
+    ;
+    (**
       Domain separation for signatures produced by private keys initially
       available to Byzantine code.  Byzantine validators may sign and
       equivocate with their own keys, but those signatures must not be accepted

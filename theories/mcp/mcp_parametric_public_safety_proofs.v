@@ -458,6 +458,114 @@ Section McpParametricPublicSafetyProofs.
     exact Hin.
   Qed.
 
+  Lemma mcp_honest_proposal_root_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (signer : Validator) (s : SlotT) (root : Root) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest signer ->
+    mcp_signature_vote_provenance_by_time
+      tr t
+      (sign_proposal_root_with_key
+         (validator_private_key signer) s root).
+  Proof.
+    intros Henv Hhonest_signer s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_honest_proposal_root_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest_signer.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_honest_fallback_entry_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (signer : Validator) (entry : EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest signer ->
+    mcp_signature_vote_provenance_by_time
+      tr t
+      (sign_fallback_entry_with_key
+         (validator_private_key signer) entry).
+  Proof.
+    intros Henv Hhonest_signer s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_honest_fallback_entry_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest_signer.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_honest_fallback_slot_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (signer : Validator) (s : SlotT) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest signer ->
+    mcp_signature_vote_provenance_by_time
+      tr t
+      (sign_fallback_slot_with_key
+         (validator_private_key signer) s).
+  Proof.
+    intros Henv Hhonest_signer s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_honest_fallback_slot_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest_signer.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_honest_commit_entries_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (signer : Validator) (s : SlotT) (entries : list EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest signer ->
+    mcp_signature_vote_provenance_by_time
+      tr t
+      (sign_commit_entries_with_key
+         (validator_private_key signer) s entries).
+  Proof.
+    intros Henv Hhonest_signer s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_honest_commit_entries_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest_signer.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
   Lemma mcp_byzantine_proposal_root_signature_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (key : PrivateKey) (s : SlotT) (root : Root) :
