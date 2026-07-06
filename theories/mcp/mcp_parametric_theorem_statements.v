@@ -298,6 +298,23 @@ Section McpParametricTheoremStatements.
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler.
 
+  Definition mcp_signature_safe_R
+      (SignatureSafe : Sig -> Prop) (sigA sigB : Sig) : Prop :=
+    sigA = sigB /\ SignatureSafe sigB.
+
+  Definition mcp_try_fast_metablock_signature_preserving : Prop :=
+    forall (SignatureSafe : Sig -> Prop) s votes mb,
+      Forall
+        (fun vote =>
+          @VoteMessage_R
+            Validator Root Chunk MerkleProof Share
+            Sig Sig (mcp_signature_safe_R SignatureSafe) vote vote)
+        votes ->
+      try_fast_metablock s votes = Some mb ->
+      @MetaBlock_R
+        Validator Root Sig Sig
+        (mcp_signature_safe_R SignatureSafe) mb mb.
+
   Record McpParametricAdversaryEnvironment : Prop := {
     (**
       The Byzantine handler package satisfies the relational abstraction
@@ -307,7 +324,16 @@ Section McpParametricTheoremStatements.
       inputs/state.
     *)
     mcp_parametric_byzantine_handlers :
-      mcp_parametric_byzantine_handler_rel_parametricity
+      mcp_parametric_byzantine_handler_rel_parametricity;
+    (**
+      Honest fast-path aggregation cannot invent signatures.  If every
+      signature in the local vote list is related by an arbitrary safety
+      predicate, then every signature in a meta-block returned by
+      [try_fast_metablock] is related by the same predicate.  This is the
+      local aggregation analogue of Byzantine-handler parametricity.
+    *)
+    mcp_parametric_try_fast_metablock :
+      mcp_try_fast_metablock_signature_preserving
   }.
 
   Definition mcp_parametric_safety_statement : Prop :=

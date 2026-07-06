@@ -258,6 +258,7 @@ Section McpParametricPublicSafetyProofs.
     @timed_network McpParametricTimedParamsT.
   Let McpParametricAdversaryEnvironmentT : Prop :=
     McpParametricAdversaryEnvironment
+      try_fast_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler.
 
