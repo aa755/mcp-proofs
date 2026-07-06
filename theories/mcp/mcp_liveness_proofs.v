@@ -65522,6 +65522,116 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma
+    mcp_completion_event_broadcasts_valid_commit_evidence_packet_delivered_by_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (ev : McpEventT) (slot_no : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    @honest_node Validator node_is_honest v ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    mcp_event_outputs v (MOutputCompleted slot_no) ev ->
+    In dst validators ->
+    GST <= te_time ev ->
+    gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
+    exists p_out deliver_ev outputs new_packets,
+      @sent_in_trace McpTimedParamsT p_out tr /\
+      In p_out (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p_out = v /\
+      tp_src p_out = v /\
+      tp_dst p_out = dst /\
+      ((exists s mb cert,
+          tp_body p_out = MMsgCommit s mb cert /\
+          valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          slot_number s = slot_no) \/
+       (exists s entries cert,
+          tp_body p_out = MMsgFastCommitQC s entries cert /\
+          valid_fast_commit_certificate s entries cert = true /\
+          slot_number s = slot_no)) /\
+      tp_sent_at p_out = te_time ev /\
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver McpTimedParamsT p_out outputs new_packets /\
+      te_time deliver_ev <=
+        gst_delivery_deadline GST network_delta (tp_sent_at p_out).
+  Proof.
+    intros Hexec Henv Hhonest_v Hhonest_dst Hin Hcompleted Hdst_in
+      Hpost_gst Hdeadline_reached.
+    destruct
+      (@mcp_completion_event_broadcasts_valid_commit_evidence_packet
+         tr net v dst ev slot_no Hexec Hhonest_v Hin Hcompleted Hdst_in)
+      as [p_out [Hsent [Hp_event [Hsender [Hsrc [Hdst
+        [Hbody Hsent_at]]]]]]].
+    destruct
+      (mcp_liveness_honest_sent_packet_delivered_by_deadline
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (active_slot_bound:=active_slot_bound)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (p:=p_out)
+         Hexec Henv Hsent)
+      as [deliver_ev [outputs [new_packets
+        [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]].
+    {
+      rewrite Hsender.
+      exact Hhonest_v.
+    }
+    {
+      rewrite Hdst.
+      exact Hhonest_dst.
+    }
+    {
+      rewrite Hsent_at.
+      exact Hpost_gst.
+    }
+    {
+      rewrite Hsent_at.
+      exact Hdeadline_reached.
+    }
+    exists p_out, deliver_ev, outputs, new_packets.
+    repeat split.
+    {
+      exact Hsent.
+    }
+    {
+      exact Hp_event.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst.
+    }
+    {
+      exact Hbody.
+    }
+    {
+      exact Hsent_at.
+    }
+    {
+      exact Hdeliver_in.
+    }
+    {
+      exact Hdeliver_kind.
+    }
+    {
+      exact Hdeliver_time.
+    }
+  Qed.
+
   Lemma mcp_completion_event_with_source_resolved_vector_in_log_by_time
       (tr : list McpEventT) (net : McpNetworkT)
       (v : Validator) (ev : McpEventT) (slot_no : nat) :
