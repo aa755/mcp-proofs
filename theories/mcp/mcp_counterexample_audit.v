@@ -48,6 +48,15 @@ Import ListNotations.
   [mcp_log_append_only_property], and the liveness environment carries the
   Conductor prefix-resolution obligation
   [mcp_liveness_conductor_resolves_prefix].
+
+  The executable version of this bad shape is proved in the proof files.  In
+  mcp_protocol_proofs.v, the handler-level lemma
+  honest_input_handler_mvba_decision_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+  shows that a valid MVBA decision can emit finalization and completion outputs
+  while the accompanying log omits the recovered vector.  In
+  mcp_liveness_proofs.v, the by-time trace theorem
+  mcp_mvba_decision_input_by_time_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+  lifts the same shape to timed executions.
 *)
 
 (**

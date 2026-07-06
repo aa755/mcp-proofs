@@ -1741,6 +1741,13 @@ Section McpTheoremStatements.
       complete locally, but the liveness conclusion about a log containing the
       higher vector still fails.  Thus a later full Conductor proof must rule
       out opened-but-uncompleted lower prefixes, or explicitly abandon them.
+
+      The executable bad shape is now formalized in the proof files.  See
+      mcp_protocol_proofs.v for the handler-level
+      honest_input_handler_mvba_decision_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+      lemma, and mcp_liveness_proofs.v for the trace-level
+      mcp_mvba_decision_input_by_time_outputs_commit_but_log_omits_recovered_vector_when_next_unresolved
+      theorem.
     *)
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
