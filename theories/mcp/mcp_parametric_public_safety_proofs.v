@@ -8890,6 +8890,87 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_honest_timer_step_slot_start_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (s_start : SlotT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (st_before : McpLocalStateT Sig)
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventTimer McpParametricTimedParamsT
+        h (MTimerSlotStart s_start) outputs new_packets timer_commands ->
+    tn_state net h = McpHonestState st_before ->
+    @honest_node Validator node_is_honest h ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p_sent).
+  Proof.
+    intros Henv Hstep Hkind Hstate Hhonest Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands0 Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time (tn_next_id net0) (st_owner scheduled)
+         sent new_packets next_id' p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent.
+    replace (tn_state net0 (st_owner scheduled)) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    rewrite H1 in Hhandler.
+    cbn in Hhandler.
+    destruct
+      (slot_start_timer_step
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         (st_owner scheduled)
+         (local_clock (st_owner scheduled) event_time)
+         s_start st_before)
+      as [[[outputs_slot st_after] sent_slot] timer_commands_slot]
+      eqn:Hslot_start.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply mcp_slot_start_timer_step_message_sigs_safe.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hslot_start.
+    }
+    {
+      exact Hin_sent.
+    }
+  Qed.
+
   Definition mcp_timed_step_fast_block_sigs_safe_pre
       (KeySafe : PrivateKey -> Prop)
       (tr : list McpParametricEventT) (t : nat)
