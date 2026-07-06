@@ -146,6 +146,38 @@ Section McpProtocolProofs.
     apply flush_completed_log_from_extends.
   Qed.
 
+  Lemma flush_completed_log_from_unresolved_next
+      (fuel next_slot : nat)
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    slot_number_resolved next_slot completed skipped = false ->
+    flush_completed_log_from
+      fuel next_slot completed skipped finalized log = log.
+  Proof.
+    destruct fuel as [|fuel]; simpl.
+    {
+      reflexivity.
+    }
+    {
+      intros Hunresolved.
+      rewrite Hunresolved.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma flush_completed_log_unresolved_next
+      (completed skipped : list nat)
+      (finalized : list ProposalVectorT)
+      (log : McpLogT) :
+    slot_number_resolved
+      (S (last_log_slot_number log)) completed skipped = false ->
+    flush_completed_log completed skipped finalized log = log.
+  Proof.
+    unfold flush_completed_log.
+    apply flush_completed_log_from_unresolved_next.
+  Qed.
+
   Fixpoint log_last_slot_number_from
       (previous : nat) (log : McpLogT) : nat :=
     match log with
@@ -3282,6 +3314,46 @@ Section McpCommitOutputProofs.
     unfold emit_commit_outputs.
     simpl.
     apply flush_completed_log_extends.
+  Qed.
+
+  (**
+    Completing a higher slot is not enough to make it externally visible in the
+    log.  If the next slot number after the current log prefix is still neither
+    completed nor skipped, [flush_completed_log] stops immediately: the handler
+    emits finalization and completion outputs for [s], but the emitted log is
+    exactly the old log.
+  *)
+  Lemma emit_commit_outputs_log_unchanged_when_next_unresolved
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) :
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals s mb st = (outs, st') ->
+    slot_number_resolved
+      (S (last_log_slot_number (mls_log st)))
+      (slot_number s :: mls_completed_slots st)
+      (mls_skipped_slots st) = false ->
+    outs =
+      [ MOutputFinalized (recover_proposals s (metablock_entries mb));
+        MOutputLog (mls_log st);
+        MOutputCompleted (slot_number s) ] /\
+    mls_log st' = mls_log st.
+  Proof.
+    intros Hemit Hunresolved.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst; clear Hemit.
+    match goal with
+    | |- context[flush_completed_log ?completed ?skipped ?finalized ?log] =>
+        assert
+          (Hflush :
+            flush_completed_log completed skipped finalized log = log)
+    end.
+    {
+      apply flush_completed_log_unresolved_next.
+      exact Hunresolved.
+    }
+    rewrite Hflush.
+    split; reflexivity.
   Qed.
 
   Lemma emit_commit_outputs_log_wf
