@@ -167,6 +167,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     replay bridge with the Chorus-facing interface adapter, leaving only local
     ACS safety, watched scheduling, and the remaining prefix-discipline facts
     as explicit premises.  The theorem
+    [mcp_paper_orchestrator_liveness_from_watched_replay_no_lower_open_before]
+    replaces the raw prefix-resolution premise with a replay-local condition:
+    a watched-slot opening must not be preceded, for the same validator, by an
+    opening of a lower positive slot number in the pure open replay.  This is
+    enough because pure open replay traces have no completion outputs; the
+    later watched opening then skips each lower unopened slot.  The theorem
     [mcp_paper_orchestrator_liveness_from_watched_replay_triggers] further
     derives watched scheduling from the local ACS liveness theorem surface plus
     explicit startup/ACS-decision/completion trigger evidence for the watched

@@ -619,6 +619,32 @@ Section McpConductorAcsTimedOpen.
       In (replay_slot entry) watched_slots.
 
   (**
+    Replay-local prefix discipline for pure open traces.
+
+    If a replay entry opens a watched slot [s], no earlier replay entry for the
+    same validator may have opened a lower positive slot number.  In a pure
+    open replay, later higher-slot openings can only resolve lower slots by
+    implicit skipping; they cannot complete a lower slot.  Therefore this
+    condition is the replay-side fact needed to derive the paper's finite
+    prefix-resolution obligation without assuming it directly.
+  *)
+  Definition acs_timed_open_replay_no_lower_open_before_watched
+      (watched_slots : list SlotT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    forall s v slot_no entry entry_lower,
+      In s watched_slots ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      In entry entries ->
+      replay_validator entry = v ->
+      replay_slot entry = s ->
+      In entry_lower entries ->
+      replay_validator entry_lower = v ->
+      slot_number (replay_slot entry_lower) = slot_no ->
+      replay_time entry_lower < replay_time entry ->
+      False.
+
+  (**
     ACS-side schedule-output count bound.  This is closer to the Conductor
     invariant than [acs_timed_open_replay_count_bound]: it counts the local
     schedule requests emitted by ACS/median Conductor before the timed replay
@@ -762,6 +788,165 @@ Section McpConductorAcsTimedOpen.
     }
     {
       contradiction.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_prefix_resolution_from_no_lower_open_before
+      GST ell conductor_open_lag mvba_latency watched_slots local_tr entries :
+    @acs_watched_slots_scheduled
+      Validator node_is_honest network_delta
+      GST ell watched_slots local_tr ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    mcp_paper_orchestrator_prefix_resolution
+      GST ell conductor_open_lag mvba_latency watched_slots
+      (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hscheduled Hcovers Hno_lower
+      s v slot_no Hwatched Heligible Hhonest Hpositive Hlower.
+    destruct (Hscheduled s v Hwatched Heligible Hhonest)
+      as [not_before Hscheduled_in_trace].
+    destruct
+      (Hcovers s v not_before
+         Hwatched Heligible Hhonest Hscheduled_in_trace)
+      as [entry [HinEntry [Hv [Hs [_Hnot_before Htime]]]]].
+    right.
+    exists s, (acs_timed_open_replay_event entry).
+    subst v s.
+    split.
+    {
+      exact Hlower.
+    }
+    split.
+    {
+      unfold acs_timed_open_replay_trace.
+      apply in_map.
+      exact HinEntry.
+    }
+    split.
+    {
+      unfold mcp_liveness_observation_deadline.
+      simpl.
+      lia.
+    }
+    split.
+    {
+      apply acs_timed_open_replay_event_output_opened.
+    }
+    {
+      assert
+        (HnotLower :
+          ~ exists lower ev_lower,
+            slot_number lower = slot_no /\
+            In ev_lower (acs_timed_open_replay_trace entries) /\
+            te_time ev_lower < te_time (acs_timed_open_replay_event entry) /\
+            mcp_event_outputs
+              (replay_validator entry) (MOutputOpened lower) ev_lower).
+      {
+        intros Hbad.
+        destruct Hbad as [lower [ev_lower [Hslot [HinLowerEvent
+          [Hbefore HoutLower]]]]].
+        assert
+          (HopenedLower :
+            mcp_slot_opened_by_time
+              (acs_timed_open_replay_trace entries)
+              (te_time ev_lower) (replay_validator entry) lower).
+        {
+          exists ev_lower.
+          split.
+          {
+            exact HinLowerEvent.
+          }
+          split.
+          {
+            apply Nat.le_refl.
+          }
+          {
+            exact HoutLower.
+          }
+        }
+        destruct
+          (acs_timed_open_replay_opened_by_time_entry
+             entries HopenedLower)
+          as [entry_lower [HinEntryLower
+            [HvLower [HsLower HtimeLower]]]].
+        eapply Hno_lower.
+        {
+          exact Hwatched.
+        }
+        {
+          exact Hpositive.
+        }
+        {
+          exact Hlower.
+        }
+        {
+          exact HinEntry.
+        }
+        {
+          reflexivity.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact HinEntryLower.
+        }
+        {
+          exact HvLower.
+        }
+        {
+          rewrite HsLower.
+          exact Hslot.
+        }
+        {
+          simpl in Hbefore.
+          lia.
+        }
+      }
+      assert
+        (HnotCompleted :
+          ~ exists ev_completed,
+            In ev_completed (acs_timed_open_replay_trace entries) /\
+            te_time ev_completed < te_time (acs_timed_open_replay_event entry) /\
+            mcp_event_outputs
+              (replay_validator entry)
+              (MOutputCompleted slot_no) ev_completed).
+      {
+        intros Hbad.
+        destruct Hbad as [ev_completed [HinCompleted
+          [Hbefore HoutCompleted]]].
+        eapply
+          (acs_timed_open_replay_no_completed_by_time
+             entries
+             (t:=replay_time entry)
+             (v:=replay_validator entry)
+             (slot_no:=slot_no)).
+        exists ev_completed.
+        split.
+        {
+          exact HinCompleted.
+        }
+        split.
+        {
+          unfold acs_timed_open_replay_event in Hbefore.
+          simpl in Hbefore.
+          apply Nat.lt_le_incl.
+          exact Hbefore.
+        }
+        {
+          exact HoutCompleted.
+        }
+      }
+      split.
+      {
+        exact HnotLower.
+      }
+      {
+        exact HnotCompleted.
+      }
     }
   Qed.
 
@@ -1453,6 +1638,99 @@ Section McpConductorAcsTimedOpen.
     }
     {
       exact Hprefix_resolution.
+    }
+  Qed.
+
+  (**
+    Variant of the watched replay liveness bridge that derives prefix
+    resolution from a replay-local no-lower-open condition.  This is weaker
+    than asking callers to provide [mcp_paper_orchestrator_prefix_resolution]
+    directly: the caller only has to show that, in the pure open replay, a
+    watched-slot opening was not preceded by an opening of an unresolved lower
+    slot for the same validator.
+  *)
+  Theorem mcp_paper_orchestrator_liveness_from_watched_replay_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    @acs_watched_slots_scheduled
+      Validator node_is_honest network_delta
+      GST ell watched_slots local_tr ->
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_open_skip_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew Hlocal Hscheduled Hwf Hcovers Hnodup
+      Hwatched Hunique Hopen_skip Hno_lower.
+    eapply mcp_paper_orchestrator_liveness_from_watched_replay.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hskew.
+    }
+    {
+      exact Hlocal.
+    }
+    {
+      exact Hscheduled.
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      exact Hnodup.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hunique.
+    }
+    {
+      exact Hopen_skip.
+    }
+    {
+      eapply acs_timed_open_replay_prefix_resolution_from_no_lower_open_before.
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hcovers.
+      }
+      {
+        exact Hno_lower.
+      }
     }
   Qed.
 
