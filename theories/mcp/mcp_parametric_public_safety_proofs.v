@@ -1001,6 +1001,169 @@ Section McpParametricPublicSafetyProofs.
     contradiction.
   Qed.
 
+  Lemma mcp_parametric_timed_step_preserves_network_packets_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    (forall p,
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr t (tp_body p)) ->
+    mcp_parametric_network_packets_sigs_safe tr t net'.
+  Proof.
+    intros Hstep Hold Hnew p Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands new_packets next_id'
+        Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin |- *.
+    {
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_new|Hin_old].
+      {
+        eapply Hnew.
+        simpl.
+        exact Hin_new.
+      }
+      {
+        eapply Hold.
+        rewrite Hpackets.
+        apply in_or_app.
+        apply in_app_or in Hin_old.
+        destruct Hin_old as [Hin_pre|Hin_post].
+        {
+          left.
+          exact Hin_pre.
+        }
+        {
+          right.
+          simpl.
+          right.
+          exact Hin_post.
+        }
+      }
+    }
+    all:
+      try
+        (apply in_app_or in Hin;
+         destruct Hin as [Hin_new|Hin_old];
+         [ eapply Hnew; simpl; exact Hin_new
+         | eapply Hold; exact Hin_old ]).
+    {
+      eapply Hold.
+      rewrite Hpackets.
+      apply in_or_app.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_pre|Hin_post].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl.
+        right.
+        exact Hin_post.
+      }
+    }
+    {
+      eapply Hold.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_parametric_timed_step_star_preserves_network_packets_sigs_safe
+      (tr_full : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (tr : list McpParametricEventT) :
+    @timed_step_star McpParametricTimedParamsT net net' tr ->
+    mcp_parametric_network_packets_sigs_safe tr_full t net ->
+    (forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr_full t (tp_body p)) ->
+    mcp_parametric_network_packets_sigs_safe tr_full t net'.
+  Proof.
+    intros Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev tr0 Hstep _ IH].
+    {
+      intros Hpackets _Hsent.
+      exact Hpackets.
+    }
+    {
+      intros Hpackets Hsent.
+      apply IH.
+      {
+        eapply mcp_parametric_timed_step_preserves_network_packets_sigs_safe.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          intros p Hp.
+          eapply Hsent.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hp.
+          }
+        }
+      }
+      {
+        intros ev0 p Hev Hp.
+        eapply Hsent.
+        {
+          simpl.
+          right.
+          exact Hev.
+        }
+        {
+          exact Hp.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initialized_network_packets_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) :
+    @initialized_timed_execution McpParametricTimedParamsT tr net ->
+    (forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpParametricTimedParamsT ev) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time
+        tr t (tp_body p)) ->
+    mcp_parametric_network_packets_sigs_safe tr t net.
+  Proof.
+    intros Hexec Hsent.
+    unfold initialized_timed_execution in Hexec.
+    eapply mcp_parametric_timed_step_star_preserves_network_packets_sigs_safe.
+    {
+      exact Hexec.
+    }
+    {
+      apply mcp_parametric_initial_network_packets_sigs_safe.
+    }
+    {
+      exact Hsent.
+    }
+  Qed.
+
   Lemma mcp_parametric_byzantine_net_handler_preserves_sigs_safe
       (KeySafe : PrivateKey -> Prop)
       (SignatureSafe : Sig -> Prop) :
