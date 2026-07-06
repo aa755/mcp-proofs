@@ -1,0 +1,181 @@
+(**
+  * MCP/Cadence Formalization Index
+
+  This is the MCP-specific Coqdoc entry point.  Most names in these HTML files
+  are hyperlinks to their definitions, so this file is meant to be read by
+  jumping from the overview below to the executable protocol, statement
+  records, and proofs.
+
+  The formalization currently covers the safety/liveness milestone for the MCP
+  slot protocol and its Conductor boundary.  The Streamlet development was a
+  trial formalization and is indexed separately from the top-level consensus
+  index.
+
+  - [monad.proofs.consensus.mcp.index] is this page: the MCP-specific reading
+    guide and Coqdoc landing page.
+
+  - [monad.proofs.consensus.mcp.all] is the aggregate import for clients that
+    want the whole MCP development in scope.
+
+  ** Core Problem Objects
+
+  - [monad.proofs.consensus.mcp.core] defines the paper-level data model:
+    slots, proposals, proposal vectors, observable logs, well-formed logs, and
+    prefix consistency.
+
+  - [monad.proofs.consensus.mcp.core_proofs] proves reusable algebraic facts
+    about that model, such as proposal-vector extensionality, well-formed log
+    prefixes, and append-only log extension.
+
+  ** Chorus Executable Protocol
+
+  - [monad.proofs.consensus.mcp.mcp_protocol] is the executable functional
+    model of Chorus, the MCP slot protocol.  It defines messages, inputs,
+    timers, local state, honest and Byzantine node wrappers, proposal
+    dissemination, deadline voting, fast-path commits, fallback/MVBA handling,
+    and externally visible log/finalization outputs.
+
+  - [monad.proofs.consensus.mcp.mcp_protocol_proofs] proves local facts about
+    those pure handlers.  The main early safety ingredient is that flushing
+    completed vectors extends the observable log rather than rewriting an old
+    prefix.
+
+  - [monad.proofs.consensus.mcp.mcp_pending_proofs] proves the pending-proposal
+    list invariant used by liveness queue accounting: honest pending proposals
+    are deduplicated by [(slot, proposer)], so slot-start dissemination has a
+    finite per-event send bound.
+
+  - [monad.proofs.consensus.mcp.mcp_safety_proofs] lifts local append-only
+    handler facts through the timed-network wrapper one step at a time, then to
+    timed traces.
+
+  ** Public Chorus Statements And Proofs
+
+  - [monad.proofs.consensus.mcp.mcp_theorem_statements] states the public MCP
+    safety and finite-observation liveness properties over the executable timed
+    model.  It also documents the environment boundaries: signature soundness,
+    DA/MVBA module contracts, Conductor/log-layer obligations, bounded local
+    timers, and post-GST delivery for retained honest traffic.
+
+  - [monad.proofs.consensus.mcp.mcp_public_safety_proofs] packages the
+    low-level trace-safety facts using the public statement vocabulary.
+
+  - [monad.proofs.consensus.mcp.mcp_liveness_proofs] proves the finite
+    observation liveness theorem from timed execution invariants and the public
+    liveness environment.  The proof derives phase-timer scheduling, proposal
+    dissemination, vote/commit message production, MVBA handoff, and log
+    observation facts from the executable handlers rather than assuming those
+    progress events directly.
+
+  ** Conductor Models
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_protocol] models the older
+    deadline-agreement Conductor loop from the paper sources as pure local
+    state transitions.  Deadline agreement itself remains an external module.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_protocol_proofs] proves local
+    structural facts about that deadline-agreement Conductor model: which
+    slots are opened, how decisions move the current window, and how
+    completion callbacks are recorded.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_theorem_statements] gives the
+    deadline-agreement Conductor model an explicit trace vocabulary and states
+    its local safety/liveness obligations.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_theorem_proofs] proves those
+    local deadline-agreement Conductor obligations over the pure model.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_acs_protocol] models the active
+    ACS/median Conductor algorithm from the appendix currently included by the
+    LaTeX paper.  It tracks scheduled windows, readiness over completed
+    prefixes, ACS proposals, median slot extraction, and schedule-open outputs.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements] states
+    the local safety/liveness obligations for the active ACS/median Conductor
+    model.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs] proves the
+    local ACS/median Conductor liveness surface, including the reordered case
+    where an ACS decision is buffered before the Conductor later becomes ready.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_interface] isolates the
+    Conductor/log-layer records consumed by Chorus safety and liveness.  These
+    records are the composition boundary: a complete Cadence proof should
+    discharge them from the concrete Conductor model instead of assuming them
+    as external facts.
+
+  - [monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open] connects local
+    ACS schedule-open outputs to timed Chorus [MInputOpenSlot] events.  It is
+    the current replay bridge between pure Conductor traces and timed MCP
+    executions.
+
+  ** Adversary And Public Key-Parametric Statements
+
+  - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
+    relational parametricity interface for Byzantine handlers.  Its purpose is
+    to model Byzantine code that can use Byzantine keys and replay learned
+    signatures, but cannot manufacture signatures from honest private keys it
+    never received.
+
+  - [monad.proofs.consensus.mcp.mcp_parametric_theorem_statements] instantiates
+    the public MCP statement surface with the key-parametric Byzantine handler
+    model and concrete validator private-key registry.
+
+  - [monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs] proves the
+    key-parametric public safety, liveness, and correctness statements.  This
+    is the current closed public theorem adapter for the MCP milestone.
+
+  ** Audit And Paper Map
+
+  - [monad.proofs.consensus.mcp.mcp_counterexample_audit] records the main
+    counterexamples and edge cases that shaped the statement surface: log
+    finalization versus contiguous log output, Conductor boundaries, canonical
+    slots, FastQC provenance, timer ordering, and bounded queues.
+
+  - [monad.proofs.consensus.mcp.mcp_paper_correspondence] maps the LaTeX files
+    from [~/Downloads/MCP.zip] to the Coq definitions and theorems that model
+    each part of the paper.
+
+  ** Main Names
+
+  Start with [mcp_safety_statement], [mcp_liveness_statement], and
+  [mcp_correctness_statement] for the public Chorus surface.  The key-parametric
+  proved entry points are [mcp_parametric_safety_statement_holds],
+  [mcp_parametric_liveness_statement_holds], and
+  [mcp_parametric_correctness_statement_holds].
+
+  For executable behavior, start with [McpMessage], [McpInput], [McpTimer],
+  [McpLocalState], [mcp_net_handler], [mcp_input_handler],
+  [mcp_input_timer_commands], [mcp_timer_handler], and [mcp_execution].
+
+  For the timed network layer used by MCP, see
+  [monad.proofs.consensus.verditimed.timed_nw_semantics], especially
+  [timed_step], [initialized_timed_execution], and the retained-packet
+  delivery predicates used by [McpLivenessEnvironment].
+*)
+
+Set Default Goal Selector "!".
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.core_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_pending_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_theorem_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
+Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
+Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
+Require Import monad.proofs.consensus.mcp.mcp_parametricity.
+Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_public_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
