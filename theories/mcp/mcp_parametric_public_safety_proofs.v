@@ -13278,6 +13278,558 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_parametric_timed_step_sent_message_sigs_safe_from_network_invariants
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_shape_consistent net ->
+    mcp_parametric_network_state_sigs_safe tr t net ->
+    mcp_parametric_network_state_chunks_sigs_safe tr t net ->
+    mcp_parametric_network_state_evidence_sigs_safe tr t net ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    (forall h inp outputs new_packets timer_commands,
+      te_kind ev =
+        @TimedEventInput McpParametricTimedParamsT
+          h inp outputs new_packets timer_commands ->
+      mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp) ->
+    In ev tr ->
+    te_time ev <= t ->
+    (forall h (st_for_vote : McpLocalStateT Sig)
+        (s : SlotT) slot_state1 sent_vote proposer root proposer_sig,
+      @slot_vote_phase_step
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+        validators decrypt_share
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        h (local_clock h (te_time ev)) s
+        (get_slot_state s st_for_vote) =
+      (slot_state1, sent_vote) ->
+      In proposer (slot_proposers s) ->
+      fallback_decoded_root
+        h s proposer (mss_votes slot_state1) (mss_chunks slot_state1) =
+      Some (root, proposer_sig) ->
+      mcp_signature_vote_provenance_by_time tr t proposer_sig) ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (tp_body p_sent).
+  Proof.
+    intros Henv Hstep Hshape Hstate_safe Hchunks_safe Hevidence_safe
+      Hpackets_safe Hinput_safe Hev Hle Hdecoded_safe Hin.
+    assert
+      (Hsign_root :
+        forall key slot root,
+          mcp_byzantine_initial_key key ->
+          mcp_signature_vote_provenance_by_time tr t
+            (sign_proposal_root_with_key key slot root)).
+    {
+      intros key slot root Hkey.
+      eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    assert
+      (Hsign_entry :
+        forall key entry,
+          mcp_byzantine_initial_key key ->
+          mcp_signature_vote_provenance_by_time tr t
+            (sign_entry_with_key key entry)).
+    {
+      intros key entry Hkey.
+      eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    assert
+      (Hsign_fallback_entry :
+        forall key entry,
+          mcp_byzantine_initial_key key ->
+          mcp_signature_vote_provenance_by_time tr t
+            (sign_fallback_entry_with_key key entry)).
+    {
+      intros key entry Hkey.
+      eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    assert
+      (Hsign_fallback_slot :
+        forall key slot,
+          mcp_byzantine_initial_key key ->
+          mcp_signature_vote_provenance_by_time tr t
+            (sign_fallback_slot_with_key key slot)).
+    {
+      intros key slot Hkey.
+      eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    assert
+      (Hsign_commit :
+        forall key slot entries,
+          mcp_byzantine_initial_key key ->
+          mcp_signature_vote_provenance_by_time tr t
+            (sign_commit_entries_with_key key slot entries)).
+    {
+      intros key slot entries Hkey.
+      eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    pose proof Hstep as Hstep_original.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hin.
+    {
+      assert (Hdelivered_safe :
+        mcp_message_sigs_safe_for_vote_provenance_by_time
+          tr t (tp_body p)).
+      {
+        apply Hpackets_safe.
+        rewrite Hpackets.
+        apply in_or_app.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      destruct (tn_state net0 (tp_dst p)) as [st_honest | st_byz]
+        eqn:Hstate.
+      {
+        eapply mcp_honest_deliver_step_message_sigs_safe_from_sent_and_evidence.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          specialize (Hshape (tp_dst p)).
+          unfold mcp_parametric_network_state_shape_consistent in Hshape.
+          rewrite Hstate in Hshape.
+          exact Hshape.
+        }
+        {
+          exact Hdelivered_safe.
+        }
+        {
+          specialize (Hstate_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          specialize (Hchunks_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_chunks_sigs_safe in Hchunks_safe.
+          rewrite Hstate in Hchunks_safe.
+          exact Hchunks_safe.
+        }
+        {
+          specialize (Hevidence_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_evidence_sigs_safe in
+            Hevidence_safe.
+          rewrite Hstate in Hevidence_safe.
+          exact Hevidence_safe.
+        }
+        {
+          exact Hev.
+        }
+        {
+          exact Hle.
+        }
+        {
+          intros st_for_vote s slot_state1 sent_vote proposer root
+            proposer_sig Hvote_step Hin_proposer Hdecoded.
+          eapply Hdecoded_safe.
+          {
+            exact Hvote_step.
+          }
+          {
+            exact Hin_proposer.
+          }
+          {
+            exact Hdecoded.
+          }
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply mcp_parametric_byzantine_deliver_step_sent_packet_sigs_safe.
+        {
+          exact Hsign_root.
+        }
+        {
+          exact Hsign_entry.
+        }
+        {
+          exact Hsign_fallback_entry.
+        }
+        {
+          exact Hsign_fallback_slot.
+        }
+        {
+          exact Hsign_commit.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hdelivered_safe.
+        }
+        {
+          specialize (Hstate_safe (tp_dst p)).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        eapply mcp_honest_input_step_message_sigs_safe.
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply mcp_parametric_byzantine_input_step_sent_packet_sigs_safe.
+        {
+          exact Hsign_root.
+        }
+        {
+          exact Hsign_entry.
+        }
+        {
+          exact Hsign_fallback_entry.
+        }
+        {
+          exact Hsign_fallback_slot.
+        }
+        {
+          exact Hsign_commit.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          specialize (Hstate_safe h).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        eapply mcp_honest_input_step_message_sigs_safe.
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply mcp_parametric_byzantine_input_step_sent_packet_sigs_safe.
+        {
+          exact Hsign_root.
+        }
+        {
+          exact Hsign_entry.
+        }
+        {
+          exact Hsign_fallback_entry.
+        }
+        {
+          exact Hsign_fallback_slot.
+        }
+        {
+          exact Hsign_commit.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          eapply Hinput_safe.
+          reflexivity.
+        }
+        {
+          specialize (Hstate_safe h).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [st_honest | st_byz] eqn:Hstate.
+      {
+        eapply mcp_honest_startup_step_message_sigs_safe.
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply mcp_parametric_byzantine_startup_step_sent_packet_sigs_safe.
+        {
+          exact Hsign_root.
+        }
+        {
+          exact Hsign_entry.
+        }
+        {
+          exact Hsign_fallback_entry.
+        }
+        {
+          exact Hsign_fallback_slot.
+        }
+        {
+          exact Hsign_commit.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          specialize (Hstate_safe h).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 (st_owner scheduled)) as [st_honest | st_byz]
+        eqn:Hstate.
+      {
+        eapply mcp_honest_timer_step_message_sigs_safe_from_sent_and_evidence.
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          specialize (Hshape (st_owner scheduled)).
+          unfold mcp_parametric_network_state_shape_consistent in Hshape.
+          rewrite Hstate in Hshape.
+          exact Hshape.
+        }
+        {
+          specialize (Hchunks_safe (st_owner scheduled)).
+          unfold mcp_parametric_node_state_chunks_sigs_safe in Hchunks_safe.
+          rewrite Hstate in Hchunks_safe.
+          exact Hchunks_safe.
+        }
+        {
+          specialize (Hevidence_safe (st_owner scheduled)).
+          unfold mcp_parametric_node_state_evidence_sigs_safe in
+            Hevidence_safe.
+          rewrite Hstate in Hevidence_safe.
+          exact Hevidence_safe.
+        }
+        {
+          exact Hev.
+        }
+        {
+          exact Hle.
+        }
+        {
+          intros s slot_state1 sent_vote proposer root proposer_sig
+            Hvote_step Hin_proposer Hdecoded.
+          eapply Hdecoded_safe.
+          {
+            exact Hvote_step.
+          }
+          {
+            exact Hin_proposer.
+          }
+          {
+            exact Hdecoded.
+          }
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply mcp_parametric_byzantine_timer_step_sent_packet_sigs_safe.
+        {
+          exact Hsign_root.
+        }
+        {
+          exact Hsign_entry.
+        }
+        {
+          exact Hsign_fallback_entry.
+        }
+        {
+          exact Hsign_fallback_slot.
+        }
+        {
+          exact Hsign_commit.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hstep_original.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          specialize (Hstate_safe (st_owner scheduled)).
+          unfold mcp_parametric_node_state_sigs_safe in Hstate_safe.
+          rewrite Hstate in Hstate_safe.
+          exact Hstate_safe.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      contradiction.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_liveness_environment
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
