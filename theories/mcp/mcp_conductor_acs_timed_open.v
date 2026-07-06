@@ -1063,4 +1063,112 @@ Section McpConductorAcsTimedOpen.
       exact Hprefix_resolution.
     }
   Qed.
+
+  (**
+    Liveness bridge with local ACS trigger evidence.  This strengthens the
+    previous theorem's interface by deriving [acs_watched_slots_scheduled]
+    from the local ACS liveness theorem surface: callers provide, for each
+    watched honest slot, the concrete startup/ACS-decision/completion trigger
+    present in the local trace.
+  *)
+  Theorem mcp_paper_orchestrator_liveness_from_watched_replay_triggers
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list AcsEventT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    @acs_honest_local_safety
+      Validator node_is_honest cfg local_tr ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_liveness_property cfg (local_tr v)) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger cfg (local_tr v) s) ->
+    acs_timed_open_replay_wf local_tr entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots local_tr entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_open_skip_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    mcp_paper_orchestrator_prefix_resolution
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots
+      (acs_timed_open_replay_trace entries) ->
+    McpPaperOrchestratorLiveness
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HlocalSafety HlocalLiveness
+      HslotsScheduled Htriggers Hwf Hcovers Hnodup Hwatched Hunique
+      Hopen_skip Hprefix_resolution.
+    eapply mcp_paper_orchestrator_liveness_from_watched_replay.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hskew.
+    }
+    {
+      exact HlocalSafety.
+    }
+    {
+      eapply acs_watched_slots_scheduled_from_local_liveness.
+      {
+        exact Hcfg.
+      }
+      {
+        exact HlocalLiveness.
+      }
+      {
+        exact HslotsScheduled.
+      }
+      {
+        exact Htriggers.
+      }
+    }
+    {
+      exact Hwf.
+    }
+    {
+      exact Hcovers.
+    }
+    {
+      exact Hnodup.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hunique.
+    }
+    {
+      exact Hopen_skip.
+    }
+    {
+      exact Hprefix_resolution.
+    }
+  Qed.
 End McpConductorAcsTimedOpen.

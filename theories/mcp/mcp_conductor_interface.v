@@ -346,6 +346,75 @@ Section McpConductorInterface.
     acs_conductor_network_delta cfg = network_delta /\
     acs_conductor_clock_epsilon cfg = clock_epsilon.
 
+  Lemma acs_mcp_config_matches_slot_at
+      (cfg : @AcsConductorConfig Validator) s :
+    acs_mcp_config_matches cfg ->
+    mcp_slot_in_schedule slot_at s ->
+    acs_slot_at cfg (slot_number s) = s.
+  Proof.
+    intros Hcfg Hscheduled.
+    destruct Hcfg as [Hslot_at _Hrest].
+    destruct Hscheduled as [_Hpositive Hslot].
+    rewrite Hslot_at.
+    exact Hslot.
+  Qed.
+
+  (**
+    Local event evidence that ACS Conductor liveness can use to schedule a
+    watched slot.  The first case is the startup window.  The second is the
+    normal path where an ACS decision arrives after the readiness guard is
+    true.  The third is the reordered path where the ACS decision was buffered
+    and a later completion transition first makes the guard true.
+
+    This predicate is deliberately about triggers, not progress itself: it
+    says the relevant local ACS/completion event is present in the local trace.
+    The lemma below uses the already-proved local ACS liveness property to turn
+    these triggers into [acs_watched_slots_scheduled].
+  *)
+  Definition acs_watched_slot_schedule_trigger
+      (cfg : @AcsConductorConfig Validator)
+      (tr : list (@AcsConductorEvent Validator))
+      (s : SlotT) : Prop :=
+    In (slot_number s) (acs_conductor_initial_window_slots cfg) \/
+    (exists ev window pairs now,
+      In ev tr /\
+      acs_event_input ev =
+        Some (AcsCInputAcsDecided window pairs now) /\
+      window = S (acs_current_window (acs_event_before ev)) /\
+      acs_conductor_ready cfg (acs_event_before ev) = true /\
+      In (slot_number s)
+        (acs_conductor_window_slots
+           cfg (acs_conductor_decision_first_slot cfg pairs))) \/
+    (exists ev now completed_slot_no next_window pairs,
+      In ev tr /\
+      acs_event_input ev =
+        Some (AcsCInputCompleted completed_slot_no now) /\
+      next_window = S (acs_current_window (acs_event_before ev)) /\
+      (let marked :=
+         {|
+           acs_current_window :=
+             acs_current_window (acs_event_before ev);
+           acs_scheduled_slots :=
+             acs_scheduled_slots (acs_event_before ev);
+           acs_completed_slots :=
+             acs_conductor_add_slot
+               completed_slot_no
+               (acs_completed_slots (acs_event_before ev));
+           acs_last_slots :=
+             acs_last_slots (acs_event_before ev);
+           acs_proposed_windows :=
+             acs_proposed_windows (acs_event_before ev);
+           acs_pending_decisions :=
+             acs_pending_decisions (acs_event_before ev);
+         |} in
+       acs_conductor_ready cfg marked = true) /\
+      acs_conductor_lookup_decision
+        next_window (acs_pending_decisions (acs_event_before ev)) =
+        Some pairs /\
+      In (slot_number s)
+        (acs_conductor_window_slots
+           cfg (acs_conductor_decision_first_slot cfg pairs))).
+
   (**
     The local ACS/median Conductor traces have scheduled every watched slot
     whose post-GST liveness deadline is being observed.
@@ -364,6 +433,86 @@ Section McpConductorInterface.
       honest_node node_is_honest v ->
       exists not_before,
         acs_conductor_scheduled_in_trace (local_tr v) s not_before.
+
+  Lemma acs_watched_slots_scheduled_from_local_liveness
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator)) :
+    acs_mcp_config_matches cfg ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_liveness_property cfg (local_tr v)) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger cfg (local_tr v) s) ->
+    acs_watched_slots_scheduled GST ell watched_slots local_tr.
+  Proof.
+    intros Hcfg Hlocal Hscheduled Htriggers s v
+      Hwatched Heligible Hhonest.
+    destruct (Hlocal v Hhonest) as
+      [Hinitial [Hpropose [HreadyDecision HpendingDecision]]].
+    pose proof
+      (acs_mcp_config_matches_slot_at
+        (cfg:=cfg) (s:=s) Hcfg (Hscheduled s Hwatched))
+      as Hslot_eq.
+    destruct
+      (Htriggers s v Hwatched Heligible Hhonest)
+      as [HinitialSlot | [HreadyTrigger | HpendingTrigger]].
+    {
+      destruct (Hinitial (slot_number s) HinitialSlot)
+        as [not_before HscheduledOpen].
+      exists not_before.
+      rewrite <- Hslot_eq.
+      exact HscheduledOpen.
+    }
+    {
+      destruct HreadyTrigger as
+        [ev [window [pairs [now HreadyTrigger]]]].
+      destruct HreadyTrigger as
+        [Hin [Hinput [Hnext [Hready HinSlot]]]].
+      destruct
+        (HreadyDecision ev window pairs now (slot_number s)
+           Hin Hinput Hnext Hready HinSlot)
+        as [not_before Hout].
+      exists not_before.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        rewrite <- Hslot_eq.
+        exact Hout.
+      }
+    }
+    {
+      destruct HpendingTrigger as
+        [ev [now [completed_slot_no [next_window [pairs HpendingTrigger]]]]].
+      destruct HpendingTrigger as
+        [Hin [Hinput [Hnext [Hready [Hlookup HinSlot]]]]].
+      destruct
+        (HpendingDecision
+           ev now completed_slot_no next_window pairs (slot_number s)
+           Hin Hinput Hnext Hready Hlookup HinSlot)
+        as [not_before Hout].
+      exists not_before.
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        rewrite <- Hslot_eq.
+        exact Hout.
+      }
+    }
+  Qed.
 
   (**
     Every honest validator's local ACS/median Conductor trace satisfies the

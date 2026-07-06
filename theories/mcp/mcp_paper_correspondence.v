@@ -166,7 +166,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_paper_orchestrator_liveness_from_watched_replay] composes the watched
     replay bridge with the Chorus-facing interface adapter, leaving only local
     ACS safety, watched scheduling, and the remaining prefix-discipline facts
-    as explicit premises.
+    as explicit premises.  The theorem
+    [mcp_paper_orchestrator_liveness_from_watched_replay_triggers] further
+    derives watched scheduling from the local ACS liveness theorem surface plus
+    explicit startup/ACS-decision/completion trigger evidence for the watched
+    slots.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
