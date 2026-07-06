@@ -83018,7 +83018,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_property_from_trace_vote_provenance
+  Lemma mcp_liveness_property_from_fast_block_causality
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -83027,14 +83027,11 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_fast_block_honest_vote_causality tr ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1.
-    intros Hexec Henv Hprovenance.
-    pose proof
-      (mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
-         (tr:=tr) Hprovenance) as Hcausal.
+    intros Hexec Henv Hcausal.
     unfold mcp_liveness_property.
     intros s v Hin Hhonest Helig.
     destruct
@@ -83216,6 +83213,33 @@ Section McpLivenessProofs.
     }
     {
       exact Hcompleted_deadline.
+    }
+  Qed.
+
+  Lemma mcp_liveness_property_from_trace_vote_provenance
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_liveness_property
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hprovenance.
+    eapply mcp_liveness_property_from_fast_block_causality.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      eapply mcp_fast_block_honest_vote_causality_from_trace_vote_provenance.
+      exact Hprovenance.
     }
   Qed.
 
