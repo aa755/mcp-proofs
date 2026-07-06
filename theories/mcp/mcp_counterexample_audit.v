@@ -274,13 +274,17 @@ Section PrefixAgreementCounterexample.
 
   Let AuditEvent : Type := @timed_event AuditParams.
 
-  Definition audit_open_event (v : bool) (s : @Slot bool) : AuditEvent :=
+  Definition audit_open_event_at
+      (t : nat) (v : bool) (s : @Slot bool) : AuditEvent :=
     {|
-      te_time := 0;
+      te_time := t;
       te_kind :=
         @TimedEventInput AuditParams
           v (MInputOpenSlot s) [MOutputOpened s] [] [];
     |}.
+
+  Definition audit_open_event (v : bool) (s : @Slot bool) : AuditEvent :=
+    audit_open_event_at 0 v s.
 
   (**
     The timed network semantics serializes real events: once an event happens
@@ -382,6 +386,103 @@ Section PrefixAgreementCounterexample.
           simpl in Hbefore; lia.
       }
     }
+  Qed.
+
+  (**
+    Pure open-event replay is not enough to prove the Conductor prefix
+    resolution obligation for a multi-slot window.  If one validator opens slot
+    1 and later opens slot 2, the later opening cannot count slot 1 as skipped:
+    the trace already contains a strictly earlier open for slot number 1.  A
+    replay trace with only open events also contains no completion event.  Thus
+    slot 1 is unresolved, and the paper-style liveness prefix-resolution
+    premise for watched slot 2 is false.
+
+    This is why the timed-open replay bridge only discharged prefix resolution
+    for the singleton first-slot case.  A real Conductor/Chorus composition must
+    include completion evidence or prove the stronger wrapper invariant that
+    lower opened slots have resolved before a later watched slot's observation
+    deadline.
+  *)
+  Definition audit_pure_two_open_replay_trace : list AuditEvent :=
+    [audit_open_event_at 1 true audit_slot1;
+     audit_open_event_at 2 true audit_slot2].
+
+  Lemma audit_pure_two_open_replay_slot1_not_resolved t :
+    ~ mcp_slot_resolved_by_time
+        audit_pure_two_open_replay_trace t true 1.
+  Proof.
+    intros [Hcompleted | Hskipped].
+    {
+      destruct Hcompleted as [ev [Hin [_Htime Hout]]].
+      simpl in Hin.
+      destruct Hin as [Hev | [Hev | []]]; subst ev; simpl in Hout;
+        destruct Hout as [_ [Hout | []]]; discriminate Hout.
+    }
+    {
+      destruct Hskipped as
+        [higher [ev [Hlt [Hin [_Htime [Hout [Hnot_opened _]]]]]]].
+      simpl in Hin.
+      destruct Hin as [Hev | [Hev | []]]; subst ev; simpl in Hout.
+      {
+        destruct Hout as [_ [Hopened | []]].
+        inversion Hopened.
+        subst higher.
+        simpl in Hlt.
+        lia.
+      }
+      {
+        destruct Hout as [_ [Hopened | []]].
+        inversion Hopened.
+        subst higher.
+        apply Hnot_opened.
+        exists audit_slot1, (audit_open_event_at 1 true audit_slot1).
+        repeat split; simpl; auto; lia.
+      }
+    }
+  Qed.
+
+  Definition audit_pure_two_open_replay_prefix_resolution : Prop :=
+    @mcp_paper_orchestrator_prefix_resolution
+      bool bool bool bool bool bool bool bool bool unit
+      _ _ _ _ _ _ _ _ _
+      audit_validators_all audit_validators_nodup
+      audit_node_is_honest
+      1 1 0
+      audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
+      audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
+      audit_decrypt_share audit_recover_proposals
+      audit_fallback_decoded_root
+      audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
+      audit_sign_fallback_slot audit_sign_commit_entries
+      audit_valid_chunk_message audit_valid_vote_message
+      audit_valid_fast_metablock audit_valid_commit_vote
+      audit_valid_fast_commit_certificate audit_valid_fallback_vote
+      audit_valid_mvba_input audit_valid_mvba_certificate
+      audit_try_fast_metablock audit_try_fast_commit_certificate
+      audit_try_fallback_metablock
+      audit_byzantine_init audit_byzantine_net_handler
+      audit_byzantine_input_handler audit_byzantine_startup_handler
+      audit_byzantine_timer_handler audit_local_clock
+      0 0 0 0 [audit_slot2] audit_pure_two_open_replay_trace.
+
+  Lemma audit_pure_two_open_replay_prefix_resolution_counterexample :
+    ~ audit_pure_two_open_replay_prefix_resolution.
+  Proof.
+    intro Hprefix.
+    unfold audit_pure_two_open_replay_prefix_resolution in Hprefix.
+    assert (Heligible : mcp_liveness_slot_eligible 1 0 0 audit_slot2).
+    {
+      unfold mcp_liveness_slot_eligible, slot_start, audit_slot2.
+      simpl.
+      lia.
+    }
+    specialize
+      (Hprefix audit_slot2 true 1
+         (or_introl eq_refl) Heligible eq_refl).
+    assert (Hpositive : 0 < 1) by lia.
+    assert (Hlower : 1 < slot_number audit_slot2) by (simpl; lia).
+    specialize (Hprefix Hpositive Hlower).
+    exact (audit_pure_two_open_replay_slot1_not_resolved _ Hprefix).
   Qed.
 
   (**
