@@ -309,6 +309,354 @@ Section McpParametricPublicSafetyProofs.
       mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
         tr t (get_slot_state s st).
 
+  Lemma mcp_parametric_byzantine_init_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    forall v,
+      Forall KeySafe
+        (mcp_byzantine_initial_keys
+           validators node_is_honest validator_private_key) ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe
+        (mcp_parametric_byzantine_init
+           validators node_is_honest validator_private_key byzantine_init v).
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv v Hkeys.
+    unfold mcp_parametric_byzantine_init.
+    eapply byzantine_init_safe.
+    {
+      exact valid_chunk_message.
+    }
+    {
+      exact valid_vote_message.
+    }
+    {
+      exact valid_fast_metablock.
+    }
+    {
+      exact valid_commit_vote.
+    }
+    {
+      exact valid_fallback_vote.
+    }
+    {
+      exact valid_mvba_input.
+    }
+    {
+      exact valid_mvba_certificate.
+    }
+    {
+      exact Hsign_root.
+    }
+    {
+      exact Hsign_entry.
+    }
+    {
+      exact Hsign_fallback_entry.
+    }
+    {
+      exact Hsign_fallback_slot.
+    }
+    {
+      exact Hsign_commit.
+    }
+    {
+      exact (mcp_parametric_byzantine_handlers Henv).
+    }
+    {
+      exact Hkeys.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_net_handler_preserves_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    forall me src msg st outputs st' sent,
+      @MessageSigsSafe
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig SignatureSafe msg ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st ->
+      mcp_parametric_byzantine_net_handler
+        sign_proposal_root_with_key
+        sign_entry_with_key sign_fallback_entry_with_key
+        sign_fallback_slot_with_key sign_commit_entries_with_key
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        byzantine_net_handler me src msg st = (outputs, st', sent) ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st' /\
+      @SentMessagesSigsSafe
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig SignatureSafe sent.
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv me src msg st outputs st' sent
+      Hmsg Hst Hhandler.
+    unfold mcp_parametric_byzantine_net_handler in Hhandler.
+    eapply byzantine_net_handler_preserves_safe.
+    {
+      exact Hsign_root.
+    }
+    {
+      exact Hsign_entry.
+    }
+    {
+      exact Hsign_fallback_entry.
+    }
+    {
+      exact Hsign_fallback_slot.
+    }
+    {
+      exact Hsign_commit.
+    }
+    {
+      exact (mcp_parametric_byzantine_handlers Henv).
+    }
+    {
+      exact Hmsg.
+    }
+    {
+      exact Hst.
+    }
+    {
+      exact Hhandler.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_input_handler_preserves_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    forall me inp st outputs st' sent,
+      @InputSigsSafe
+        Validator Payload Root MvbaCert Sig SignatureSafe inp ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st ->
+      mcp_parametric_byzantine_input_handler
+        sign_proposal_root_with_key
+        sign_entry_with_key sign_fallback_entry_with_key
+        sign_fallback_slot_with_key sign_commit_entries_with_key
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        byzantine_input_handler me inp st = (outputs, st', sent) ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st' /\
+      @SentMessagesSigsSafe
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig SignatureSafe sent.
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv me inp st outputs st' sent
+      Hinp Hst Hhandler.
+    unfold mcp_parametric_byzantine_input_handler in Hhandler.
+    eapply byzantine_input_handler_preserves_safe.
+    {
+      exact Hsign_root.
+    }
+    {
+      exact Hsign_entry.
+    }
+    {
+      exact Hsign_fallback_entry.
+    }
+    {
+      exact Hsign_fallback_slot.
+    }
+    {
+      exact Hsign_commit.
+    }
+    {
+      exact (mcp_parametric_byzantine_handlers Henv).
+    }
+    {
+      exact Hinp.
+    }
+    {
+      exact Hst.
+    }
+    {
+      exact Hhandler.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_startup_handler_preserves_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    forall me st outputs st' sent timer_commands,
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st ->
+      mcp_parametric_byzantine_startup_handler
+        sign_proposal_root_with_key
+        sign_entry_with_key sign_fallback_entry_with_key
+        sign_fallback_slot_with_key sign_commit_entries_with_key
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        byzantine_startup_handler me st =
+        (outputs, st', sent, timer_commands) ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st' /\
+      @SentMessagesSigsSafe
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig SignatureSafe sent.
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv me st outputs st' sent
+      timer_commands Hst Hhandler.
+    unfold mcp_parametric_byzantine_startup_handler in Hhandler.
+    eapply byzantine_startup_handler_preserves_safe.
+    {
+      exact Hsign_root.
+    }
+    {
+      exact Hsign_entry.
+    }
+    {
+      exact Hsign_fallback_entry.
+    }
+    {
+      exact Hsign_fallback_slot.
+    }
+    {
+      exact Hsign_commit.
+    }
+    {
+      exact (mcp_parametric_byzantine_handlers Henv).
+    }
+    {
+      exact Hst.
+    }
+    {
+      exact Hhandler.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_timer_handler_preserves_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    forall me tm st outputs st' sent timer_commands,
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st ->
+      mcp_parametric_byzantine_timer_handler
+        sign_proposal_root_with_key
+        sign_entry_with_key sign_fallback_entry_with_key
+        sign_fallback_slot_with_key sign_commit_entries_with_key
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        byzantine_timer_handler me tm st =
+        (outputs, st', sent, timer_commands) ->
+      @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st' /\
+      @SentMessagesSigsSafe
+        Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+        Sig SignatureSafe sent.
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv me tm st outputs st' sent
+      timer_commands Hst Hhandler.
+    unfold mcp_parametric_byzantine_timer_handler in Hhandler.
+    eapply byzantine_timer_handler_preserves_safe.
+    {
+      exact Hsign_root.
+    }
+    {
+      exact Hsign_entry.
+    }
+    {
+      exact Hsign_fallback_entry.
+    }
+    {
+      exact Hsign_fallback_slot.
+    }
+    {
+      exact Hsign_commit.
+    }
+    {
+      exact (mcp_parametric_byzantine_handlers Henv).
+    }
+    {
+      exact Hst.
+    }
+    {
+      exact Hhandler.
+    }
+  Qed.
+
   Lemma mcp_signature_vote_provenance_by_time_monotone
       (tr : list McpParametricEventT) (t t' : nat) (sig : Sig) :
     t <= t' ->
