@@ -442,13 +442,7 @@ Section McpLivenessProofs.
   *)
   Lemma mcp_fast_block_honest_vote_causality_from_sent_fast_block_provenance
       (tr : list McpEventT) :
-    (forall ev p s mb,
-      In ev tr ->
-      In p (@event_sent_packets McpTimedParamsT ev) ->
-      tp_body p = MMsgFastBlock s mb ->
-      valid_fast_metablock mb = true ->
-      mcp_metablock_vote_provenance_by_time
-        tr (te_time ev) s mb) ->
+    mcp_sent_fast_block_vote_provenance tr ->
     mcp_fast_block_honest_vote_causality tr.
   Proof.
     intros Hfast ev p sender s mb proposer entry votes signed
@@ -83813,6 +83807,46 @@ Section McpLivenessProofs.
       {
         exact Henv.
       }
+    }
+  Qed.
+
+  Theorem mcp_liveness_statement_holds_from_sent_fast_block_provenance :
+    (forall GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity watched_slots tr net,
+      @initialized_timed_execution McpTimedParamsT tr net ->
+      McpLivenessEnvironment
+        slot_at GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      mcp_sent_fast_block_vote_provenance tr) ->
+    @mcp_liveness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert ByzantineData
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof using Type EqDecision1.
+    intros Hprovenance.
+    eapply mcp_liveness_statement_holds_from_fast_block_causality.
+    intros GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
+    eapply mcp_fast_block_honest_vote_causality_from_sent_fast_block_provenance.
+    eapply Hprovenance.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
     }
   Qed.
 
