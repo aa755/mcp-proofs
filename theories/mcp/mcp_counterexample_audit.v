@@ -599,6 +599,97 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
+    A scheduled slot's proposer set can also be empty while still satisfying
+    the global schedule well-formedness and proposer-subset facts.  The
+    liveness environment therefore has a separate
+    [mcp_liveness_watched_slots_have_proposers] field: it is a slot
+    configuration assumption, not a hidden assertion that proposals or votes
+    already occurred.
+  *)
+  Definition audit_empty_proposer_slot_at (n : nat) : @Slot bool :=
+    {|
+      slot_number := n;
+      slot_deadline := 10 * n;
+      slot_proposers := [];
+    |}.
+
+  Lemma audit_empty_proposer_schedule_wf :
+    slot_schedule_wf audit_empty_proposer_slot_at.
+  Proof.
+    unfold slot_schedule_wf.
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_empty_proposer_slot_at.
+      reflexivity.
+    }
+    split.
+    {
+      intros n _Hpositive.
+      unfold audit_empty_proposer_slot_at.
+      constructor.
+    }
+    {
+      intros i j _Hpositive Hlt.
+      unfold audit_empty_proposer_slot_at.
+      simpl.
+      lia.
+    }
+  Qed.
+
+  Lemma audit_empty_proposer_subset :
+    slot_schedule_proposers_subset
+      audit_validators audit_empty_proposer_slot_at.
+  Proof.
+    intros n p _Hpositive Hin.
+    unfold audit_empty_proposer_slot_at in Hin.
+    destruct Hin.
+  Qed.
+
+  Lemma audit_schedule_subset_deadline_do_not_imply_nonempty_proposers :
+    slot_schedule_wf audit_empty_proposer_slot_at /\
+    slot_schedule_proposers_subset
+      audit_validators audit_empty_proposer_slot_at /\
+    1 <= slot_deadline (audit_empty_proposer_slot_at 1) /\
+    slot_in_schedule
+      audit_empty_proposer_slot_at (audit_empty_proposer_slot_at 1) /\
+    ~ (exists proposer,
+        In proposer (slot_proposers (audit_empty_proposer_slot_at 1))).
+  Proof.
+    split.
+    {
+      exact audit_empty_proposer_schedule_wf.
+    }
+    split.
+    {
+      exact audit_empty_proposer_subset.
+    }
+    split.
+    {
+      unfold audit_empty_proposer_slot_at.
+      simpl.
+      lia.
+    }
+    split.
+    {
+      unfold slot_in_schedule, audit_empty_proposer_slot_at.
+      simpl.
+      split.
+      {
+        lia.
+      }
+      {
+        reflexivity.
+      }
+    }
+    {
+      intros [proposer Hin].
+      unfold audit_empty_proposer_slot_at in Hin.
+      destruct Hin.
+    }
+  Qed.
+
+  (**
     The first-deadline condition in [McpSlotScheduleEnvironment] is also
     independent.  A schedule can have the right positive slot numbers,
     de-duplicated validator proposers, and monotone deadlines while still making
