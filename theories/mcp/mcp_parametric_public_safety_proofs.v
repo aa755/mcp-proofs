@@ -2508,6 +2508,455 @@ Section McpParametricPublicSafetyProofs.
     exact Hmsg.
   Qed.
 
+  Lemma mcp_sent_messages_message_sigs_safe
+      (SignatureSafe : Sig -> Prop)
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (msg : McpMessageT Sig) :
+    @SentMessagesSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe sent ->
+    In (dst, msg) sent ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe msg.
+  Proof.
+    intros Hsent Hin.
+    change
+      (Forall2
+        (@SentMessage_R
+          Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+          Sig Sig (mcp_signature_safe_R SignatureSafe))
+        sent sent) in Hsent.
+    pose proof
+      (@forall2_self_in_rel
+         (Validator * McpMessageT Sig)
+         (@SentMessage_R
+           Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+           Sig Sig (mcp_signature_safe_R SignatureSafe))
+         sent (dst, msg) Hsent Hin)
+      as Hitem.
+    unfold MessageSigsSafe.
+    destruct Hitem as [_Hdst Hmsg].
+    exact Hmsg.
+  Qed.
+
+  Lemma mcp_tagged_sent_packets_message_sigs_safe
+      (SignatureSafe : Sig -> Prop)
+      (event_time next next' : nat) (src : Validator)
+      (sent : list (Validator * McpMessageT Sig))
+      (tagged : list (@timed_packet McpParametricTimedParamsT))
+      (p_sent : @timed_packet McpParametricTimedParamsT) :
+    @tag_packets_from McpParametricTimedParamsT event_time next src sent =
+      (tagged, next') ->
+    @SentMessagesSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe sent ->
+    In p_sent tagged ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p_sent).
+  Proof.
+    intros Htag Hsent Hin.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time next src sent tagged next' p_sent Htag Hin)
+      as [dst [body [Hin_sent [_Hsrc [_Hdst [Hbody _Hsent_at]]]]]].
+    rewrite Hbody.
+    eapply mcp_sent_messages_message_sigs_safe.
+    {
+      exact Hsent.
+    }
+    {
+      exact Hin_sent.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_deliver_step_sent_packet_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p p_sent : @timed_packet McpParametricTimedParamsT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (st_before : McpByzantineData PrivateKey Sig) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventDeliver McpParametricTimedParamsT
+        p outputs new_packets ->
+    tn_state net (tp_dst p) = McpByzantineState st_before ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p) ->
+    @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p_sent).
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv Hstep Hkind Hstate
+      Hmsg Hst Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs' d sent timer_commands
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs' d sent timer_commands
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    rewrite Hstate in Hhandler.
+    cbn in Hhandler.
+    destruct
+      (mcp_parametric_byzantine_net_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_net_handler
+         (tp_dst p) (tp_src p) (tp_body p) st_before)
+      as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct
+      (mcp_parametric_byzantine_net_handler_preserves_sigs_safe
+         Hsign_root Hsign_entry Hsign_fallback_entry
+         Hsign_fallback_slot Hsign_commit Henv Hmsg Hst Hbyz_handler)
+      as [_Hst_after Hsent].
+    eapply mcp_tagged_sent_packets_message_sigs_safe.
+    {
+      exact Htag.
+    }
+    {
+      exact Hsent.
+    }
+    {
+      exact Hin_packet.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_input_step_sent_packet_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (st_before : McpByzantineData PrivateKey Sig) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    tn_state net h = McpByzantineState st_before ->
+    @InputSigsSafe
+      Validator Payload Root MvbaCert Sig SignatureSafe inp ->
+    @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p_sent).
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv Hstep Hkind Hstate
+      Hinp Hst Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    {
+      simpl in Hin_packet.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_input_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_input_handler h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      destruct
+        (mcp_parametric_byzantine_input_handler_preserves_sigs_safe
+           Hsign_root Hsign_entry Hsign_fallback_entry
+           Hsign_fallback_slot Hsign_commit Henv Hinp Hst Hbyz_handler)
+        as [_Hst_after Hsent].
+      eapply mcp_tagged_sent_packets_message_sigs_safe.
+      {
+        exact Htag.
+      }
+      {
+        exact Hsent.
+      }
+      {
+        exact Hin_packet.
+      }
+    }
+    {
+      simpl in Hin_packet.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_input_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_input_handler h inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hbyz_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      destruct
+        (mcp_parametric_byzantine_input_handler_preserves_sigs_safe
+           Hsign_root Hsign_entry Hsign_fallback_entry
+           Hsign_fallback_slot Hsign_commit Henv Hinp Hst Hbyz_handler)
+        as [_Hst_after Hsent].
+      eapply mcp_tagged_sent_packets_message_sigs_safe.
+      {
+        exact Htag.
+      }
+      {
+        exact Hsent.
+      }
+      {
+        exact Hin_packet.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_startup_step_sent_packet_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (st_before : McpByzantineData PrivateKey Sig) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventStartup McpParametricTimedParamsT
+        h outputs new_packets timer_commands ->
+    tn_state net h = McpByzantineState st_before ->
+    @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p_sent).
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv Hstep Hkind Hstate
+      Hst Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    rewrite Hstate in Hhandler.
+    cbn in Hhandler.
+    destruct
+      (mcp_parametric_byzantine_startup_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_startup_handler h st_before)
+      as [[[outputs0 st_after] sent0] timer_commands0] eqn:Hbyz_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct
+      (mcp_parametric_byzantine_startup_handler_preserves_sigs_safe
+         Hsign_root Hsign_entry Hsign_fallback_entry
+         Hsign_fallback_slot Hsign_commit Henv Hst Hbyz_handler)
+      as [_Hst_after Hsent].
+    eapply mcp_tagged_sent_packets_message_sigs_safe.
+    {
+      exact Htag.
+    }
+    {
+      exact Hsent.
+    }
+    {
+      exact Hin_packet.
+    }
+  Qed.
+
+  Lemma mcp_parametric_byzantine_timer_step_sent_packet_sigs_safe
+      (KeySafe : PrivateKey -> Prop)
+      (SignatureSafe : Sig -> Prop)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (tm : McpTimerT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (st_before : McpByzantineData PrivateKey Sig) :
+    (forall key slot root,
+      KeySafe key ->
+      SignatureSafe (sign_proposal_root_with_key key slot root)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_entry_with_key key entry)) ->
+    (forall key entry,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_entry_with_key key entry)) ->
+    (forall key slot,
+      KeySafe key ->
+      SignatureSafe (sign_fallback_slot_with_key key slot)) ->
+    (forall key slot entries,
+      KeySafe key ->
+      SignatureSafe (sign_commit_entries_with_key key slot entries)) ->
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventTimer McpParametricTimedParamsT
+        h tm outputs new_packets timer_commands ->
+    tn_state net h = McpByzantineState st_before ->
+    @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    @MessageSigsSafe
+      Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+      Sig SignatureSafe (tp_body p_sent).
+  Proof.
+    intros Hsign_root Hsign_entry Hsign_fallback_entry
+      Hsign_fallback_slot Hsign_commit Henv Hstep Hkind Hstate
+      Hst Hin_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs' d sent timer_commands0
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands0 new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    rewrite Hstate in Hhandler.
+    cbn in Hhandler.
+    destruct
+      (mcp_parametric_byzantine_timer_handler
+         sign_proposal_root_with_key
+         sign_entry_with_key sign_fallback_entry_with_key
+         sign_fallback_slot_with_key sign_commit_entries_with_key
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         byzantine_timer_handler
+         (st_owner scheduled) (st_timer scheduled) st_before)
+      as [[[outputs0 st_after] sent0] timer_commands0] eqn:Hbyz_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct
+      (mcp_parametric_byzantine_timer_handler_preserves_sigs_safe
+         Hsign_root Hsign_entry Hsign_fallback_entry
+         Hsign_fallback_slot Hsign_commit Henv Hst Hbyz_handler)
+      as [_Hst_after Hsent].
+    eapply mcp_tagged_sent_packets_message_sigs_safe.
+    {
+      exact Htag.
+    }
+    {
+      exact Hsent.
+    }
+    {
+      exact Hin_packet.
+    }
+  Qed.
+
   Lemma mcp_honest_deliver_step_sent_fast_block_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
