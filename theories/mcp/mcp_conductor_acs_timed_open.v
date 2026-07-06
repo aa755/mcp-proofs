@@ -264,6 +264,32 @@ Section McpConductorAcsTimedOpen.
   Qed.
 
   (**
+    Network state produced by the timed input constructor when a replayed open
+    runs from a matching honest local state.  The open sends no packets, leaves
+    the packet queue and next packet id unchanged, updates only the validator's
+    local state, and installs the phase timers scheduled by [MInputOpenSlot].
+  *)
+  Definition acs_timed_open_entry_post_network
+      (net : McpNetworkT) (st : McpLocalStateT)
+      (entry : AcsTimedOpenReplayEntry) : McpNetworkT :=
+    Lens.set _tn_next_id (tn_next_id net)
+      (Lens.set _tn_timers
+         (@apply_timer_commands McpTimedParamsT
+            (replay_validator entry)
+            (slot_phase_timer_commands
+               network_delta phase_gap clock_epsilon
+               (replay_slot entry))
+            (tn_timers net))
+         (Lens.set _tn_packets (tn_packets net)
+            (Lens.set _tn_state
+               (@update_node_state McpTimedParamsT
+                  (tn_state net) (replay_validator entry)
+                  (McpHonestState
+                     (open_slot_and_skip_lower
+                        (replay_slot entry) st)))
+               (Lens.set _tn_time (replay_time entry) net)))).
+
+  (**
     A locally realizable replay entry is an actual timed MCP input step from a
     matching honest pre-state.  The step sends no packets and schedules exactly
     the four slot-phase timers from the honest open-slot handler.
@@ -280,22 +306,7 @@ Section McpConductorAcsTimedOpen.
     tn_time net < replay_time entry ->
     acs_timed_open_entry_realizable_from_state st entry ->
     @timed_step McpTimedParamsT net
-      (Lens.set _tn_next_id (tn_next_id net)
-         (Lens.set _tn_timers
-            (@apply_timer_commands McpTimedParamsT
-               (replay_validator entry)
-               (slot_phase_timer_commands
-                  network_delta phase_gap clock_epsilon
-                  (replay_slot entry))
-               (tn_timers net))
-            (Lens.set _tn_packets (tn_packets net)
-               (Lens.set _tn_state
-                  (@update_node_state McpTimedParamsT
-                     (tn_state net) (replay_validator entry)
-                     (McpHonestState
-                        (open_slot_and_skip_lower
-                           (replay_slot entry) st)))
-                  (Lens.set _tn_time (replay_time entry) net)))))
+      (acs_timed_open_entry_post_network net st entry)
       (acs_timed_open_replay_event entry).
   Proof.
     intros Hstate Htime Hrealizable.
@@ -303,7 +314,7 @@ Section McpConductorAcsTimedOpen.
       (acs_timed_open_entry_realizable_honest_handler
          (st:=st) (entry:=entry) Hrealizable)
       as [Hhandler Htimers].
-    unfold acs_timed_open_replay_event.
+    unfold acs_timed_open_entry_post_network, acs_timed_open_replay_event.
     eapply TimedStepInputTimers
       with
         (outputs :=
@@ -358,9 +369,59 @@ Section McpConductorAcsTimedOpen.
     }
   Qed.
 
+  (**
+    A finite replay plan is executable from [net] to [net'] when every entry is
+    realizable from the network produced by the previous entry.  This predicate
+    keeps the remaining distributed-wrapper obligation explicit: the wrapper
+    must provide the honest pre-state, strict timestamp increase, and local
+    open-slot realizability fact for each replayed open.
+  *)
+  Fixpoint acs_timed_open_replay_realizable_execution
+      (net net' : McpNetworkT)
+      (entries : list AcsTimedOpenReplayEntry) : Prop :=
+    match entries with
+    | [] => net' = net
+    | entry :: rest =>
+        exists st,
+          tn_state net (replay_validator entry) = McpHonestState st /\
+          tn_time net < replay_time entry /\
+          acs_timed_open_entry_realizable_from_state st entry /\
+          acs_timed_open_replay_realizable_execution
+            (acs_timed_open_entry_post_network net st entry) net' rest
+    end.
+
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
     List.map acs_timed_open_replay_event entries.
+
+  Lemma acs_timed_open_replay_realizable_execution_step_star
+      (net net' : McpNetworkT)
+      (entries : list AcsTimedOpenReplayEntry) :
+    acs_timed_open_replay_realizable_execution net net' entries ->
+    @timed_step_star McpTimedParamsT
+      net net' (acs_timed_open_replay_trace entries).
+  Proof.
+    revert net.
+    induction entries as [| entry rest IH]; intros net Hexec.
+    {
+      simpl in Hexec.
+      subst net'.
+      constructor.
+    }
+    {
+      simpl in Hexec.
+      destruct Hexec as [st [Hstate [Htime [Hrealizable Hrest]]]].
+      simpl.
+      eapply TimedStepStarStep.
+      {
+        eapply acs_timed_open_entry_realizable_timed_step; eauto.
+      }
+      {
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
 
   Definition acs_timed_open_replay_key
       (entry : AcsTimedOpenReplayEntry) : ScheduleKeyT :=
