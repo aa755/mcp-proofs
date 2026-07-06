@@ -24,9 +24,12 @@ Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_parametric_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+Require Import Lens.Lens.
 
 Set Implicit Arguments.
 Set Default Goal Selector "!".
+Import LensNotations.
+#[local] Open Scope lens_scope.
 
 Section McpParametricPublicSafetyProofs.
   Context {Validator Payload Root Chunk MerkleProof Share Sig
@@ -376,6 +379,24 @@ Section McpParametricPublicSafetyProofs.
     forall v,
       mcp_parametric_node_state_sigs_safe tr t (tn_state net v).
 
+  Definition mcp_parametric_node_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (st : @McpNodeState
+              Validator Payload Root Chunk MerkleProof Share Sig
+              (McpByzantineData PrivateKey Sig)) : Prop :=
+    match st with
+    | McpHonestState honest_state =>
+        mcp_local_votes_vote_provenance_by_time tr t honest_state
+    | McpByzantineState _ => True
+    end.
+
+  Definition mcp_parametric_network_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      mcp_parametric_node_state_vote_provenance_by_time
+        tr t (tn_state net v).
+
   Definition mcp_parametric_network_state_shape_consistent
       (net : McpParametricNetworkT) : Prop :=
     forall v,
@@ -627,6 +648,18 @@ Section McpParametricPublicSafetyProofs.
     constructor.
   Qed.
 
+  Lemma mcp_initial_local_votes_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_local_votes_vote_provenance_by_time
+      tr t initial_mcp_local_state.
+  Proof.
+    intros s.
+    unfold mcp_slot_votes_vote_provenance_by_time.
+    unfold get_slot_state, initial_mcp_local_state.
+    simpl.
+    constructor.
+  Qed.
+
   Lemma mcp_parametric_initial_network_state_sigs_safe
       (tr : list McpParametricEventT) (t : nat) :
     McpParametricAdversaryEnvironmentT ->
@@ -700,6 +733,25 @@ Section McpParametricPublicSafetyProofs.
       {
         apply mcp_byzantine_initial_keys_forall_in.
       }
+    }
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_parametric_network_state_vote_provenance_by_time
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    intros v.
+    unfold mcp_parametric_network_state_vote_provenance_by_time.
+    unfold mcp_parametric_node_state_vote_provenance_by_time.
+    simpl.
+    unfold initial_node_state.
+    destruct (node_is_honest v).
+    {
+      apply mcp_initial_local_votes_vote_provenance_by_time.
+    }
+    {
+      exact I.
     }
   Qed.
 
@@ -2345,6 +2397,286 @@ Section McpParametricPublicSafetyProofs.
     unfold honest_startup_handler in Hhandler.
     inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
     exact Hlocal.
+  Qed.
+
+  Lemma mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (state :
+        Validator ->
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          (McpByzantineData PrivateKey Sig))
+      (h : Validator)
+      (d : @McpNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             (McpByzantineData PrivateKey Sig)) :
+    (forall v, mcp_parametric_node_state_vote_provenance_by_time
+      tr t (state v)) ->
+    mcp_parametric_node_state_vote_provenance_by_time tr t d ->
+    forall v,
+      mcp_parametric_node_state_vote_provenance_by_time
+        tr t (@update_node_state McpParametricTimedParamsT state h d v).
+  Proof.
+    intros Hnet Hd v.
+    destruct (decide (v = h)) as [Heq | Hneq].
+    {
+      subst v.
+      rewrite update_node_state_eq.
+      exact Hd.
+    }
+    {
+      rewrite update_node_state_neq.
+      {
+        exact (Hnet v).
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_input_step_preserves_network_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator) (inp : McpInputT Sig)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventInput McpParametricTimedParamsT
+        h inp outputs new_packets timer_commands ->
+    mcp_parametric_network_state_vote_provenance_by_time tr t net ->
+    mcp_parametric_network_state_vote_provenance_by_time tr t net'.
+  Proof.
+    intros Hstep Hkind Hnet.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs0 d sent new_packets0 next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs0 d sent new_packets0 next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; try discriminate;
+      inversion Hkind; subst; clear Hkind;
+      autorewrite with timed_network_state.
+    {
+      destruct (tn_state net0 h) as [honest_state | byz_state]
+        eqn:Hstate.
+      {
+        cbn in Hhandler.
+        destruct
+          (honest_input_handler
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp honest_state)
+          as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_parametric_network_state_vote_provenance_by_time.
+        intro v.
+        autorewrite with timed_network_state.
+        refine
+          (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+             tr t (tn_state net0) h (McpHonestState st_after) _ _ v).
+        {
+          intro v0.
+          exact (Hnet v0).
+        }
+        {
+          cbn.
+          eapply mcp_honest_input_handler_preserves_local_votes_vote_provenance_by_time.
+          {
+            exact Hhonest_handler.
+          }
+          {
+            specialize (Hnet h).
+            unfold mcp_parametric_node_state_vote_provenance_by_time
+              in Hnet.
+            rewrite Hstate in Hnet.
+            exact Hnet.
+          }
+        }
+      }
+      {
+        cbn in Hhandler.
+        destruct
+          (mcp_parametric_byzantine_input_handler
+             sign_proposal_root_with_key
+             sign_entry_with_key sign_fallback_entry_with_key
+             sign_fallback_slot_with_key sign_commit_entries_with_key
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate
+             byzantine_input_handler h inp byz_state)
+          as [[outputs1 st_after] sent1] eqn:Hbyz_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_parametric_network_state_vote_provenance_by_time.
+        intro v.
+        autorewrite with timed_network_state.
+        refine
+          (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+             tr t (tn_state net0) h (McpByzantineState st_after) _ _ v).
+        {
+          intro v0.
+          exact (Hnet v0).
+        }
+        {
+          exact I.
+        }
+      }
+    }
+    {
+      destruct (tn_state net0 h) as [honest_state | byz_state]
+        eqn:Hstate.
+      {
+        cbn in Hhandler.
+        destruct
+          (honest_input_handler
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate h inp honest_state)
+          as [[outputs1 st_after] sent1] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_parametric_network_state_vote_provenance_by_time.
+        intro v.
+        autorewrite with timed_network_state.
+        refine
+          (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+             tr t (tn_state net0) h (McpHonestState st_after) _ _ v).
+        {
+          intro v0.
+          exact (Hnet v0).
+        }
+        {
+          cbn.
+          eapply mcp_honest_input_handler_preserves_local_votes_vote_provenance_by_time.
+          {
+            exact Hhonest_handler.
+          }
+          {
+            specialize (Hnet h).
+            unfold mcp_parametric_node_state_vote_provenance_by_time
+              in Hnet.
+            rewrite Hstate in Hnet.
+            exact Hnet.
+          }
+        }
+      }
+      {
+        cbn in Hhandler.
+        destruct
+          (mcp_parametric_byzantine_input_handler
+             sign_proposal_root_with_key
+             sign_entry_with_key sign_fallback_entry_with_key
+             sign_fallback_slot_with_key sign_commit_entries_with_key
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fallback_vote
+             valid_mvba_input valid_mvba_certificate
+             byzantine_input_handler h inp byz_state)
+          as [[outputs1 st_after] sent1] eqn:Hbyz_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_parametric_network_state_vote_provenance_by_time.
+        intro v.
+        autorewrite with timed_network_state.
+        refine
+          (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+             tr t (tn_state net0) h (McpByzantineState st_after) _ _ v).
+        {
+          intro v0.
+          exact (Hnet v0).
+        }
+        {
+          exact I.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_parametric_startup_step_preserves_network_state_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (h : Validator)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT)) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventStartup McpParametricTimedParamsT
+        h outputs new_packets timer_commands ->
+    mcp_parametric_network_state_vote_provenance_by_time tr t net ->
+    mcp_parametric_network_state_vote_provenance_by_time tr t net'.
+  Proof.
+    intros Hstep Hkind Hnet.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs0 d sent new_packets0 next_id'
+        Htime Hpackets Hhandler Htag
+      | net0 event_time h0 inp0 outputs0 d sent new_packets0 next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs0 d sent timer_commands0
+        new_packets0 next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; try discriminate;
+      inversion Hkind; subst; clear Hkind;
+      autorewrite with timed_network_state.
+    destruct (tn_state net0 h) as [honest_state | byz_state] eqn:Hstate.
+    {
+      cbn in Hhandler.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold mcp_parametric_network_state_vote_provenance_by_time.
+      intro v.
+      autorewrite with timed_network_state.
+      refine
+        (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+           tr t (tn_state net0) h (McpHonestState honest_state) _ _ v).
+      {
+        intro v0.
+        exact (Hnet v0).
+      }
+      {
+        cbn.
+        specialize (Hnet h).
+        unfold mcp_parametric_node_state_vote_provenance_by_time in Hnet.
+        rewrite Hstate in Hnet.
+        exact Hnet.
+      }
+    }
+    {
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_startup_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_startup_handler h byz_state)
+        as [[[outputs1 st_after] sent1] timer_commands1]
+        eqn:Hbyz_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold mcp_parametric_network_state_vote_provenance_by_time.
+      intro v.
+      autorewrite with timed_network_state.
+      refine
+        (mcp_update_node_state_preserves_node_state_vote_provenance_by_time
+           tr t (tn_state net0) h (McpByzantineState st_after) _ _ v).
+      {
+        intro v0.
+        exact (Hnet v0).
+      }
+      {
+        exact I.
+      }
+    }
   Qed.
 
   Lemma mcp_slot_start_timer_step_preserves_local_votes_vote_provenance_by_time
