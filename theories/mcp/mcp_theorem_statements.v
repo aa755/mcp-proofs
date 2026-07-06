@@ -106,6 +106,9 @@ Section McpTheoremStatements.
   Let ProposalVectorT : Type := ProposalVector Validator Payload.
   Let McpLogT : Type := McpLog Validator Payload.
   Let McpTimerT : Type := @McpTimer Validator.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
 
   (**
     The paper treats slots as a global read-only schedule: for every positive
@@ -963,6 +966,89 @@ Section McpTheoremStatements.
       mcp_vote_message_carries_signed_entry s signed vote /\
       mcp_vote_message_sent_by_time
         tr t (signed_entry_voter signed) vote.
+
+  (**
+    Vote-signature provenance for one piece of evidence carried by a message.
+    FastQC-style evidence contains signed first-round entries.  For liveness
+    timing, an honest signed entry is usable only if the signer had already
+    emitted a vote carrying that exact signed entry by the time the enclosing
+    message was sent.
+
+    Fallback-signed and equivocation evidence contain other signature shapes,
+    so this predicate is intentionally silent about them.
+  *)
+  Definition mcp_evidence_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat) (s : SlotT)
+      (evidence : @Evidence Validator Root Sig) : Prop :=
+    match evidence with
+    | EvidenceFastQC _ votes
+    | EvidenceFallbackQC _ votes =>
+        forall signed,
+          In signed votes ->
+          honest_node (signed_entry_voter signed) ->
+          mcp_signed_entry_sent_by_signer_by_time tr t s signed
+    | EvidenceFallbackSigned _ _ _ _
+    | EvidenceEquivCert _ _ _ _ _ _ => True
+    end.
+
+  (**
+    Every FastQC-like component of a meta-block has vote provenance.  The slot
+    argument is the enclosing protocol slot; verifier-shape assumptions relate
+    it to the entries inside the evidence.
+  *)
+  Definition mcp_metablock_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat) (s : SlotT)
+      (mb : @MetaBlock Validator Root Sig) : Prop :=
+    forall proposer evidence,
+      In (proposer, evidence) (metablock_evidence mb) ->
+      mcp_evidence_vote_provenance_by_time tr t s evidence.
+
+  (**
+    Sent-message provenance invariant for first-round vote signatures.  It is
+    intentionally stronger than the narrow FastBlock causality condition below:
+    it also tracks votes and fallback/commit evidence so a later induction over
+    handlers can show that Byzantine nodes may replay observed honest
+    signatures but cannot introduce a fresh honest vote signature into any
+    outgoing message.
+  *)
+  Definition mcp_message_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat) (msg : McpMessageT) : Prop :=
+    match msg with
+    | MMsgVote vote =>
+        forall signed,
+          mcp_vote_message_carries_signed_entry
+            (vote_message_slot vote) signed vote ->
+          honest_node (signed_entry_voter signed) ->
+          mcp_signed_entry_sent_by_signer_by_time
+            tr t (vote_message_slot vote) signed
+    | MMsgFastBlock s mb =>
+        mcp_metablock_vote_provenance_by_time tr t s mb
+    | MMsgFallbackVote vote =>
+        forall proposer evidence,
+          In (proposer, evidence) (fallback_vote_evidence vote) ->
+          mcp_evidence_vote_provenance_by_time
+            tr t (fallback_vote_slot vote) evidence
+    | MMsgCommit s mb _ =>
+        mcp_metablock_vote_provenance_by_time tr t s mb
+    | MMsgChunk _
+    | MMsgCommitVote _
+    | MMsgFastCommitQC _ _ _ => True
+    end.
+
+  (**
+    Trace-level sent-message provenance.  This is the invariant the final
+    key-parametric adversary proof should establish from honest handlers,
+    Byzantine handler parametricity, and the private-key registry.  Unlike the
+    narrower FastBlock condition below, it is closed under messages that carry
+    evidence without immediately triggering the fast path.
+  *)
+  Definition mcp_trace_sent_message_vote_provenance
+      (tr : list McpEventT) : Prop :=
+    forall ev p,
+      In ev tr ->
+      In p (@event_sent_packets McpTimedParamsT ev) ->
+      mcp_message_vote_provenance_by_time
+        tr (te_time ev) (tp_body p).
 
   (**
     Certificate causality obligation for FastBlock messages.  If a valid
