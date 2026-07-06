@@ -1606,6 +1606,111 @@ End PrefixAgreementCounterexample.
   explicit buffering or rechecking in a functional event-handler model.
 *)
 
+Section AcsDecisionReorderingAudit.
+  Definition audit_acs_cfg : @AcsConductorConfig bool :=
+    {|
+      acs_conductor_window_size := 2;
+      acs_conductor_readiness_threshold := 1;
+      acs_conductor_network_delta := 1;
+      acs_conductor_clock_epsilon := 0;
+      acs_slot_at := audit_positive_slot_at;
+      acs_first_slot_starting_at_or_after := fun _ => 3;
+      acs_median_slot_number := fun _ => 3;
+    |}.
+
+  Definition audit_acs_decision_pairs : list (bool * nat) :=
+    [(true, 3); (false, 3)].
+
+  (**
+    The current handler records an ACS decision for the next window even when
+    the readiness guard is still false.  When completion of the first current
+    window slot later makes readiness true, the pending decision is consumed
+    and the median-selected window is scheduled.
+  *)
+  Lemma audit_acs_buffered_decision_survives_until_ready :
+    let '(_, st0) := acs_conductor_startup audit_acs_cfg 0 in
+    let '(out_decision, st1) :=
+      acs_conductor_handle_input
+        audit_acs_cfg
+        (AcsCInputAcsDecided 2 audit_acs_decision_pairs 0) st0 in
+    let '(out_completion, _st2) :=
+      acs_conductor_handle_input
+        audit_acs_cfg (AcsCInputCompleted 1 0) st1 in
+    out_decision = [] /\
+    exists not_before,
+      In
+        (AcsCOutputScheduleOpen (audit_positive_slot_at 3) not_before)
+        out_completion.
+  Proof.
+    vm_compute.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eexists.
+      simpl.
+      auto.
+    }
+  Qed.
+
+  Definition audit_acs_drop_decision_if_not_ready
+      (cfg : @AcsConductorConfig bool)
+      (window : nat)
+      (pairs : list (bool * nat))
+      (now : LocalTime)
+      (st : @AcsConductorState bool)
+      : list (@AcsConductorOutput bool) * @AcsConductorState bool :=
+    acs_conductor_maybe_enter_decided_window
+      cfg now window pairs st.
+
+  Definition audit_acs_drop_on_not_ready_handle_input
+      (cfg : @AcsConductorConfig bool)
+      (inp : @AcsConductorInput bool)
+      (st : @AcsConductorState bool)
+      : list (@AcsConductorOutput bool) * @AcsConductorState bool :=
+    match inp with
+    | AcsCInputCompleted slot_no now =>
+        acs_conductor_after_completion cfg slot_no now st
+    | AcsCInputAcsDecided window pairs now =>
+        audit_acs_drop_decision_if_not_ready
+          cfg window pairs now st
+    end.
+
+  (**
+    A handler that merely checks the ACS decision at arrival time, without
+    buffering it, loses the same early decision.  After the completion event
+    makes the current window ready, there is no pending decision left to
+    schedule slot [3].
+  *)
+  Lemma audit_acs_drop_on_not_ready_loses_decision :
+    let '(_, st0) := acs_conductor_startup audit_acs_cfg 0 in
+    let '(out_decision, st1) :=
+      audit_acs_drop_on_not_ready_handle_input
+        audit_acs_cfg
+        (AcsCInputAcsDecided 2 audit_acs_decision_pairs 0) st0 in
+    let '(out_completion, _st2) :=
+      audit_acs_drop_on_not_ready_handle_input
+        audit_acs_cfg (AcsCInputCompleted 1 0) st1 in
+    out_decision = [] /\
+    ~ exists not_before,
+      In
+        (AcsCOutputScheduleOpen (audit_positive_slot_at 3) not_before)
+        out_completion.
+  Proof.
+    vm_compute.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      intros [not_before Hin].
+      destruct Hin as [Hin | []].
+      discriminate Hin.
+    }
+  Qed.
+End AcsDecisionReorderingAudit.
+
 (**
   ** ACS must not decide slot zero
 
