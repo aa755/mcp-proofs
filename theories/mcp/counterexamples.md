@@ -368,18 +368,20 @@ naming honest voters.  The Byzantine input handler is allowed to replay data
 from its input.  It can therefore send a `FastBlock` carrying the same `mb`.
 Parametricity is not violated, because the Byzantine code did not create the
 signatures; the external input supplied them.  But FastBlock causality is false
-unless the MVBA/input layer is also required to provide vote provenance.
+unless the MVBA/input layer is also required to provide signature safety for
+those inputs.
 
 The Coq predicates now separate these two obligations:
 
 - `mcp_sent_fast_block_vote_provenance` covers FastBlock packets emitted by the
   execution;
-- `mcp_trace_external_input_vote_provenance` covers externally injected inputs,
-  especially `MInputMvbaDecision`.
+- `mcp_trace_external_input_sigs_safe` covers externally injected inputs,
+  especially `MInputMvbaDecision`, using the same signature-safety predicate
+  consumed by the key-parametric Byzantine proof.
 
 The remaining honest liveness proof should derive the first from verifier
-soundness, honest vote handlers, Byzantine parametricity, and the second input
-boundary.
+soundness, honest vote handlers, Byzantine parametricity, and that external
+input boundary.
 
 ### Local aggregation hooks must be signature-preserving
 
@@ -882,13 +884,13 @@ slot becomes resolved.
 
 ## External MVBA inputs must be signature-safe, not only vote-causal
 
-The liveness environment currently exposes
+The liveness environment used to expose only
 `mcp_trace_external_input_vote_provenance`: if the environment injects an
 accepted MVBA decision value carrying honest first-round vote signatures, those
-vote signatures must already have appeared in votes by their signers.  That is
-the right causality condition for honest vote evidence, but it is not by itself
-the same as the `InputSigsSafe` precondition used by the key-parametric
-Byzantine-handler proof.
+vote signatures must already have appeared in votes by their signers.  That was
+the right causality condition for honest vote evidence, but it was not by
+itself the same as the `InputSigsSafe` precondition used by the
+key-parametric Byzantine-handler proof.
 
 The distinction matters because Byzantine handlers are intentionally allowed to
 copy any abstract `Sig` value they have received.  Parametricity prevents them
@@ -904,14 +906,12 @@ bridge cannot be derived.
 
 This is not a network-progress assumption and it is not solved by synchrony.
 It is a module-boundary/authentication condition for the unmodeled MVBA and
-signature-verifier layer.  A fully public liveness theorem should therefore use
-one of the following stronger, explicit interfaces:
-
-- external inputs are `InputSigsSafe` for the same signature-safety predicate
-  used by the parametric Byzantine proof; or
-- the verifier soundness assumptions are strong enough to derive that fact from
-  the concrete shape of valid MVBA inputs, including domain separation between
-  first-round vote signatures and fallback/proposal/commit signatures.
+signature-verifier layer.  The public liveness environment now uses the first
+of the two honest interfaces: external inputs must be `InputSigsSafe` for the
+same signature-safety predicate used by the parametric Byzantine proof.  A
+future concrete verifier proof could instead derive that fact from the shape of
+valid MVBA inputs plus domain separation between first-round vote signatures
+and fallback/proposal/commit signatures.
 
 Without one of those interfaces, an execution can satisfy external
 vote-provenance for all honest FastQC votes while still giving Byzantine nodes

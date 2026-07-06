@@ -44,6 +44,7 @@ From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -1124,6 +1125,50 @@ Section McpTheoremStatements.
       mcp_input_vote_provenance_by_time tr (te_time ev) inp.
 
   (**
+    Signature-safety predicate used at the external MVBA boundary.  A raw
+    signature is safe at time [t] when any successful interpretation of that
+    raw value as an honest first-round signed entry is backed by a vote packet
+    already sent by the claimed signer.
+
+    This is stronger than [mcp_input_vote_provenance_by_time].  Vote
+    provenance only talks about signatures already sitting in first-round vote
+    evidence.  Signature safety also rules out replaying an unrelated honest
+    signature from a fallback/proposal/commit field as if it were an honest
+    first-round vote signature.
+  *)
+  Definition mcp_signature_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat) (sig : Sig) : Prop :=
+    forall s signed,
+      signed_entry_signature signed = sig ->
+      entry_slot (signed_entry_entry signed) = s ->
+      honest_node (signed_entry_voter signed) ->
+      mcp_signed_entry_sent_by_signer_by_time tr t s signed.
+
+  Definition mcp_input_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat) (inp : McpInputT) : Prop :=
+    @InputSigsSafe
+      Validator Payload Root MvbaCert Sig
+      (mcp_signature_vote_provenance_by_time tr t) inp.
+
+  (**
+    Trace-wide signature safety for externally injected inputs.  This is the
+    honest module-boundary condition needed by the key-parametric Byzantine
+    proof: if the environment injects an input containing signatures, then a
+    Byzantine handler may replay only signatures that are already safe for the
+    first-round vote interpretation used by FastQC reasoning.
+
+    It is still not a progress assumption.  It does not require any external
+    MVBA decision input to occur; it constrains only the authentication content
+    of inputs that do occur.
+  *)
+  Definition mcp_trace_external_input_sigs_safe
+      (tr : list McpEventT) : Prop :=
+    forall ev h inp,
+      In ev tr ->
+      @event_input McpTimedParamsT h inp ev ->
+      mcp_input_sigs_safe_for_vote_provenance_by_time tr (te_time ev) inp.
+
+  (**
     Certificate causality obligation for FastBlock messages.  If a valid
     FastBlock packet is sent at event time [te_time ev], then every honest
     signed entry in any FastQC carried by that meta-block has already been
@@ -1545,15 +1590,15 @@ Section McpTheoremStatements.
         GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**
-      External inputs carrying MVBA decision values have causal vote
-      provenance.  This is a boundary condition for the unmodeled MVBA module:
-      if the environment injects an accepted meta-block containing honest
-      first-round signatures, those signatures must already have appeared in
-      votes by their signers.  It does not require any MVBA decision input to
-      occur.
+      External inputs are signature-safe at the MVBA/module boundary.  This is
+      stronger than causal provenance for signatures already in FastQC-shaped
+      evidence: it also prevents a Byzantine handler from replaying an
+      unrelated honest signature injected by the environment as if it were a
+      valid first-round vote signature.  It does not require any MVBA decision
+      input to occur.
     *)
-    mcp_liveness_external_input_vote_provenance :
-      mcp_trace_external_input_vote_provenance tr;
+    mcp_liveness_external_input_sigs_safe :
+      mcp_trace_external_input_sigs_safe tr;
     (**
       Conductor opens every eligible watched slot for every honest validator
       within a bounded physical-time serialization window after the slot's
