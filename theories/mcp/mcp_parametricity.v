@@ -892,6 +892,37 @@ Section McpParametricity.
         }
       Qed.
 
+      Lemma forall2_self_in_rel {A : Type} (R : A -> A -> Prop) :
+        forall xs x,
+          Forall2 R xs xs ->
+          In x xs ->
+          R x x.
+      Proof.
+        induction xs as [| y ys IH]; intros x Hforall Hin.
+        {
+          contradiction.
+        }
+        {
+          inversion Hforall as [| yA yB ysA ysB Hy Hys HeqA HeqB].
+          subst.
+          simpl in Hin.
+          destruct Hin as [Heq | Hin].
+          {
+            subst x.
+            exact Hy.
+          }
+          {
+            eapply IH.
+            {
+              exact Hys.
+            }
+            {
+              exact Hin.
+            }
+          }
+        }
+      Qed.
+
       Lemma option_sig_R_eq_safe :
         forall sigA sigB,
           option_sig_R SignatureSafe_R sigA sigB ->
@@ -916,6 +947,132 @@ Section McpParametricity.
         destruct Hsig as [Hsig _].
         subst.
         reflexivity.
+      Qed.
+
+      Lemma signed_entry_R_signature_safe :
+        forall signed,
+          @SignedEntry_R Sig Sig SignatureSafe_R signed signed ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros signed Hrel.
+        destruct Hrel as [_Hentry _Hvoter Hsig].
+        exact (proj2 Hsig).
+      Qed.
+
+      Lemma signed_entry_signature_safe_from_forall2 :
+        forall votes signed,
+          Forall2
+            (@SignedEntry_R Sig Sig SignatureSafe_R) votes votes ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros votes signed Hvotes Hin.
+        eapply signed_entry_R_signature_safe.
+        eapply forall2_self_in_rel.
+        {
+          exact Hvotes.
+        }
+        {
+          exact Hin.
+        }
+      Qed.
+
+      Lemma metablock_fast_qc_signature_safe :
+        forall (mb : MetaBlockT Sig) proposer entry votes signed,
+          @MetaBlock_R Sig Sig SignatureSafe_R mb mb ->
+          In (proposer, EvidenceFastQC entry votes)
+            (metablock_evidence mb) ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros mb proposer entry votes signed Hmb Hin_evidence Hin_signed.
+        destruct Hmb as [_Hslot Hevidence _Hcert].
+        pose proof
+          (@forall2_self_in_rel
+             (Validator * @Evidence Validator Root Sig)
+             (@EvidenceItem_R Sig Sig SignatureSafe_R)
+             (metablock_evidence mb)
+             (proposer, EvidenceFastQC entry votes)
+             Hevidence Hin_evidence)
+          as Hitem.
+        destruct Hitem as [_Hproposer Hevidence_item].
+        inversion Hevidence_item; subst.
+        match goal with
+        | Hvotes :
+            Forall2 (@SignedEntry_R Sig Sig SignatureSafe_R) votes votes
+          |- _ =>
+            eapply signed_entry_signature_safe_from_forall2;
+            [exact Hvotes | exact Hin_signed]
+        end.
+      Qed.
+
+      Lemma message_fast_block_fast_qc_signature_safe :
+        forall (s : SlotT) (mb : MetaBlockT Sig)
+          proposer entry votes signed,
+          MessageSigsSafe (MMsgFastBlock s mb) ->
+          In (proposer, EvidenceFastQC entry votes)
+            (metablock_evidence mb) ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros s mb proposer entry votes signed Hmsg Hin_evidence
+          Hin_signed.
+        inversion Hmsg; subst.
+        match goal with
+        | Hmb : @MetaBlock_R Sig Sig SignatureSafe_R mb mb |- _ =>
+            eapply metablock_fast_qc_signature_safe;
+            [exact Hmb | exact Hin_evidence | exact Hin_signed]
+        end.
+      Qed.
+
+      Lemma sent_messages_fast_block_fast_qc_signature_safe :
+        forall sent dst (s : SlotT) (mb : MetaBlockT Sig)
+          proposer entry votes signed,
+          SentMessagesSigsSafe sent ->
+          In (dst, MMsgFastBlock s mb) sent ->
+          In (proposer, EvidenceFastQC entry votes)
+            (metablock_evidence mb) ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros sent dst s mb proposer entry votes signed Hsent Hin_sent
+          Hin_evidence Hin_signed.
+        pose proof
+          (@forall2_self_in_rel
+             (Validator * McpMessageT Sig)
+             (@SentMessage_R Sig Sig SignatureSafe_R)
+             sent (dst, MMsgFastBlock s mb) Hsent Hin_sent)
+          as Hitem.
+        destruct Hitem as [_Hdst Hmsg].
+        eapply message_fast_block_fast_qc_signature_safe.
+        {
+          exact Hmsg.
+        }
+        {
+          exact Hin_evidence.
+        }
+        {
+          exact Hin_signed.
+        }
+      Qed.
+
+      Lemma input_mvba_decision_fast_qc_signature_safe :
+        forall (s : SlotT) (mb : MetaBlockT Sig) cert
+          proposer entry votes signed,
+          InputSigsSafe (MInputMvbaDecision s mb cert) ->
+          In (proposer, EvidenceFastQC entry votes)
+            (metablock_evidence mb) ->
+          In signed votes ->
+          SignatureSafe (signed_entry_signature signed).
+      Proof.
+        intros s mb cert proposer entry votes signed Hinput
+          Hin_evidence Hin_signed.
+        inversion Hinput; subst.
+        match goal with
+        | Hmb : @MetaBlock_R Sig Sig SignatureSafe_R mb mb |- _ =>
+            eapply metablock_fast_qc_signature_safe;
+            [exact Hmb | exact Hin_evidence | exact Hin_signed]
+        end.
       Qed.
 
       Lemma chunk_header_R_eq_safe :
