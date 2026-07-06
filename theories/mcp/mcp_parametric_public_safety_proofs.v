@@ -439,6 +439,54 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Theorem mcp_parametric_liveness_statement_holds_from_trace_sent_message_vote_provenance :
+    (McpParametricAdversaryEnvironmentT ->
+      forall GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots
+        (tr : list McpParametricEventT) (net : McpParametricNetworkT),
+        @initialized_timed_execution McpParametricTimedParamsT tr net ->
+        McpLivenessEnvironment
+          slot_at GST ell conductor_open_lag timer_lag mvba_latency
+          active_slot_bound queue_capacity watched_slots tr net ->
+        mcp_trace_sent_message_vote_provenance tr) ->
+    @mcp_parametric_liveness_statement
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert PrivateKey
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon slot_at
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key
+      sign_proposal_root_with_key sign_entry_with_key
+      sign_fallback_entry_with_key sign_fallback_slot_with_key
+      sign_commit_entries_with_key
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      byzantine_init byzantine_net_handler byzantine_input_handler
+      byzantine_startup_handler byzantine_timer_handler local_clock.
+  Proof.
+    intros Htrace Hparametric.
+    unfold mcp_parametric_liveness_statement.
+    eapply mcp_liveness_statement_holds_from_fast_block_causality.
+    intros GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
+    eapply mcp_fast_block_honest_vote_causality_from_trace_vote_provenance.
+    eapply Htrace.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+  Qed.
+
   Theorem mcp_parametric_liveness_statement_holds_from_sent_fast_block_sigs_safe :
     (McpParametricAdversaryEnvironmentT ->
       forall GST ell conductor_open_lag timer_lag mvba_latency
