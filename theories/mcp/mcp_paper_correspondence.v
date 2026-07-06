@@ -192,6 +192,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     [mcp_conductor_interfaces_from_executable_acs_replay_embedding] composes
     those embedding obligations with executable ACS replay to produce the
     Conductor interfaces on the larger trace.
+    [mcp_environments_from_executable_acs_replay_embedding] composes that same
+    executable replay bridge with [McpSafetyModuleEnvironment] and
+    [McpLivenessModuleEnvironment], yielding the full public
+    [McpSafetyEnvironment] and [McpLivenessEnvironment] records consumed by the
+    Chorus safety/liveness theorem scripts.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
