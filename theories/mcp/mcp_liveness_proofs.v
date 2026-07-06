@@ -416,22 +416,16 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
+  Lemma mcp_sent_fast_block_vote_provenance_from_trace_vote_provenance
       (tr : list McpEventT) :
     mcp_trace_sent_message_vote_provenance tr ->
-    mcp_fast_block_honest_vote_causality tr.
+    mcp_sent_fast_block_vote_provenance tr.
   Proof.
-    intros Htrace ev p sender s mb proposer entry votes signed
-      Hev Hp _Hsender Hbody Hvalid Hqc Hsigned_in Hhonest_signed.
+    intros Htrace ev p s mb Hev Hp Hbody Hvalid.
     specialize (Htrace ev p Hev Hp).
     unfold mcp_message_vote_provenance_by_time in Htrace.
     rewrite Hbody in Htrace.
-    specialize (Htrace Hvalid).
-    unfold mcp_metablock_vote_provenance_by_time in Htrace.
-    destruct Hqc as [_Hslot [_Hproposer [Hqc_in _Hfast_qc]]].
-    specialize (Htrace proposer (EvidenceFastQC entry votes) Hqc_in).
-    simpl in Htrace.
-    exact (Htrace signed Hsigned_in Hhonest_signed).
+    exact (Htrace Hvalid).
   Qed.
 
   (**
@@ -453,6 +447,17 @@ Section McpLivenessProofs.
     specialize (Hfast proposer (EvidenceFastQC entry votes) Hqc_in).
     simpl in Hfast.
     exact (Hfast signed Hsigned_in Hhonest_signed).
+  Qed.
+
+  Lemma mcp_fast_block_honest_vote_causality_from_trace_vote_provenance
+      (tr : list McpEventT) :
+    mcp_trace_sent_message_vote_provenance tr ->
+    mcp_fast_block_honest_vote_causality tr.
+  Proof.
+    intros Htrace.
+    eapply mcp_fast_block_honest_vote_causality_from_sent_fast_block_provenance.
+    eapply mcp_sent_fast_block_vote_provenance_from_trace_vote_provenance.
+    exact Htrace.
   Qed.
 
   (**
