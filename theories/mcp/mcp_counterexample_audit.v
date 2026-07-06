@@ -20,10 +20,18 @@
   [mcp_safety_property].
 *)
 
+From Stdlib Require Import Lia List.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
 
 (**
   ** Out-of-order finalization is not enough for log liveness
@@ -65,6 +73,283 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
   obligations, not claims that Chorus votes or certificates have already
   happened.
 *)
+
+Section PrefixAgreementCounterexample.
+  Definition audit_validators : list bool := [true; false].
+
+  Definition audit_true_neq_false (H : true = false) : False :=
+    match H in _ = b return (if b then True else False) with
+    | eq_refl => I
+    end.
+
+  Definition audit_false_neq_true (H : false = true) : False :=
+    match H in _ = b return (if b then False else True) with
+    | eq_refl => I
+    end.
+
+  Lemma audit_validators_all v : In v audit_validators.
+  Proof.
+    destruct v; simpl; auto.
+  Qed.
+
+  Lemma audit_validators_nodup : List.NoDup audit_validators.
+  Proof.
+    unfold audit_validators.
+    refine
+      (@NoDup_cons bool true [false] _
+         (@NoDup_cons bool false [] _ (@NoDup_nil bool))).
+    {
+      intros Hin.
+      destruct Hin as [Hsame | []].
+      exact (audit_false_neq_true Hsame).
+    }
+    {
+      intros [].
+    }
+  Qed.
+
+  Definition audit_node_is_honest (_ : bool) : bool := true.
+
+  Definition audit_slot1 : @Slot bool :=
+    {|
+      slot_number := 1;
+      slot_deadline := 10;
+      slot_proposers := audit_validators;
+    |}.
+
+  Definition audit_slot2 : @Slot bool :=
+    {|
+      slot_number := 2;
+      slot_deadline := 20;
+      slot_proposers := audit_validators;
+    |}.
+
+  Definition audit_slot_at (n : nat) : @Slot bool :=
+    if bool_decide (n = 2) then audit_slot2 else audit_slot1.
+
+  Definition audit_proposal_root
+      (_proposal : @Proposal bool bool) : bool := true.
+
+  Definition audit_proposal_chunk
+      (_proposal : @Proposal bool bool) (_recipient : bool) : bool := true.
+
+  Definition audit_proposal_merkle_proof
+      (_proposal : @Proposal bool bool) (_recipient : bool) : bool := true.
+
+  Definition audit_fallback_reencoded_chunk
+      (_slot : @Slot bool) (_proposer : bool) (_root : bool)
+      (_recipient : bool) : bool := true.
+
+  Definition audit_fallback_reencoded_merkle_proof
+      (_slot : @Slot bool) (_proposer : bool) (_root : bool)
+      (_recipient : bool) : bool := true.
+
+  Definition audit_decrypt_share (_validator : bool) (_slot : @Slot bool)
+      : bool := true.
+
+  Definition audit_recover_proposals
+      (s : @Slot bool) (_entries : list (@Entry bool bool))
+      : @ProposalVector bool bool :=
+    {| pv_slot := s; pv_entries := [] |}.
+
+  Definition audit_fallback_decoded_root
+      (_me : bool) (_slot : @Slot bool) (_proposer : bool)
+      (_votes : list (@VoteMessage bool bool bool bool bool bool))
+      (_chunks : list (@ChunkMessage bool bool bool bool bool))
+      : option (bool * bool) :=
+    None.
+
+  Definition audit_sign_proposal_root
+      (_validator : bool) (_slot : @Slot bool) (_root : bool) : bool := true.
+
+  Definition audit_sign_entry
+      (_validator : bool) (_entry : @Entry bool bool) : bool := true.
+
+  Definition audit_sign_fallback_entry
+      (_validator : bool) (_entry : @Entry bool bool) : bool := true.
+
+  Definition audit_sign_fallback_slot
+      (_validator : bool) (_slot : @Slot bool) : bool := true.
+
+  Definition audit_sign_commit_entries
+      (_validator : bool) (_slot : @Slot bool)
+      (_entries : list (@Entry bool bool)) : bool := true.
+
+  Definition audit_valid_chunk_message
+      (_chunk : @ChunkMessage bool bool bool bool bool) : bool := false.
+
+  Definition audit_valid_vote_message
+      (_validator : bool)
+      (_vote : @VoteMessage bool bool bool bool bool bool) : bool := false.
+
+  Definition audit_valid_fast_metablock
+      (_mb : @MetaBlock bool bool bool) : bool := false.
+
+  Definition audit_valid_commit_vote
+      (_validator : bool)
+      (_vote : @CommitVoteRecord bool bool bool) : bool := false.
+
+  Definition audit_valid_fast_commit_certificate
+      (_slot : @Slot bool) (_entries : list (@Entry bool bool))
+      (_cert : bool) : bool := false.
+
+  Definition audit_valid_fallback_vote
+      (_validator : bool)
+      (_vote : @FallbackVoteMessage bool bool bool) : bool := false.
+
+  Definition audit_valid_mvba_input
+      (_mb : @MetaBlock bool bool bool) : bool := false.
+
+  Definition audit_valid_mvba_certificate
+      (_mb : @MetaBlock bool bool bool) (_cert : bool) : bool := false.
+
+  Definition audit_try_fast_metablock
+      (_slot : @Slot bool)
+      (_votes : list (@VoteMessage bool bool bool bool bool bool))
+      : option (@MetaBlock bool bool bool) := None.
+
+  Definition audit_try_fast_commit_certificate
+      (_slot : @Slot bool) (_entries : list (@Entry bool bool))
+      (_votes : list (@CommitVoteRecord bool bool bool))
+      : option bool := None.
+
+  Definition audit_try_fallback_metablock
+      (_slot : @Slot bool)
+      (_votes : list (@FallbackVoteMessage bool bool bool))
+      : option (@MetaBlock bool bool bool) := None.
+
+  Definition audit_byzantine_init (_validator : bool) : unit := tt.
+
+  Definition audit_byzantine_net_handler
+      (_me _src : bool)
+      (_msg : @McpMessage bool bool bool bool bool bool bool bool)
+      (st : unit)
+      : list (@McpOutput bool bool bool bool) * unit *
+        list (bool * @McpMessage bool bool bool bool bool bool bool bool) :=
+    ([], st, []).
+
+  Definition audit_byzantine_input_handler
+      (_me : bool) (_inp : @McpInput bool bool bool bool bool) (st : unit)
+      : list (@McpOutput bool bool bool bool) * unit *
+        list (bool * @McpMessage bool bool bool bool bool bool bool bool) :=
+    ([], st, []).
+
+  Definition audit_byzantine_startup_handler
+      (_me : bool) (st : unit)
+      : list (@McpOutput bool bool bool bool) * unit *
+        list (bool * @McpMessage bool bool bool bool bool bool bool bool) *
+        list (timer_command (@McpTimer bool)) :=
+    ([], st, [], []).
+
+  Definition audit_byzantine_timer_handler
+      (_me : bool) (_tm : @McpTimer bool) (st : unit)
+      : list (@McpOutput bool bool bool bool) * unit *
+        list (bool * @McpMessage bool bool bool bool bool bool bool bool) *
+        list (timer_command (@McpTimer bool)) :=
+    ([], st, [], []).
+
+  Definition audit_local_clock (_validator : bool) (t : GlobalTime)
+      : LocalTime := t.
+
+  Let AuditParams : TimedParams :=
+    McpTimedParams
+      (validators:=audit_validators)
+      audit_validators_all audit_validators_nodup audit_node_is_honest
+      1 1 0
+      audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
+      audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
+      audit_decrypt_share audit_recover_proposals
+      audit_fallback_decoded_root
+      audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
+      audit_sign_fallback_slot audit_sign_commit_entries
+      audit_valid_chunk_message audit_valid_vote_message
+      audit_valid_fast_metablock audit_valid_commit_vote
+      audit_valid_fast_commit_certificate audit_valid_fallback_vote
+      audit_valid_mvba_input audit_valid_mvba_certificate
+      audit_try_fast_metablock audit_try_fast_commit_certificate
+      audit_try_fallback_metablock
+      audit_byzantine_init audit_byzantine_net_handler
+      audit_byzantine_input_handler audit_byzantine_startup_handler
+      audit_byzantine_timer_handler audit_local_clock.
+
+  Let AuditEvent : Type := @timed_event AuditParams.
+
+  Definition audit_open_event (v : bool) (s : @Slot bool) : AuditEvent :=
+    {|
+      te_time := 0;
+      te_kind :=
+        @TimedEventInput AuditParams
+          v (MInputOpenSlot s) [MOutputOpened s] [] [];
+    |}.
+
+  Definition audit_prefix_counterexample_trace : list AuditEvent :=
+    [audit_open_event true audit_slot1;
+     audit_open_event false audit_slot2].
+
+  Definition audit_prefix_agreement : Prop :=
+    @mcp_paper_orchestrator_prefix_agreement
+      bool bool bool bool bool bool bool bool bool unit
+      _ _ _ _ _ _ _ _ _
+      audit_validators_all audit_validators_nodup
+      audit_node_is_honest
+      1 1 0
+      audit_proposal_root audit_proposal_chunk audit_proposal_merkle_proof
+      audit_fallback_reencoded_chunk audit_fallback_reencoded_merkle_proof
+      audit_decrypt_share audit_recover_proposals
+      audit_fallback_decoded_root
+      audit_sign_proposal_root audit_sign_entry audit_sign_fallback_entry
+      audit_sign_fallback_slot audit_sign_commit_entries
+      audit_valid_chunk_message audit_valid_vote_message
+      audit_valid_fast_metablock audit_valid_commit_vote
+      audit_valid_fast_commit_certificate audit_valid_fallback_vote
+      audit_valid_mvba_input audit_valid_mvba_certificate
+      audit_try_fast_metablock audit_try_fast_commit_certificate
+      audit_try_fallback_metablock
+      audit_byzantine_init audit_byzantine_net_handler
+      audit_byzantine_input_handler audit_byzantine_startup_handler
+      audit_byzantine_timer_handler audit_local_clock
+      audit_prefix_counterexample_trace.
+
+  Lemma audit_prefix_agreement_two_open_counterexample :
+    ~ audit_prefix_agreement.
+  Proof.
+    intro Hprefix.
+    unfold audit_prefix_agreement,
+      mcp_paper_orchestrator_prefix_agreement in Hprefix.
+    pose proof
+      (Hprefix true false 0 0 1 eq_refl eq_refl) as Hbad.
+    apply Hbad.
+    {
+      left.
+      unfold mcp_slot_number_opened_by_time,
+        mcp_slot_opened_by_time.
+      exists audit_slot1.
+      split.
+      {
+        reflexivity.
+      }
+      exists (audit_open_event true audit_slot1).
+      repeat split; simpl; auto; try lia.
+    }
+    {
+      unfold mcp_slot_skipped_by_time.
+      exists audit_slot2, (audit_open_event false audit_slot2).
+      repeat split; simpl; auto; try lia.
+      {
+        intros [lower [ev_lower [_Hslot [Hin [Hbefore _Hout]]]]].
+        simpl in Hin.
+        destruct Hin as [Hin | [Hin | []]]; subst ev_lower;
+          simpl in Hbefore; lia.
+      }
+      {
+        intros [ev_completed [Hin [Hbefore _Hout]]].
+        simpl in Hin.
+        destruct Hin as [Hin | [Hin | []]]; subst ev_completed;
+          simpl in Hbefore; lia.
+      }
+    }
+  Qed.
+End PrefixAgreementCounterexample.
 
 (**
   ** Conductor ACS decisions must survive event reordering
