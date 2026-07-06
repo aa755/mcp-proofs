@@ -14,10 +14,12 @@
   certificates, MVBA decisions, or log entries already occur.
 *)
 
-From Stdlib Require Import List.
+From Stdlib Require Import Arith Lia List.
 From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -329,6 +331,174 @@ Section McpConductorInterface.
       mcp_paper_orchestrator_prefix_resolution
         GST ell conductor_open_lag mvba_latency watched_slots tr
   }.
+
+  (**
+    Compatibility between the active ACS/median Conductor configuration and
+    the MCP trace model consumed by Chorus.
+
+    The two models share the same canonical slot schedule, the same network
+    delay used to compute [slot_start], and the same clock-skew cushion used
+    to delay local open timers past the official global slot start.
+  *)
+  Definition acs_mcp_config_matches
+      (cfg : @AcsConductorConfig Validator) : Prop :=
+    acs_slot_at cfg = slot_at /\
+    acs_conductor_network_delta cfg = network_delta /\
+    acs_conductor_clock_epsilon cfg = clock_epsilon.
+
+  (**
+    The local ACS/median Conductor traces have scheduled every watched slot
+    whose post-GST liveness deadline is being observed.
+
+    This is the local Conductor side of recovery.  It says only that
+    [schedule_opening] was requested; the next record connects those requests
+    to actual timed [MInputOpenSlot] events in the MCP execution.
+  *)
+  Definition acs_watched_slots_scheduled
+      (GST ell : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator)) : Prop :=
+    forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      exists not_before,
+        acs_conductor_scheduled_in_trace (local_tr v) s not_before.
+
+  (**
+    Timed wrapper obligation connecting ACS Conductor scheduling outputs to
+    MCP input events.
+
+    [acs_adapter_open_output_source] is the safety-facing direction: every
+    honest observable [MOutputOpened] must come from a local Conductor
+    [AcsCOutputScheduleOpen], and it must occur only after the owner's local
+    clock reaches the requested [not_before] time.  Together with bounded
+    clock skew and the local no-early schedule-cushion theorem, this derives
+    the paper's no-early opening integrity.
+
+    [acs_adapter_scheduled_open_fires_by] is the liveness-facing direction:
+    for the finite watched set, a local schedule request is implemented by the
+    actual MCP open-slot input/output event by the configured recovery lag.
+    It is still an adapter obligation, but it is about the timed wrapper and
+    scheduler, not about Chorus votes, certificates, MVBA decisions, or log
+    finalization.
+  *)
+  Record AcsConductorTimedOpenAdapter
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT) : Prop := {
+    acs_adapter_open_output_source :
+      forall v s ev,
+        honest_node node_is_honest v ->
+        In ev tr ->
+        mcp_event_outputs v (MOutputOpened s) ev ->
+        exists acs_ev not_before,
+          In acs_ev (local_tr v) /\
+          acs_conductor_event_output
+            (AcsCOutputScheduleOpen s not_before) acs_ev /\
+          not_before <= local_clock v (te_time ev);
+    acs_adapter_scheduled_open_fires_by :
+      forall s v not_before,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        honest_node node_is_honest v ->
+        acs_conductor_scheduled_in_trace (local_tr v) s not_before ->
+        exists ev,
+          In ev tr /\
+          mcp_open_slot_input_event v s ev /\
+          mcp_event_outputs v (MOutputOpened s) ev /\
+          te_time ev <= slot_start network_delta s + conductor_open_lag
+  }.
+
+  Lemma mcp_paper_orchestrator_openings_scheduled_from_acs_adapter
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_schedules_canonical_slots cfg (local_tr v)) ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_paper_orchestrator_openings_scheduled tr.
+  Proof.
+    intros Hcfg Hcanonical Hadapter v t s Hhonest Hopened.
+    destruct Hopened as [ev [Hin [Htime Hout]]].
+    destruct
+      (acs_adapter_open_output_source
+         Hadapter (v:=v) s ev Hhonest Hin Hout)
+      as [acs_ev [not_before [HacsIn [HacsOut _Hdue]]]].
+    unfold acs_mcp_config_matches in Hcfg.
+    destruct Hcfg as [Hslot_at [_Hdelta _Hepsilon]].
+    pose proof
+      (Hcanonical v Hhonest acs_ev s not_before HacsIn HacsOut)
+      as Hscheduled.
+    unfold mcp_slot_in_schedule.
+    unfold slot_in_schedule in *.
+    rewrite Hslot_at in Hscheduled.
+    exact Hscheduled.
+  Qed.
+
+  Lemma mcp_paper_orchestrator_watched_no_early_from_acs_adapter
+      (cfg : @AcsConductorConfig Validator)
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT) :
+    acs_mcp_config_matches cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      acs_conductor_schedules_after_slot_start cfg (local_tr v)) ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_paper_orchestrator_watched_no_early_open
+      GST ell watched_slots tr.
+  Proof.
+    intros Hcfg Hskew Hafter Hadapter s v ev
+      Hwatched Heligible Hhonest Hin Hout.
+    destruct
+      (acs_adapter_open_output_source
+         Hadapter (v:=v) s ev Hhonest Hin Hout)
+      as [acs_ev [not_before [HacsIn [HacsOut Hdue]]]].
+    pose proof
+      (Hafter v Hhonest acs_ev s not_before HacsIn HacsOut)
+      as Hnot_before.
+    pose proof (Hskew v (te_time ev) Hhonest) as [Hfast _Hslow].
+    change (local_clock v (te_time ev) <= te_time ev + clock_epsilon)
+      in Hfast.
+    unfold acs_mcp_config_matches in Hcfg.
+    destruct Hcfg as [_Hslot_at [Hdelta Hepsilon]].
+    rewrite Hdelta in Hnot_before.
+    rewrite Hepsilon in Hnot_before.
+    lia.
+  Qed.
+
+  Lemma mcp_paper_orchestrator_recovery_from_acs_adapter
+      (local_tr : Validator -> list (@AcsConductorEvent Validator))
+      (tr : list McpEventT)
+      (GST ell conductor_open_lag : nat)
+      (watched_slots : list SlotT) :
+    acs_watched_slots_scheduled GST ell watched_slots local_tr ->
+    AcsConductorTimedOpenAdapter
+      GST ell conductor_open_lag watched_slots local_tr tr ->
+    mcp_paper_orchestrator_recovery
+      GST ell conductor_open_lag watched_slots tr.
+  Proof.
+    intros Hscheduled Hadapter s v Hwatched Heligible Hhonest.
+    destruct
+      (Hscheduled s v Hwatched Heligible Hhonest)
+      as [not_before HscheduledOpen].
+    exact
+      (acs_adapter_scheduled_open_fires_by
+         Hadapter (s:=s) (v:=v) (not_before:=not_before)
+         Hwatched Heligible Hhonest
+         HscheduledOpen).
+  Qed.
 
   (**
     Safety-side Conductor obligations.  They say honest Conductor openings are

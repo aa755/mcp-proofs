@@ -132,6 +132,10 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   - [McpConductorLivenessInterface] captures bounded active slots, timely
     non-early opening of watched slots, open/skip consistency, and resolution
     of lower slot numbers by the liveness deadline.
+  - [AcsConductorTimedOpenAdapter] is the newly factored scheduler handoff:
+    local ACS [AcsCOutputScheduleOpen] outputs are the source of timed
+    [MInputOpenSlot]/[MOutputOpened] events, and bounded clock skew turns the
+    local no-early schedule cushion into global no-early openings.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
@@ -145,8 +149,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   adapter lemmas [mcp_conductor_safety_interface_from_safety_environment] and
   [mcp_conductor_liveness_interface_from_liveness_environment] show that the
   factored interface is exactly the current Conductor slice.  The remaining
-  Conductor work is an adapter proof from the local ACS/median scheduling model
-  to these timed Chorus-trace records.
+  Conductor work is to instantiate [AcsConductorTimedOpenAdapter] from a real
+  distributed/timed Conductor wrapper and then derive the rest of the
+  paper-style orchestrator records.
 *)
 
 (**
