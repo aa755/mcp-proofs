@@ -334,6 +334,60 @@ Section McpParametricTheoremStatements.
     *)
     mcp_parametric_try_fast_metablock :
       mcp_try_fast_metablock_signature_preserving
+    ;
+    (**
+      Domain separation for signatures produced by private keys initially
+      available to Byzantine code.  Byzantine validators may sign and
+      equivocate with their own keys, but those signatures must not be accepted
+      as first-round vote signatures whose voter is honest.  Otherwise the
+      model admits degenerate signature types such as [unit], where a
+      Byzantine-owned signing oracle can fabricate an "honest" signed entry by
+      collision.
+
+      The five fields cover every signing oracle passed to Byzantine handlers.
+      This is a cryptographic verifier assumption, not a protocol-progress
+      assumption: it does not require any vote, FastBlock, or certificate to
+      exist.
+    *)
+    mcp_parametric_byzantine_proposal_root_not_honest_vote :
+      forall key s root (signed : @SignedEntry Validator Root Sig),
+        In key mcp_byzantine_initial_keys ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_proposal_root_with_key key s root ->
+        False;
+    mcp_parametric_byzantine_entry_not_honest_vote :
+      forall key entry (signed : @SignedEntry Validator Root Sig),
+        In key mcp_byzantine_initial_keys ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed = sign_entry_with_key key entry ->
+        False;
+    mcp_parametric_byzantine_fallback_entry_not_honest_vote :
+      forall key entry (signed : @SignedEntry Validator Root Sig),
+        In key mcp_byzantine_initial_keys ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_fallback_entry_with_key key entry ->
+        False;
+    mcp_parametric_byzantine_fallback_slot_not_honest_vote :
+      forall key s (signed : @SignedEntry Validator Root Sig),
+        In key mcp_byzantine_initial_keys ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_fallback_slot_with_key key s ->
+        False;
+    mcp_parametric_byzantine_commit_entries_not_honest_vote :
+      forall key s entries (signed : @SignedEntry Validator Root Sig),
+        In key mcp_byzantine_initial_keys ->
+        @honest_node Validator node_is_honest
+          (signed_entry_voter signed) ->
+        signed_entry_signature signed =
+          sign_commit_entries_with_key key s entries ->
+        False
   }.
 
   Definition mcp_parametric_safety_statement : Prop :=

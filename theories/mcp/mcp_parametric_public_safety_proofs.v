@@ -263,7 +263,13 @@ Section McpParametricPublicSafetyProofs.
   Let McpParametricNetworkT : Type :=
     @timed_network McpParametricTimedParamsT.
   Let McpParametricAdversaryEnvironmentT : Prop :=
-    McpParametricAdversaryEnvironment
+    @McpParametricAdversaryEnvironment
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert PrivateKey
+      validators node_is_honest validator_private_key
+      sign_proposal_root_with_key sign_entry_with_key
+      sign_fallback_entry_with_key sign_fallback_slot_with_key
+      sign_commit_entries_with_key
       try_fast_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler.
@@ -308,6 +314,155 @@ Section McpParametricPublicSafetyProofs.
     forall s,
       mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
         tr t (get_slot_state s st).
+
+  Lemma mcp_byzantine_initial_keys_forall_in :
+    Forall
+      (fun key =>
+        In key
+          (mcp_byzantine_initial_keys
+             validators node_is_honest validator_private_key))
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key).
+  Proof.
+    apply Forall_forall.
+    intros key Hin.
+    exact Hin.
+  Qed.
+
+  Lemma mcp_byzantine_proposal_root_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (key : PrivateKey) (s : SlotT) (root : Root) :
+    McpParametricAdversaryEnvironmentT ->
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key) ->
+    mcp_signature_vote_provenance_by_time
+      tr t (sign_proposal_root_with_key key s root).
+  Proof.
+    intros Henv Hkey s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_byzantine_proposal_root_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hkey.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_byzantine_entry_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (key : PrivateKey) (entry : EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key) ->
+    mcp_signature_vote_provenance_by_time
+      tr t (sign_entry_with_key key entry).
+  Proof.
+    intros Henv Hkey s signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_byzantine_entry_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hkey.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_byzantine_fallback_entry_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (key : PrivateKey) (entry : EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key) ->
+    mcp_signature_vote_provenance_by_time
+      tr t (sign_fallback_entry_with_key key entry).
+  Proof.
+    intros Henv Hkey s signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_byzantine_fallback_entry_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hkey.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_byzantine_fallback_slot_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (key : PrivateKey) (s : SlotT) :
+    McpParametricAdversaryEnvironmentT ->
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key) ->
+    mcp_signature_vote_provenance_by_time
+      tr t (sign_fallback_slot_with_key key s).
+  Proof.
+    intros Henv Hkey s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_byzantine_fallback_slot_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hkey.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
+
+  Lemma mcp_byzantine_commit_entries_signature_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (key : PrivateKey) (s : SlotT) (entries : list EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    In key
+      (mcp_byzantine_initial_keys
+         validators node_is_honest validator_private_key) ->
+    mcp_signature_vote_provenance_by_time
+      tr t (sign_commit_entries_with_key key s entries).
+  Proof.
+    intros Henv Hkey s_signed signed Hsig _Hslot Hhonest.
+    exfalso.
+    eapply mcp_parametric_byzantine_commit_entries_not_honest_vote.
+    {
+      exact Henv.
+    }
+    {
+      exact Hkey.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsig.
+    }
+  Qed.
 
   Lemma mcp_parametric_byzantine_init_safe
       (KeySafe : PrivateKey -> Prop)
@@ -3894,6 +4049,93 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       contradiction.
+    }
+  Qed.
+
+  Lemma mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_byzantine_keys
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p_sent : @timed_packet McpParametricTimedParamsT)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_timed_step_fast_block_sigs_safe_pre
+      (fun key =>
+        In key
+          (mcp_byzantine_initial_keys
+             validators node_is_honest validator_private_key))
+      tr t net ev ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr t s_sent mb_sent.
+  Proof.
+    intros Henv Hstep Hpre Hin Hbody.
+    eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe.
+    {
+      intros key slot root Hkey.
+      eapply mcp_byzantine_proposal_root_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    {
+      intros key entry Hkey.
+      eapply mcp_byzantine_entry_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    {
+      intros key entry Hkey.
+      eapply mcp_byzantine_fallback_entry_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    {
+      intros key slot Hkey.
+      eapply mcp_byzantine_fallback_slot_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    {
+      intros key slot entries Hkey.
+      eapply mcp_byzantine_commit_entries_signature_vote_provenance_by_time.
+      {
+        exact Henv.
+      }
+      {
+        exact Hkey.
+      }
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hpre.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hbody.
     }
   Qed.
 
