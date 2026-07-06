@@ -714,6 +714,95 @@ Section McpConductorAcsTimedOpen.
     }
   Qed.
 
+  Lemma acs_timed_open_singleton_replay_opened_by_time_eq
+      entry t v s :
+    mcp_slot_opened_by_time
+      (acs_timed_open_replay_trace [entry]) t v s ->
+    v = replay_validator entry /\ s = replay_slot entry.
+  Proof.
+    intros Hopened.
+    destruct
+      (acs_timed_open_replay_opened_by_time_entry
+         [entry] (t:=t) (v:=v) (s:=s) Hopened)
+      as [entry' [Hin [Hv [Hs _Htime]]]].
+    simpl in Hin.
+    destruct Hin as [Hentry | []].
+    subst entry'.
+    split.
+    {
+      symmetry.
+      exact Hv.
+    }
+    {
+      symmetry.
+      exact Hs.
+    }
+  Qed.
+
+  Lemma acs_timed_open_replay_no_completed_by_time
+      entries t v slot_no :
+    ~ mcp_slot_completed_by_time
+        (acs_timed_open_replay_trace entries) t v slot_no.
+  Proof.
+    intros Hcompleted.
+    destruct Hcompleted as [ev [Hin [_Htime Hout]]].
+    unfold acs_timed_open_replay_trace in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [entry [Hev _HinEntry]].
+    subst ev.
+    unfold mcp_event_outputs, acs_timed_open_replay_event in Hout.
+    simpl in Hout.
+    destruct Hout as [_Hv Hout].
+    destruct Hout as [Hopened | [Hlog | Hnil]].
+    {
+      discriminate Hopened.
+    }
+    {
+      discriminate Hlog.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_timed_open_singleton_replay_prefix_agreement
+      entry :
+    mcp_paper_orchestrator_prefix_agreement
+      (acs_timed_open_replay_trace [entry]).
+  Proof.
+    intros v_resolved v_skip t_resolved t_skip slot_no
+      _HresolvedHonest _HskipHonest Hresolved Hskipped.
+    destruct Hresolved as [Hopened | Hcompleted].
+    {
+      destruct Hopened as [s [Hslot Hopened]].
+      destruct
+        (acs_timed_open_singleton_replay_opened_by_time_eq Hopened)
+        as [_Hv_resolved Hs].
+      subst s.
+      destruct Hskipped as [higher [ev [Hlt [_Hin [Htime
+        [Hout _Hrest]]]]]].
+      assert
+        (mcp_slot_opened_by_time
+           (acs_timed_open_replay_trace [entry]) t_skip v_skip higher)
+        as Hhigher_opened.
+      {
+        exists ev.
+        repeat split; assumption.
+      }
+      destruct
+        (acs_timed_open_singleton_replay_opened_by_time_eq Hhigher_opened)
+        as [_Hv_skip Hhigher].
+      subst higher.
+      lia.
+    }
+    {
+      exact
+        (acs_timed_open_replay_no_completed_by_time
+           [entry] (t:=t_resolved) (v:=v_resolved) (slot_no:=slot_no)
+           Hcompleted).
+    }
+  Qed.
+
   Lemma acs_timed_open_replay_active_slot_bound
       entries bound :
     acs_timed_open_replay_slot_bound entries bound ->
