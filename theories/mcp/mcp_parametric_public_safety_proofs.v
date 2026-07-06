@@ -2015,6 +2015,140 @@ Section McpParametricPublicSafetyProofs.
     exact Hmsg.
   Qed.
 
+  Lemma mcp_honest_deliver_step_sent_fast_block_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p p_sent : @timed_packet McpParametricTimedParamsT)
+      (outputs : list (McpOutputT Sig))
+      (new_packets : list (@timed_packet McpParametricTimedParamsT))
+      (st_before : McpLocalStateT Sig)
+      (s_sent : SlotT) (mb_sent : MetaBlockT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev =
+      @TimedEventDeliver McpParametricTimedParamsT
+        p outputs new_packets ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    tn_state net (tp_dst p) = McpHonestState st_before ->
+    (match tp_body p with
+     | MMsgVote vote =>
+         mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
+     | MMsgFastBlock s mb =>
+         mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
+     | _ => True
+     end) ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st_before ->
+    In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
+    tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
+    mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+      tr t s_sent mb_sent.
+  Proof.
+    intros Hparametric Hstep Hkind Hhonest_dst Hstate Hmsg_safe
+      Hlocal Hin_packet Hbody_packet.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets delivered outputs' d sent
+        new_packets' next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs' d sent new_packets' next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs' d sent timer_commands
+        new_packets' next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs' d sent timer_commands
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands new_packets' next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind; inversion Hkind; subst; clear Hkind;
+      try discriminate.
+    simpl in Hin_packet.
+    destruct
+      (@tag_packets_from_in
+         McpParametricTimedParamsT
+         event_time (tn_next_id net0) (tp_dst p)
+         sent new_packets next_id' p_sent Htag Hin_packet)
+      as [dst_sent [body_sent [Hin_sent [_Hsrc [_Hdst
+        [Hbody_sent _Hsent_at]]]]]].
+    rewrite Hbody_sent in Hbody_packet.
+    subst body_sent.
+    change
+      (@mcp_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+        _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+        (mcp_validator_sign_fallback_entry
+           validator_private_key sign_fallback_entry_with_key)
+        (mcp_validator_sign_fallback_slot
+           validator_private_key sign_fallback_slot_with_key)
+        (mcp_validator_sign_commit_entries
+           validator_private_key sign_commit_entries_with_key)
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (mcp_parametric_byzantine_net_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_net_handler)
+        (local_clock (tp_dst p) event_time)
+        (tp_dst p) (tp_src p) (tp_body p)
+        (tn_state net0 (tp_dst p)) =
+      (outputs, d, sent)) in Hhandler.
+    replace (tn_state net0 (tp_dst p)) with
+      (@McpHonestState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         (McpByzantineData PrivateKey Sig) st_before)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn in Hhandler.
+    destruct
+      (@honest_net_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         (mcp_validator_sign_fallback_slot
+            validator_private_key sign_fallback_slot_with_key)
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (local_clock (tp_dst p) event_time)
+         (tp_dst p) (tp_src p) (tp_body p)
+         st_before)
+      as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply mcp_honest_net_handler_sent_fast_block_sigs_safe.
+    {
+      exact Hparametric.
+    }
+    {
+      exact Hhonest_handler.
+    }
+    {
+      exact Hmsg_safe.
+    }
+    {
+      exact Hlocal.
+    }
+    {
+      exact Hin_sent.
+    }
+  Qed.
+
   Lemma mcp_slot_phase_step_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (s : SlotT)

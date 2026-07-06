@@ -1545,6 +1545,16 @@ Section McpTheoremStatements.
         GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**
+      External inputs carrying MVBA decision values have causal vote
+      provenance.  This is a boundary condition for the unmodeled MVBA module:
+      if the environment injects an accepted meta-block containing honest
+      first-round signatures, those signatures must already have appeared in
+      votes by their signers.  It does not require any MVBA decision input to
+      occur.
+    *)
+    mcp_liveness_external_input_vote_provenance :
+      mcp_trace_external_input_vote_provenance tr;
+    (**
       Conductor opens every eligible watched slot for every honest validator
       within a bounded physical-time serialization window after the slot's
       start.  The paper says these openings happen exactly at the start time;
