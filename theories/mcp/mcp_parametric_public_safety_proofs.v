@@ -6476,6 +6476,64 @@ Section McpParametricPublicSafetyProofs.
     exact Hsafe.
   Qed.
 
+  Lemma mcp_message_in_broadcast_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (dst : Validator) (msg msg_sent : McpMessageT Sig) :
+    In (dst, msg_sent) (broadcast validators msg) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg_sent.
+  Proof.
+    intros Hin Hsafe.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin_dst]].
+    inversion Heq; subst.
+    exact Hsafe.
+  Qed.
+
+  Lemma mcp_honest_commit_vote_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT) (entries : list EntryT) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t
+      (MMsgCommitVote
+         (mkCommitVoteRecord
+            s me entries
+            (sign_commit_entries_with_key
+               (validator_private_key me) s entries))).
+  Proof.
+    intros Henv Hhonest.
+    unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+    constructor.
+    constructor; simpl.
+    {
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+    {
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply mcp_honest_commit_entries_signature_vote_provenance_by_time.
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+    }
+  Qed.
+
   Lemma mcp_no_fast_block_in_commit_vote_broadcast
       (dst : Validator) (s_fast : SlotT)
       (mb : MetaBlockT Sig) (vote : CommitVoteRecordT Sig) :
@@ -8313,6 +8371,98 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_process_fast_metablock_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT)
+      (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (msg_sent : McpMessageT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    process_fast_metablock
+      validators recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      me s mb slot_state = (slot_state', outs, sent) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (MMsgFastBlock s mb) ->
+    In (dst, msg_sent) sent ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg_sent.
+  Proof.
+    intros Henv Hhonest Hprocess Hsafe Hin.
+    unfold process_fast_metablock in Hprocess.
+    destruct (decidable.bool_decide (mss_fast_block_sent slot_state = false))
+      eqn:Hfast_sent.
+    {
+      destruct (decidable.bool_decide (mss_path_vote slot_state = PathVoteNone))
+        eqn:Hpath_vote.
+      {
+        pose proof (f_equal snd Hprocess) as Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite Hfast_sent in Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite Hpath_vote in Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite <- Hsent_eq in Hin.
+        simpl in Hin.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin_fast|Hin_commit].
+        {
+          eapply mcp_message_in_broadcast_sigs_safe.
+          {
+            exact Hin_fast.
+          }
+          {
+            exact Hsafe.
+          }
+        }
+        {
+          eapply mcp_message_in_broadcast_sigs_safe.
+          {
+            exact Hin_commit.
+          }
+          {
+            eapply mcp_honest_commit_vote_message_sigs_safe.
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest.
+            }
+          }
+        }
+      }
+      {
+        pose proof (f_equal snd Hprocess) as Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite Hfast_sent in Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite Hpath_vote in Hsent_eq.
+        simpl in Hsent_eq.
+        rewrite <- Hsent_eq in Hin.
+        simpl in Hin.
+        eapply mcp_message_in_broadcast_sigs_safe.
+        {
+          exact Hin.
+        }
+        {
+          exact Hsafe.
+        }
+      }
+    }
+    {
+      pose proof (f_equal snd Hprocess) as Hsent_eq.
+      simpl in Hsent_eq.
+      rewrite Hfast_sent in Hsent_eq.
+      simpl in Hsent_eq.
+      rewrite <- Hsent_eq in Hin.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
   Lemma mcp_slot_mvba_phase_step_preserves_slot_votes_sigs_safe
       (tr : list McpParametricEventT) (t now : nat)
       (s : SlotT) (slot_state slot_state' : McpSlotStateT Sig)
@@ -8941,6 +9091,62 @@ Section McpParametricPublicSafetyProofs.
     simpl in Hsent_eq.
     rewrite <- Hsent_eq in Hin.
     eapply mcp_process_fast_metablock_sent_fast_block_sigs_safe.
+    {
+      exact Hfast.
+    }
+    {
+      exact Hsafe.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_process_fast_metablock_and_due_mvba_message_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (s : SlotT)
+      (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (dst : Validator) (msg_sent : McpMessageT Sig) :
+    McpParametricAdversaryEnvironmentT ->
+    @honest_node Validator node_is_honest me ->
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outs, sent) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (MMsgFastBlock s mb) ->
+    In (dst, msg_sent) sent ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg_sent.
+  Proof.
+    intros Henv Hhonest Hprocess Hsafe Hin.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         me s mb slot_state)
+      as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outs_mvba] eqn:Hmvba.
+    pose proof (f_equal snd Hprocess) as Hsent_eq.
+    simpl in Hsent_eq.
+    rewrite <- Hsent_eq in Hin.
+    eapply mcp_process_fast_metablock_message_sigs_safe.
+    {
+      exact Henv.
+    }
+    {
+      exact Hhonest.
+    }
     {
       exact Hfast.
     }
