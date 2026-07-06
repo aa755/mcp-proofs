@@ -1729,6 +1729,18 @@ Section McpTheoremStatements.
       log.  It does, however, stand in for the paper proof's induction over all
       lower slot numbers; a full Cadence proof should derive it from the
       Conductor totality, monotonicity, boundedness, and recovery properties.
+
+      The premise is necessary for this executable model, not just proof
+      bookkeeping.  The commit handler can emit [MOutputFinalized] and
+      [MOutputCompleted] for a higher watched slot even while a lower slot
+      number remains unresolved.  In that case [flush_completed_log] cannot add
+      the higher vector to the externally visible log, because logs are emitted
+      in slot-number order.  A concrete bad execution shape is: a lower slot is
+      opened before GST, never completes, and therefore is not implicitly
+      skipped by the later open handler; after GST the watched higher slot can
+      complete locally, but the liveness conclusion about a log containing the
+      higher vector still fails.  Thus a later full Conductor proof must rule
+      out opened-but-uncompleted lower prefixes, or explicitly abandon them.
     *)
     mcp_liveness_conductor_resolves_prefix :
       forall s v slot_no,
