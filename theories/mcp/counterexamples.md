@@ -879,3 +879,41 @@ produces no proposal vector.  Late open inputs for either kind of resolved slot
 are now no-ops, and they schedule no timers.  Proposal inputs for resolved
 slots are also ignored, and pending proposals for a slot are discarded once the
 slot becomes resolved.
+
+## External MVBA inputs must be signature-safe, not only vote-causal
+
+The liveness environment currently exposes
+`mcp_trace_external_input_vote_provenance`: if the environment injects an
+accepted MVBA decision value carrying honest first-round vote signatures, those
+vote signatures must already have appeared in votes by their signers.  That is
+the right causality condition for honest vote evidence, but it is not by itself
+the same as the `InputSigsSafe` precondition used by the key-parametric
+Byzantine-handler proof.
+
+The distinction matters because Byzantine handlers are intentionally allowed to
+copy any abstract `Sig` value they have received.  Parametricity prevents them
+from manufacturing fresh signatures or honest private keys, but it does not
+prevent replaying a signature value from one message field into another message
+field.  If an external `MInputMvbaDecision` contains an honest fallback,
+equivocation, proposal-root, or fallback-certificate signature, plain vote
+provenance says nothing about that signature.  A Byzantine handler that receives
+the input can later place the same raw signature value in a FastQC-style signed
+entry field.  Unless verifier/domain soundness proves that such a replay cannot
+validate as an honest first-round vote signature, the sent FastBlock provenance
+bridge cannot be derived.
+
+This is not a network-progress assumption and it is not solved by synchrony.
+It is a module-boundary/authentication condition for the unmodeled MVBA and
+signature-verifier layer.  A fully public liveness theorem should therefore use
+one of the following stronger, explicit interfaces:
+
+- external inputs are `InputSigsSafe` for the same signature-safety predicate
+  used by the parametric Byzantine proof; or
+- the verifier soundness assumptions are strong enough to derive that fact from
+  the concrete shape of valid MVBA inputs, including domain separation between
+  first-round vote signatures and fallback/proposal/commit signatures.
+
+Without one of those interfaces, an execution can satisfy external
+vote-provenance for all honest FastQC votes while still giving Byzantine nodes
+an unrelated honest signature value that the current abstract model cannot rule
+out as a future FastQC signature.
