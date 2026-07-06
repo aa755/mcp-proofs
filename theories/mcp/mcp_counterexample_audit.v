@@ -451,6 +451,94 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  (**
+    Association-list order is an implementation detail, not part of the paper
+    proposal-vector value.  The swapped vector below has the same slot and the
+    same lookup result for every proposer, but it is not Coq-record-equal to
+    [audit_vector1].
+  *)
+  Definition audit_vector1_swapped : @ProposalVector bool bool :=
+    {|
+      pv_slot := audit_slot1;
+      pv_entries := [(false, None); (true, None)];
+    |}.
+
+  Lemma audit_vector1_swapped_wf :
+    proposal_vector_wf audit_vector1_swapped.
+  Proof.
+    unfold proposal_vector_wf, proposal_vector_entry_wf,
+      audit_vector1_swapped.
+    simpl.
+    repeat split.
+    {
+      refine
+        (@NoDup_cons bool false [true] _
+           (@NoDup_cons bool true [] _ (@NoDup_nil bool))).
+      {
+        intros Hin.
+        destruct Hin as [Hsame | []].
+        exact (audit_true_neq_false Hsame).
+      }
+      {
+        intros [].
+      }
+    }
+    {
+      intros [p maybe_proposal] Hin.
+      destruct Hin as [Hin | [Hin | []]]; inversion Hin; subst;
+        simpl; auto.
+    }
+    {
+      intros p Hin.
+      destruct Hin as [Hin | [Hin | []]]; subst.
+      {
+        exists None.
+        simpl; auto.
+      }
+      {
+        exists None.
+        simpl; auto.
+      }
+    }
+  Qed.
+
+  Lemma audit_proposal_vector_extensional_equality_counterexample :
+    proposal_vector_wf audit_vector1 /\
+    proposal_vector_wf audit_vector1_swapped /\
+    proposal_vectors_identical audit_vector1 audit_vector1_swapped /\
+    audit_vector1 <> audit_vector1_swapped.
+  Proof.
+    split.
+    {
+      exact audit_vector1_wf.
+    }
+    split.
+    {
+      exact audit_vector1_swapped_wf.
+    }
+    split.
+    {
+      unfold proposal_vectors_identical, audit_vector1, audit_vector1_swapped.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        intros p Hin.
+        destruct Hin as [Hin | [Hin | []]]; subst;
+          simpl; repeat case_bool_decide; subst; try contradiction;
+          reflexivity.
+      }
+    }
+    {
+      intros Heq.
+      apply (f_equal pv_entries) in Heq.
+      simpl in Heq.
+      discriminate Heq.
+    }
+  Qed.
+
   Definition audit_singleton_log : @McpLog bool bool := [audit_vector1].
 
   Definition audit_empty_log : @McpLog bool bool := [].
