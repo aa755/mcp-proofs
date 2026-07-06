@@ -1586,6 +1586,226 @@ Section PrefixAgreementCounterexample.
       lia.
     }
   Qed.
+
+  Definition audit_signed_true_entry_by_true :
+      @SignedEntry bool bool bool :=
+    mkSignedEntry audit_commit_entry true true.
+
+  Definition audit_signed_true_entry_by_false :
+      @SignedEntry bool bool bool :=
+    mkSignedEntry audit_commit_entry false true.
+
+  Definition audit_signed_false_entry_by_true :
+      @SignedEntry bool bool bool :=
+    mkSignedEntry audit_conflicting_commit_entry true true.
+
+  Definition audit_signed_false_entry_by_false :
+      @SignedEntry bool bool bool :=
+    mkSignedEntry audit_conflicting_commit_entry false true.
+
+  Definition audit_fastqc_metablock : @MetaBlock bool bool bool :=
+    {|
+      metablock_slot := audit_slot1;
+      metablock_evidence :=
+        [(true,
+          EvidenceFastQC audit_commit_entry
+            [audit_signed_true_entry_by_true;
+             audit_signed_true_entry_by_false]);
+         (false,
+          EvidenceFastQC audit_conflicting_commit_entry
+            [audit_signed_false_entry_by_true;
+             audit_signed_false_entry_by_false])];
+      metablock_fallback_certificate := None;
+    |}.
+
+  Definition audit_fast_qc_for_entry
+      (entry : @Entry bool bool)
+      (votes : list (@SignedEntry bool bool bool)) : Prop :=
+    entry_slot entry = audit_slot1 /\
+    In (entry_proposer entry) (slot_proposers audit_slot1) /\
+    mcp_quorum_size audit_validators <= length votes /\
+    List.NoDup (List.map signed_entry_voter votes) /\
+    forall signed,
+      In signed votes ->
+      signed_entry_entry signed = entry /\
+      In (signed_entry_voter signed) audit_validators.
+
+  Definition audit_fast_metablock_has_fast_qc
+      (mb : @MetaBlock bool bool bool)
+      (proposer : bool)
+      (entry : @Entry bool bool)
+      (votes : list (@SignedEntry bool bool bool)) : Prop :=
+    metablock_slot mb = audit_slot1 /\
+    In proposer (slot_proposers audit_slot1) /\
+    In (proposer, EvidenceFastQC entry votes) (metablock_evidence mb) /\
+    entry_proposer entry = proposer /\
+    audit_fast_qc_for_entry entry votes.
+
+  Definition audit_fast_metablock_fast_qc_shape
+      (mb : @MetaBlock bool bool bool) : Prop :=
+    metablock_slot mb = audit_slot1 /\
+    metablock_fallback_certificate mb = None /\
+    forall proposer,
+      In proposer (slot_proposers audit_slot1) ->
+      exists entry votes,
+        audit_fast_metablock_has_fast_qc mb proposer entry votes.
+
+  Definition audit_signed_entry_has_vote_event
+      (tr : list AuditEvent)
+      (signed : @SignedEntry bool bool bool) : Prop :=
+    exists vote ev p,
+      vote_message_slot vote = audit_slot1 /\
+      In signed (vote_message_entries vote) /\
+      signed_entry_voter signed = vote_message_voter vote /\
+      In ev tr /\
+      In p (@event_sent_packets AuditParams ev) /\
+      tp_body p = MMsgVote vote.
+
+  Definition audit_evidence_vote_provenance
+      (tr : list AuditEvent)
+      (evidence : @Evidence bool bool bool) : Prop :=
+    match evidence with
+    | EvidenceFastQC _ votes
+    | EvidenceFallbackQC _ votes =>
+        forall signed,
+          In signed votes ->
+          audit_node_is_honest (signed_entry_voter signed) = true ->
+          audit_signed_entry_has_vote_event tr signed
+    | EvidenceFallbackSigned _ _ _ _
+    | EvidenceEquivCert _ _ _ _ _ _ => True
+    end.
+
+  Definition audit_metablock_vote_provenance
+      (tr : list AuditEvent)
+      (mb : @MetaBlock bool bool bool) : Prop :=
+    forall proposer evidence,
+      In (proposer, evidence) (metablock_evidence mb) ->
+      audit_evidence_vote_provenance tr evidence.
+
+  (**
+    FastQC shape is still only structural.  The meta-block below has one
+    quorum-shaped FastQC for each proposer in [audit_slot1], but in the empty
+    trace there is no prior vote packet from the claimed honest signers.  This
+    is the compiled witness for separating verifier-shape assumptions from
+    vote-provenance assumptions in the public liveness environment.
+  *)
+  Lemma audit_fastqc_shape_does_not_imply_empty_trace_provenance :
+    audit_fast_metablock_fast_qc_shape audit_fastqc_metablock /\
+    ~ audit_metablock_vote_provenance [] audit_fastqc_metablock.
+  Proof.
+    split.
+    {
+      unfold audit_fast_metablock_fast_qc_shape,
+        audit_fast_metablock_has_fast_qc,
+        audit_fast_qc_for_entry,
+        audit_fastqc_metablock.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        reflexivity.
+      }
+      {
+        intros proposer Hin.
+        destruct Hin as [Hin | [Hin | []]]; subst proposer.
+        {
+          exists audit_commit_entry,
+            [audit_signed_true_entry_by_true;
+             audit_signed_true_entry_by_false].
+          refine (conj eq_refl (conj _ (conj _ (conj eq_refl _)))).
+          {
+            simpl.
+            auto.
+          }
+          {
+            simpl.
+            auto.
+          }
+          {
+            unfold audit_fast_qc_for_entry.
+            simpl.
+            refine (conj eq_refl (conj _ (conj _ (conj _ _)))).
+            {
+              simpl.
+              auto.
+            }
+            {
+              unfold mcp_quorum_size, audit_validators.
+              simpl.
+              lia.
+            }
+            {
+              exact audit_validators_nodup.
+            }
+            {
+              intros signed_entry HinSigned.
+              destruct HinSigned as [HinSigned | [HinSigned | []]];
+                subst signed_entry; simpl; auto.
+            }
+          }
+        }
+        {
+          exists audit_conflicting_commit_entry,
+            [audit_signed_false_entry_by_true;
+             audit_signed_false_entry_by_false].
+          refine (conj eq_refl (conj _ (conj _ (conj eq_refl _)))).
+          {
+            simpl.
+            auto.
+          }
+          {
+            simpl.
+            auto.
+          }
+          {
+            unfold audit_fast_qc_for_entry.
+            simpl.
+            refine (conj eq_refl (conj _ (conj _ (conj _ _)))).
+            {
+              simpl.
+              auto.
+            }
+            {
+              unfold mcp_quorum_size, audit_validators.
+              simpl.
+              lia.
+            }
+            {
+              exact audit_validators_nodup.
+            }
+            {
+              intros signed_entry HinSigned.
+              destruct HinSigned as [HinSigned | [HinSigned | []]];
+                subst signed_entry; simpl; auto.
+            }
+          }
+        }
+      }
+    }
+    {
+      intros Hprov.
+      unfold audit_metablock_vote_provenance in Hprov.
+      specialize
+        (Hprov true
+          (EvidenceFastQC audit_commit_entry
+             [audit_signed_true_entry_by_true;
+              audit_signed_true_entry_by_false])).
+      simpl in Hprov.
+      specialize
+        (Hprov
+           (or_introl eq_refl)
+           audit_signed_true_entry_by_true
+           (or_introl eq_refl)
+           eq_refl).
+      unfold audit_signed_entry_has_vote_event in Hprov.
+      destruct Hprov as [vote [ev [p [_Hslot [_HinSigned [_Hvoter
+        [Hin _Hpacket]]]]]]].
+      destruct Hin.
+    }
+  Qed.
 End PrefixAgreementCounterexample.
 
 (**
