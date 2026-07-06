@@ -190,9 +190,14 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     additionally discharges local ACS safety and liveness from the proved
     [acs_conductor_execution] theorem surface, so callers no longer need to
     assume those local properties for executable ACS/median Conductor traces.
-    [mcp_conductor_interfaces_from_executable_acs_replay] then converts the
-    same replay package to the exact [McpConductorSafetyInterface] and
-    [McpConductorLivenessInterface] records consumed by the Chorus proofs.
+    [mcp_paper_orchestrator_safety_and_liveness_from_executable_acs_replay_no_lower_open_before]
+    is the corresponding executable variant whose liveness side uses the
+    replay-local no-lower-open condition rather than raw paper-level prefix
+    resolution.  [mcp_conductor_interfaces_from_executable_acs_replay] and
+    [mcp_conductor_interfaces_from_executable_acs_replay_no_lower_open_before]
+    then convert those replay packages to the exact
+    [McpConductorSafetyInterface] and [McpConductorLivenessInterface] records
+    consumed by the Chorus proofs.
     [McpConductorSafetyTraceEmbedding] and
     [McpConductorLivenessTraceEmbedding] make explicit the remaining
     composition obligation between such a small Conductor replay trace and a
