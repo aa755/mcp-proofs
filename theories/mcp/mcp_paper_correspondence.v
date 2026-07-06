@@ -231,14 +231,17 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     execution for the replay trace separately while also avoiding the raw
     prefix-resolution premise.
     [mcp_parametric_properties_from_executable_acs_replay] gives the analogous
-    pure replay bridge for the key-parametric public model.  It instantiates
-    the replay theorem with the private-key/parametric Byzantine-handler
-    wrapper and, because the replay trace emits no network packets, does not
-    need the adversary-parametricity premise used for arbitrary full target
-    traces.  [mcp_parametric_properties_from_realizable_executable_acs_replay]
-    is the corresponding key-parametric variant whose replay execution is
-    derived from local handler-step realizability rather than assumed as an
-    initialized timed execution.
+    pure replay bridge for the key-parametric public model, and
+    [mcp_parametric_properties_from_executable_acs_replay_no_lower_open_before]
+    is the replay-local no-lower-open version.  These instantiate the replay
+    theorem with the private-key/parametric Byzantine-handler wrapper and,
+    because the replay trace emits no network packets, do not need the
+    adversary-parametricity premise used for arbitrary full target traces.
+    [mcp_parametric_properties_from_realizable_executable_acs_replay_no_lower_open_before]
+    is the strongest corresponding key-parametric pure replay variant: replay
+    execution is derived from local handler-step realizability rather than
+    assumed as initialized execution, and finite prefix discipline is supplied
+    by the replay-local no-lower-open condition.
     [mcp_environments_from_executable_acs_replay_embedding] composes that same
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
@@ -303,11 +306,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_parametric_safety_statement_holds],
   [mcp_parametric_liveness_statement_holds], and
   [mcp_parametric_correctness_statement_holds] prove the public safety and
-  liveness statements for that key-parametric model.  The theorem
-  [mcp_parametric_properties_from_executable_acs_replay_embedding] composes
-  this key-parametric liveness theorem with the executable ACS replay bridge,
-  so the property-level replay theorem no longer needs to expose the
-  monomorphic FastBlock causality premise.
+  liveness statements for that key-parametric model.  The theorems
+  [mcp_parametric_properties_from_executable_acs_replay_embedding] and
+  [mcp_parametric_properties_from_executable_acs_replay_embedding_no_lower_open_before]
+  compose this key-parametric liveness theorem with the executable ACS replay
+  bridge, so the property-level replay theorem no longer needs to expose the
+  monomorphic FastBlock causality premise; the latter theorem also uses the
+  replay-local no-lower-open condition instead of raw prefix resolution.
 *)
 
 (**

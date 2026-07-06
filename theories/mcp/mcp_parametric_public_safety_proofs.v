@@ -21344,6 +21344,159 @@ Section McpParametricPublicSafetyProofs.
   Qed.
 
   (**
+    Property-level ACS replay bridge for the key-parametric model with
+    replay-local prefix resolution.  This is the no-lower-open counterpart of
+    [mcp_parametric_properties_from_executable_acs_replay_embedding]: the
+    Conductor replay slice is connected to the full target trace through the
+    same embedding records, but callers provide the replay-local
+    [acs_timed_open_replay_no_lower_open_before_watched] condition instead of
+    raw paper-level prefix resolution.
+  *)
+  Theorem mcp_parametric_properties_from_executable_acs_replay_embedding_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (target : list McpParametricEventT)
+      (net : McpParametricNetworkT) :
+    McpParametricAdversaryEnvironmentT ->
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpParametricTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf node_is_honest local_clock
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched node_is_honest network_delta
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_parametric_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    McpConductorSafetyTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      (acs_parametric_timed_open_replay_trace entries) target ->
+    McpConductorLivenessTraceEmbedding
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots
+      (acs_parametric_timed_open_replay_trace entries) target ->
+    @initialized_timed_execution McpParametricTimedParamsT target net ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots target net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots target.
+  Proof.
+    intros Hparametric Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hno_lower
+      Hsafety_embedding Hliveness_embedding
+      Hexec Hmodule_safety Hmodule_liveness.
+    destruct
+      (mcp_environments_from_executable_acs_replay_embedding_no_lower_open_before
+         (cfg:=cfg)
+         (GST:=GST)
+         (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag)
+         (mvba_latency:=mvba_latency)
+         (queue_capacity:=queue_capacity)
+         (watched_slots:=watched_slots)
+         (entries:=entries)
+         (target:=target)
+         (net:=net)
+         startup_time inputs
+         Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+         Hwf Hcovers Hnodup Hwatched Hunique
+         Hprefix_agreement Hno_lower
+         Hsafety_embedding Hliveness_embedding
+         Hmodule_safety Hmodule_liveness)
+      as [Henv_safety Henv_liveness].
+    split.
+    {
+      eapply mcp_safety_statement_holds.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_safety.
+      }
+    }
+    {
+      pose proof (mcp_parametric_liveness_statement_holds Hparametric)
+        as Hparametric_liveness.
+      unfold mcp_liveness_statement in Hparametric_liveness.
+      eapply Hparametric_liveness.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv_liveness.
+      }
+    }
+  Qed.
+
+  (**
     Pure ACS replay bridge for the key-parametric model.  Unlike the embedding
     theorem above, the target trace is exactly the replayed open-slot inputs.
     Those replay events send no packets, so FastBlock honest-vote causality is
@@ -21435,6 +21588,154 @@ Section McpParametricPublicSafetyProofs.
       Hexec Hmodule_safety Hmodule_liveness.
     eapply
       (@mcp_properties_from_executable_acs_replay
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+         _ _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         slot_at proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         (mcp_validator_sign_entry
+            validator_private_key sign_entry_with_key)
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         (mcp_validator_sign_fallback_slot
+            validator_private_key sign_fallback_slot_with_key)
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (mcp_parametric_byzantine_init
+            validators node_is_honest validator_private_key byzantine_init)
+         (mcp_parametric_byzantine_net_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_net_handler)
+         (mcp_parametric_byzantine_input_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_input_handler)
+         (mcp_parametric_byzantine_startup_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_startup_handler)
+         (mcp_parametric_byzantine_timer_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_timer_handler)
+         local_clock
+         cfg GST ell conductor_open_lag timer_lag mvba_latency queue_capacity
+         watched_slots startup_time inputs entries net);
+    eauto.
+  Qed.
+
+  (**
+    Pure ACS replay bridge for the key-parametric model with replay-local
+    prefix resolution.  This is the no-lower-open counterpart of
+    [mcp_parametric_properties_from_executable_acs_replay].
+  *)
+  Theorem mcp_parametric_properties_from_executable_acs_replay_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (net : McpParametricNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpParametricTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf node_is_honest local_clock
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched node_is_honest network_delta
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_parametric_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    @initialized_timed_execution McpParametricTimedParamsT
+      (acs_parametric_timed_open_replay_trace entries) net ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots
+      (acs_parametric_timed_open_replay_trace entries) net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at (acs_parametric_timed_open_replay_trace entries) /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots (acs_parametric_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hno_lower
+      Hexec Hmodule_safety Hmodule_liveness.
+    eapply
+      (@mcp_properties_from_executable_acs_replay_no_lower_open_before
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
          _ _ _ _ _ _ _ _ _
@@ -21590,6 +21891,156 @@ Section McpParametricPublicSafetyProofs.
       Hreplay_exec Hmodule_safety Hmodule_liveness.
     eapply
       (@mcp_properties_from_realizable_executable_acs_replay
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+         _ _ _ _ _ _ _ _ _
+         validators validators_all validators_nodup node_is_honest
+         network_delta phase_gap clock_epsilon
+         slot_at proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         (mcp_validator_sign_proposal_root
+            validator_private_key sign_proposal_root_with_key)
+         (mcp_validator_sign_entry
+            validator_private_key sign_entry_with_key)
+         (mcp_validator_sign_fallback_entry
+            validator_private_key sign_fallback_entry_with_key)
+         (mcp_validator_sign_fallback_slot
+            validator_private_key sign_fallback_slot_with_key)
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+         valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (mcp_parametric_byzantine_init
+            validators node_is_honest validator_private_key byzantine_init)
+         (mcp_parametric_byzantine_net_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_net_handler)
+         (mcp_parametric_byzantine_input_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_input_handler)
+         (mcp_parametric_byzantine_startup_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_startup_handler)
+         (mcp_parametric_byzantine_timer_handler
+            sign_proposal_root_with_key
+            sign_entry_with_key sign_fallback_entry_with_key
+            sign_fallback_slot_with_key sign_commit_entries_with_key
+            valid_chunk_message valid_vote_message valid_fast_metablock
+            valid_commit_vote valid_fallback_vote
+            valid_mvba_input valid_mvba_certificate
+            byzantine_timer_handler)
+         local_clock
+         cfg GST ell conductor_open_lag timer_lag mvba_latency queue_capacity
+         watched_slots startup_time inputs entries net);
+    eauto.
+  Qed.
+
+  (**
+    Realizable pure ACS replay bridge for the key-parametric model with
+    replay-local prefix resolution.  This is the strongest parametric pure
+    replay form: initialized timed execution is derived from replay-step
+    realizability, and finite prefix resolution is derived through the
+    no-lower-open replay condition.
+  *)
+  Theorem mcp_parametric_properties_from_realizable_executable_acs_replay_no_lower_open_before
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (net : McpParametricNetworkT) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpParametricTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf node_is_honest local_clock
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched node_is_honest network_delta
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_parametric_timed_open_replay_trace entries) ->
+    acs_timed_open_replay_no_lower_open_before_watched
+      watched_slots entries ->
+    acs_timed_open_replay_realizable_execution
+      (@timed_init_network McpParametricTimedParamsT) net entries ->
+    McpSafetyModuleEnvironmentT ->
+    McpLivenessModuleEnvironment
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag timer_lag mvba_latency
+      (length watched_slots) queue_capacity watched_slots
+      (acs_parametric_timed_open_replay_trace entries) net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at (acs_parametric_timed_open_replay_trace entries) /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency
+      watched_slots (acs_parametric_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hno_lower
+      Hreplay_exec Hmodule_safety Hmodule_liveness.
+    eapply
+      (@mcp_properties_from_realizable_executable_acs_replay_no_lower_open_before
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
          _ _ _ _ _ _ _ _ _
