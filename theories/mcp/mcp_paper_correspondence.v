@@ -256,7 +256,11 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_parametric_safety_statement_holds],
   [mcp_parametric_liveness_statement_holds], and
   [mcp_parametric_correctness_statement_holds] prove the public safety and
-  liveness statements for that key-parametric model.
+  liveness statements for that key-parametric model.  The theorem
+  [mcp_parametric_properties_from_executable_acs_replay_embedding] composes
+  this key-parametric liveness theorem with the executable ACS replay bridge,
+  so the property-level replay theorem no longer needs to expose the
+  monomorphic FastBlock causality premise.
 *)
 
 (**
