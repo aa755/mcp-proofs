@@ -290,7 +290,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     deadline.  The adapter
     [mcp_paper_orchestrator_prior_lower_open_completed_from_own_deadline]
     uses public schedule monotonicity to transport that completion to the
-    later watched-slot deadline required by the full-trace bridge.
+    later watched-slot deadline required by the full-trace bridge.  The
+    corresponding interface/environment/property adapters are
+    [mcp_conductor_interfaces_from_executable_acs_replay_embedding_prior_lower_open_completed_at_own_deadline],
+    [mcp_environments_from_executable_acs_replay_embedding_prior_lower_open_completed_at_own_deadline],
+    [mcp_properties_from_executable_acs_replay_embedding_prior_lower_open_completed_at_own_deadline],
+    and
+    [mcp_parametric_properties_from_executable_acs_replay_embedding_prior_lower_open_completed_at_own_deadline].
     [mcp_parametric_properties_from_realizable_executable_acs_replay_watched_prefix_ordered]
     is the strongest corresponding key-parametric pure replay variant: replay
     execution is derived from local handler-step realizability rather than
