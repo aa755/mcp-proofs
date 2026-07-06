@@ -284,6 +284,13 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     and
     [mcp_parametric_properties_from_executable_acs_replay_embedding_prior_lower_open_completed]
     expose it directly.
+    For slot-number induction, the even more natural premise is
+    [mcp_paper_orchestrator_prior_lower_open_completed_at_own_deadline]:
+    each prior lower opening completes by that lower slot's own observation
+    deadline.  The adapter
+    [mcp_paper_orchestrator_prior_lower_open_completed_from_own_deadline]
+    uses public schedule monotonicity to transport that completion to the
+    later watched-slot deadline required by the full-trace bridge.
     [mcp_parametric_properties_from_realizable_executable_acs_replay_watched_prefix_ordered]
     is the strongest corresponding key-parametric pure replay variant: replay
     execution is derived from local handler-step realizability rather than
@@ -351,6 +358,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   [mcp_paper_orchestrator_prior_lower_open_completed] is the sharper full-trace
   obligation behind that invariant: prior lower opens must complete, while
   non-prior lower opens are handled by the watched opening's skip side effect.
+  [mcp_paper_orchestrator_prior_lower_open_completed_at_own_deadline] factors
+  that obligation one step further so lower-slot progress can be proved at the
+  lower slot's own deadline and then lifted by schedule monotonicity.
 *)
 
 (**

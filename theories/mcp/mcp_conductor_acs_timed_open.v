@@ -3503,6 +3503,138 @@ Section McpConductorAcsTimedOpen.
   Qed.
 
   (**
+    If lower opened slots complete by their own liveness deadlines, then they
+    also complete by the later watched-slot deadline.  The only nontrivial
+    ingredient is schedule monotonicity: the scheduled lower slot has a smaller
+    slot number than the watched slot, so its deadline and observation deadline
+    are no later.
+  *)
+  Lemma mcp_paper_orchestrator_prior_lower_open_completed_from_own_deadline
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT) (target : list McpEventT) :
+    slot_schedule_deadlines_monotone slot_at ->
+    mcp_paper_orchestrator_openings_scheduled
+      (node_is_honest:=node_is_honest) slot_at target ->
+    mcp_paper_orchestrator_prior_lower_open_completed_at_own_deadline
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target ->
+    mcp_paper_orchestrator_prior_lower_open_completed
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots target.
+  Proof.
+    intros Hdeadline_monotone Hscheduled Hown
+      s v slot_no ev lower ev_lower
+      Hwatched Heligible Hhonest Hpositive Hlower_slot Hin Hinput
+      Hopened Hopen_deadline Hlower_number Hlower_in Hlower_time
+      Hlower_opened.
+    eapply
+      (mcp_slot_completed_by_time_monotone
+         (t:=mcp_liveness_observation_deadline
+           network_delta phase_gap conductor_open_lag mvba_latency lower)).
+    {
+      assert (Hscheduled_s : mcp_slot_in_schedule slot_at s).
+      {
+        eapply (Hscheduled v (te_time ev)).
+        {
+          exact Hhonest.
+        }
+        {
+          exists ev.
+          split.
+          {
+            exact Hin.
+          }
+          split.
+          {
+            lia.
+          }
+          {
+            exact Hopened.
+          }
+        }
+      }
+      assert (Hscheduled_lower : mcp_slot_in_schedule slot_at lower).
+      {
+        eapply (Hscheduled v (te_time ev_lower)).
+        {
+          exact Hhonest.
+        }
+        {
+          exists ev_lower.
+          split.
+          {
+            exact Hlower_in.
+          }
+          split.
+          {
+            lia.
+          }
+          {
+            exact Hlower_opened.
+          }
+        }
+      }
+      unfold mcp_slot_in_schedule, slot_in_schedule in *.
+      destruct Hscheduled_s as [Hs_positive Hs_schedule].
+      destruct Hscheduled_lower as [_Hlower_positive Hlower_schedule].
+      pose proof
+        (Hdeadline_monotone slot_no (slot_number s)
+           Hpositive Hlower_slot) as Hdeadline_order.
+      rewrite Hlower_number in Hlower_schedule.
+      rewrite Hlower_schedule in Hdeadline_order.
+      rewrite Hs_schedule in Hdeadline_order.
+      unfold mcp_liveness_observation_deadline, slot_start.
+      lia.
+    }
+    {
+      eapply Hown.
+      {
+        exact Hwatched.
+      }
+      {
+        exact Heligible.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hpositive.
+      }
+      {
+        exact Hlower_slot.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hopen_deadline.
+      }
+      {
+        exact Hlower_number.
+      }
+      {
+        exact Hlower_in.
+      }
+      {
+        exact Hlower_time.
+      }
+      {
+        exact Hlower_opened.
+      }
+    }
+  Qed.
+
+  (**
     Full-trace embedding bridge with invariant-shaped target-side prefix
     evidence.  This packages the more convenient wrapper obligation
     [mcp_paper_orchestrator_open_input_lower_resolved]: every relevant
