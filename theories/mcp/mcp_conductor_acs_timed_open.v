@@ -1435,4 +1435,107 @@ Section McpConductorAcsTimedOpen.
       exact Hprefix_resolution.
     }
   Qed.
+
+  (**
+    Chorus-facing interface form of the executable ACS replay bridge.  The
+    theorem above is phrased in the paper-style orchestrator vocabulary.  This
+    one immediately converts those paper-style records to the
+    [McpConductorSafetyInterface] and [McpConductorLivenessInterface] records
+    consumed by the existing Chorus safety and liveness proofs.
+  *)
+  Theorem mcp_conductor_interfaces_from_executable_acs_replay
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list AcsTimedOpenReplayEntry) :
+    @acs_mcp_config_matches
+      Validator network_delta clock_epsilon slot_at cfg ->
+    @bounded_clock_skew McpTimedParamsT
+      (honest_node node_is_honest) clock_epsilon ->
+    (forall v,
+      honest_node node_is_honest v ->
+      AcsConductorSafetyEnvironment
+        cfg (honest_node node_is_honest)
+        (acs_conductor_execution cfg (startup_time v) (inputs v))) ->
+    (forall s,
+      In s watched_slots ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s v,
+      In s watched_slots ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      honest_node node_is_honest v ->
+      acs_watched_slot_schedule_trigger
+        cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s) ->
+    acs_timed_open_replay_wf
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    acs_timed_open_replay_covers_watched
+      GST ell conductor_open_lag watched_slots
+      (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+      entries ->
+    List.NoDup watched_slots ->
+    acs_timed_open_replay_entries_in_watched watched_slots entries ->
+    acs_timed_open_replay_slots_unique entries ->
+    mcp_paper_orchestrator_prefix_agreement
+      (node_is_honest:=node_is_honest)
+      (acs_timed_open_replay_trace entries) ->
+    mcp_paper_orchestrator_prefix_resolution
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      GST ell conductor_open_lag mvba_latency watched_slots
+      (acs_timed_open_replay_trace entries) ->
+    McpConductorSafetyInterface
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      (acs_timed_open_replay_trace entries) /\
+    McpConductorLivenessInterface
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at
+      GST ell conductor_open_lag mvba_latency (length watched_slots)
+      watched_slots (acs_timed_open_replay_trace entries).
+  Proof.
+    intros Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+      Hwf Hcovers Hnodup Hwatched Hunique
+      Hprefix_agreement Hprefix_resolution.
+    destruct
+      (mcp_paper_orchestrator_safety_and_liveness_from_executable_acs_replay
+         (cfg:=cfg)
+         (GST:=GST)
+         (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots)
+         (entries:=entries)
+         startup_time inputs
+         Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+         Hwf Hcovers Hnodup Hwatched Hunique
+         Hprefix_agreement Hprefix_resolution)
+      as [Hsafety Hliveness].
+    split.
+    {
+      exact
+        (mcp_conductor_safety_interface_from_paper_orchestrator_safety
+           Hsafety).
+    }
+    {
+      exact
+        (mcp_conductor_liveness_interface_from_paper_orchestrator_liveness
+           Hliveness).
+    }
+  Qed.
 End McpConductorAcsTimedOpen.

@@ -179,6 +179,9 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     additionally discharges local ACS safety and liveness from the proved
     [acs_conductor_execution] theorem surface, so callers no longer need to
     assume those local properties for executable ACS/median Conductor traces.
+    [mcp_conductor_interfaces_from_executable_acs_replay] then converts the
+    same replay package to the exact [McpConductorSafetyInterface] and
+    [McpConductorLivenessInterface] records consumed by the Chorus proofs.
 
   The existing public environments still carry the individual fields because
   the large proof scripts project those fields directly.  The paper-named
