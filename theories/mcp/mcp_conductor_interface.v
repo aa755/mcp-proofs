@@ -1863,14 +1863,17 @@ Section McpConductorInterface.
             (merge_evidence s (metablock_evidence mb) evidence) =
               Some reconstructed /\
           valid_fast_metablock reconstructed = true;
-    mcp_liveness_module_fallback_aggregation_complete :
+    mcp_liveness_module_fallback_aggregation_harvests :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot
           validators valid_fallback_vote s votes ->
-        exists mb,
-          try_fallback_metablock s votes = Some mb /\
-          metablock_for_slot s mb = true /\
-          valid_mvba_input mb = true;
+        try_fallback_metablock s votes =
+          Some (fallback_metablock_from_votes s votes);
+    mcp_liveness_module_fallback_harvested_mvba_valid :
+      forall s votes,
+        mcp_contains_fallback_quorum_for_slot
+          validators valid_fallback_vote s votes ->
+        valid_mvba_input (fallback_metablock_from_votes s votes) = true;
     mcp_liveness_module_trace_reaches_deadline :
       forall s,
         In s watched_slots ->
@@ -1995,8 +1998,10 @@ Section McpConductorInterface.
         mcp_liveness_module_valid_fast_metablock_fast_qc_shape Hmodule;
       mcp_liveness_valid_fast_metablock_merge_usable :=
         mcp_liveness_module_valid_fast_metablock_merge_usable Hmodule;
-      mcp_liveness_fallback_aggregation_complete :=
-        mcp_liveness_module_fallback_aggregation_complete Hmodule;
+      mcp_liveness_fallback_aggregation_harvests :=
+        mcp_liveness_module_fallback_aggregation_harvests Hmodule;
+      mcp_liveness_fallback_harvested_mvba_valid :=
+        mcp_liveness_module_fallback_harvested_mvba_valid Hmodule;
       mcp_liveness_trace_reaches_deadline :=
         mcp_liveness_module_trace_reaches_deadline Hmodule;
       mcp_liveness_startup_deadline_positive :=

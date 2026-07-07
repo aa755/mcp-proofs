@@ -972,6 +972,30 @@ Section McpProtocol.
           s rest (insert_fallback_harvested_evidence s item evidence)
     end.
 
+  Fixpoint fallback_harvested_evidence_from_votes
+      (s : SlotT) (votes : list FallbackVoteMessage)
+      (evidence : list (Validator * Evidence))
+      : list (Validator * Evidence) :=
+    match votes with
+    | [] => evidence
+    | vote :: rest =>
+        fallback_harvested_evidence_from_votes
+          s rest
+          (merge_fallback_harvested_evidence
+             s (fallback_vote_evidence vote) evidence)
+    end.
+
+  (**
+    Concrete fallback meta-block built from the evidence carried by fallback
+    votes.  This is the shape the paper intended before invoking MVBA: bare
+    fallback-signed entries are not themselves harvested as certified evidence,
+    while stronger evidence such as [EvidenceFallbackQC] and [EvidenceEquivCert]
+    is retained.
+  *)
+  Definition fallback_metablock_from_votes
+      (s : SlotT) (votes : list FallbackVoteMessage) : MetaBlock :=
+    mkMetaBlock s (fallback_harvested_evidence_from_votes s votes []) None.
+
   Definition evidence_fast_qc_for_slot_proposer
       (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
     match ev with

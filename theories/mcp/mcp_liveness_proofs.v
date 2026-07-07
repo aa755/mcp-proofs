@@ -15932,6 +15932,43 @@ Section McpLivenessProofs.
 
   Variable slot_at : nat -> SlotT.
 
+  Lemma mcp_liveness_fallback_aggregation_complete
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    forall s votes,
+      @mcp_contains_fallback_quorum_for_slot
+        Validator Root Sig validators valid_fallback_vote s votes ->
+      exists mb,
+        try_fallback_metablock s votes = Some mb /\
+        metablock_for_slot s mb = true /\
+        valid_mvba_input mb = true.
+  Proof.
+    intros Henv s votes Hquorum.
+    exists (fallback_metablock_from_votes s votes).
+    split.
+    {
+      exact
+        (mcp_liveness_fallback_aggregation_harvests
+           Henv Hquorum).
+    }
+    split.
+    {
+      unfold metablock_for_slot.
+      apply decidable.bool_decide_eq_true_2.
+      reflexivity.
+    }
+    {
+      exact
+        (mcp_liveness_fallback_harvested_mvba_valid
+           Henv Hquorum).
+    }
+  Qed.
+
   Lemma mcp_liveness_public_prefix_resolved_in_final_state
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)

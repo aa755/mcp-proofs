@@ -1548,18 +1548,28 @@ Section McpTheoremStatements.
               Some reconstructed /\
           valid_fast_metablock reconstructed = true;
     (**
-      The fallback aggregation hook is complete for any local vote list
-      containing a quorum of valid fallback votes for the slot.  It returns a
-      metablock for that slot that satisfies MVBA's external-validity predicate,
-      so the protocol can pass it to the validated agreement module.
+      The fallback aggregation hook is the concrete harvested-evidence builder
+      on quorum-containing local fallback-vote lists.  This rules out the paper
+      bug where MVBA is invoked just because enough fallback votes arrived,
+      without first constructing the meta-block from the stronger evidence
+      carried by those votes.
     *)
-    mcp_liveness_fallback_aggregation_complete :
+    mcp_liveness_fallback_aggregation_harvests :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot s votes ->
-        exists mb,
-          try_fallback_metablock s votes = Some mb /\
-          metablock_for_slot s mb = true /\
-          valid_mvba_input mb = true;
+        try_fallback_metablock s votes =
+          Some (fallback_metablock_from_votes s votes);
+    (**
+      MVBA external validity accepts the concrete harvested fallback
+      meta-block whenever the local fallback-vote list contains a quorum for
+      the slot.  This is a verifier/encoding contract, not a protocol-progress
+      shortcut: the quorum itself is still derived in the liveness proof from
+      honest fallback votes and post-GST delivery.
+    *)
+    mcp_liveness_fallback_harvested_mvba_valid :
+      forall s votes,
+        mcp_contains_fallback_quorum_for_slot s votes ->
+        valid_mvba_input (fallback_metablock_from_votes s votes) = true;
     (**
       The finite execution prefix reaches the observation deadline for every
       watched slot covered by the post-GST liveness claim.  Watched slots whose
