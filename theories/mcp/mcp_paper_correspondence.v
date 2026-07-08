@@ -302,6 +302,16 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
     execution is derived from local handler-step realizability rather than
     assumed as initialized execution, and finite prefix discipline is supplied
     by the operational replay-order condition.
+    [McpParametricCadenceAcsReplayEnvironment] packages the preferred
+    finite-target composition boundary for the key-parametric model: concrete
+    executable ACS/median Conductor traces, timed-open replay coverage,
+    replay-to-target embedding, own-deadline completion of previously opened
+    lower slots, initialized Chorus execution, and the remaining non-Conductor
+    module/network assumptions.  The theorem
+    [mcp_parametric_cadence_properties_from_acs_replay] consumes that record
+    and proves the safety and finite-observation liveness properties for the
+    full target trace without exposing [McpConductorSafetyInterface] or
+    [McpConductorLivenessInterface] as public assumptions.
     [mcp_environments_from_executable_acs_replay_embedding] composes that same
     executable replay bridge with [McpSafetyModuleEnvironment] and
     [McpLivenessModuleEnvironment], yielding the full public
@@ -408,10 +418,12 @@ Require Import monad.proofs.consensus.mcp.mcp_parametric_public_safety_proofs.
   ** Current proof boundary
 
   The current verified bundle covers MCP safety and finite-observation
-  liveness for the executable Chorus model under explicit environment/module
+  liveness for the executable Chorus model and the finite composed
+  ACS/median-Conductor replay boundary under explicit module/network
   contracts.  It does not yet claim the paper's censorship-resistance or hiding
-  properties, and it does not yet replace the Conductor interface with a
-  concrete proof of the Conductor/window algorithm.
+  properties.  It also does not yet replace the finite replay/full-target
+  bridge with a single coinductive infinite distributed wrapper that runs ACS,
+  Conductor, Chorus, DA, and MVBA as one semantics.
 
   Counterexamples that were found while shaping the statements are recorded in
   [mcp_counterexample_audit].  That audit is part of the compiled Coq

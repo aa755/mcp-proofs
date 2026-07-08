@@ -22866,4 +22866,235 @@ Section McpParametricPublicSafetyProofs.
     eapply acs_timed_open_replay_no_lower_from_watched_prefix_ordered.
     exact Hordered.
   Qed.
+
+  (**
+    Concrete Cadence/ACS composition environment for a finite target trace.
+
+    This record is the public composed boundary for the currently modeled
+    Cadence stack.  It replaces the old Chorus-facing
+    [McpConductorSafetyInterface] and [McpConductorLivenessInterface] fields
+    with concrete ACS/median Conductor executions plus a timed-open replay
+    bridge into the target Chorus trace.
+
+    The fields that remain are deliberately not Conductor progress facts:
+    they are the key-parametric Byzantine model, the DA/MVBA/verifier module
+    contracts, the timed-network/timer assumptions already factored into
+    [McpLivenessModuleEnvironment], and the wrapper evidence that relates the
+    finite ACS replay slice to the full target trace.
+  *)
+  Record McpParametricCadenceAcsReplayEnvironment
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (target : list McpParametricEventT)
+      (net : McpParametricNetworkT) : Prop := {
+    (**
+      Byzantine handlers are key-parametric and initially receive only
+      Byzantine validators' configured private keys.
+    *)
+    cadence_parametric_adversary :
+      McpParametricAdversaryEnvironmentT;
+    (**
+      The ACS Conductor configuration uses the same slot schedule, network
+      delay, and clock-skew cushion as the Chorus protocol instance.
+    *)
+    cadence_acs_config_matches :
+      @acs_mcp_config_matches
+        Validator network_delta clock_epsilon slot_at cfg;
+    (**
+      Honest local clocks stay within the configured skew bound.
+    *)
+    cadence_bounded_clock_skew :
+      @bounded_clock_skew McpParametricTimedParamsT
+        (honest_node node_is_honest) clock_epsilon;
+    (**
+      Each honest validator's concrete ACS/median Conductor trace satisfies
+      the ACS safety environment needed by the local Conductor proof.
+    *)
+    cadence_acs_safety_environment :
+      forall v,
+        honest_node node_is_honest v ->
+        AcsConductorSafetyEnvironment
+          cfg (honest_node node_is_honest)
+          (acs_conductor_execution cfg (startup_time v) (inputs v));
+    (**
+      The watched slots in the finite liveness observation are canonical slots
+      from the public schedule.
+    *)
+    cadence_watched_slots_scheduled :
+      forall s,
+        In s watched_slots ->
+        mcp_slot_in_schedule slot_at s;
+    (**
+      For every eligible watched slot, the local ACS traces contain the trigger
+      evidence that makes the concrete Conductor schedule that slot.
+    *)
+    cadence_watched_slot_triggers :
+      forall s v,
+        In s watched_slots ->
+        mcp_liveness_slot_eligible network_delta GST ell s ->
+        honest_node node_is_honest v ->
+        acs_watched_slot_schedule_trigger
+          cfg (acs_conductor_execution cfg (startup_time v) (inputs v)) s;
+    (**
+      Every replayed timed open is sourced from an honest local ACS
+      schedule-open output and fires no earlier than its local deadline.
+    *)
+    cadence_timed_open_replay_wf :
+      acs_timed_open_replay_wf node_is_honest local_clock
+        (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+        entries;
+    (**
+      The replay slice contains timely opens for every eligible watched slot
+      that the ACS Conductor scheduled.
+    *)
+    cadence_timed_open_replay_covers_watched :
+      acs_timed_open_replay_covers_watched node_is_honest
+        network_delta GST ell conductor_open_lag watched_slots
+        (fun v => acs_conductor_execution cfg (startup_time v) (inputs v))
+        entries;
+    (**
+      The replay slice has the prefix-agreement property needed for safety:
+      it does not justify an honest open or completion of a slot number while
+      another honest validator treats that number as skipped.
+    *)
+    cadence_replay_prefix_agreement :
+      mcp_paper_orchestrator_prefix_agreement
+        (node_is_honest:=node_is_honest)
+        (acs_parametric_timed_open_replay_trace entries);
+    (**
+      Safety observations in the full target trace are already represented in
+      the replay slice, so the replay-side Conductor safety proof transfers to
+      the target trace.
+    *)
+    cadence_safety_trace_embedding :
+      McpConductorSafetyTraceEmbedding
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        (acs_parametric_timed_open_replay_trace entries) target;
+    (**
+      Liveness-relevant watched opens and active-slot accounting transfer from
+      the replay slice to the full target trace.
+    *)
+    cadence_liveness_trace_embedding :
+      McpConductorLivenessTraceEmbedding
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        GST ell conductor_open_lag mvba_latency (length watched_slots)
+        watched_slots
+        (acs_parametric_timed_open_replay_trace entries) target;
+    (**
+      Slot deadlines are monotone in slot number.  This transports completion
+      of lower opened slots at their own deadlines to the later watched-slot
+      observation deadline.
+    *)
+    cadence_slot_deadlines_monotone :
+      slot_schedule_deadlines_monotone slot_at;
+    (**
+      If an honest validator opened a lower slot before opening an eligible
+      watched slot, that lower slot completed by its own observation deadline.
+      Lower slots that were not previously opened are handled by the executable
+      open handler's implicit skip rule.
+    *)
+    cadence_prior_lower_open_completed_at_own_deadline :
+      mcp_paper_orchestrator_prior_lower_open_completed_at_own_deadline
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        GST ell conductor_open_lag mvba_latency watched_slots target;
+    (**
+      The target trace is an initialized timed execution of the key-parametric
+      Chorus handlers.
+    *)
+    cadence_initialized_timed_execution :
+      @initialized_timed_execution McpParametricTimedParamsT target net;
+    (**
+      Non-Conductor safety contracts for the slot schedule, certificates, and
+      DA recovery.
+    *)
+    cadence_safety_module_environment :
+      McpSafetyModuleEnvironmentT;
+    (**
+      Non-Conductor liveness contracts: timers, retained post-GST delivery,
+      DA/MVBA/verifier behavior, bounded queues, and signature-safe external
+      module inputs.
+    *)
+    cadence_liveness_module_environment :
+      McpLivenessModuleEnvironment
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        slot_at
+        GST ell conductor_open_lag timer_lag mvba_latency
+        (length watched_slots) queue_capacity watched_slots target net
+  }.
+
+  (**
+    Composed finite Cadence theorem for the key-parametric model.
+
+    The conclusion is the ordinary Chorus safety and finite-observation
+    liveness property on the full target trace, but the assumptions no longer
+    mention the old Conductor safety/liveness interface records.  Those fields
+    are derived internally from the concrete ACS/median Conductor traces and
+    the timed-open replay/full-trace bridge in
+    [McpParametricCadenceAcsReplayEnvironment].
+  *)
+  Theorem mcp_parametric_cadence_properties_from_acs_replay
+      (cfg : @AcsConductorConfig Validator)
+      (GST ell conductor_open_lag timer_lag mvba_latency queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (startup_time : Validator -> LocalTime)
+      (inputs : Validator -> list (@AcsConductorInput Validator))
+      (entries : list (@AcsTimedOpenReplayEntry Validator Payload))
+      (target : list McpParametricEventT)
+      (net : McpParametricNetworkT) :
+    McpParametricCadenceAcsReplayEnvironment
+      cfg GST ell conductor_open_lag timer_lag mvba_latency queue_capacity
+      watched_slots startup_time inputs entries target net ->
+    mcp_safety_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (node_is_honest:=node_is_honest)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      slot_at target /\
+    mcp_liveness_property
+      (validators:=validators)
+      (validators_all:=validators_all)
+      (validators_nodup:=validators_nodup)
+      (network_delta:=network_delta)
+      (phase_gap:=phase_gap)
+      (clock_epsilon:=clock_epsilon)
+      GST ell conductor_open_lag mvba_latency watched_slots target.
+  Proof.
+    intros Hcadence.
+    destruct Hcadence as
+      [Hparametric Hcfg Hskew HsafetyEnv HslotsScheduled Htriggers
+       Hwf Hcovers Hprefix_agreement Hsafety_embedding
+       Hliveness_embedding Hdeadline_monotone
+       Hprior_open_completed_at_own_deadline
+       Hexec Hmodule_safety Hmodule_liveness].
+    eapply
+      mcp_parametric_properties_from_executable_acs_replay_embedding_prior_lower_open_completed_at_own_deadline;
+      eauto.
+  Qed.
 End McpParametricPublicSafetyProofs.

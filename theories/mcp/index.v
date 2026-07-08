@@ -100,14 +100,15 @@
 
   - [monad.proofs.consensus.mcp.mcp_conductor_interface] isolates the
     Conductor/log-layer records consumed by Chorus safety and liveness.  These
-    records are the composition boundary: a complete Cadence proof should
-    discharge them from the concrete Conductor model instead of assuming them
-    as external facts.
+    records are the low-level Chorus-facing boundary.  The composed Cadence
+    theorem below discharges them from concrete ACS/median Conductor traces
+    and a timed-open replay/full-trace bridge.
 
   - [monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open] connects local
     ACS schedule-open outputs to timed Chorus [MInputOpenSlot] events.  It is
     the current replay bridge between pure Conductor traces and timed MCP
-    executions.
+    executions, and supplies the full-target replay adapters used by the
+    Cadence composition theorem.
 
   ** Adversary And Public Key-Parametric Statements
 
@@ -142,7 +143,10 @@
   [mcp_correctness_statement] for the public Chorus surface.  The key-parametric
   proved entry points are [mcp_parametric_safety_statement_holds],
   [mcp_parametric_liveness_statement_holds], and
-  [mcp_parametric_correctness_statement_holds].
+  [mcp_parametric_correctness_statement_holds].  For the finite composed
+  Cadence surface, start with
+  [McpParametricCadenceAcsReplayEnvironment] and
+  [mcp_parametric_cadence_properties_from_acs_replay].
 
   For executable behavior, start with [McpMessage], [McpInput], [McpTimer],
   [McpLocalState], [mcp_net_handler], [mcp_input_handler],
