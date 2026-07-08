@@ -6213,7 +6213,68 @@ Section McpTimerHandlerProofs.
       as [ev|] eqn:Hlookup;
       simpl.
     {
-      lia.
+      destruct ev;
+        simpl.
+      {
+        lia.
+      }
+      {
+        destruct
+          (@fallback_signed_evidence_and_messages_for_proposer
+             Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root sign_fallback_entry me s slot_state proposer)
+          as [ev messages] eqn:Hone.
+        simpl.
+        rewrite List.length_app.
+        assert (Hone_length : length messages <= length validators).
+        {
+          pose proof
+            (fallback_signed_evidence_and_messages_for_proposer_messages_length
+               me s slot_state proposer) as Hlength.
+          rewrite Hone in Hlength.
+          exact Hlength.
+        }
+        lia.
+      }
+      {
+        destruct
+          (@fallback_signed_evidence_and_messages_for_proposer
+             Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root sign_fallback_entry me s slot_state proposer)
+          as [ev messages] eqn:Hone.
+        simpl.
+        rewrite List.length_app.
+        assert (Hone_length : length messages <= length validators).
+        {
+          pose proof
+            (fallback_signed_evidence_and_messages_for_proposer_messages_length
+               me s slot_state proposer) as Hlength.
+          rewrite Hone in Hlength.
+          exact Hlength.
+        }
+        lia.
+      }
+      {
+        destruct
+          (@fallback_signed_evidence_and_messages_for_proposer
+             Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+             validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root sign_fallback_entry me s slot_state proposer)
+          as [ev messages] eqn:Hone.
+        simpl.
+        rewrite List.length_app.
+        assert (Hone_length : length messages <= length validators).
+        {
+          pose proof
+            (fallback_signed_evidence_and_messages_for_proposer_messages_length
+               me s slot_state proposer) as Hlength.
+          rewrite Hone in Hlength.
+          exact Hlength.
+        }
+        lia.
+      }
     }
     {
       destruct

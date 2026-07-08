@@ -6659,8 +6659,28 @@ Section McpLivenessProofs.
         as [old_evidence |] eqn:Hlookup.
       {
         pose proof (IH rest_evidence rest_messages eq_refl) as Hno_rest.
-        inversion Hmessages; subst; clear Hmessages.
-        exact Hno_rest.
+        destruct old_evidence.
+        {
+          inversion Hmessages; subst; clear Hmessages.
+          exact Hno_rest.
+        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               sign_fallback_entry me s slot_state proposer)
+            as [new_evidence new_messages] eqn:Hnew;
+          inversion Hmessages; subst; clear Hmessages;
+          intro Hin;
+          apply in_app_iff in Hin;
+          destruct Hin as [Hin | Hin].
+        all:
+          try solve
+            [ eapply
+                mcp_liveness_fallback_signed_evidence_and_messages_no_fallback_vote;
+              [ exact Hnew | exact Hin ] ].
+        all: exact (Hno_rest Hin).
       }
       {
         destruct
@@ -6792,8 +6812,28 @@ Section McpLivenessProofs.
         as [old_evidence |] eqn:Hlookup.
       {
         pose proof (IH rest_evidence rest_messages eq_refl) as Hno_rest.
-        inversion Hmessages; subst; clear Hmessages.
-        exact Hno_rest.
+        destruct old_evidence.
+        {
+          inversion Hmessages; subst; clear Hmessages.
+          exact Hno_rest.
+        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               sign_fallback_entry me s slot_state proposer)
+            as [new_evidence new_messages] eqn:Hnew;
+          inversion Hmessages; subst; clear Hmessages;
+          intro Hin;
+          apply in_app_iff in Hin;
+          destruct Hin as [Hin | Hin].
+        all:
+          try solve
+            [ eapply
+                mcp_liveness_fallback_signed_evidence_and_messages_no_vote;
+              [ exact Hnew | exact Hin ] ].
+        all: exact (Hno_rest Hin).
       }
       {
         destruct
@@ -8047,7 +8087,9 @@ Section McpLivenessProofs.
       intro Husable.
       exact Husable.
     }
-    all: apply mcp_liveness_usable_fast_evidence_insert_preserves.
+    all:
+      intro Husable;
+      exact Husable.
   Qed.
 
   Lemma
@@ -15949,7 +15991,7 @@ Section McpLivenessProofs.
         valid_mvba_input mb = true.
   Proof.
     intros Henv s votes Hquorum.
-    exists (fallback_metablock_from_votes s votes).
+    exists (fallback_metablock_from_votes validators s votes).
     split.
     {
       exact

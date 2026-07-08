@@ -2849,22 +2849,10 @@ Section McpParametricPublicSafetyProofs.
       exact Hevidence.
     }
     {
-      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
-      {
-        exact Hitem.
-      }
-      {
-        exact Hevidence.
-      }
+      exact Hevidence.
     }
     {
-      eapply mcp_insert_evidence_sigs_safe_for_vote_provenance_by_time.
-      {
-        exact Hitem.
-      }
-      {
-        exact Hevidence.
-      }
+      exact Hevidence.
     }
   Qed.
 
@@ -7357,26 +7345,61 @@ Section McpParametricPublicSafetyProofs.
       destruct (lookup_evidence proposer (mss_evidence slot_state))
         as [old_evidence|] eqn:Hlookup.
       {
-        inversion Hmessages; subst evidence messages; clear Hmessages.
-        eapply IH.
+        destruct old_evidence.
         {
-          intros proposer' root proposer_sig Hin_prop Hdecoded.
-          eapply Hdecoded_safe.
+          inversion Hmessages; subst evidence messages; clear Hmessages.
+          eapply IH.
           {
-            simpl.
-            right.
-            exact Hin_prop.
+            intros proposer' root proposer_sig Hin_prop Hdecoded.
+            eapply Hdecoded_safe.
+            {
+              simpl.
+              right.
+              exact Hin_prop.
+            }
+            {
+              exact Hdecoded.
+            }
           }
           {
-            exact Hdecoded.
+            reflexivity.
+          }
+          {
+            exact Hin.
           }
         }
-        {
-          reflexivity.
-        }
-        {
-          exact Hin.
-        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               fallback_decoded_root
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               me s slot_state proposer)
+            as [new_evidence new_messages] eqn:Hnew;
+          inversion Hmessages; subst evidence messages; clear Hmessages;
+          apply in_app_or in Hin;
+          destruct Hin as [Hin_new|Hin_rest].
+        all:
+          try solve
+            [ eapply
+                mcp_fallback_signed_evidence_messages_for_proposer_sigs_safe;
+              [ intros root proposer_sig Hdecoded;
+                eapply Hdecoded_safe;
+                [ simpl; left; reflexivity | exact Hdecoded ]
+              | exact Hnew
+              | exact Hin_new ] ].
+        all:
+          eapply IH.
+        all:
+          try solve
+            [ intros proposer' root proposer_sig Hin_prop Hdecoded;
+              eapply Hdecoded_safe;
+              [ simpl; right; exact Hin_prop | exact Hdecoded ] ].
+        all:
+          try reflexivity.
+        all:
+          exact Hin_rest.
       }
       {
         destruct
@@ -7591,30 +7614,62 @@ Section McpParametricPublicSafetyProofs.
       destruct (lookup_evidence proposer (mss_evidence slot_state))
         as [old_evidence|] eqn:Hlookup.
       {
-        inversion Hevidence; subst evidence messages; clear Hevidence.
-        constructor.
+        destruct old_evidence.
         {
-          eapply Hstored_safe.
-          exact Hlookup.
+          inversion Hevidence; subst evidence messages; clear Hevidence.
+          constructor.
+          {
+            eapply Hstored_safe.
+            exact Hlookup.
+          }
+          {
+            eapply IH.
+            {
+              intros proposer' root proposer_sig Hin_prop Hdecoded.
+              eapply Hdecoded_safe.
+              {
+                simpl.
+                right.
+                exact Hin_prop.
+              }
+              {
+                exact Hdecoded.
+              }
+            }
+            {
+              reflexivity.
+            }
+          }
         }
-        {
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               fallback_decoded_root
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               me s slot_state proposer)
+            as [new_evidence new_messages] eqn:Hnew;
+          inversion Hevidence; subst evidence messages; clear Hevidence;
+          constructor.
+        all:
+          try solve
+            [ eapply mcp_fallback_signed_evidence_for_proposer_evidence_sigs_safe;
+              [ exact Henv
+              | exact Hhonest
+              | intros root proposer_sig Hdecoded;
+                eapply Hdecoded_safe;
+                [ simpl; left; reflexivity | exact Hdecoded ]
+              | exact Hnew ] ].
+        all:
           eapply IH.
-          {
-            intros proposer' root proposer_sig Hin_prop Hdecoded.
-            eapply Hdecoded_safe.
-            {
-              simpl.
-              right.
-              exact Hin_prop.
-            }
-            {
-              exact Hdecoded.
-            }
-          }
-          {
-            reflexivity.
-          }
-        }
+        all:
+          try solve
+            [ intros proposer' root proposer_sig Hin_prop Hdecoded;
+              eapply Hdecoded_safe;
+              [ simpl; right; exact Hin_prop | exact Hdecoded ] ].
+        all:
+          reflexivity.
       }
       {
         destruct
@@ -7939,14 +7994,40 @@ Section McpParametricPublicSafetyProofs.
       destruct (lookup_evidence proposer (mss_evidence slot_state))
         as [old_evidence|] eqn:Hlookup.
       {
-        inversion Hmessages; subst evidence messages; clear Hmessages.
-        eapply IH.
+        destruct old_evidence.
         {
-          reflexivity.
+          inversion Hmessages; subst evidence messages; clear Hmessages.
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin.
+          }
         }
-        {
-          exact Hin.
-        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               fallback_decoded_root
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               me s slot_state proposer)
+            as [new_evidence new_messages] eqn:Hnew;
+          inversion Hmessages; subst evidence messages; clear Hmessages;
+          apply in_app_or in Hin;
+          destruct Hin as [Hin_new|Hin_rest].
+        all:
+          try solve
+            [ eapply
+                mcp_no_fast_block_in_fallback_signed_evidence_messages_for_proposer;
+              [ exact Hnew | exact Hin_new ] ].
+        all:
+          eapply IH.
+        all:
+          try reflexivity.
+        all:
+          exact Hin_rest.
       }
       {
         destruct

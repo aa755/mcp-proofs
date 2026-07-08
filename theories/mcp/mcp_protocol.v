@@ -231,7 +231,12 @@ Section McpProtocol.
     fallback_vote_voter : Validator;
     (* Signature committing to the fallback path for the slot. *)
     fallback_vote_signature : Sig;
-    (* Strongest evidence known for each proposer. *)
+    (*
+      Per-proposer fallback-vote payload.  The paper's current fallback vote
+      carries either a [FastQC] for the proposer, or this sender's own fallback
+      signed entry; [FallbackQC] and [EquivCert] are constructed later from the
+      collected vote set, not carried in fallback votes.
+    *)
     fallback_vote_evidence : list (Validator * Evidence);
   }.
 
@@ -292,6 +297,9 @@ Section McpProtocol.
 
   Definition mcp_quorum_size : nat :=
     (2 * length validators) / 3 + 1.
+
+  Definition mcp_fallback_qc_size : nat :=
+    length validators / 3 + 1.
 
   Inductive McpMessage : Type :=
   | MMsgChunk
@@ -957,8 +965,8 @@ Section McpProtocol.
       (evidence : list (Validator * Evidence))
       : list (Validator * Evidence) :=
     match snd item with
-    | EvidenceFallbackSigned _ _ _ _ => evidence
-    | _ => insert_evidence s item evidence
+    | EvidenceFastQC _ _ => insert_evidence s item evidence
+    | _ => evidence
     end.
 
   Fixpoint merge_fallback_harvested_evidence
@@ -985,16 +993,182 @@ Section McpProtocol.
              s (fallback_vote_evidence vote) evidence)
     end.
 
+  Definition fallback_signed_evidence_from_vote
+      (s : SlotT) (proposer : Validator) (vote : FallbackVoteMessage)
+      : option Evidence :=
+    match lookup_evidence proposer (fallback_vote_evidence vote) with
+    | Some (EvidenceFallbackSigned entry voter signature proposer_sig as ev) =>
+        if bool_decide
+             (voter = fallback_vote_voter vote /\
+              evidence_for_slot_proposer s proposer ev = true)
+        then Some (EvidenceFallbackSigned entry voter signature proposer_sig)
+        else None
+    | _ => None
+    end.
+
+  Fixpoint fallback_signed_evidence_from_votes_for_proposer
+      (s : SlotT) (proposer : Validator) (votes : list FallbackVoteMessage)
+      : list Evidence :=
+    match votes with
+    | [] => []
+    | vote :: rest =>
+        match fallback_signed_evidence_from_vote s proposer vote with
+        | Some ev =>
+            ev ::
+            fallback_signed_evidence_from_votes_for_proposer
+              s proposer rest
+        | None =>
+            fallback_signed_evidence_from_votes_for_proposer
+              s proposer rest
+        end
+    end.
+
+  Definition fallback_signed_entry_eq
+      (entry : Entry) (ev : Evidence) : bool :=
+    match ev with
+    | EvidenceFallbackSigned signed_entry _ _ _ =>
+        bool_decide (signed_entry = entry)
+    | _ => false
+    end.
+
+  Definition fallback_signed_to_signed_entry
+      (ev : Evidence) : option SignedEntry :=
+    match ev with
+    | EvidenceFallbackSigned entry voter signature _ =>
+        Some (mkSignedEntry entry voter signature)
+    | _ => None
+    end.
+
+  Fixpoint fallback_matching_signed_entries
+      (entry : Entry) (evidence : list Evidence) : list SignedEntry :=
+    match evidence with
+    | [] => []
+    | ev :: rest =>
+        let rest_entries := fallback_matching_signed_entries entry rest in
+        match fallback_signed_to_signed_entry ev with
+        | Some signed =>
+            if fallback_signed_entry_eq entry ev
+            then signed :: rest_entries
+            else rest_entries
+        | None => rest_entries
+        end
+    end.
+
+  Fixpoint first_fallback_qc_from_signed_entries
+      (evidence : list Evidence) : option Evidence :=
+    match evidence with
+    | [] => None
+    | EvidenceFallbackSigned entry _ _ _ :: rest =>
+        let matches := fallback_matching_signed_entries entry evidence in
+        if bool_decide (mcp_fallback_qc_size <= length matches)
+        then Some (EvidenceFallbackQC entry matches)
+        else first_fallback_qc_from_signed_entries rest
+    | _ :: rest => first_fallback_qc_from_signed_entries rest
+    end.
+
+  Fixpoint conflicting_fallback_positive
+      (first : Evidence) (rest : list Evidence) : option Evidence :=
+    match first with
+    | EvidenceFallbackSigned
+        entry1 _ _ (Some proposer_sig1) =>
+        match entry_root entry1 with
+        | Some root1 =>
+            match rest with
+            | [] => None
+            | EvidenceFallbackSigned
+                entry2 _ _ (Some proposer_sig2) :: rest' =>
+                match entry_root entry2 with
+                | Some root2 =>
+                    if bool_decide
+                         (entry_slot entry1 = entry_slot entry2 /\
+                          entry_proposer entry1 = entry_proposer entry2 /\
+                          root1 <> root2)
+                    then
+                      Some
+                        (EvidenceEquivCert
+                           (entry_slot entry1) (entry_proposer entry1)
+                           root1 proposer_sig1 root2 proposer_sig2)
+                    else conflicting_fallback_positive first rest'
+                | None => conflicting_fallback_positive first rest'
+                end
+            | _ :: rest' => conflicting_fallback_positive first rest'
+            end
+        | None => None
+        end
+    | _ => None
+    end.
+
+  Fixpoint first_equiv_cert_from_signed_entries
+      (evidence : list Evidence) : option Evidence :=
+    match evidence with
+    | [] => None
+    | ev :: rest =>
+        match conflicting_fallback_positive ev rest with
+        | Some equiv => Some equiv
+        | None => first_equiv_cert_from_signed_entries rest
+        end
+    end.
+
+  Definition fallback_certified_evidence_from_signed_entries
+      (evidence : list Evidence) : option Evidence :=
+    match first_equiv_cert_from_signed_entries evidence with
+    | Some equiv => Some equiv
+    | None => first_fallback_qc_from_signed_entries evidence
+    end.
+
+  Definition fallback_evidence_from_votes_for_proposer
+      (s : SlotT) (votes : list FallbackVoteMessage)
+      (harvested : list (Validator * Evidence))
+      (proposer : Validator) : option (Validator * Evidence) :=
+    match lookup_evidence proposer harvested with
+    | Some (EvidenceFastQC _ _ as fast_qc) => Some (proposer, fast_qc)
+    | _ =>
+        match
+          fallback_certified_evidence_from_signed_entries
+            (fallback_signed_evidence_from_votes_for_proposer s proposer votes)
+        with
+        | Some ev => Some (proposer, ev)
+        | None => None
+        end
+    end.
+
+  Fixpoint fallback_evidence_from_votes_for_proposers
+      (s : SlotT) (votes : list FallbackVoteMessage)
+      (harvested : list (Validator * Evidence))
+      (proposers : list Validator) : list (Validator * Evidence) :=
+    match proposers with
+    | [] => []
+    | proposer :: rest =>
+        match
+          fallback_evidence_from_votes_for_proposer
+            s votes harvested proposer
+        with
+        | Some item =>
+            item ::
+            fallback_evidence_from_votes_for_proposers
+              s votes harvested rest
+        | None =>
+            fallback_evidence_from_votes_for_proposers
+              s votes harvested rest
+        end
+    end.
+
   (**
-    Concrete fallback meta-block built from the evidence carried by fallback
-    votes.  This is the shape the paper intended before invoking MVBA: bare
-    fallback-signed entries are not themselves harvested as certified evidence,
-    while stronger evidence such as [EvidenceFallbackQC] and [EvidenceEquivCert]
-    is retained.
+    Concrete fallback meta-block built from collected fallback votes.  The
+    current paper's fallback votes carry, per proposer, only a [FastQC] or the
+    sender's own fallback signed entry.  Received [FastQC]s are harvested
+    directly.  Otherwise the meta-block builder derives an [EvidenceEquivCert]
+    from two conflicting positive fallback signed entries, or an
+    [EvidenceFallbackQC] from enough matching fallback signed entries.
   *)
   Definition fallback_metablock_from_votes
       (s : SlotT) (votes : list FallbackVoteMessage) : MetaBlock :=
-    mkMetaBlock s (fallback_harvested_evidence_from_votes s votes []) None.
+    let harvested := fallback_harvested_evidence_from_votes s votes [] in
+    mkMetaBlock
+      s
+      (fallback_evidence_from_votes_for_proposers
+         s votes harvested (slot_proposers s))
+      None.
 
   Definition evidence_fast_qc_for_slot_proposer
       (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
@@ -1094,8 +1268,14 @@ Section McpProtocol.
           fallback_evidence_and_messages_for_proposers
             me s slot_state rest in
         match lookup_evidence proposer (mss_evidence slot_state) with
-        | Some ev => ((proposer, ev) :: rest_evidence, rest_messages)
+        | Some (EvidenceFastQC _ _ as ev) =>
+            ((proposer, ev) :: rest_evidence, rest_messages)
         | None =>
+            let '(ev, messages) :=
+              fallback_signed_evidence_and_messages_for_proposer
+                me s slot_state proposer in
+            (ev :: rest_evidence, messages ++ rest_messages)
+        | Some _ =>
             let '(ev, messages) :=
               fallback_signed_evidence_and_messages_for_proposer
                 me s slot_state proposer in

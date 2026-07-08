@@ -1548,28 +1548,30 @@ Section McpTheoremStatements.
               Some reconstructed /\
           valid_fast_metablock reconstructed = true;
     (**
-      The fallback aggregation hook is the concrete harvested-evidence builder
-      on quorum-containing local fallback-vote lists.  This rules out the paper
-      bug where MVBA is invoked just because enough fallback votes arrived,
-      without first constructing the meta-block from the stronger evidence
-      carried by those votes.
+      The fallback aggregation hook implements the paper's concrete builder on
+      quorum-containing local fallback-vote lists.  In the current paper,
+      fallback votes carry only [FastQC] evidence or the sender's own fallback
+      signed entry; [fallback_metablock_from_votes] harvests the [FastQC]s and
+      derives [EquivCert] or [FallbackQC] evidence from the collected fallback
+      signed entries.
     *)
     mcp_liveness_fallback_aggregation_harvests :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot s votes ->
         try_fallback_metablock s votes =
-          Some (fallback_metablock_from_votes s votes);
+          Some (fallback_metablock_from_votes validators s votes);
     (**
-      MVBA external validity accepts the concrete harvested fallback
-      meta-block whenever the local fallback-vote list contains a quorum for
-      the slot.  This is a verifier/encoding contract, not a protocol-progress
-      shortcut: the quorum itself is still derived in the liveness proof from
-      honest fallback votes and post-GST delivery.
+      MVBA external validity accepts the concrete fallback meta-block built
+      from a quorum of local fallback votes.  This is a verifier/encoding
+      contract, not a protocol-progress shortcut: the quorum itself is still
+      derived in the liveness proof from honest fallback votes and post-GST
+      delivery.
     *)
     mcp_liveness_fallback_harvested_mvba_valid :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot s votes ->
-        valid_mvba_input (fallback_metablock_from_votes s votes) = true;
+        valid_mvba_input
+          (fallback_metablock_from_votes validators s votes) = true;
     (**
       The finite execution prefix reaches the observation deadline for every
       watched slot covered by the post-GST liveness claim.  Watched slots whose
