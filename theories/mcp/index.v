@@ -110,6 +110,13 @@
     executions, and supplies the full-target replay adapters used by the
     Cadence composition theorem.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_protocol] is the first executable
+    product model of Cadence as one timed node.  Its local state pairs the
+    Chorus/MCP state with the ACS/median Conductor state and an executable ACS
+    component.  Its handlers route Chorus completions into Conductor,
+    Conductor ACS proposals into ACS, ACS decisions back into Conductor, and
+    Conductor open requests into local timers that open Chorus slots.
+
   ** Adversary And Public Key-Parametric Statements
 
   - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
@@ -176,6 +183,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
