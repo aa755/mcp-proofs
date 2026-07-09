@@ -687,6 +687,78 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_handle_input_new_own_estimate_source
+      (me : Validator)
+      (target_window first_slot : nat)
+      (inp : CadenceAcsInput)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance target_window (cas_instances st)) =
+    None ->
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance target_window (cas_instances st')) =
+    Some first_slot ->
+    inp = CAcsInputPropose target_window first_slot.
+  Proof.
+    intros Hfresh Hhandle Hnew.
+    destruct inp as [proposal_window proposal_first_slot].
+    cbn [cadence_acs_handle_input] in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    destruct (bool_decide (0 < proposal_first_slot)) eqn:Hvalid.
+    {
+      destruct
+        (cais_own_estimate
+           (cadence_acs_lookup_instance
+              proposal_window (cas_instances st)))
+        as [existing |] eqn:Hproposal.
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        rewrite Hfresh in Hnew.
+        discriminate.
+      }
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me proposal_window me proposal_first_slot
+             (cadence_acs_record_echo me proposal_first_slot me
+                (cadence_acs_mark_echo_sent me
+                   (cadence_acs_mark_proposed proposal_first_slot
+                      (cadence_acs_lookup_instance
+                         proposal_window (cas_instances st))))))
+          as [instance threshold_sent] eqn:Hthresholds.
+        inversion Hhandle; subst; clear Hhandle.
+        destruct (decide (target_window = proposal_window)) as [Heq | Hneq].
+        {
+          subst proposal_window.
+          rewrite cadence_acs_lookup_put_instance_same in Hnew.
+          pose proof Hthresholds as Hthresholds_own.
+          eapply cadence_acs_apply_thresholds_preserves_own_estimate
+            in Hthresholds_own.
+          rewrite Hthresholds_own in Hnew.
+          rewrite cadence_acs_record_echo_preserves_own_estimate in Hnew.
+          rewrite cadence_acs_mark_echo_sent_preserves_own_estimate in Hnew.
+          rewrite cadence_acs_mark_proposed_own_estimate in Hnew.
+          inversion Hnew; subst.
+          reflexivity.
+        }
+        {
+          rewrite cadence_acs_lookup_put_instance_other in Hnew by exact Hneq.
+          rewrite Hfresh in Hnew.
+          discriminate.
+        }
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      rewrite Hfresh in Hnew.
+      discriminate.
+    }
+  Qed.
+
   Lemma cadence_acs_handle_input_propose_preserves_other_own_estimate
       (me : Validator)
       (target proposal_window proposal_first_slot : nat)
@@ -4353,6 +4425,137 @@ Section McpCadenceAcsProofs.
               Hpreserve_other.
             exact Hfresh.
           }
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_new_own_estimate_source
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (window first_slot : nat) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances acs)) = None ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance
+         window
+         (cas_instances
+            (@cr_acs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert
+               (cadence_route_conductor_outputs
+                  validators conductor_config acs_decision_delay me now
+                  outputs conductor acs)))) =
+    Some first_slot ->
+    In (AcsCOutputAcsPropose window first_slot) outputs.
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH];
+      intros conductor acs Hfresh Hnew.
+    {
+      simpl in Hnew.
+      rewrite Hfresh in Hnew.
+      discriminate.
+    }
+    destruct out as [scheduled_slot scheduled_not_before
+                    | proposed_window proposed_first_slot].
+    {
+      cbn [cadence_route_conductor_outputs cr_acs] in Hnew.
+      right.
+      eapply IH.
+      {
+        exact Hfresh.
+      }
+      {
+        exact Hnew.
+      }
+    }
+    {
+      cbn [cadence_route_conductor_outputs cr_acs] in Hnew.
+      destruct
+        (cadence_acs_handle_input
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig conductor_config now
+           acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers].
+      destruct
+        (cais_own_estimate
+           (cadence_acs_lookup_instance
+              window (cas_instances acs')))
+        as [intermediate_first_slot |] eqn:Hintermediate.
+      {
+        assert
+          (Hinput :
+            CAcsInputPropose proposed_window proposed_first_slot =
+            CAcsInputPropose window intermediate_first_slot).
+        {
+          eapply cadence_acs_handle_input_new_own_estimate_source.
+          {
+            exact Hfresh.
+          }
+          {
+            exact Hacs_handle.
+          }
+          {
+            exact Hintermediate.
+          }
+        }
+        inversion Hinput; subst.
+        assert (Hsame_first : intermediate_first_slot = first_slot).
+        {
+          assert
+            (Htail_preserves :
+              cais_own_estimate
+                (cadence_acs_lookup_instance
+                   window
+                   (cas_instances
+                      (@cr_acs
+                         Validator Payload Root Chunk MerkleProof Share Sig
+                         FastCommitCert MvbaCert
+                         (cadence_route_conductor_outputs
+                            validators conductor_config acs_decision_delay
+                            me now rest conductor' acs')))) =
+              Some intermediate_first_slot).
+          {
+            eapply
+              cadence_route_conductor_outputs_preserves_existing_own_estimate.
+            exact Hintermediate.
+          }
+          change
+            (cais_own_estimate
+              (cadence_acs_lookup_instance
+                 window
+                 (cas_instances
+                    (@cr_acs
+                       Validator Payload Root Chunk MerkleProof Share Sig
+                       FastCommitCert MvbaCert
+                       (cadence_route_conductor_outputs
+                          validators conductor_config acs_decision_delay
+                          me now rest conductor' acs')))) =
+             Some first_slot) in Hnew.
+          rewrite Htail_preserves in Hnew.
+          inversion Hnew.
+          reflexivity.
+        }
+        subst intermediate_first_slot.
+        left.
+        reflexivity.
+      }
+      {
+        right.
+        eapply IH.
+        {
+          exact Hintermediate.
+        }
+        {
+          exact Hnew.
         }
       }
     }
