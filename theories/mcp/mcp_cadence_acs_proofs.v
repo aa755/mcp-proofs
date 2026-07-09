@@ -208,6 +208,38 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_maybe_decide_outputs_quorum
+      (window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat)) :
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    In (CAcsOutputDecided window pairs) outputs ->
+    cadence_quorum_size validators <= length pairs.
+  Proof.
+    intros Hdecide Hin.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide as Hready.
+    {
+      destruct Hready as [_ Hquorum].
+      inversion Hdecide; subst; clear Hdecide.
+      simpl in Hin.
+      destruct Hin as [Hhead | Hnil].
+      {
+        inversion Hhead; subst; clear Hhead.
+        exact Hquorum.
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      contradiction.
+    }
+  Qed.
+
   Lemma cadence_acs_handle_decide_timer_outputs_delivered
       (window : nat)
       (st st' : CadenceAcsStateT)
@@ -229,6 +261,33 @@ Section McpCadenceAcsProofs.
       as [decide_outputs instance'] eqn:Hdecide.
     inversion Htimer; subst; clear Htimer.
     eapply cadence_acs_maybe_decide_outputs_delivered.
+    {
+      exact Hdecide.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_outputs_quorum
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat)) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    In (CAcsOutputDecided window pairs) outputs ->
+    cadence_quorum_size validators <= length pairs.
+  Proof.
+    intros Htimer Hin.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [decide_outputs instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    eapply cadence_acs_maybe_decide_outputs_quorum.
     {
       exact Hdecide.
     }
