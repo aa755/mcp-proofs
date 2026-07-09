@@ -4561,6 +4561,113 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_route_conductor_outputs_preserves_conductor_output
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (out : AcsConductorOutputT) :
+    In out outputs ->
+    In
+      (COutputConductor out)
+      (@cr_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay me now
+            outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction outputs as [| head rest IH];
+      intros conductor acs Hin.
+    {
+      contradiction.
+    }
+    destruct head as [scheduled_slot scheduled_not_before
+                     | proposed_window proposed_first_slot].
+    {
+      simpl in Hin.
+      cbn [cadence_route_conductor_outputs cr_outputs].
+      destruct Hin as [Hhead | Htail].
+      {
+        subst out.
+        left.
+        reflexivity.
+      }
+      {
+        right.
+        exact (IH conductor acs Htail).
+      }
+    }
+    {
+      simpl in Hin.
+      cbn [cadence_route_conductor_outputs cr_outputs].
+      destruct
+        (cadence_acs_handle_input
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot) acs)
+        as [[acs_outputs acs'] acs_sent].
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig conductor_config now
+           acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers].
+      destruct Hin as [Hhead | Htail].
+      {
+        subst out.
+        left.
+        reflexivity.
+      }
+      {
+        right.
+        apply in_or_app.
+        right.
+        exact (IH conductor' acs' Htail).
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_new_own_estimate_output_source
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (window first_slot : nat) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances acs)) = None ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance
+         window
+         (cas_instances
+            (@cr_acs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert
+               (cadence_route_conductor_outputs
+                  validators conductor_config acs_decision_delay me now
+                  outputs conductor acs)))) =
+    Some first_slot ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      (@cr_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay me now
+            outputs conductor acs)).
+  Proof.
+    intros Hfresh Hnew.
+    apply cadence_route_conductor_outputs_preserves_conductor_output.
+    eapply cadence_route_conductor_outputs_new_own_estimate_source.
+    {
+      exact Hfresh.
+    }
+    {
+      exact Hnew.
+    }
+  Qed.
+
   Lemma cadence_wrap_acs_sent_in
       (dst : Validator)
       (msg : CadenceAcsMessageT)
