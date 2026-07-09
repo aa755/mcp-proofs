@@ -6229,6 +6229,37 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_timed_step_star_completed_slots_preserved_for_node
+        (net net' : CadenceNetworkT) (tr : list CadenceEventT)
+        (v : Validator) (st st' : CadenceLocalStateT) :
+      @timed_step_star CadenceTimedParamsT net net' tr ->
+      tn_state net v = CadenceHonestNodeState st ->
+      tn_state net' v = CadenceHonestNodeState st' ->
+      cadence_completed_slots_preserved st st'.
+    Proof.
+      intros Hstar.
+      revert st st'.
+      induction Hstar as
+        [net0
+        | net1 net2 net3 ev tr' Hstep Hstar IH ];
+        intros st0 st3 Hstate0 Hstate3 slot_no Hcompleted.
+      {
+        rewrite Hstate0 in Hstate3.
+        inversion Hstate3; subst st3.
+        exact Hcompleted.
+      }
+      {
+        destruct
+          (cadence_timed_step_preserves_honest_state_shape_for_node
+             (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+             v Hstep Hstate0)
+          as [st2 Hstate2].
+        apply (IH st2 st3 Hstate2 Hstate3).
+        eapply cadence_timed_step_completed_slots_preserved_for_node;
+          eauto.
+      }
+    Qed.
+
     Lemma cadence_timed_step_slot_source_for_node
         (marked : CadenceLocalStateT -> nat -> bool)
         (source_output :
@@ -9060,6 +9091,364 @@ Section McpCadenceSafetyProofs.
           {
             exact Hout_opened.
           }
+        }
+      }
+    Qed.
+
+    Lemma cadence_skipped_observation_by_time
+        (tr pre_open post_open : list CadenceEventT)
+        (net : CadenceNetworkT)
+        (ev_opened : CadenceEventT) (opened : SlotT)
+        (net_before_open net_after_open : CadenceNetworkT)
+        (st_before_open : CadenceLocalStateT)
+        (v : Validator) (slot_no t : nat) :
+      node_is_honest v = true ->
+      tr = pre_open ++ ev_opened :: post_open ->
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before_open
+        pre_open ->
+      @timed_step CadenceTimedParamsT
+        net_before_open net_after_open ev_opened ->
+      @timed_step_star CadenceTimedParamsT
+        net_after_open net post_open ->
+      te_time ev_opened <= t ->
+      tn_state net_before_open v =
+        CadenceHonestNodeState st_before_open ->
+      slot_no < slot_number opened ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st_before_open)) = false ->
+      slot_number_completed
+        slot_no (mls_completed_slots (cls_chorus st_before_open)) = false ->
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputChorus (MOutputOpened opened)) ev_opened ->
+      cadence_slot_skipped_by_time
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        (proposal_root:=proposal_root)
+        (proposal_chunk:=proposal_chunk)
+        (proposal_merkle_proof:=proposal_merkle_proof)
+        (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+        (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+        (decrypt_share:=decrypt_share)
+        (recover_proposals:=recover_proposals)
+        (fallback_decoded_root:=fallback_decoded_root)
+        (sign_proposal_root:=sign_proposal_root)
+        (sign_entry:=sign_entry)
+        (sign_fallback_entry:=sign_fallback_entry)
+        (sign_fallback_slot:=sign_fallback_slot)
+        (sign_commit_entries:=sign_commit_entries)
+        (valid_chunk_message:=valid_chunk_message)
+        (valid_vote_message:=valid_vote_message)
+        (valid_fast_metablock:=valid_fast_metablock)
+        (valid_commit_vote:=valid_commit_vote)
+        (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+        (valid_fallback_vote:=valid_fallback_vote)
+        (valid_mvba_input:=valid_mvba_input)
+        (valid_mvba_certificate:=valid_mvba_certificate)
+        (try_fast_metablock:=try_fast_metablock)
+        (try_fast_commit_certificate:=try_fast_commit_certificate)
+        (try_fallback_metablock:=try_fallback_metablock)
+        (conductor_config:=conductor_config)
+        (acs_decision_delay:=acs_decision_delay)
+        (cadence_byzantine_init:=cadence_byzantine_init)
+        (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
+        (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
+        (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
+        (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
+        (local_clock:=local_clock)
+        tr t v slot_no.
+    Proof.
+      intros Hhonest Htr Hprefix_open Hopen_step Hsuffix_open Htime
+        Hstate_before_open Hlt Hnot_opened Hnot_completed Hout_opened.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      exists opened, ev_opened.
+      split.
+      {
+        exact Hlt.
+      }
+      split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      split.
+      {
+        exact Htime.
+      }
+      split.
+      {
+        change
+          (cadence_chorus_event_outputs
+             (validators:=validators)
+             (validators_all:=validators_all)
+             (validators_nodup:=validators_nodup)
+             (node_is_honest:=node_is_honest)
+             (network_delta:=network_delta)
+             (phase_gap:=phase_gap)
+             (clock_epsilon:=clock_epsilon)
+             (proposal_root:=proposal_root)
+             (proposal_chunk:=proposal_chunk)
+             (proposal_merkle_proof:=proposal_merkle_proof)
+             (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+             (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+             (decrypt_share:=decrypt_share)
+             (recover_proposals:=recover_proposals)
+             (fallback_decoded_root:=fallback_decoded_root)
+             (sign_proposal_root:=sign_proposal_root)
+             (sign_entry:=sign_entry)
+             (sign_fallback_entry:=sign_fallback_entry)
+             (sign_fallback_slot:=sign_fallback_slot)
+             (sign_commit_entries:=sign_commit_entries)
+             (valid_chunk_message:=valid_chunk_message)
+             (valid_vote_message:=valid_vote_message)
+             (valid_fast_metablock:=valid_fast_metablock)
+             (valid_commit_vote:=valid_commit_vote)
+             (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+             (valid_fallback_vote:=valid_fallback_vote)
+             (valid_mvba_input:=valid_mvba_input)
+             (valid_mvba_certificate:=valid_mvba_certificate)
+             (try_fast_metablock:=try_fast_metablock)
+             (try_fast_commit_certificate:=try_fast_commit_certificate)
+             (try_fallback_metablock:=try_fallback_metablock)
+             (conductor_config:=conductor_config)
+             (acs_decision_delay:=acs_decision_delay)
+             (cadence_byzantine_init:=cadence_byzantine_init)
+             (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
+             (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
+             (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
+             (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
+             (local_clock:=local_clock)
+             v (MOutputOpened opened) ev_opened).
+        exact Hout_opened.
+      }
+      split.
+      {
+        intros [lower [ev_lower
+          [Hlower_slot [Hin_lower [Hlower_time Hout_lower]]]]].
+        assert (Hin_lower_pre : In ev_lower pre_open).
+        {
+          eapply cadence_event_strictly_before_split_in_prefix;
+            eauto.
+        }
+        destruct
+          (@timed_step_star_event_step
+             CadenceTimedParamsT
+             (@timed_init_network CadenceTimedParamsT)
+             net_before_open pre_open ev_lower
+             Hprefix_open Hin_lower_pre)
+          as [pre_lower [post_lower [net_before_lower
+            [net_after_lower
+              [Hpre_decomp [Hprefix_lower
+                [Hlower_step Hsuffix_lower]]]]]]].
+        destruct
+          (cadence_timed_step_star_preserves_honest_state_shape_for_node
+             (net:=@timed_init_network CadenceTimedParamsT)
+             (net':=net_before_lower) (tr:=pre_lower)
+             (st:=cadence_initial_local_state) v
+             Hprefix_lower Hinit_state)
+          as [st_before_lower Hstate_before_lower].
+        change
+          (@event_outputs CadenceTimedParamsT
+             v (COutputChorus (MOutputOpened lower)) ev_lower)
+          in Hout_lower.
+        destruct
+          (cadence_timed_step_opened_output_matches_post_state
+             (net:=net_before_lower) (net':=net_after_lower)
+             (ev:=ev_lower) v (st:=st_before_lower) lower
+             Hlower_step Hstate_before_lower Hout_lower)
+          as [st_after_lower
+            [Hstate_after_lower Hopened_after_lower]].
+        pose proof
+          (cadence_timed_step_star_opened_slots_preserved_for_node
+             (net:=net_after_lower) (net':=net_before_open)
+             (tr:=post_lower) v
+             (st:=st_after_lower) (st':=st_before_open)
+             Hsuffix_lower Hstate_after_lower Hstate_before_open)
+          as Hopened_preserved.
+        unfold cadence_opened_slots_preserved in Hopened_preserved.
+        rewrite Hlower_slot in Hopened_after_lower.
+        specialize (Hopened_preserved slot_no Hopened_after_lower).
+        rewrite Hnot_opened in Hopened_preserved.
+        discriminate.
+      }
+      {
+        intros [ev_completed
+          [Hin_completed [Hcompleted_time Hout_completed]]].
+        assert (Hin_completed_pre : In ev_completed pre_open).
+        {
+          eapply cadence_event_strictly_before_split_in_prefix;
+            eauto.
+        }
+        destruct
+          (@timed_step_star_event_step
+             CadenceTimedParamsT
+             (@timed_init_network CadenceTimedParamsT)
+             net_before_open pre_open ev_completed
+             Hprefix_open Hin_completed_pre)
+          as [pre_completed [post_completed [net_before_completed
+            [net_after_completed
+              [Hpre_decomp [Hprefix_completed
+                [Hcompleted_step Hsuffix_completed]]]]]]].
+        destruct
+          (cadence_timed_step_star_preserves_honest_state_shape_for_node
+             (net:=@timed_init_network CadenceTimedParamsT)
+             (net':=net_before_completed) (tr:=pre_completed)
+             (st:=cadence_initial_local_state) v
+             Hprefix_completed Hinit_state)
+          as [st_before_completed Hstate_before_completed].
+        change
+          (@event_outputs CadenceTimedParamsT
+             v (COutputChorus (MOutputCompleted slot_no)) ev_completed)
+          in Hout_completed.
+        destruct
+          (cadence_timed_step_completed_output_matches_post_state
+             (net:=net_before_completed) (net':=net_after_completed)
+             (ev:=ev_completed) v (st:=st_before_completed) slot_no
+             Hcompleted_step Hstate_before_completed Hout_completed)
+          as [st_after_completed
+            [Hstate_after_completed Hcompleted_after]].
+        pose proof
+          (cadence_timed_step_star_completed_slots_preserved_for_node
+             (net:=net_after_completed) (net':=net_before_open)
+             (tr:=post_completed) v
+             (st:=st_after_completed) (st':=st_before_open)
+             Hsuffix_completed Hstate_after_completed Hstate_before_open)
+          as Hcompleted_preserved.
+        unfold cadence_completed_slots_preserved in Hcompleted_preserved.
+        specialize (Hcompleted_preserved slot_no Hcompleted_after).
+        rewrite Hnot_completed in Hcompleted_preserved.
+        discriminate.
+      }
+    Qed.
+
+    Lemma cadence_log_resolution_observed_by_time
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime)
+        (log : @McpLog Validator Payload) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_log_output_by_time tr t v log ->
+      exists (completed skipped : list nat)
+        (finalized : list (ProposalVector Validator Payload)),
+        log_slots_resolved log completed skipped /\
+        completed_slots_have_finalized_vectors completed skipped finalized /\
+        (forall slot_no,
+          slot_number_completed slot_no completed = true ->
+          cadence_slot_completed_by_time tr t v slot_no) /\
+        forall slot_no,
+          slot_number_skipped slot_no skipped = true ->
+          cadence_slot_skipped_by_time tr t v slot_no.
+    Proof.
+      intros Hexec Henv Hhonest Hlog_by_time.
+      destruct Hlog_by_time as [ev [Hin [Htime Hout]]].
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      unfold cadence_chorus_event_outputs, cadence_event_outputs in Hout.
+      destruct
+        (cadence_timed_trace_chorus_log_outputs_resolution_observed
+           (tr:=tr) (net:=net) (v:=v) ev log
+           Hexec Hhonest_bool
+           (cadence_recover_proposals_slot Henv) Hin Hout)
+        as [completed [skipped [finalized
+          [Hresolved [Hcompleted_finalized
+            [Hcompleted_observed Hskipped_observed]]]]]].
+      exists completed, skipped, finalized.
+      split.
+      {
+        exact Hresolved.
+      }
+      split.
+      {
+        exact Hcompleted_finalized.
+      }
+      split.
+      {
+        intros slot_no Hcompleted.
+        destruct (Hcompleted_observed slot_no Hcompleted)
+          as [ev_completed [Hin_completed
+            [Hcompleted_time Hout_completed]]].
+        exists ev_completed.
+        split.
+        {
+          exact Hin_completed.
+        }
+        split.
+        {
+          etransitivity.
+          {
+            exact Hcompleted_time.
+          }
+          {
+            exact Htime.
+          }
+        }
+        {
+          unfold cadence_chorus_event_outputs, cadence_event_outputs.
+          exact Hout_completed.
+        }
+      }
+      {
+        intros slot_no Hskipped.
+        destruct (Hskipped_observed slot_no Hskipped)
+          as [pre_open Hskipped_source].
+        destruct Hskipped_source as [post_open Hskipped_source].
+        destruct Hskipped_source as [ev_opened Hskipped_source].
+        destruct Hskipped_source as [opened Hskipped_source].
+        destruct Hskipped_source as [net_before_open Hskipped_source].
+        destruct Hskipped_source as [net_after_open Hskipped_source].
+        destruct Hskipped_source as [st_before_open Hskipped_source].
+        destruct Hskipped_source as [Htr_open Hskipped_source].
+        destruct Hskipped_source as [Hprefix_open Hskipped_source].
+        destruct Hskipped_source as [Hopen_step Hskipped_source].
+        destruct Hskipped_source as [Hsuffix_open Hskipped_source].
+        destruct Hskipped_source as [Hopened_time Hskipped_source].
+        destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+        destruct Hskipped_source as [Hlt Hskipped_source].
+        destruct Hskipped_source as [Hnot_opened Hskipped_source].
+        destruct Hskipped_source as [Hnot_completed Hout_opened].
+        refine
+          (cadence_skipped_observation_by_time
+             (tr:=tr) (pre_open:=pre_open) (post_open:=post_open)
+             (net:=net) (ev_opened:=ev_opened) opened
+             (net_before_open:=net_before_open)
+             (net_after_open:=net_after_open)
+             (st_before_open:=st_before_open)
+             (v:=v) (slot_no:=slot_no) (t:=t)
+             Hhonest_bool Htr_open Hprefix_open Hopen_step Hsuffix_open
+             _ Hstate_before_open Hlt Hnot_opened Hnot_completed
+             Hout_opened).
+        etransitivity.
+        {
+          exact Hopened_time.
+        }
+        {
+          exact Htime.
         }
       }
     Qed.
