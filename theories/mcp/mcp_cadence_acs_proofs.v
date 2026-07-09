@@ -1461,6 +1461,121 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Definition cadence_acs_observation_key
+      (obs : CadenceAcsObservation) : Validator * (nat * Validator) :=
+    (cao_origin obs, (cao_first_slot obs, cao_sender obs)).
+
+  Definition cadence_acs_observations_nodup
+      (observations : list CadenceAcsObservation) : Prop :=
+    List.NoDup (List.map cadence_acs_observation_key observations).
+
+  Lemma cadence_acs_observation_seen_false_key_not_in
+      (origin : Validator)
+      (first_slot : nat)
+      (sender : Validator)
+      (observations : list CadenceAcsObservation) :
+    cadence_acs_observation_seen origin first_slot sender observations =
+    false ->
+    ~ In
+        (cadence_acs_observation_key
+           (mkCadenceAcsObservation origin first_slot sender))
+        (List.map cadence_acs_observation_key observations).
+  Proof.
+    induction observations as [| obs rest IH].
+    {
+      simpl.
+      intros _ Hin.
+      exact Hin.
+    }
+    {
+      simpl.
+      destruct obs as [obs_origin obs_first_slot obs_sender].
+      simpl.
+      intros Hseen Hin.
+      apply Bool.orb_false_iff in Hseen.
+      destruct Hseen as [Hhead Hrest].
+      simpl in Hin.
+      destruct Hin as [Hhead_key | Htail_key].
+      {
+        inversion Hhead_key; subst.
+        rewrite
+          (bool_decide_eq_true_2
+             (origin = origin /\
+              first_slot = first_slot /\
+              sender = sender)) in Hhead.
+        2: {
+          repeat split; reflexivity.
+        }
+        discriminate.
+      }
+      {
+        exact (IH Hrest Htail_key).
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_record_observation_nodup
+      (origin : Validator)
+      (first_slot : nat)
+      (sender : Validator)
+      (observations : list CadenceAcsObservation) :
+    cadence_acs_observations_nodup observations ->
+    cadence_acs_observations_nodup
+      (cadence_acs_record_observation
+         origin first_slot sender observations).
+  Proof.
+    intros Hnodup.
+    unfold cadence_acs_observations_nodup in *.
+    unfold cadence_acs_record_observation.
+    destruct
+      (cadence_acs_observation_seen origin first_slot sender observations)
+      eqn:Hseen.
+    {
+      exact Hnodup.
+    }
+    {
+      simpl.
+      constructor.
+      {
+        eapply cadence_acs_observation_seen_false_key_not_in.
+        exact Hseen.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_record_echo_observations_nodup
+      (origin : Validator)
+      (first_slot : nat)
+      (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_observations_nodup (cais_echoes instance) ->
+    cadence_acs_observations_nodup
+      (cais_echoes
+         (cadence_acs_record_echo
+            origin first_slot sender instance)).
+  Proof.
+    simpl.
+    apply cadence_acs_record_observation_nodup.
+  Qed.
+
+  Lemma cadence_acs_record_ready_observations_nodup
+      (origin : Validator)
+      (first_slot : nat)
+      (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_observations_nodup (cais_readies instance) ->
+    cadence_acs_observations_nodup
+      (cais_readies
+         (cadence_acs_record_ready
+            origin first_slot sender instance)).
+  Proof.
+    simpl.
+    apply cadence_acs_record_observation_nodup.
+  Qed.
+
   Definition cadence_acs_state_delivered_origins_nodup
       (st : CadenceAcsStateT) : Prop :=
     forall window instance,
