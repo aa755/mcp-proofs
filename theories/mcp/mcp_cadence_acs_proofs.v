@@ -6207,6 +6207,150 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Definition cadence_acs_decision_pairs_wf
+      (pairs : list (Validator * nat)) : Prop :=
+    cadence_acs_pairs_positive pairs /\
+    List.NoDup (List.map fst pairs) /\
+    cadence_quorum_size validators <= length pairs.
+
+  Lemma cadence_initialized_event_acs_decision_output_positive
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    (forall decided_pairs,
+      cadence_acs_pairs_positive decided_pairs ->
+      cadence_quorum_size validators <= length decided_pairs ->
+      0 <
+        acs_conductor_decision_first_slot
+          conductor_config decided_pairs) ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    cadence_acs_pairs_positive pairs.
+  Proof.
+    intros Hmedian Hexec Hin Hhonest Hout.
+    destruct
+      (cadence_initialized_event_acs_decision_output_delivered
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Hexec Hin Hhonest Hout)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [_Hstep [_Hsuffix
+          [Hstate_before Hdelivered]]]]]]]]]].
+    subst tr.
+    assert
+      (Hnetwork_positive :
+        cadence_network_state_positive net_before).
+    {
+      eapply cadence_timed_step_star_state_positive.
+      {
+        exact Hmedian.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact cadence_timed_init_network_state_positive.
+      }
+    }
+    specialize (Hnetwork_positive v).
+    rewrite Hstate_before in Hnetwork_positive.
+    simpl in Hnetwork_positive.
+    destruct Hnetwork_positive as [_Hpending Hacs_positive].
+    rewrite Hdelivered.
+    pose proof
+      (cadence_acs_lookup_instance_positive
+         window (cas_instances (cls_acs st_before)) Hacs_positive)
+      as Hinstance_positive.
+    unfold cadence_acs_instance_positive in Hinstance_positive.
+    destruct Hinstance_positive as
+      [_Hown [_Hechoes [_Hreadies Hdelivered_positive]]].
+    exact Hdelivered_positive.
+  Qed.
+
+  Lemma cadence_initialized_event_acs_decision_output_wf
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    (forall decided_pairs,
+      cadence_acs_pairs_positive decided_pairs ->
+      cadence_quorum_size validators <= length decided_pairs ->
+      0 <
+        acs_conductor_decision_first_slot
+          conductor_config decided_pairs) ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    cadence_acs_decision_pairs_wf pairs.
+  Proof.
+    intros Hmedian Hexec Hin Hhonest Hout.
+    unfold cadence_acs_decision_pairs_wf.
+    repeat split.
+    {
+      eapply cadence_initialized_event_acs_decision_output_positive.
+      {
+        exact Hmedian.
+      }
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_nodup.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_quorum.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_quorum_contains_honest_pair
       (pairs : list (Validator * nat)) :
     (forall byz,
