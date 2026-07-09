@@ -54,6 +54,9 @@ Section McpCadenceAcsProofs.
     @FallbackVoteMessage Validator Root Sig.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let CadenceAcsStateT : Type := @CadenceAcsState Validator.
   Let CadenceAcsInstanceStateT : Type := @CadenceAcsInstanceState Validator.
   Let CadenceAcsOutputT : Type := @CadenceAcsOutput Validator.
@@ -69,6 +72,10 @@ Section McpCadenceAcsProofs.
       Validator Payload Root Chunk MerkleProof Share Sig.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let CadenceRoutingStateT : Type :=
+    @CadenceRoutingState
+      Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
 
   Variable validators : list Validator.
@@ -1152,6 +1159,119 @@ Section McpCadenceAcsProofs.
           exact Hacs.
         }
       }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_state_nodup
+      (me : Validator)
+      (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (routed : CadenceRoutingStateT) :
+    cadence_feed_chorus_completions
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs conductor acs = routed ->
+    cadence_acs_state_delivered_origins_nodup acs ->
+    cadence_acs_state_delivered_origins_nodup
+      (@cr_acs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert routed).
+  Proof.
+    revert conductor acs routed.
+    induction mcp_outputs as [| out rest IH]; simpl.
+    {
+      intros conductor acs routed Hfeed Hacs.
+      inversion Hfeed; subst.
+      exact Hacs.
+    }
+    {
+      intros conductor acs routed Hfeed Hacs.
+      destruct out as
+        [pv_finalized
+        | log
+        | pv_speculative
+        | opened_slot
+        | completed_slot_no
+        | mvba_slot mvba_block].
+      all: try solve [eapply IH; eauto].
+      {
+        destruct
+          (acs_conductor_after_completion
+             conductor_config completed_slot_no now conductor)
+          as [conductor_outputs conductor'].
+        pose proof
+          (cadence_route_conductor_outputs_state_nodup
+             me now conductor_outputs conductor' (acs := acs) Hacs)
+          as Hrouted_conductor.
+        set (routed_conductor :=
+               cadence_route_conductor_outputs
+                 validators conductor_config acs_decision_delay me now
+                 conductor_outputs conductor' acs) in *.
+        inversion Hfeed; subst.
+        simpl.
+        eapply
+          (IH (cr_conductor routed_conductor) (cr_acs routed_conductor)).
+        {
+          reflexivity.
+        }
+        {
+          exact Hrouted_conductor.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_state_nodup
+      (me : Validator)
+      (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus conductor acs =
+      (cadence_outputs, st', sent, timers) ->
+    cadence_acs_state_delivered_origins_nodup acs ->
+    cadence_local_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hfinish Hacs.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs) as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst; clear Hfinish.
+    unfold cadence_local_acs_delivered_origins_nodup.
+    simpl.
+    eapply
+      (cadence_feed_chorus_completions_state_nodup
+         me now mcp_outputs conductor
+         (acs := acs)
+         (routed :=
+            {|
+              cr_outputs := routed_outputs;
+              cr_conductor := routed_conductor;
+              cr_acs := routed_acs;
+              cr_sent := sent;
+              cr_timer_commands := timers;
+            |})).
+    {
+      symmetry.
+      exact Hrouted.
+    }
+    {
+      exact Hacs.
     }
   Qed.
 
