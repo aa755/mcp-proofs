@@ -14410,9 +14410,9 @@ Section McpTimedExactOpenedProofs.
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
       autorewrite with timed_network_state in *.
-    {
-      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
-      {
+	    {
+	      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+	      {
         subst v.
         rewrite Hstate in Hhandler.
         cbn in Hhandler.
@@ -14452,9 +14452,10 @@ Section McpTimedExactOpenedProofs.
         rewrite Hstate in Hpost.
         inversion Hpost; subst st'.
         left.
-        exact Hopened.
-      }
-    }
+	        exact Hopened.
+	      }
+	    }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -14632,9 +14633,9 @@ Section McpTimedExactOpenedProofs.
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
       autorewrite with timed_network_state in *.
-    {
-      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
-      {
+	    {
+	      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+	      {
         subst v.
         rewrite update_node_state_eq.
         rewrite Hstate in Hhandler.
@@ -14659,9 +14660,10 @@ Section McpTimedExactOpenedProofs.
       {
         rewrite update_node_state_neq by exact Hneq.
         exists st.
-        exact Hstate.
-      }
-    }
+	        exact Hstate.
+	      }
+	    }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {

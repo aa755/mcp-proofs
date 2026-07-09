@@ -4570,7 +4570,8 @@ Section McpCadenceAcsProofs.
     intros Hhandler Hin.
     destruct msg as [chorus_msg | acs_msg].
     {
-      cbn [cadence_honest_net_handler] in Hhandler.
+      unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+        in Hhandler.
       destruct
         (honest_net_handler
            validators network_delta
@@ -4603,7 +4604,8 @@ Section McpCadenceAcsProofs.
       }
     }
     {
-      cbn [cadence_honest_net_handler] in Hhandler.
+      unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+        in Hhandler.
       destruct
         (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
         as [[acs_outputs acs'] acs_sent] eqn:Hacs.
@@ -5714,7 +5716,8 @@ Section McpCadenceAcsProofs.
             window (cas_instances (cls_acs st)))) = false.
   Proof.
     intros Hhandle Hin.
-    cbn [cadence_honest_net_handler] in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct
       (cadence_acs_handle_message
          validators me src
@@ -5765,7 +5768,8 @@ Section McpCadenceAcsProofs.
             window (cas_instances (cls_acs st)))) = false.
   Proof.
     intros Hhandle Hin.
-    cbn [cadence_honest_net_handler] in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct
       (cadence_acs_handle_message
          validators me src
@@ -5816,7 +5820,8 @@ Section McpCadenceAcsProofs.
             window (cas_instances (cls_acs st)))) = false.
   Proof.
     intros Hhandle Hin.
-    cbn [cadence_honest_net_handler] in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct
       (cadence_acs_handle_message
          validators me src
@@ -5863,7 +5868,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -5876,6 +5882,11 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
+    match type of Hkind with
+    | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+        destruct commands as [| step_timer_command step_timer_commands];
+        try discriminate
+    end.
     inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
     simpl in Hin.
     destruct
@@ -5948,7 +5959,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -5961,6 +5973,11 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
+    match type of Hkind with
+    | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+        destruct commands as [| step_timer_command step_timer_commands];
+        try discriminate
+    end.
     inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
     simpl in Hin.
     destruct
@@ -6033,7 +6050,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -6046,6 +6064,11 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
+    match type of Hkind with
+    | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+        destruct commands as [| step_timer_command step_timer_commands];
+        try discriminate
+    end.
     inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
     simpl in Hin.
     destruct
@@ -7012,7 +7035,8 @@ Section McpCadenceAcsProofs.
     cadence_local_acs_delivered_origins_nodup st'.
   Proof.
     intros Hhandle Hacs.
-    unfold cadence_honest_net_handler in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct msg as [chorus_msg | acs_msg].
     {
       destruct
@@ -7093,7 +7117,8 @@ Section McpCadenceAcsProofs.
     cadence_local_acs_observations_nodup st'.
   Proof.
     intros Hhandle Hacs.
-    unfold cadence_honest_net_handler in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct msg as [chorus_msg | acs_msg].
     {
       destruct
@@ -7174,7 +7199,8 @@ Section McpCadenceAcsProofs.
     cadence_local_acs_delivered_ready_quorums st'.
   Proof.
     intros Hhandle Hacs.
-    unfold cadence_honest_net_handler in Hhandle.
+    unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+      in Hhandle.
     destruct msg as [chorus_msg | acs_msg].
     {
       destruct
@@ -8314,6 +8340,7 @@ Section McpCadenceAcsProofs.
         apply Hpositive.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -9152,6 +9179,7 @@ Section McpCadenceAcsProofs.
         apply Hnodup.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -9274,6 +9302,7 @@ Section McpCadenceAcsProofs.
         apply Hnodup.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -9396,6 +9425,7 @@ Section McpCadenceAcsProofs.
         exact Hstate.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -9615,6 +9645,7 @@ Section McpCadenceAcsProofs.
         apply Hquorums.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -10747,7 +10778,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -10760,12 +10792,16 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
-      simpl in Hout.
-      destruct Hout as [Hdst Hout].
-      rewrite Hdst in Hhandler.
-      rewrite Hstate in Hhandler.
-      simpl in Hhandler.
-      destruct
+      match type of Hout with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands as [| step_timer_command step_timer_commands]
+      end.
+      all: simpl in Hout.
+      all: destruct Hout as [Hdst Hout].
+      all: rewrite Hdst in Hhandler.
+      all: rewrite Hstate in Hhandler.
+      all: simpl in Hhandler.
+      all: destruct
         (cadence_honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -10781,15 +10817,10 @@ Section McpCadenceAcsProofs.
            (@local_time CadenceTimedParamsT v event_time)
            v (tp_src p) (tp_body p) st)
         as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
-      inversion Hhandler; subst; clear Hhandler.
-      exfalso.
-      eapply cadence_honest_net_handler_no_acs_decision.
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hout.
-      }
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: exfalso.
+      all: eapply cadence_honest_net_handler_no_acs_decision;
+        [ exact Hhonest | exact Hout ].
     }
     {
       simpl in Hout.
@@ -10981,7 +11012,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hnodup Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -10994,12 +11026,16 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
-      simpl in Hout.
-      destruct Hout as [Hdst Hout].
-      rewrite Hdst in Hhandler.
-      rewrite Hstate in Hhandler.
-      simpl in Hhandler.
-      destruct
+      match type of Hout with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands as [| step_timer_command step_timer_commands]
+      end.
+      all: simpl in Hout.
+      all: destruct Hout as [Hdst Hout].
+      all: rewrite Hdst in Hhandler.
+      all: rewrite Hstate in Hhandler.
+      all: simpl in Hhandler.
+      all: destruct
         (cadence_honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -11015,15 +11051,10 @@ Section McpCadenceAcsProofs.
            (@local_time CadenceTimedParamsT v event_time)
            v (tp_src p) (tp_body p) st)
         as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
-      inversion Hhandler; subst; clear Hhandler.
-      exfalso.
-      eapply cadence_honest_net_handler_no_acs_decision.
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hout.
-      }
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: exfalso.
+      all: eapply cadence_honest_net_handler_no_acs_decision;
+        [ exact Hhonest | exact Hout ].
     }
     {
       simpl in Hout.
@@ -11223,7 +11254,8 @@ Section McpCadenceAcsProofs.
     }
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -11235,8 +11267,14 @@ Section McpCadenceAcsProofs.
         Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
-      simpl in Htimer_event;
-      try contradiction.
+      try solve [
+        simpl in Htimer_event;
+        repeat match type of Htimer_event with
+        | context[match ?x with _ => _ end] => destruct x
+        end;
+        simpl in Htimer_event;
+        contradiction
+      ].
     destruct Htimer_event as [Howner Htimer].
     subst v.
     simpl in Hout.
@@ -11327,7 +11365,8 @@ Section McpCadenceAcsProofs.
     }
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -11339,8 +11378,14 @@ Section McpCadenceAcsProofs.
         Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
-      simpl in Htimer_event;
-      try contradiction.
+      try solve [
+        simpl in Htimer_event;
+        repeat match type of Htimer_event with
+        | context[match ?x with _ => _ end] => destruct x
+        end;
+        simpl in Htimer_event;
+        contradiction
+      ].
     destruct Htimer_event as [Howner Htimer].
     subst v.
     simpl in Hout.
@@ -11429,7 +11474,8 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
         next_id' Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
@@ -11442,12 +11488,16 @@ Section McpCadenceAcsProofs.
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
-      simpl in Hout.
-      destruct Hout as [Hdst Hout].
-      rewrite Hdst in Hhandler.
-      rewrite Hstate in Hhandler.
-      simpl in Hhandler.
-      destruct
+      match type of Hout with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands as [| step_timer_command step_timer_commands]
+      end.
+      all: simpl in Hout.
+      all: destruct Hout as [Hdst Hout].
+      all: rewrite Hdst in Hhandler.
+      all: rewrite Hstate in Hhandler.
+      all: simpl in Hhandler.
+      all: destruct
         (cadence_honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -11463,15 +11513,10 @@ Section McpCadenceAcsProofs.
            (@local_time CadenceTimedParamsT v event_time)
            v (tp_src p) (tp_body p) st)
         as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
-      inversion Hhandler; subst; clear Hhandler.
-      exfalso.
-      eapply cadence_honest_net_handler_no_acs_decision.
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hout.
-      }
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: exfalso.
+      all: eapply cadence_honest_net_handler_no_acs_decision;
+        [ exact Hhonest | exact Hout ].
     }
     {
       simpl in Hout.
@@ -11685,7 +11730,8 @@ Section McpCadenceAcsProofs.
     simpl in Hprefix_nodup.
     destruct Hstep as
       [net0 event_time step_pre step_post p step_outputs d sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d sent step_new_packets next_id'
         Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d sent step_timer_commands
@@ -11697,7 +11743,13 @@ Section McpCadenceAcsProofs.
         Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
-      try discriminate.
+      try solve [
+        simpl in Hkind;
+        repeat match type of Hkind with
+        | context[match ?x with _ => _ end] => destruct x
+        end;
+        discriminate
+      ].
     destruct net0 as
       [net_time net_state net_packets net_timers net_started net_next_id].
     simpl in *.
@@ -11775,7 +11827,8 @@ Section McpCadenceAcsProofs.
       as [st_before Hstate_before].
     destruct Hstep as
       [net0 event_time step_pre step_post p step_outputs d sent
-       step_new_packets next_id' Htime Hpackets Hhandler Htag
+       step_new_packets next_id' Htime Hpackets Hhandler
+       Htag
       | net0 event_time h inp step_outputs d sent step_new_packets next_id'
         Htime Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d sent step_timer_commands
@@ -11787,7 +11840,13 @@ Section McpCadenceAcsProofs.
         Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
-      try discriminate.
+      try solve [
+        simpl in Hkind;
+        repeat match type of Hkind with
+        | context[match ?x with _ => _ end] => destruct x
+        end;
+        discriminate
+      ].
     destruct net0 as
       [net_time net_state net_packets net_timers net_started net_next_id].
     simpl in *.

@@ -1799,6 +1799,7 @@ Section McpPendingProofs.
           split; assumption.
         }
       }
+
       {
         destruct (decide (v = h)) as [Heq | Hneq].
         {

@@ -2509,6 +2509,7 @@ Section McpTimedStepSafetyProofs.
         exact Hstate.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -2683,6 +2684,7 @@ Section McpTimedStepSafetyProofs.
         apply log_extends_refl.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -2894,6 +2896,7 @@ Section McpTimedStepSafetyProofs.
       simpl in Hextends.
       exact Hextends.
     }
+
     {
       destruct Hout as [Heq Hin].
       subst v.
@@ -3095,6 +3098,7 @@ Section McpTimedStepSafetyProofs.
       exfalso.
       exact (Hno_opened Hin).
     }
+
     {
       destruct Hout as [Heq Hin].
       subst v.
@@ -3287,6 +3291,7 @@ Section McpTimedStepSafetyProofs.
       exfalso.
       exact (Hno_opened Hin).
     }
+
     {
       destruct Hout as [Heq Hin].
       subst v.
@@ -3479,6 +3484,7 @@ Section McpTimedStepSafetyProofs.
            (tp_dst p) (tp_src p) (tp_body p) st st'
            outputs sent slot_no Hhandler Hin).
     }
+
     {
       destruct Hout as [Heq Hin].
       subst v.
@@ -3685,6 +3691,7 @@ Section McpTimedStepSafetyProofs.
         exact Hcompleted.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -3976,6 +3983,7 @@ Section McpTimedStepSafetyProofs.
         exact Hopened.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -4298,6 +4306,7 @@ Section McpTimedStepSafetyProofs.
         exact Hskipped.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -4585,6 +4594,7 @@ Section McpTimedStepSafetyProofs.
         exact Hcompleted.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -4807,6 +4817,7 @@ Section McpTimedStepSafetyProofs.
         exact Hopened.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -5029,6 +5040,7 @@ Section McpTimedStepSafetyProofs.
         exact Hskipped.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -5779,6 +5791,7 @@ Section McpTimedStepSafetyProofs.
         split; assumption.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -6060,6 +6073,7 @@ Section McpTimedStepSafetyProofs.
         split; assumption.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -6352,6 +6366,7 @@ Section McpTimedStepSafetyProofs.
         split; assumption.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {
@@ -6636,6 +6651,7 @@ Section McpTimedStepSafetyProofs.
         split; assumption.
       }
     }
+
     {
       destruct (decide (v = h)) as [Heq | Hneq].
       {

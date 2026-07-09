@@ -857,13 +857,14 @@ Section McpCadenceProtocol.
      |},
      timer_commands).
 
-  Definition cadence_honest_net_handler
+  Definition cadence_honest_net_handler_full
       (now : LocalTime)
       (me src : Validator)
       (msg : CadenceMessage)
       (st : CadenceLocalState)
       : list CadenceOutput * CadenceLocalState *
-        list (Validator * CadenceMessage) :=
+        list (Validator * CadenceMessage) *
+        list (timer_command CadenceTimer) :=
     match msg with
     | CMsgChorus chorus_msg =>
         let '(mcp_outputs, chorus', mcp_sent) :=
@@ -879,19 +880,40 @@ Section McpCadenceProtocol.
             try_fast_metablock try_fast_commit_certificate
             try_fallback_metablock
             now me src chorus_msg (cls_chorus st) in
-        let '(outputs, st', routed_sent, _) :=
+        let '(outputs, st', routed_sent, timer_commands) :=
           cadence_finish_chorus_step
             me now mcp_outputs chorus'
             (cls_conductor st) (cls_acs st) in
-        (outputs, st', wrap_mcp_sent mcp_sent ++ routed_sent)
+        (outputs, st', wrap_mcp_sent mcp_sent ++ routed_sent, timer_commands)
     | CMsgAcs acs_msg =>
         let '(acs_outputs, acs', acs_sent) :=
           cadence_acs_handle_message me src acs_msg (cls_acs st) in
         let '(outputs, st', timer_commands) :=
           cadence_finish_acs_step
             now acs_outputs (cls_chorus st) (cls_conductor st) acs' in
-        (outputs, st', wrap_acs_sent acs_sent)
+        (outputs, st', wrap_acs_sent acs_sent, timer_commands)
     end.
+
+  Definition cadence_honest_net_handler
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessage)
+      (st : CadenceLocalState)
+      : list CadenceOutput * CadenceLocalState *
+        list (Validator * CadenceMessage) :=
+    let '(outputs, st', sent, _) :=
+      cadence_honest_net_handler_full now me src msg st in
+    (outputs, st', sent).
+
+  Definition cadence_honest_net_timer_commands
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessage)
+      (st : CadenceLocalState)
+      : list (timer_command CadenceTimer) :=
+    let '(_, _, _, timer_commands) :=
+      cadence_honest_net_handler_full now me src msg st in
+    timer_commands.
 
   Definition cadence_honest_input_handler
       (me : Validator)
@@ -1064,6 +1086,18 @@ Section McpCadenceProtocol.
         (outputs, CadenceByzantineNodeState st', sent)
     end.
 
+  Definition cadence_net_timer_commands
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessage)
+      (st : CadenceNodeState)
+      : list (timer_command CadenceTimer) :=
+    match st with
+    | CadenceHonestNodeState honest_state =>
+        cadence_honest_net_timer_commands now me src msg honest_state
+    | CadenceByzantineNodeState _ => []
+    end.
+
   Definition cadence_input_handler
       (me : Validator)
       (inp : CadenceInput)
@@ -1144,6 +1178,7 @@ Section McpCadenceProtocol.
     no_dup_nodes := validators_nodup;
     init_handlers := cadence_initial_node_state;
     net_handlers := cadence_net_handler;
+    net_timer_commands := cadence_net_timer_commands;
     input_handlers := cadence_input_handler;
     timer_payload := CadenceTimer;
     timer_payload_eq_dec := _;

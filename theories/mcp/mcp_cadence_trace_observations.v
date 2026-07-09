@@ -172,6 +172,8 @@ Section McpCadenceTraceObservations.
     match te_kind ev with
     | TimedEventDeliver p outputs _ =>
         tp_dst p = v /\ In out outputs
+    | TimedEventDeliverTimers p outputs _ _ =>
+        tp_dst p = v /\ In out outputs
     | TimedEventInput v' _ outputs _ _ =>
         v' = v /\ In out outputs
     | TimedEventStartup v' outputs _ _ =>

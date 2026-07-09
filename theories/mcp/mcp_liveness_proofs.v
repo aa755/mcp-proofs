@@ -140,6 +140,43 @@ Section McpLivenessProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Lemma mcp_initialized_no_deliver_timer_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev : McpEventT) (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (packets : list (@timed_packet McpTimedParamsT))
+      (commands : list (timer_command McpTimerT)) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In ev tr ->
+    te_kind ev = TimedEventDeliverTimers p outputs packets commands ->
+    False.
+  Proof.
+    intros Hexec Hin Hkind.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT) net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+           [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct Hstep as
+      [net0 event_time step_pre step_post delivered step_outputs d sent
+       new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d sent step_timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d sent step_timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d sent
+        step_timer_commands new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hkind;
+      discriminate.
+  Qed.
+
   Lemma mcp_vote_packet_self_message_vote_provenance
       (tr : list McpEventT) (ev : McpEventT)
       (p : @timed_packet McpTimedParamsT)
@@ -840,16 +877,31 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_step_no_deliver_timer_event
+      (net net' : McpNetworkT) (ev : McpEventT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (packets : list (@timed_packet McpTimedParamsT))
+      (commands : list (timer_command McpTimerT)) :
+    @timed_step McpTimedParamsT net net' ev ->
+    te_kind ev = TimedEventDeliverTimers p outputs packets commands ->
+    False.
+  Proof.
+    intros Hstep Hkind.
+    destruct Hstep; simpl in Hkind; discriminate.
+  Qed.
+
   Lemma mcp_event_outputs_decision
       (v : Validator) (out : McpOutputT) (ev : McpEventT) :
     Decision (mcp_event_outputs v out ev).
   Proof.
-    destruct ev as [event_time event_kind].
-    destruct event_kind as
-      [p outputs new_packets
-      | h inp outputs new_packets timer_commands
-      | h outputs new_packets timer_commands
-      | h tm outputs new_packets timer_commands
+      destruct ev as [event_time event_kind].
+      destruct event_kind as
+        [p outputs new_packets
+        | p outputs new_packets timer_commands
+        | h inp outputs new_packets timer_commands
+        | h outputs new_packets timer_commands
+        | h tm outputs new_packets timer_commands
       | p
       |];
       simpl.
@@ -872,9 +924,31 @@ Section McpLivenessProofs.
       {
         right.
         intros [Heq _].
-        exact (Hneq Heq).
+          exact (Hneq Heq).
+        }
       }
-    }
+      {
+        change (list McpOutputT) in outputs.
+        destruct (decide (tp_dst p = v)) as [Heq | Hneq].
+        {
+          destruct (List.in_dec eq_dec_of_decision out outputs)
+            as [Hin | Hnot_in].
+          {
+            left.
+            split; assumption.
+          }
+          {
+            right.
+            intros [_ Hin].
+            exact (Hnot_in Hin).
+          }
+        }
+        {
+          right.
+          intros [Heq _].
+          exact (Hneq Heq).
+        }
+      }
     {
       change (list McpOutputT) in outputs.
       destruct (decide (h = v)) as [Heq | Hneq].
@@ -4673,10 +4747,11 @@ Section McpLivenessProofs.
       unfold event_input.
       destruct ev as [ev_time ev_kind].
       simpl in Hdecision |- *.
-      destruct ev_kind
-        as [p outputs new_packets
-           | h inp outputs new_packets timer_commands
-           | h outputs new_packets timer_commands
+        destruct ev_kind
+          as [p outputs new_packets
+             | p outputs new_packets timer_commands
+             | h inp outputs new_packets timer_commands
+             | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
            | p_drop
            |];
@@ -4788,9 +4863,10 @@ Section McpLivenessProofs.
       unfold event_input.
       destruct ev as [ev_time ev_kind].
       simpl in Hdecision |- *.
-      destruct ev_kind
-        as [p outputs new_packets
-           | h inp outputs new_packets timer_commands
+        destruct ev_kind
+          as [p outputs new_packets
+             | p outputs new_packets timer_commands
+             | h inp outputs new_packets timer_commands
            | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
            | p_drop
@@ -4901,6 +4977,7 @@ Section McpLivenessProofs.
       simpl in Hdecision |- *.
       destruct ev_kind
         as [p outputs new_packets
+           | p outputs new_packets timer_commands
            | h inp outputs new_packets timer_commands
            | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
@@ -5637,15 +5714,18 @@ Section McpLivenessProofs.
       as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
     inversion Hhandler; subst; clear Hhandler.
     set
-      (net_after :=
-         Lens.set _tn_next_id next_id'
-           (Lens.set _tn_packets
-              (new_packets ++ pre_packets ++ post_packets)
-              (Lens.set _tn_state
-                 (update_node_state
-                    (tn_state net0) (tp_dst p)
-                    (McpHonestState st_after))
-                 (Lens.set _tn_time event_time net0)))).
+        (net_after :=
+           Lens.set _tn_next_id next_id'
+             (Lens.set _tn_timers
+                (apply_timer_commands
+                   (tp_dst p) timer_commands (tn_timers net0))
+                (Lens.set _tn_packets
+                   (new_packets ++ pre_packets ++ post_packets)
+                   (Lens.set _tn_state
+                      (update_node_state
+                         (tn_state net0) (tp_dst p)
+                         (McpHonestState st_after))
+                      (Lens.set _tn_time event_time net0))))).
     exists pre, post, net0, net_after,
       st_before, st_after, sent, (tn_next_id net0), next_id'.
     split.
@@ -5842,6 +5922,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time ev_kind].
     destruct ev_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -5884,13 +5965,26 @@ Section McpLivenessProofs.
       {
         split; [ reflexivity | exact Hfinalized ].
       }
-      {
-        split; [ reflexivity | exact Hlog ].
+        {
+          split; [ reflexivity | exact Hlog ].
+        }
       }
-    }
-    {
-      destruct Hcompleted as [Heq Hcompleted].
-      subst h.
+      {
+        exfalso.
+        eapply mcp_initialized_no_deliver_timer_event.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hin.
+        }
+        {
+          reflexivity.
+        }
+      }
+        {
+          destruct Hcompleted as [Heq Hcompleted].
+        subst h.
       destruct
         (@mcp_honest_input_event_runs_honest_handler
            tr net v inp
@@ -5919,12 +6013,12 @@ Section McpLivenessProofs.
       {
         split; [ reflexivity | exact Hfinalized ].
       }
-      {
-        split; [ reflexivity | exact Hlog ].
+        {
+          split; [ reflexivity | exact Hlog ].
+        }
       }
-    }
-    {
-      destruct Hcompleted as [Heq Hcompleted].
+      {
+        destruct Hcompleted as [Heq Hcompleted].
       subst h.
       unfold initialized_timed_execution in Hexec.
       remember
@@ -6066,6 +6160,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time ev_kind].
     destruct ev_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -6114,6 +6209,19 @@ Section McpLivenessProofs.
       }
       {
         split; [ reflexivity | exact Hlog ].
+      }
+    }
+    {
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        reflexivity.
       }
     }
     {
@@ -19833,92 +19941,108 @@ Section McpLivenessProofs.
       intro Hretained.
       destruct (Hdelivered_if_retained Hretained)
         as [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]].
-      unfold delivered_in_event in Hdelivered_event.
-      destruct (te_kind deliver_ev)
-        as [p_del deliver_outputs deliver_new_packets
-           | h inp outputs new_packets
-           | h outputs new_packets timer_commands
-           | h timer outputs new_packets timer_commands
-           | p_drop
-           |] eqn:Hdeliver_kind;
-        try contradiction.
-      subst p_del.
-      set
-        (vote :=
-           vote_message_for decrypt_share sign_entry
-             v s (get_slot_state s sender_st_before)).
-      assert (Hbody_vote : tp_body p = MMsgVote vote).
-      {
-        subst vote.
-        exact Hbody.
-      }
-      assert
-        (Hmember :
-          validator_member validators (vote_message_voter vote) = true).
-      {
-        subst vote.
-        simpl.
-        unfold validator_member.
-        apply existsb_exists.
-        exists v.
-        split.
+        unfold delivered_in_event in Hdelivered_event.
+        destruct (te_kind deliver_ev)
+          as [p_del deliver_outputs deliver_new_packets
+             | p_del deliver_outputs deliver_new_packets timer_commands
+             | h inp outputs new_packets timer_commands
+             | h outputs new_packets timer_commands
+             | h timer outputs new_packets timer_commands
+             | p_drop
+             |] eqn:Hdeliver_kind;
+          try contradiction.
         {
-          apply validators_all.
+          subst p_del.
+          set
+            (vote :=
+               vote_message_for decrypt_share sign_entry
+                 v s (get_slot_state s sender_st_before)).
+          assert (Hbody_vote : tp_body p = MMsgVote vote).
+          {
+            subst vote.
+            exact Hbody.
+          }
+          assert
+            (Hmember :
+              validator_member validators (vote_message_voter vote) = true).
+          {
+            subst vote.
+            simpl.
+            unfold validator_member.
+            apply existsb_exists.
+            exists v.
+            split.
+            {
+              apply validators_all.
+            }
+            {
+              apply decidable.bool_decide_eq_true_2.
+              reflexivity.
+            }
+          }
+          assert
+            (Hvalid :
+              valid_vote_message (vote_message_voter vote) vote = true).
+          {
+            subst vote.
+            simpl.
+            exact
+              (mcp_liveness_honest_votes_verify
+                 Henv (v:=v) s
+                 (get_slot_state s sender_st_before) Hhonest_sender).
+          }
+          assert
+            (Hhonest_packet_dst :
+              @honest_node Validator node_is_honest (tp_dst p)).
+          {
+            rewrite Hdst_packet.
+            exact Hhonest_dst.
+          }
+          destruct
+            (mcp_liveness_honest_deliver_vote_packet_seen_if_active
+               (tr:=tr) (net:=net) (p:=p) (outputs:=deliver_outputs)
+               (new_packets:=deliver_new_packets) deliver_ev
+               Hexec Hhonest_packet_dst Hin_deliver Hdeliver_kind
+               Hbody_vote Hmember Hvalid)
+            as [receiver_st_before [receiver_st_after [sent
+              [next_id [next_id' [Hhandler [Htag Hseen_if_active]]]]]]].
+          exists deliver_ev, deliver_outputs, deliver_new_packets,
+            receiver_st_before, receiver_st_after, sent, next_id, next_id'.
+          repeat split.
+          {
+            exact Hin_deliver.
+          }
+          {
+            exact Hdeliver_time.
+          }
+          {
+            exact Hdeliver_kind.
+          }
+          {
+            exact Hhandler.
+          }
+          {
+            exact Htag.
+          }
+          {
+            intro Hreceiver_active.
+            subst vote.
+            exact (Hseen_if_active Hreceiver_active).
+          }
         }
         {
-          apply decidable.bool_decide_eq_true_2.
-          reflexivity.
+          exfalso.
+          eapply mcp_initialized_no_deliver_timer_event.
+          {
+            exact Hexec.
+          }
+          {
+            exact Hin_deliver.
+          }
+          {
+            exact Hdeliver_kind.
+          }
         }
-      }
-      assert
-        (Hvalid :
-          valid_vote_message (vote_message_voter vote) vote = true).
-      {
-        subst vote.
-        simpl.
-        exact
-          (mcp_liveness_honest_votes_verify
-             Henv (v:=v) s
-             (get_slot_state s sender_st_before) Hhonest_sender).
-      }
-      assert
-        (Hhonest_packet_dst :
-          @honest_node Validator node_is_honest (tp_dst p)).
-      {
-        rewrite Hdst_packet.
-        exact Hhonest_dst.
-      }
-      destruct
-        (mcp_liveness_honest_deliver_vote_packet_seen_if_active
-           (tr:=tr) (net:=net) (p:=p) (outputs:=deliver_outputs)
-           (new_packets:=deliver_new_packets) deliver_ev
-           Hexec Hhonest_packet_dst Hin_deliver Hdeliver_kind
-           Hbody_vote Hmember Hvalid)
-        as [receiver_st_before [receiver_st_after [sent
-          [next_id [next_id' [Hhandler [Htag Hseen_if_active]]]]]]].
-      exists deliver_ev, deliver_outputs, deliver_new_packets,
-        receiver_st_before, receiver_st_after, sent, next_id, next_id'.
-      repeat split.
-      {
-        exact Hin_deliver.
-      }
-      {
-        exact Hdeliver_time.
-      }
-      {
-        exact Hdeliver_kind.
-      }
-      {
-        exact Hhandler.
-      }
-      {
-        exact Htag.
-      }
-      {
-        intro Hreceiver_active.
-        subst vote.
-        exact (Hseen_if_active Hreceiver_active).
-      }
     }
   Qed.
 
@@ -20607,12 +20731,17 @@ Section McpLivenessProofs.
       unfold delivered_in_event in Hdelivered_event.
       destruct (te_kind deliver_ev)
         as [p_del deliver_outputs deliver_new_packets
-           | h inp outputs new_packets
+           | p_del deliver_outputs deliver_new_packets timer_commands
+           | h inp outputs new_packets timer_commands
            | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
            | p_drop
            |] eqn:Hdeliver_kind;
-        try contradiction.
+        try contradiction;
+        try
+          (exfalso;
+           eapply mcp_initialized_no_deliver_timer_event;
+           [ exact Hexec | exact Hin_deliver | exact Hdeliver_kind ]).
       subst p_del.
       assert
         (Hvoter : fallback_vote_voter fallback_vote = v).
@@ -20854,12 +20983,17 @@ Section McpLivenessProofs.
       unfold delivered_in_event in Hdelivered_event.
       destruct (te_kind deliver_ev)
         as [p_del deliver_outputs deliver_new_packets
-           | h inp outputs new_packets
+           | p_del deliver_outputs deliver_new_packets timer_commands
+           | h inp outputs new_packets timer_commands
            | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
            | p_drop
            |] eqn:Hdeliver_kind;
-        try contradiction.
+        try contradiction;
+        try
+          (exfalso;
+           eapply mcp_initialized_no_deliver_timer_event;
+           [ exact Hexec | exact Hin_deliver | exact Hdeliver_kind ]).
       subst p_del.
       assert
         (Hvoter : fallback_vote_voter fallback_vote = v).
@@ -21326,12 +21460,17 @@ Section McpLivenessProofs.
       unfold delivered_in_event in Hdelivered_event.
       destruct (te_kind deliver_ev)
         as [p_deliver deliver_outputs deliver_new_packets
-           | h inp input_outputs input_packets
+           | p_deliver deliver_outputs deliver_new_packets timer_commands
+           | h inp input_outputs input_packets timer_commands
            | h startup_outputs startup_packets startup_timer_commands
            | h timer timer_outputs timer_packets timer_commands
            | p_drop
            |] eqn:Hdeliver_kind;
-        try contradiction.
+        try contradiction;
+        try
+          (exfalso;
+           eapply mcp_initialized_no_deliver_timer_event;
+           [ exact Hexec | exact Hin_deliver | exact Hdeliver_kind ]).
       subst p_deliver.
       set
         (vote :=
@@ -21724,6 +21863,7 @@ Section McpLivenessProofs.
     destruct ev as [ev_time ev_kind].
     destruct ev_kind as
       [delivered outputs packets
+      | delivered outputs packets timer_commands
       | h inp outputs packets timer_commands
       | h outputs packets timer_commands
       | h tm' outputs packets timer_commands
@@ -24455,41 +24595,30 @@ Section McpLivenessProofs.
       as [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]].
     destruct (te_kind deliver_ev) as
       [delivered_packet outputs new_packets
+      | delivered_packet outputs new_packets timer_commands
       | input_dst input_value input_outputs input_packets input_timer_commands
       | startup_node startup_outputs startup_packets startup_timer_commands
       | timer_node fired_timer timer_outputs timer_packets timer_commands
       | dropped_packet
       | ] eqn:Hkind.
-    6: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    5: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    4: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    3: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
     2: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
     unfold delivered_in_event in Hdelivery_kind.
     rewrite Hkind in Hdelivery_kind.
     simpl in Hdelivery_kind.
@@ -24506,6 +24635,7 @@ Section McpLivenessProofs.
       exact Hdelivery_time_le.
     }
   Qed.
+
 
   Theorem mcp_liveness_open_vote_timer_vote_observed
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -50283,6 +50413,7 @@ Section McpLivenessProofs.
       simpl in Hdecision |- *.
       destruct ev_kind
         as [p outputs new_packets
+           | p outputs new_packets timer_commands
            | h inp outputs new_packets timer_commands
            | h outputs new_packets timer_commands
            | h timer outputs new_packets timer_commands
@@ -54802,13 +54933,13 @@ Section McpLivenessProofs.
         destruct
           (emit_commit_outputs recover_proposals decision_slot mb st)
           as [commit_outs commit_st] eqn:Hemit.
-	        intros Hhandler Hretained.
-	        inversion Hhandler; subst; clear Hhandler.
-	        inversion Hemit; subst; clear Hemit.
-	        apply mcp_liveness_update_slot_state_retains_finalized_vector.
-	        simpl.
-	        right.
-	        exact Hretained.
+          intros Hhandler Hretained.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion Hemit; subst; clear Hemit.
+          apply mcp_liveness_update_slot_state_retains_finalized_vector.
+          simpl.
+          right.
+          exact Hretained.
       }
       {
         intros Hhandler Hretained.
@@ -55012,13 +55143,13 @@ Section McpLivenessProofs.
                     None)
                  (put_slot_state s slot_state st))
               as [commit_outs commit_st] eqn:Hemit.
-	            intros Hhandler Hretained.
-	            inversion Hhandler; subst; clear Hhandler.
-	            inversion Hemit; subst; clear Hemit.
-	            apply mcp_liveness_update_slot_state_retains_finalized_vector.
-	            simpl.
-	            right.
-	            exact Hretained.
+              intros Hhandler Hretained.
+              inversion Hhandler; subst; clear Hhandler.
+              inversion Hemit; subst; clear Hemit.
+              apply mcp_liveness_update_slot_state_retains_finalized_vector.
+              simpl.
+              right.
+              exact Hretained.
           }
           {
             intros Hhandler Hretained.
@@ -55058,13 +55189,13 @@ Section McpLivenessProofs.
                    qc_entries)
                 None)
              st) as [commit_outs commit_st] eqn:Hemit.
-	        intros Hhandler Hretained.
-	        inversion Hhandler; subst; clear Hhandler.
-	        inversion Hemit; subst; clear Hemit.
-	        apply mcp_liveness_update_slot_state_retains_finalized_vector.
-	        simpl.
-	        right.
-	        exact Hretained.
+          intros Hhandler Hretained.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion Hemit; subst; clear Hemit.
+          apply mcp_liveness_update_slot_state_retains_finalized_vector.
+          simpl.
+          right.
+          exact Hretained.
       }
       {
         intros Hhandler Hretained.
@@ -55126,13 +55257,13 @@ Section McpLivenessProofs.
         destruct
           (emit_commit_outputs recover_proposals commit_slot mb st)
           as [commit_outs commit_st] eqn:Hemit.
-	        intros Hhandler Hretained.
-	        inversion Hhandler; subst; clear Hhandler.
-	        inversion Hemit; subst; clear Hemit.
-	        apply mcp_liveness_update_slot_state_retains_finalized_vector.
-	        simpl.
-	        right.
-	        exact Hretained.
+          intros Hhandler Hretained.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion Hemit; subst; clear Hemit.
+          apply mcp_liveness_update_slot_state_retains_finalized_vector.
+          simpl.
+          right.
+          exact Hretained.
       }
       {
         intros Hhandler Hretained.
@@ -60892,6 +61023,7 @@ Section McpLivenessProofs.
     simpl in Hout.
     destruct ev_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -60921,6 +61053,16 @@ Section McpLivenessProofs.
       }
       {
         exact Hin.
+      }
+    }
+    {
+      exfalso.
+      eapply mcp_step_no_deliver_timer_event.
+      {
+        exact Hstep.
+      }
+      {
+        reflexivity.
       }
     }
     {
@@ -65342,6 +65484,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time ev_kind].
     destruct ev_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -65392,6 +65535,19 @@ Section McpLivenessProofs.
       }
       {
         exact Hcompleted_output.
+      }
+    }
+    {
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        reflexivity.
       }
     }
     {
@@ -67812,41 +67968,30 @@ Section McpLivenessProofs.
     }
     destruct (te_kind deliver_ev) as
       [delivered_packet deliver_outputs deliver_new_packets
+      | delivered_packet deliver_outputs deliver_new_packets timer_commands
       | input_dst input_value input_outputs input_packets input_timer_commands
       | startup_node startup_outputs startup_packets startup_timer_commands
       | timer_node fired_timer timer_outputs timer_packets timer_commands
       | dropped_packet
       | ] eqn:Hkind.
-    6: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    5: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    4: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    3: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
     2: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
     unfold delivered_in_event in Hdelivery_kind.
     rewrite Hkind in Hdelivery_kind.
     simpl in Hdelivery_kind.
@@ -68275,41 +68420,30 @@ Section McpLivenessProofs.
     }
     destruct (te_kind deliver_ev) as
       [delivered_packet deliver_outputs deliver_new_packets
+      | delivered_packet deliver_outputs deliver_new_packets timer_commands
       | input_dst input_value input_outputs input_packets input_timer_commands
       | startup_node startup_outputs startup_packets startup_timer_commands
       | timer_node fired_timer timer_outputs timer_packets timer_commands
       | dropped_packet
       | ] eqn:Hkind.
-    6: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    5: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    4: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    3: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
     2: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
     unfold delivered_in_event in Hdelivery_kind.
     rewrite Hkind in Hdelivery_kind.
     simpl in Hdelivery_kind.
@@ -68677,41 +68811,30 @@ Section McpLivenessProofs.
     }
     destruct (te_kind deliver_ev) as
       [delivered_packet deliver_outputs deliver_new_packets
+      | delivered_packet deliver_outputs deliver_new_packets timer_commands
       | input_dst input_value input_outputs input_packets input_timer_commands
       | startup_node startup_outputs startup_packets startup_timer_commands
       | timer_node fired_timer timer_outputs timer_packets timer_commands
       | dropped_packet
       | ] eqn:Hkind.
-    6: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    5: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    4: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    3: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
     2: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
     unfold delivered_in_event in Hdelivery_kind.
     rewrite Hkind in Hdelivery_kind.
     simpl in Hdelivery_kind.
@@ -69074,41 +69197,30 @@ Section McpLivenessProofs.
     }
     destruct (te_kind deliver_ev) as
       [delivered_packet deliver_outputs deliver_new_packets
+      | delivered_packet deliver_outputs deliver_new_packets timer_commands
       | input_dst input_value input_outputs input_packets input_timer_commands
       | startup_node startup_outputs startup_packets startup_timer_commands
       | timer_node fired_timer timer_outputs timer_packets timer_commands
       | dropped_packet
       | ] eqn:Hkind.
-    6: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    5: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    4: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
-    3: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
-    }
     2: {
-      unfold delivered_in_event in Hdelivery_kind.
-      rewrite Hkind in Hdelivery_kind.
-      simpl in Hdelivery_kind.
-      contradiction.
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hdelivery_in.
+      }
+      {
+        exact Hkind.
+      }
     }
+    all: try
+      (unfold delivered_in_event in Hdelivery_kind;
+       rewrite Hkind in Hdelivery_kind;
+       simpl in Hdelivery_kind;
+       contradiction).
     unfold delivered_in_event in Hdelivery_kind.
     rewrite Hkind in Hdelivery_kind.
     simpl in Hdelivery_kind.
@@ -72443,32 +72555,9 @@ Section McpLivenessProofs.
     intros Hdeliver Hout.
     destruct ev as [event_time event_kind].
     simpl in Hdeliver |- *.
-    destruct event_kind.
-    {
-      simpl in Hdeliver |- *.
-      inversion Hdeliver; subst; clear Hdeliver.
-      split; [ reflexivity | exact Hout ].
-    }
-    {
-      simpl in Hdeliver.
-      discriminate.
-    }
-    {
-      simpl in Hdeliver.
-      discriminate.
-    }
-    {
-      simpl in Hdeliver.
-      discriminate.
-    }
-    {
-      simpl in Hdeliver.
-      discriminate.
-    }
-    {
-      simpl in Hdeliver.
-      discriminate.
-    }
+    rewrite Hdeliver.
+    simpl.
+    split; [ reflexivity | exact Hout ].
   Qed.
 
   Lemma mcp_honest_input_step_runs_honest_handler
@@ -72619,6 +72708,7 @@ Section McpLivenessProofs.
     simpl in Hdecision_kind, Hdecision_lower, Hdecision_upper.
     destruct decision_kind
       as [p outputs_decision new_packets_decision
+         | p outputs_decision new_packets_decision timer_commands_decision
          | h inp outputs_decision new_packets_decision timer_commands_decision
          | h outputs_decision new_packets_decision timer_commands_decision
          | h tm outputs_decision new_packets_decision timer_commands_decision
@@ -72857,6 +72947,7 @@ Section McpLivenessProofs.
     simpl in Hdecision_kind, Hdecision_lower, Hdecision_upper.
     destruct decision_kind
       as [p outputs_decision new_packets_decision
+         | p outputs_decision new_packets_decision timer_commands_decision
          | h inp outputs_decision new_packets_decision timer_commands_decision
          | h outputs_decision new_packets_decision timer_commands_decision
          | h tm outputs_decision new_packets_decision timer_commands_decision
@@ -73165,6 +73256,7 @@ Section McpLivenessProofs.
     simpl in Hdecision_kind, Hdecision_lower, Hdecision_upper.
     destruct decision_kind
       as [p outputs_decision new_packets_decision
+         | p outputs_decision new_packets_decision timer_commands_decision
          | h inp outputs_decision new_packets_decision timer_commands_decision
          | h outputs_decision new_packets_decision timer_commands_decision
          | h tm outputs_decision new_packets_decision timer_commands_decision
@@ -76149,6 +76241,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time event_kind].
     destruct event_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -76413,6 +76506,7 @@ Section McpLivenessProofs.
       destruct ev as [event_time event_kind].
       destruct event_kind as
         [p outputs new_packets
+        | p outputs new_packets timer_commands
         | h inp' outputs new_packets timer_commands
         | h outputs new_packets timer_commands
         | h tm outputs new_packets timer_commands
@@ -76734,6 +76828,7 @@ Section McpLivenessProofs.
       destruct ev as [event_time event_kind].
       destruct event_kind as
         [p outputs new_packets
+        | p outputs new_packets timer_commands
         | h inp' outputs new_packets timer_commands
         | h outputs new_packets timer_commands
         | h tm outputs new_packets timer_commands
@@ -77239,6 +77334,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time event_kind].
     destruct event_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -77290,6 +77386,19 @@ Section McpLivenessProofs.
       }
       {
         exact Hopened_output.
+      }
+    }
+    {
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        reflexivity.
       }
     }
     {
@@ -77609,6 +77718,7 @@ Section McpLivenessProofs.
     destruct ev as [event_time event_kind].
     destruct event_kind as
       [p outputs new_packets
+      | p outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands

@@ -335,11 +335,13 @@ Section McpTheoremStatements.
   Definition mcp_event_outputs
       (h : Validator) (out : @McpOutput Validator Payload Root Sig)
       (ev : McpEventT) : Prop :=
-    match te_kind ev with
-    | TimedEventDeliver p outputs _ =>
-        tp_dst p = h /\ In out outputs
-    | TimedEventInput h' _ outputs _ _ =>
-        h' = h /\ In out outputs
+	    match te_kind ev with
+	    | TimedEventDeliver p outputs _ =>
+	        tp_dst p = h /\ In out outputs
+	    | TimedEventDeliverTimers p outputs _ _ =>
+	        tp_dst p = h /\ In out outputs
+	    | TimedEventInput h' _ outputs _ _ =>
+	        h' = h /\ In out outputs
     | TimedEventStartup h' outputs _ _ =>
         h' = h /\ In out outputs
     | TimedEventTimer h' _ outputs _ _ =>

@@ -110,14 +110,17 @@ Section TimedNetwork.
     all_names_nodes : forall n : name, In n nodes;
     no_dup_nodes : List.NoDup nodes;
     init_handlers : name -> NodeState;
+    timer_payload : Type;
+    timer_payload_eq_dec : EqDecision timer_payload;
     net_handlers :
       LocalTime -> name -> name -> msg -> NodeState ->
       list output * NodeState * list (name * msg);
+    net_timer_commands :
+      LocalTime -> name -> name -> msg -> NodeState ->
+      list (timer_command timer_payload);
     input_handlers :
       name -> input -> NodeState ->
       list output * NodeState * list (name * msg);
-    timer_payload : Type;
-    timer_payload_eq_dec : EqDecision timer_payload;
     input_timer_commands :
       name -> input -> NodeState ->
       list (timer_command timer_payload);
@@ -267,6 +270,11 @@ Section TimedNetwork.
       (delivered_packet : timed_packet)
       (outputs : list output)
       (new_packets : list timed_packet)
+  | TimedEventDeliverTimers
+      (delivered_packet : timed_packet)
+      (outputs : list output)
+      (new_packets : list timed_packet)
+      (timer_commands : list (timer_command timer_payload))
   | TimedEventInput
       (dst : name)
       (inp : input)
@@ -298,6 +306,7 @@ Section TimedNetwork.
   Definition event_sent_packets (ev : timed_event) : list timed_packet :=
     match te_kind ev with
     | TimedEventDeliver _ _ packets => packets
+    | TimedEventDeliverTimers _ _ packets _ => packets
     | TimedEventInput _ _ _ packets _ => packets
     | TimedEventStartup _ _ packets _ => packets
     | TimedEventTimer _ _ _ packets _ => packets
@@ -309,6 +318,8 @@ Section TimedNetwork.
       (h : name) (out : output) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventDeliver p outputs _ =>
+        tp_dst p = h /\ In out outputs
+    | TimedEventDeliverTimers p outputs _ _ =>
         tp_dst p = h /\ In out outputs
     | TimedEventInput h' _ outputs _ _ =>
         h' = h /\ In out outputs
@@ -340,6 +351,8 @@ Section TimedNetwork.
     match te_kind ev with
     | TimedEventInput h' _ _ _ commands' =>
         h' = h /\ commands' = commands
+    | TimedEventDeliverTimers p _ _ commands' =>
+        tp_dst p = h /\ commands' = commands
     | TimedEventStartup h' _ _ commands' =>
         h' = h /\ commands' = commands
     | TimedEventTimer h' _ _ _ commands' =>
@@ -489,6 +502,7 @@ Section TimedNetwork.
   Definition delivered_in_event (p : timed_packet) (ev : timed_event) : Prop :=
     match te_kind ev with
     | TimedEventDeliver p' _ _ => p' = p
+    | TimedEventDeliverTimers p' _ _ _ => p' = p
     | _ => False
     end.
 
@@ -504,11 +518,13 @@ Section TimedNetwork.
 
     [TimedStepDeliver] and [TimedStepInput] mirror Verdi's deliver/input cases:
     run the appropriate pure handler, update that node's local state, and put
-    newly sent packets at the front of the packet queue.  [TimedStepInput] is
-    the no-timer case and is only available when the protocol's
-    [input_timer_commands] are empty; otherwise [TimedStepInputTimers] must be
-    used so scheduled timers cannot be silently lost.  [TimedStepDrop] mirrors
-    Verdi's explicit packet-drop case.
+    newly sent packets at the front of the packet queue.  Delivery handlers may
+    also schedule timers through [net_timer_commands]; the step records a
+    [TimedEventDeliverTimers] event exactly when those commands are nonempty.
+    [TimedStepInput] is the no-timer case and is only available when the
+    protocol's [input_timer_commands] are empty; otherwise
+    [TimedStepInputTimers] must be used so scheduled timers cannot be silently
+    lost.  [TimedStepDrop] mirrors Verdi's explicit packet-drop case.
 
     The timed semantics changes the event shape and available steps.  Each real
     step chooses a strictly later physical timestamp and records a [timed_event].
@@ -529,16 +545,30 @@ Section TimedNetwork.
         tag_packets_from
           event_time (tn_next_id net) (tp_dst p) sent =
           (new_packets, next_id') ->
+        let timer_commands :=
+          net_timer_commands
+            (local_time (tp_dst p) event_time)
+            (tp_dst p) (tp_src p) (tp_body p)
+            (tn_state net (tp_dst p)) in
         timed_step net
           (net
              &: _tn_time .= event_time
              &: _tn_state .=
                   (update_node_state (tn_state net) (tp_dst p) d)
              &: _tn_packets .= (new_packets ++ pre ++ post)
+             &: _tn_timers .=
+                  apply_timer_commands
+                    (tp_dst p) timer_commands (tn_timers net)
              &: _tn_next_id .= next_id')
           {|
             te_time := event_time;
-            te_kind := TimedEventDeliver p outputs new_packets;
+            te_kind :=
+              match timer_commands with
+              | [] => TimedEventDeliver p outputs new_packets
+              | _ :: _ =>
+                  TimedEventDeliverTimers
+                    p outputs new_packets timer_commands
+              end;
           |}
   | TimedStepInput :
       forall net event_time h inp outputs d sent new_packets next_id',
@@ -1263,8 +1293,15 @@ Section TimedNetwork.
       | net event_time pre post dropped Htime Hpackets
       | net event_time Htime ]; simpl in *.
     {
-      eapply tag_packets_from_sent_at; eauto.
+      destruct
+        (net_timer_commands
+           (local_time (tp_dst delivered) event_time)
+           (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+           (tn_state net (tp_dst delivered)));
+        simpl in Hin.
+      all: eapply tag_packets_from_sent_at; eauto.
     }
+
     {
       eapply tag_packets_from_sent_at; eauto.
     }
@@ -1505,9 +1542,34 @@ Section TimedNetwork.
         tn_timers event_schedules_timer event_timer_commands] in *.
     {
       simpl in Hin.
-      left.
-      exact Hin.
+      pose proof
+        (apply_timer_commands_in_inv
+           (tp_dst delivered) timer_commands net_timers scheduled Hin)
+        as [Hin_old | [deadline [tm [Hscheduled Hcmd]]]].
+      {
+        left.
+        exact Hin_old.
+      }
+      {
+        subst scheduled.
+        destruct timer_commands as [| command rest].
+        {
+          simpl in Hcmd.
+          contradiction.
+        }
+        right.
+        exists (command :: rest).
+        simpl.
+        split.
+        {
+          split; reflexivity.
+        }
+        {
+          exact Hcmd.
+        }
+      }
     }
+
     {
       simpl in Hin.
       left.
@@ -1619,7 +1681,12 @@ Section TimedNetwork.
       | net event_time pre post scheduled outputs d sent timer_commands
         new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
       | net event_time pre post dropped Htime Hpackets
-      | net event_time Htime ]; simpl in Htimer; try contradiction.
+      | net event_time Htime ].
+    {
+      simpl in Htimer.
+      destruct timer_commands; contradiction.
+    }
+    all: simpl in Htimer; try contradiction.
     destruct Htimer as [Howner Htm].
     exists scheduled.
     split.
@@ -2529,6 +2596,7 @@ Section TimedNetworkPacketTime.
         }
       }
     }
+
     {
       apply in_app_iff in Hin.
       destruct Hin as [Hin_new | Hin_old].
@@ -2629,21 +2697,30 @@ Section TimedNetworkPacketTime.
       | net0 event_time h tm outputs0 d sent timer_commands
         new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
       | net0 event_time pre post dropped Htime Hpackets
-      | net0 event_time Htime ];
-      simpl in Hkind; inversion Hkind; subst; clear Hkind;
-      try discriminate.
-    rewrite Hpackets in Hsent_by_time.
-    assert (Hin_queue : In p (pre ++ p :: post)).
+      | net0 event_time Htime ].
     {
-      apply in_app_iff.
-      right.
+      simpl in Hkind.
+      destruct timer_commands as [| command rest];
+        simpl in Hkind;
+        inversion Hkind; subst; clear Hkind;
+        try discriminate.
+      rewrite Hpackets in Hsent_by_time.
+      assert (Hin_queue : In p (pre ++ p :: post)).
+      {
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      specialize (Hsent_by_time p Hin_queue).
       simpl.
-      left.
-      reflexivity.
+      lia.
     }
-    specialize (Hsent_by_time p Hin_queue).
-    simpl.
-    lia.
+    all:
+      simpl in Hkind;
+      inversion Hkind; subst; clear Hkind;
+      try discriminate.
   Qed.
 
   Lemma timed_step_star_packets_sent_by_time :

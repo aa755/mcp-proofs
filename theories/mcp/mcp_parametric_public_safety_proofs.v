@@ -12921,6 +12921,25 @@ Section McpParametricPublicSafetyProofs.
               Sig SignatureSafe (tp_body p) /\
             @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
         end
+    | TimedEventDeliverTimers p _ _ _ =>
+        match tn_state net (tp_dst p) with
+        | McpHonestState st =>
+            @honest_node Validator node_is_honest (tp_dst p) /\
+            (match tp_body p with
+             | MMsgVote vote =>
+                 mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
+             | MMsgFastBlock s mb =>
+                 mcp_fast_block_sigs_safe_for_vote_provenance_by_time
+                   tr t s mb
+             | _ => True
+             end) /\
+            mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st
+        | McpByzantineState st =>
+            @MessageSigsSafe
+              Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert
+              Sig SignatureSafe (tp_body p) /\
+            @ByzantineStateSafe PrivateKey Sig KeySafe SignatureSafe st
+        end
     | TimedEventInput h inp _ _ _ =>
         match tn_state net h with
         | McpHonestState _ => True
@@ -12944,6 +12963,20 @@ Section McpParametricPublicSafetyProofs.
     | TimedEventDrop _
     | TimedEventIdle => True
     end.
+
+  Lemma mcp_parametric_step_no_deliver_timer_event
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT)
+      (p : @timed_packet McpParametricTimedParamsT)
+      (outputs : list (McpOutputT Sig))
+      (packets : list (@timed_packet McpParametricTimedParamsT))
+      (commands : list (timer_command McpTimerT)) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    te_kind ev = TimedEventDeliverTimers p outputs packets commands ->
+    False.
+  Proof.
+    intros Hstep Hkind.
+    destruct Hstep; simpl in Hkind; discriminate.
+  Qed.
 
   Lemma mcp_vote_sigs_safe_from_message_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
@@ -13178,6 +13211,7 @@ Section McpParametricPublicSafetyProofs.
     destruct ev as [event_time kind].
     destruct kind as
       [ delivered outputs new_packets
+      | delivered outputs new_packets timer_commands
       | h inp outputs new_packets timer_commands
       | h outputs new_packets timer_commands
       | h tm outputs new_packets timer_commands
@@ -13267,6 +13301,16 @@ Section McpParametricPublicSafetyProofs.
         }
         rewrite Hbody in Hsafe.
         exact Hsafe.
+      }
+    }
+    {
+      exfalso.
+      eapply mcp_parametric_step_no_deliver_timer_event.
+      {
+        exact Hstep.
+      }
+      {
+        reflexivity.
       }
     }
     {
@@ -20360,6 +20404,7 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct (te_kind ev) as
           [ delivered outputs new_packets
+          | delivered outputs new_packets timer_commands
           | h inp outputs new_packets timer_commands
           | h outputs new_packets timer_commands
           | h tm outputs new_packets timer_commands
@@ -20711,6 +20756,7 @@ Section McpParametricPublicSafetyProofs.
       intros ev0 Hev0.
       destruct (te_kind ev0) as
         [ delivered outputs new_packets
+        | delivered outputs new_packets timer_commands
         | h inp outputs new_packets timer_commands
         | h outputs new_packets timer_commands
         | h tm outputs new_packets timer_commands

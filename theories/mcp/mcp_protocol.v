@@ -1950,6 +1950,7 @@ Section McpProtocol.
     no_dup_nodes := validators_nodup;
     init_handlers := initial_node_state;
     net_handlers := mcp_net_handler;
+    net_timer_commands := fun _ _ _ _ _ => [];
     input_handlers := mcp_input_handler;
     timer_payload := McpTimer;
     timer_payload_eq_dec := _;
