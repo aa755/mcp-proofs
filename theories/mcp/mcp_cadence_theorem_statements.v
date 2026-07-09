@@ -266,10 +266,35 @@ Section McpCadenceTheoremStatements.
   (** * Safety *)
 
   (**
+    Prefix agreement between the executable Conductor/ACS scheduler and the
+    embedded Chorus log.
+
+    This is the remaining composition obligation for direct Cadence safety:
+    if one honest validator has visibly completed a slot number, no honest
+    validator may later treat that same slot number as implicitly skipped by
+    opening a higher slot first.  The existing direct proof derives all Chorus
+    log facts from executable handlers, but this cross-validator prefix fact
+    still needs a real ACS/Conductor agreement proof.  Keeping it as a named
+    field is more honest than hiding the obligation inside the log-safety
+    theorem.
+  *)
+  Definition cadence_conductor_prefix_agreement
+      (tr : list CadenceEventT) : Prop :=
+    forall v_complete v_skip t_complete t_skip slot_no,
+      cadence_honest_node v_complete ->
+      cadence_honest_node v_skip ->
+      cadence_slot_completed_by_time
+        tr t_complete v_complete slot_no ->
+      cadence_slot_skipped_by_time
+        tr t_skip v_skip slot_no ->
+      False.
+
+  (**
     Module-level assumptions for abstract DA, certificate, and MVBA hooks.
-    Unlike the replay MCP environment, this record has no Conductor open/skip
-    trace assumptions: those must come from the executable Conductor and ACS
-    components in the composed proof.
+    The [cadence_safety_conductor_prefix_agreement] field is the remaining
+    direct-composition proof target for the executable Conductor/ACS layer.
+    It should eventually be derived from ACS agreement and Conductor prefix
+    scheduling; it is not a Chorus vote/certificate progress assumption.
   *)
   Record CadenceSafetyEnvironment (tr : list CadenceEventT) : Prop := {
     cadence_safety_slot_schedule :
@@ -314,6 +339,8 @@ Section McpCadenceTheoremStatements.
         cadence_quorum_size validators <= length pairs ->
         acs_conductor_decision_range_valid
           conductor_config cadence_honest_node pairs;
+    cadence_safety_conductor_prefix_agreement :
+      cadence_conductor_prefix_agreement tr;
     cadence_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
