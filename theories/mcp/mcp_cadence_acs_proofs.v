@@ -1469,6 +1469,17 @@ Section McpCadenceAcsProofs.
       (observations : list CadenceAcsObservation) : Prop :=
     List.NoDup (List.map cadence_acs_observation_key observations).
 
+  Definition cadence_acs_instance_observations_nodup
+      (instance : CadenceAcsInstanceStateT) : Prop :=
+    cadence_acs_observations_nodup (cais_echoes instance) /\
+    cadence_acs_observations_nodup (cais_readies instance).
+
+  Definition cadence_acs_state_observations_nodup
+      (st : CadenceAcsStateT) : Prop :=
+    forall window instance,
+      In (window, instance) (cas_instances st) ->
+      cadence_acs_instance_observations_nodup instance.
+
   Lemma cadence_acs_observation_seen_false_key_not_in
       (origin : Validator)
       (first_slot : nat)
@@ -1574,6 +1585,580 @@ Section McpCadenceAcsProofs.
   Proof.
     simpl.
     apply cadence_acs_record_observation_nodup.
+  Qed.
+
+  Lemma cadence_acs_empty_instance_observations_nodup :
+    cadence_acs_instance_observations_nodup cadence_acs_empty_instance.
+  Proof.
+    split; constructor.
+  Qed.
+
+  Lemma cadence_acs_lookup_instance_observations_nodup_from_list
+      (window : nat)
+      (instances : list (nat * CadenceAcsInstanceStateT)) :
+    (forall window' instance',
+      In (window', instance') instances ->
+      cadence_acs_instance_observations_nodup instance') ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_lookup_instance window instances).
+  Proof.
+    induction instances as [| [window' instance'] rest IH]; simpl.
+    {
+      intros _.
+      exact cadence_acs_empty_instance_observations_nodup.
+    }
+    {
+      intros Hnodup_all.
+      case_bool_decide.
+      {
+        apply Hnodup_all with (window' := window').
+        left; reflexivity.
+      }
+      {
+        apply IH.
+        intros other_window other_instance Hin.
+        apply Hnodup_all with (window' := other_window).
+        right; exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_lookup_instance_observations_nodup
+      (window : nat) (st : CadenceAcsStateT) :
+    cadence_acs_state_observations_nodup st ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_lookup_instance window (cas_instances st)).
+  Proof.
+    intros Hstate.
+    apply cadence_acs_lookup_instance_observations_nodup_from_list.
+    exact Hstate.
+  Qed.
+
+  Lemma cadence_acs_put_instance_state_observations_nodup
+      (window : nat)
+      (instance : CadenceAcsInstanceStateT)
+      (st : CadenceAcsStateT) :
+    cadence_acs_state_observations_nodup st ->
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_state_observations_nodup
+      (cadence_acs_put_instance window instance st).
+  Proof.
+    intros Hstate Hinstance other_window other_instance Hin.
+    simpl in Hin.
+    destruct Hin as [Hhead | Htail].
+    {
+      inversion Hhead; subst; clear Hhead.
+      exact Hinstance.
+    }
+    {
+      eapply Hstate; eauto.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_proposed_observations_nodup
+      (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_mark_proposed first_slot instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_mark_echo_sent_observations_nodup
+      (origin : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_mark_echo_sent origin instance).
+  Proof.
+    unfold cadence_acs_mark_echo_sent.
+    destruct
+      (cadence_acs_member_validator
+         origin (cais_sent_echoes instance)); simpl; auto.
+  Qed.
+
+  Lemma cadence_acs_mark_ready_sent_observations_nodup
+      (origin : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_mark_ready_sent origin instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_record_echo_instance_observations_nodup
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_record_echo origin first_slot sender instance).
+  Proof.
+    intros [Hechoes Hreadies].
+    split.
+    {
+      apply cadence_acs_record_echo_observations_nodup.
+      exact Hechoes.
+    }
+    {
+      exact Hreadies.
+    }
+  Qed.
+
+  Lemma cadence_acs_record_ready_instance_observations_nodup
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_record_ready origin first_slot sender instance).
+  Proof.
+    intros [Hechoes Hreadies].
+    split.
+    {
+      exact Hechoes.
+    }
+    {
+      apply cadence_acs_record_ready_observations_nodup.
+      exact Hreadies.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_observations_nodup
+      (origin : Validator) (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_mark_delivered origin first_slot instance).
+  Proof.
+    unfold cadence_acs_mark_delivered.
+    destruct
+      (cadence_acs_delivered_origin origin (cais_delivered instance));
+      simpl; auto.
+  Qed.
+
+  Lemma cadence_acs_mark_decided_observations_nodup
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup
+      (cadence_acs_mark_decided instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_send_ready_observations_nodup
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup instance'.
+  Proof.
+    intros Hsend Hnodup.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance)).
+    {
+      inversion Hsend; subst; clear Hsend.
+      exact Hnodup.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      apply cadence_acs_record_ready_instance_observations_nodup.
+      apply cadence_acs_mark_ready_sent_observations_nodup.
+      exact Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_observations_nodup
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup instance'.
+  Proof.
+    intros Happly Hnodup.
+    unfold cadence_acs_apply_thresholds in Happly.
+    destruct
+      (bool_decide
+         (cadence_quorum_size validators <=
+          cadence_acs_observation_count
+            origin first_slot (cais_echoes instance))).
+    {
+      destruct
+        (cadence_acs_send_ready
+           validators me window origin first_slot instance)
+        as [instance1 sent1] eqn:Hsend_echo.
+      assert
+        (Hnodup1 : cadence_acs_instance_observations_nodup instance1).
+      {
+        eapply cadence_acs_send_ready_observations_nodup; eauto.
+      }
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance1))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance1)
+          as [instance2 sent2] eqn:Hsend_ready.
+        assert
+          (Hnodup2 : cadence_acs_instance_observations_nodup instance2).
+        {
+          eapply cadence_acs_send_ready_observations_nodup; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance2))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_observations_nodup.
+          exact Hnodup2.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup2.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_observations_nodup.
+          exact Hnodup1.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup1.
+        }
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance)
+          as [instance1 sent1] eqn:Hsend_ready.
+        assert
+          (Hnodup1 : cadence_acs_instance_observations_nodup instance1).
+        {
+          eapply cadence_acs_send_ready_observations_nodup; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_observations_nodup.
+          exact Hnodup1.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup1.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_observations_nodup.
+          exact Hnodup.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_observations_nodup
+      (window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    cadence_acs_instance_observations_nodup instance ->
+    cadence_acs_instance_observations_nodup instance'.
+  Proof.
+    intros Hdecide Hnodup.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide.
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      apply cadence_acs_mark_decided_observations_nodup.
+      exact Hnodup.
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      exact Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_state_observations_nodup
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cadence_acs_state_observations_nodup st ->
+    cadence_acs_state_observations_nodup st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct inp as [window first_slot].
+    simpl in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    destruct
+      (cais_own_estimate
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [estimate |] eqn:Hestimate.
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    {
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window me first_slot
+           (cadence_acs_record_echo me first_slot me
+              (cadence_acs_mark_echo_sent me
+                 (cadence_acs_mark_proposed first_slot
+                    (cadence_acs_lookup_instance
+                       window (cas_instances st))))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_observations_nodup.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_observations_nodup.
+        {
+          exact Hthreshold.
+        }
+        {
+          apply cadence_acs_record_echo_instance_observations_nodup.
+          apply cadence_acs_mark_echo_sent_observations_nodup.
+          apply cadence_acs_mark_proposed_observations_nodup.
+          apply cadence_acs_lookup_instance_observations_nodup.
+          exact Hstate.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_state_observations_nodup
+      (me src : Validator)
+      (msg : CadenceAcsMessageT)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message validators me src msg st =
+      (outputs, st', sent) ->
+    cadence_acs_state_observations_nodup st ->
+    cadence_acs_state_observations_nodup st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct msg as
+      [window sender first_slot
+      | window origin first_slot echo_sender
+      | window origin first_slot ready_sender];
+      simpl in Hhandle.
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_member_validator
+             sender
+             (cais_sent_echoes
+                (cadence_acs_lookup_instance
+                   window (cas_instances st)))) eqn:Hsent_echo.
+        {
+          inversion Hhandle; subst; clear Hhandle.
+          exact Hstate.
+        }
+        {
+          destruct
+            (cadence_acs_apply_thresholds
+               validators me window sender first_slot
+               (cadence_acs_record_echo sender first_slot me
+                  (cadence_acs_mark_echo_sent sender
+                     (cadence_acs_lookup_instance
+                        window (cas_instances st)))))
+            as [instance' threshold_sent] eqn:Hthreshold.
+          inversion Hhandle; subst; clear Hhandle.
+          apply cadence_acs_put_instance_state_observations_nodup.
+          {
+            exact Hstate.
+          }
+          {
+            eapply cadence_acs_apply_thresholds_observations_nodup.
+            {
+              exact Hthreshold.
+            }
+            {
+              apply cadence_acs_record_echo_instance_observations_nodup.
+              apply cadence_acs_mark_echo_sent_observations_nodup.
+              apply cadence_acs_lookup_instance_observations_nodup.
+              exact Hstate.
+            }
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_echo
+                origin first_slot echo_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance' threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        apply cadence_acs_put_instance_state_observations_nodup.
+        {
+          exact Hstate.
+        }
+        {
+          eapply cadence_acs_apply_thresholds_observations_nodup.
+          {
+            exact Hthreshold.
+          }
+          {
+            apply cadence_acs_record_echo_instance_observations_nodup.
+            apply cadence_acs_lookup_instance_observations_nodup.
+            exact Hstate.
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_ready
+                origin first_slot ready_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance' threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        apply cadence_acs_put_instance_state_observations_nodup.
+        {
+          exact Hstate.
+        }
+        {
+          eapply cadence_acs_apply_thresholds_observations_nodup.
+          {
+            exact Hthreshold.
+          }
+          {
+            apply cadence_acs_record_ready_instance_observations_nodup.
+            apply cadence_acs_lookup_instance_observations_nodup.
+            exact Hstate.
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_state_observations_nodup
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    cadence_acs_state_observations_nodup st ->
+    cadence_acs_state_observations_nodup st'.
+  Proof.
+    intros Htimer Hstate.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [outputs0 instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    apply cadence_acs_put_instance_state_observations_nodup.
+    {
+      exact Hstate.
+    }
+    {
+      eapply cadence_acs_maybe_decide_observations_nodup.
+      {
+        exact Hdecide.
+      }
+      {
+        apply cadence_acs_lookup_instance_observations_nodup.
+        exact Hstate.
+      }
+    }
   Qed.
 
   Definition cadence_acs_state_delivered_origins_nodup
