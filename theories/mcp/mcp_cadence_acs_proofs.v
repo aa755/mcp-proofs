@@ -938,6 +938,638 @@ Section McpCadenceAcsProofs.
       In (window, instance) (cas_instances st) ->
       List.NoDup (List.map fst (cais_delivered instance)).
 
+  Definition cadence_acs_instance_delivered_ready_quorum
+      (instance : CadenceAcsInstanceStateT) : Prop :=
+    forall origin first_slot,
+      In (origin, first_slot) (cais_delivered instance) ->
+      cadence_quorum_size validators <=
+      cadence_acs_observation_count
+        origin first_slot (cais_readies instance).
+
+  Lemma cadence_acs_observation_count_record_observation_ge
+      (target_origin : Validator) (target_first_slot : nat)
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (observations : list (@CadenceAcsObservation Validator)) :
+    cadence_acs_observation_count
+      target_origin target_first_slot observations <=
+    cadence_acs_observation_count
+      target_origin target_first_slot
+      (cadence_acs_record_observation
+         origin first_slot sender observations).
+  Proof.
+    unfold cadence_acs_record_observation.
+    destruct
+      (cadence_acs_observation_seen origin first_slot sender observations).
+    {
+      lia.
+    }
+    {
+      simpl.
+      case_bool_decide;
+        lia.
+    }
+  Qed.
+
+  Lemma cadence_acs_record_ready_observation_count_ge
+      (target_origin : Validator) (target_first_slot : nat)
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_observation_count
+      target_origin target_first_slot (cais_readies instance) <=
+    cadence_acs_observation_count
+      target_origin target_first_slot
+      (cais_readies
+         (cadence_acs_record_ready
+            origin first_slot sender instance)).
+  Proof.
+    simpl.
+    apply cadence_acs_observation_count_record_observation_ge.
+  Qed.
+
+  Lemma cadence_acs_send_ready_delivered_ready_quorum
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum instance'.
+  Proof.
+    intros Hsend Hquorum delivered_origin delivered_slot Hin.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance)).
+    {
+      inversion Hsend; subst; clear Hsend.
+      exact (Hquorum delivered_origin delivered_slot Hin).
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      simpl in Hin.
+      simpl.
+      eapply Nat.le_trans.
+      {
+        exact (Hquorum delivered_origin delivered_slot Hin).
+      }
+      {
+        apply cadence_acs_observation_count_record_observation_ge.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_ready_quorum
+      (origin : Validator) (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_quorum_size validators <=
+    cadence_acs_observation_count
+      origin first_slot (cais_readies instance) ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_mark_delivered origin first_slot instance).
+  Proof.
+    intros Hnew Hquorum delivered_origin delivered_slot Hin.
+    unfold cadence_acs_mark_delivered in *.
+    destruct
+      (cadence_acs_delivered_origin
+         origin (cais_delivered instance)).
+    {
+      exact (Hquorum delivered_origin delivered_slot Hin).
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Hhead | Htail].
+      {
+        inversion Hhead; subst; clear Hhead.
+        simpl.
+        exact Hnew.
+      }
+      {
+        simpl.
+        exact (Hquorum delivered_origin delivered_slot Htail).
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_delivered_ready_quorum
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum instance'.
+  Proof.
+    intros Happly Hquorum.
+    unfold cadence_acs_apply_thresholds in Happly.
+    destruct
+      (bool_decide
+         (cadence_quorum_size validators <=
+          cadence_acs_observation_count
+            origin first_slot (cais_echoes instance))).
+    {
+      destruct
+        (cadence_acs_send_ready
+           validators me window origin first_slot instance)
+        as [instance1 sent1] eqn:Hsend_echo.
+      assert
+        (Hquorum1 :
+          cadence_acs_instance_delivered_ready_quorum instance1).
+      {
+        eapply cadence_acs_send_ready_delivered_ready_quorum; eauto.
+      }
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance1))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance1)
+          as [instance2 sent2] eqn:Hsend_ready.
+        assert
+          (Hquorum2 :
+            cadence_acs_instance_delivered_ready_quorum instance2).
+        {
+          eapply cadence_acs_send_ready_delivered_ready_quorum; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance2)))
+          eqn:Hready_quorum.
+        {
+          apply bool_decide_eq_true_1 in Hready_quorum.
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_ready_quorum;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hquorum2.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1)))
+          eqn:Hready_quorum.
+        {
+          apply bool_decide_eq_true_1 in Hready_quorum.
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_ready_quorum;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hquorum1.
+        }
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance)
+          as [instance1 sent1] eqn:Hsend_ready.
+        assert
+          (Hquorum1 :
+            cadence_acs_instance_delivered_ready_quorum instance1).
+        {
+          eapply cadence_acs_send_ready_delivered_ready_quorum; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1)))
+          eqn:Hready_quorum.
+        {
+          apply bool_decide_eq_true_1 in Hready_quorum.
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_ready_quorum;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hquorum1.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance)))
+          eqn:Hready_quorum.
+        {
+          apply bool_decide_eq_true_1 in Hready_quorum.
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_ready_quorum;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hquorum.
+        }
+      }
+    }
+  Qed.
+
+  Definition cadence_acs_state_delivered_ready_quorums
+      (st : CadenceAcsStateT) : Prop :=
+    forall window instance,
+      In (window, instance) (cas_instances st) ->
+      cadence_acs_instance_delivered_ready_quorum instance.
+
+  Lemma cadence_acs_lookup_instance_delivered_ready_quorum_from_list
+      (window : nat)
+      (instances : list (nat * CadenceAcsInstanceStateT)) :
+    (forall window' instance',
+      In (window', instance') instances ->
+      cadence_acs_instance_delivered_ready_quorum instance') ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_lookup_instance window instances).
+  Proof.
+    induction instances as [| [window' instance'] rest IH]; simpl.
+    {
+      intros _ origin first_slot Hin.
+      contradiction.
+    }
+    {
+      intros Hquorums.
+      case_bool_decide.
+      {
+        apply Hquorums with (window' := window').
+        left; reflexivity.
+      }
+      {
+        apply IH.
+        intros other_window other_instance Hin.
+        apply Hquorums with (window' := other_window).
+        right; exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_lookup_instance_delivered_ready_quorum
+      (window : nat) (st : CadenceAcsStateT) :
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_lookup_instance window (cas_instances st)).
+  Proof.
+    intros Hstate.
+    apply cadence_acs_lookup_instance_delivered_ready_quorum_from_list.
+    exact Hstate.
+  Qed.
+
+  Lemma cadence_acs_put_instance_state_delivered_ready_quorums
+      (window : nat)
+      (instance : CadenceAcsInstanceStateT)
+      (st : CadenceAcsStateT) :
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_state_delivered_ready_quorums
+      (cadence_acs_put_instance window instance st).
+  Proof.
+    intros Hstate Hinstance other_window other_instance Hin.
+    simpl in Hin.
+    destruct Hin as [Hhead | Htail].
+    {
+      inversion Hhead; subst; clear Hhead.
+      exact Hinstance.
+    }
+    {
+      eapply Hstate; eauto.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_proposed_delivered_ready_quorum
+      (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_mark_proposed first_slot instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_mark_echo_sent_delivered_ready_quorum
+      (origin : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_mark_echo_sent origin instance).
+  Proof.
+    unfold cadence_acs_mark_echo_sent.
+    destruct
+      (cadence_acs_member_validator
+         origin (cais_sent_echoes instance)); simpl; auto.
+  Qed.
+
+  Lemma cadence_acs_record_echo_delivered_ready_quorum
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_record_echo origin first_slot sender instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_record_ready_delivered_ready_quorum
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_record_ready origin first_slot sender instance).
+  Proof.
+    intros Hquorum delivered_origin delivered_slot Hin.
+    simpl in Hin.
+    simpl.
+    eapply Nat.le_trans.
+    {
+      exact (Hquorum delivered_origin delivered_slot Hin).
+    }
+    {
+      apply cadence_acs_observation_count_record_observation_ge.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_decided_delivered_ready_quorum
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum
+      (cadence_acs_mark_decided instance).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_delivered_ready_quorum
+      (window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_acs_instance_delivered_ready_quorum instance'.
+  Proof.
+    intros Hdecide Hquorum.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide.
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      apply cadence_acs_mark_decided_delivered_ready_quorum.
+      exact Hquorum.
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      exact Hquorum.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_state_delivered_ready_quorums
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_acs_state_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct inp as [window first_slot].
+    simpl in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    destruct
+      (cais_own_estimate
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [estimate |] eqn:Hestimate.
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    {
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window me first_slot
+           (cadence_acs_record_echo me first_slot me
+              (cadence_acs_mark_echo_sent me
+                 (cadence_acs_mark_proposed first_slot
+                    (cadence_acs_lookup_instance
+                       window (cas_instances st))))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_delivered_ready_quorums.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_delivered_ready_quorum.
+        {
+          exact Hthreshold.
+        }
+        {
+          apply cadence_acs_record_echo_delivered_ready_quorum.
+          apply cadence_acs_mark_echo_sent_delivered_ready_quorum.
+          apply cadence_acs_mark_proposed_delivered_ready_quorum.
+          apply cadence_acs_lookup_instance_delivered_ready_quorum.
+          exact Hstate.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_state_delivered_ready_quorums
+      (me src : Validator)
+      (msg : CadenceAcsMessageT)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message validators me src msg st =
+      (outputs, st', sent) ->
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_acs_state_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct msg as
+      [window sender first_slot
+      | window origin first_slot echo_sender
+      | window origin first_slot ready_sender];
+      simpl in Hhandle.
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct (bool_decide (src = sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_member_validator
+           sender
+           (cais_sent_echoes
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        eqn:Hsent_echo.
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window sender first_slot
+           (cadence_acs_record_echo sender first_slot me
+              (cadence_acs_mark_echo_sent sender
+                 (cadence_acs_lookup_instance
+                    window (cas_instances st)))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_delivered_ready_quorums.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_delivered_ready_quorum.
+        {
+          exact Hthreshold.
+        }
+        {
+          apply cadence_acs_record_echo_delivered_ready_quorum.
+          apply cadence_acs_mark_echo_sent_delivered_ready_quorum.
+          apply cadence_acs_lookup_instance_delivered_ready_quorum.
+          exact Hstate.
+        }
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct (bool_decide (src = echo_sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_echo
+              origin first_slot echo_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_delivered_ready_quorums.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_delivered_ready_quorum.
+        {
+          exact Hthreshold.
+        }
+        {
+          apply cadence_acs_record_echo_delivered_ready_quorum.
+          apply cadence_acs_lookup_instance_delivered_ready_quorum.
+          exact Hstate.
+        }
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct (bool_decide (src = ready_sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_ready
+              origin first_slot ready_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_delivered_ready_quorums.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_delivered_ready_quorum.
+        {
+          exact Hthreshold.
+        }
+        {
+          apply cadence_acs_record_ready_delivered_ready_quorum.
+          apply cadence_acs_lookup_instance_delivered_ready_quorum.
+          exact Hstate.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_state_delivered_ready_quorums
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_acs_state_delivered_ready_quorums st'.
+  Proof.
+    intros Htimer Hstate.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [outputs' instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    apply cadence_acs_put_instance_state_delivered_ready_quorums.
+    {
+      exact Hstate.
+    }
+    {
+      eapply cadence_acs_maybe_decide_delivered_ready_quorum.
+      {
+        exact Hdecide.
+      }
+      {
+        apply cadence_acs_lookup_instance_delivered_ready_quorum.
+        exact Hstate.
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_lookup_instance_nodup_from_list
       (window : nat)
       (instances : list (nat * CadenceAcsInstanceStateT)) :
@@ -1494,6 +2126,77 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_outputs_ready_quorum
+      (window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat))
+      (origin : Validator) (first_slot : nat) :
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    In (CAcsOutputDecided window pairs) outputs ->
+    In (origin, first_slot) pairs ->
+    cadence_acs_instance_delivered_ready_quorum instance ->
+    cadence_quorum_size validators <=
+    cadence_acs_observation_count
+      origin first_slot (cais_readies instance).
+  Proof.
+    intros Hdecide Hin Hpair Hquorum.
+    assert (Hpairs : pairs = cais_delivered instance).
+    {
+      eapply cadence_acs_maybe_decide_outputs_delivered.
+      {
+        exact Hdecide.
+      }
+      {
+        exact Hin.
+      }
+    }
+    subst pairs.
+    exact (Hquorum origin first_slot Hpair).
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_outputs_ready_quorum
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat))
+      (origin : Validator) (first_slot : nat) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    In (CAcsOutputDecided window pairs) outputs ->
+    In (origin, first_slot) pairs ->
+    cadence_acs_state_delivered_ready_quorums st ->
+    cadence_quorum_size validators <=
+    cadence_acs_observation_count
+      origin first_slot
+      (cais_readies
+         (cadence_acs_lookup_instance window (cas_instances st))).
+  Proof.
+    intros Htimer Hin Hpair Hstate.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [decide_outputs instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    eapply cadence_acs_maybe_decide_outputs_ready_quorum.
+    {
+      exact Hdecide.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hpair.
+    }
+    {
+      apply cadence_acs_lookup_instance_delivered_ready_quorum.
+      exact Hstate.
     }
   Qed.
 
@@ -2743,6 +3446,10 @@ Section McpCadenceAcsProofs.
       (st : CadenceLocalStateT) : Prop :=
     cadence_acs_state_delivered_origins_nodup (cls_acs st).
 
+  Definition cadence_local_acs_delivered_ready_quorums
+      (st : CadenceLocalStateT) : Prop :=
+    cadence_acs_state_delivered_ready_quorums (cls_acs st).
+
   Lemma cadence_finish_acs_step_state_nodup
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
@@ -2758,6 +3465,33 @@ Section McpCadenceAcsProofs.
       (cadence_outputs, st', timers) ->
     cadence_acs_state_delivered_origins_nodup acs ->
     cadence_local_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hfinish Hacs.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers].
+    inversion Hfinish; subst; clear Hfinish.
+    exact Hacs.
+  Qed.
+
+  Lemma cadence_finish_acs_step_state_delivered_ready_quorums
+      (now : LocalTime)
+      (acs_outputs : list CadenceAcsOutputT)
+      (chorus : @McpLocalState
+                  Validator Payload Root Chunk MerkleProof Share Sig)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (cadence_outputs, st', timers) ->
+    cadence_acs_state_delivered_ready_quorums acs ->
+    cadence_local_acs_delivered_ready_quorums st'.
   Proof.
     intros Hfinish Hacs.
     unfold cadence_finish_acs_step in Hfinish.
@@ -2812,6 +3546,58 @@ Section McpCadenceAcsProofs.
           as [[decision_outputs conductor'] decision_timers].
         apply IH.
         eapply cadence_acs_handle_input_state_nodup.
+        {
+          exact Hacs_handle.
+        }
+        {
+          exact Hacs.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_state_delivered_ready_quorums
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    cadence_acs_state_delivered_ready_quorums acs ->
+    cadence_acs_state_delivered_ready_quorums
+      (@cr_acs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay me now
+            outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH]; simpl.
+    {
+      intros conductor acs Hacs.
+      exact Hacs.
+    }
+    {
+      intros conductor acs Hacs.
+      destruct out as [scheduled_slot scheduled_not_before
+                      | proposed_window proposed_slot].
+      {
+        apply IH.
+        exact Hacs.
+      }
+      {
+        destruct
+          (cadence_acs_handle_input
+             validators me
+             (CAcsInputPropose proposed_window proposed_slot) acs)
+          as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+        destruct
+          (@cadence_feed_acs_decisions
+             Validator Payload Root Sig
+             conductor_config now acs_outputs conductor)
+          as [[decision_outputs conductor'] decision_timers].
+        apply IH.
+        eapply cadence_acs_handle_input_state_delivered_ready_quorums.
         {
           exact Hacs_handle.
         }
@@ -3456,6 +4242,66 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_feed_chorus_completions_state_delivered_ready_quorums
+      (me : Validator)
+      (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (routed : CadenceRoutingStateT) :
+    cadence_feed_chorus_completions
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs conductor acs = routed ->
+    cadence_acs_state_delivered_ready_quorums acs ->
+    cadence_acs_state_delivered_ready_quorums
+      (@cr_acs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert routed).
+  Proof.
+    revert conductor acs routed.
+    induction mcp_outputs as [| out rest IH]; simpl.
+    {
+      intros conductor acs routed Hfeed Hacs.
+      inversion Hfeed; subst.
+      exact Hacs.
+    }
+    {
+      intros conductor acs routed Hfeed Hacs.
+      destruct out as
+        [pv_finalized
+        | log
+        | pv_speculative
+        | opened_slot
+        | completed_slot_no
+        | mvba_slot mvba_block].
+      all: try solve [eapply IH; eauto].
+      {
+        destruct
+          (acs_conductor_after_completion
+             conductor_config completed_slot_no now conductor)
+          as [conductor_outputs conductor'].
+        pose proof
+          (cadence_route_conductor_outputs_state_delivered_ready_quorums
+             me now conductor_outputs conductor' (acs := acs) Hacs)
+          as Hrouted_conductor.
+        set (routed_conductor :=
+               cadence_route_conductor_outputs
+                 validators conductor_config acs_decision_delay me now
+                 conductor_outputs conductor' acs) in *.
+        inversion Hfeed; subst.
+        simpl.
+        eapply
+          (IH (cr_conductor routed_conductor) (cr_acs routed_conductor)).
+        {
+          reflexivity.
+        }
+        {
+          exact Hrouted_conductor.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_finish_chorus_step_state_nodup
       (me : Validator)
       (now : LocalTime)
@@ -3490,6 +4336,59 @@ Section McpCadenceAcsProofs.
     simpl.
     eapply
       (cadence_feed_chorus_completions_state_nodup
+         me now mcp_outputs conductor
+         (acs := acs)
+         (routed :=
+            {|
+              cr_outputs := routed_outputs;
+              cr_conductor := routed_conductor;
+              cr_acs := routed_acs;
+              cr_sent := sent;
+              cr_timer_commands := timers;
+            |})).
+    {
+      symmetry.
+      exact Hrouted.
+    }
+    {
+      exact Hacs.
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_state_delivered_ready_quorums
+      (me : Validator)
+      (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus conductor acs =
+      (cadence_outputs, st', sent, timers) ->
+    cadence_acs_state_delivered_ready_quorums acs ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hfinish Hacs.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs) as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst; clear Hfinish.
+    unfold cadence_local_acs_delivered_ready_quorums.
+    simpl.
+    eapply
+      (cadence_feed_chorus_completions_state_delivered_ready_quorums
          me now mcp_outputs conductor
          (acs := acs)
          (routed :=
@@ -3560,6 +4459,57 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_honest_acs_decide_timer_state_delivered_ready_quorums
+      (now : LocalTime)
+      (me : Validator)
+      (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    cadence_local_acs_delivered_ready_quorums st ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hacs.
+    simpl in Hhandle.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs_timer.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timer_commands] eqn:Hfinish.
+    inversion Hhandle; subst; clear Hhandle.
+    eapply cadence_finish_acs_step_state_delivered_ready_quorums.
+    {
+      exact Hfinish.
+    }
+    {
+      eapply cadence_acs_handle_decide_timer_state_delivered_ready_quorums.
+      {
+        exact Hacs_timer.
+      }
+      {
+        exact Hacs.
+      }
+    }
+  Qed.
+
   Lemma cadence_honest_startup_handler_state_nodup
       (me : Validator)
       (st st' : CadenceLocalStateT)
@@ -3592,6 +4542,40 @@ Section McpCadenceAcsProofs.
     unfold cadence_local_acs_delivered_origins_nodup.
     simpl in Hrouted_nodup.
     exact Hrouted_nodup.
+  Qed.
+
+  Lemma cadence_honest_startup_handler_state_delivered_ready_quorums
+      (me : Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_honest_startup_handler
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timers) ->
+    cadence_local_acs_delivered_ready_quorums st ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hacs.
+    unfold cadence_honest_startup_handler in Hhandle.
+    destruct
+      (acs_conductor_startup conductor_config 0)
+      as [conductor_outputs conductor'].
+    pose proof
+      (cadence_route_conductor_outputs_state_delivered_ready_quorums
+         me 0 conductor_outputs conductor' (acs := cls_acs st) Hacs)
+      as Hrouted_quorums.
+    remember
+      (cadence_route_conductor_outputs
+         validators conductor_config acs_decision_delay me 0
+         conductor_outputs conductor' (cls_acs st))
+      as routed eqn:Hrouted.
+    destruct routed as [routed_outputs routed_conductor routed_acs
+                        routed_sent routed_timers].
+    inversion Hhandle; subst; clear Hhandle.
+    unfold cadence_local_acs_delivered_ready_quorums.
+    simpl in Hrouted_quorums.
+    exact Hrouted_quorums.
   Qed.
 
   Lemma cadence_honest_net_handler_state_nodup
@@ -3675,6 +4659,88 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_honest_net_handler_state_delivered_ready_quorums
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src msg st =
+      (outputs, st', sent) ->
+    cadence_local_acs_delivered_ready_quorums st ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hacs.
+    unfold cadence_honest_net_handler in Hhandle.
+    destruct msg as [chorus_msg | acs_msg].
+    {
+      destruct
+        (honest_net_handler
+           validators network_delta
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input valid_mvba_certificate
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      pose proof
+        (cadence_finish_chorus_step_state_delivered_ready_quorums
+           Hfinish Hacs)
+        as Hquorums.
+      inversion Hfinish; subst; clear Hfinish.
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hquorums.
+    }
+    {
+      destruct
+        (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[outputs0 st0] timer_commands] eqn:Hfinish.
+      inversion Hhandle; subst; clear Hhandle.
+      eapply cadence_finish_acs_step_state_delivered_ready_quorums.
+      {
+        exact Hfinish.
+      }
+      {
+        eapply cadence_acs_handle_message_state_delivered_ready_quorums.
+        {
+          exact Hacs_handle.
+        }
+        {
+          exact Hacs.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_honest_input_handler_state_nodup
       (me : Validator)
       (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
@@ -3726,6 +4792,61 @@ Section McpCadenceAcsProofs.
       inversion Hfinish; subst; clear Hfinish.
       inversion Hhandle; subst; clear Hhandle.
       exact Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_state_delivered_ready_quorums
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st =
+      (outputs, st', sent) ->
+    cadence_local_acs_delivered_ready_quorums st ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hacs.
+    unfold cadence_honest_input_handler in Hhandle.
+    destruct inp as [proposal | now s mb cert].
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals
+           valid_mvba_input valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hacs.
+    }
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals
+           valid_mvba_input valid_mvba_certificate
+           me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      pose proof
+        (cadence_finish_chorus_step_state_delivered_ready_quorums
+           Hfinish Hacs)
+        as Hquorums.
+      inversion Hfinish; subst; clear Hfinish.
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hquorums.
     }
   Qed.
 
@@ -3841,6 +4962,121 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_honest_timer_handler_state_delivered_ready_quorums
+      (now : LocalTime)
+      (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st =
+      (outputs, st', sent, timers) ->
+    cadence_local_acs_delivered_ready_quorums st ->
+    cadence_local_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hacs.
+    destruct tm as [chorus_timer | s | window].
+    {
+      cbn [cadence_honest_timer_handler] in Hhandle.
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      pose proof
+        (cadence_finish_chorus_step_state_delivered_ready_quorums
+           Hfinish Hacs)
+        as Hquorums.
+      inversion Hfinish; subst; clear Hfinish.
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hquorums.
+    }
+    {
+      cbn [cadence_honest_timer_handler] in Hhandle.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals
+           valid_mvba_input valid_mvba_certificate
+           me (MInputOpenSlot s) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@honest_input_timer_commands
+           Validator Payload Root Chunk MerkleProof Share Sig MvbaCert _
+           network_delta phase_gap clock_epsilon
+           me (MInputOpenSlot s) (cls_chorus st))
+        as [| mcp_timer mcp_timers].
+      {
+        destruct
+          (@cadence_finish_chorus_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators conductor_config acs_decision_delay me now
+             mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+          as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+        pose proof
+          (cadence_finish_chorus_step_state_delivered_ready_quorums
+             Hfinish Hacs)
+          as Hquorums.
+        inversion Hfinish; subst; clear Hfinish.
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hquorums.
+      }
+      {
+        destruct
+          (@cadence_finish_chorus_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators conductor_config acs_decision_delay me now
+             mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+          as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+        pose proof
+          (cadence_finish_chorus_step_state_delivered_ready_quorums
+             Hfinish Hacs)
+          as Hquorums.
+        inversion Hfinish; subst; clear Hfinish.
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hquorums.
+      }
+    }
+    {
+      eapply cadence_honest_acs_decide_timer_state_delivered_ready_quorums.
+      {
+        exact Hhandle.
+      }
+      {
+        exact Hacs.
+      }
+    }
+  Qed.
+
   Definition cadence_node_acs_delivered_origins_nodup
       (st : CadenceNodeStateT) : Prop :=
     match st with
@@ -3849,11 +5085,29 @@ Section McpCadenceAcsProofs.
     | CadenceByzantineNodeState _ => True
     end.
 
+  Definition cadence_node_acs_delivered_ready_quorums
+      (st : CadenceNodeStateT) : Prop :=
+    match st with
+    | CadenceHonestNodeState honest_state =>
+        cadence_local_acs_delivered_ready_quorums honest_state
+    | CadenceByzantineNodeState _ => True
+    end.
+
   Lemma cadence_acs_init_state_nodup :
     cadence_acs_state_delivered_origins_nodup
       (@cadence_acs_init Validator).
   Proof.
     unfold cadence_acs_state_delivered_origins_nodup.
+    simpl.
+    intros window instance Hin.
+    contradiction.
+  Qed.
+
+  Lemma cadence_acs_init_state_delivered_ready_quorums :
+    cadence_acs_state_delivered_ready_quorums
+      (@cadence_acs_init Validator).
+  Proof.
+    unfold cadence_acs_state_delivered_ready_quorums.
     simpl.
     intros window instance Hin.
     contradiction.
@@ -3872,6 +5126,25 @@ Section McpCadenceAcsProofs.
       unfold cadence_local_acs_delivered_origins_nodup.
       simpl.
       exact cadence_acs_init_state_nodup.
+    }
+    {
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_initial_node_state_acs_delivered_ready_quorums
+      (v : Validator) :
+    cadence_node_acs_delivered_ready_quorums
+      (cadence_initial_node_state node_is_honest cadence_byzantine_init v).
+  Proof.
+    unfold cadence_initial_node_state.
+    destruct (node_is_honest v).
+    {
+      unfold cadence_node_acs_delivered_ready_quorums.
+      unfold cadence_initial_local_state.
+      unfold cadence_local_acs_delivered_ready_quorums.
+      simpl.
+      exact cadence_acs_init_state_delivered_ready_quorums.
     }
     {
       exact I.
@@ -4710,6 +5983,215 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_net_handler_state_delivered_ready_quorums
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_net_handler
+      now me src msg st =
+      (outputs, st', sent) ->
+    cadence_node_acs_delivered_ready_quorums st ->
+    cadence_node_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hquorums.
+    unfold cadence_net_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_net_handler
+           validators network_delta
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input valid_mvba_certificate
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me src msg honest_state)
+        as [[outputs0 honest_state'] sent0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hquorums.
+      simpl.
+      eapply cadence_honest_net_handler_state_delivered_ready_quorums.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hquorums.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_net_handler now me src msg byz_state)
+        as [[outputs0 byz_state'] sent0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_input_handler_state_delivered_ready_quorums
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      cadence_byzantine_input_handler
+      me inp st =
+      (outputs, st', sent) ->
+    cadence_node_acs_delivered_ready_quorums st ->
+    cadence_node_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hquorums.
+    unfold cadence_input_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate conductor_config acs_decision_delay
+           me inp honest_state)
+        as [[outputs0 honest_state'] sent0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hquorums.
+      simpl.
+      eapply cadence_honest_input_handler_state_delivered_ready_quorums.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hquorums.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_input_handler me inp byz_state)
+        as [[outputs0 byz_state'] sent0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_startup_handler_state_delivered_ready_quorums
+      (me : Validator)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_startup_handler
+      validators conductor_config acs_decision_delay
+      cadence_byzantine_startup_handler
+      me st =
+      (outputs, st', sent, timers) ->
+    cadence_node_acs_delivered_ready_quorums st ->
+    cadence_node_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hquorums.
+    unfold cadence_startup_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_startup_handler
+           validators conductor_config acs_decision_delay me honest_state)
+        as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hquorums.
+      simpl.
+      eapply cadence_honest_startup_handler_state_delivered_ready_quorums.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hquorums.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_startup_handler me byz_state)
+        as [[[outputs0 byz_state'] sent0] timers0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_timer_handler_state_delivered_ready_quorums
+      (now : LocalTime)
+      (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_timer_handler
+      now me tm st =
+      (outputs, st', sent, timers) ->
+    cadence_node_acs_delivered_ready_quorums st ->
+    cadence_node_acs_delivered_ready_quorums st'.
+  Proof.
+    intros Hhandle Hquorums.
+    unfold cadence_timer_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock
+           valid_mvba_input valid_mvba_certificate try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me tm honest_state)
+        as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hquorums.
+      simpl.
+      eapply cadence_honest_timer_handler_state_delivered_ready_quorums.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hquorums.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_timer_handler now me tm byz_state)
+        as [[[outputs0 byz_state'] sent0] timers0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
   Lemma cadence_timed_step_acs_nodup
       (net net' : CadenceNetworkT) (ev : CadenceEventT) :
     @timed_step CadenceTimedParamsT net net' ev ->
@@ -4991,6 +6473,185 @@ Section McpCadenceAcsProofs.
     }
     {
       exact cadence_timed_init_network_acs_nodup.
+    }
+  Qed.
+
+  Definition cadence_network_acs_delivered_ready_quorums
+      (net : CadenceNetworkT) : Prop :=
+    forall v : Validator,
+      cadence_node_acs_delivered_ready_quorums (tn_state net v).
+
+  Lemma cadence_timed_init_network_acs_delivered_ready_quorums :
+    cadence_network_acs_delivered_ready_quorums
+      (@timed_init_network CadenceTimedParamsT).
+  Proof.
+    intros v.
+    unfold timed_init_network.
+    simpl.
+    exact (cadence_initial_node_state_acs_delivered_ready_quorums v).
+  Qed.
+
+  Lemma cadence_timed_step_acs_delivered_ready_quorums
+      (net net' : CadenceNetworkT) (ev : CadenceEventT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    cadence_network_acs_delivered_ready_quorums net ->
+    cadence_network_acs_delivered_ready_quorums net'.
+  Proof.
+    intros Hstep Hquorums v.
+    unfold cadence_network_acs_delivered_ready_quorums in Hquorums.
+    destruct Hstep as
+      [net0 event_time pre post p outputs d sent new_packets next_id'
+       Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0 as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      simpl in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_net_handler_state_delivered_ready_quorums.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hquorums.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hquorums.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_input_handler_state_delivered_ready_quorums.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hquorums.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hquorums.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_input_handler_state_delivered_ready_quorums.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hquorums.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hquorums.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_startup_handler_state_delivered_ready_quorums.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hquorums.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hquorums.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_timer_handler_state_delivered_ready_quorums.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hquorums.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hquorums.
+      }
+    }
+    {
+      apply Hquorums.
+    }
+    {
+      apply Hquorums.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_star_acs_delivered_ready_quorums
+      (net net' : CadenceNetworkT) (tr : list CadenceEventT) :
+    @timed_step_star CadenceTimedParamsT net net' tr ->
+    cadence_network_acs_delivered_ready_quorums net ->
+    cadence_network_acs_delivered_ready_quorums net'.
+  Proof.
+    intros Hstar.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros Hquorums.
+    {
+      exact Hquorums.
+    }
+    {
+      apply IH.
+      eapply cadence_timed_step_acs_delivered_ready_quorums.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hquorums.
+      }
+    }
+  Qed.
+
+  Lemma cadence_initialized_execution_acs_delivered_ready_quorums
+      (tr : list CadenceEventT) (net : CadenceNetworkT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    cadence_network_acs_delivered_ready_quorums net.
+  Proof.
+    intros Hexec.
+    unfold initialized_timed_execution in Hexec.
+    eapply cadence_timed_step_star_acs_delivered_ready_quorums.
+    {
+      exact Hexec.
+    }
+    {
+      exact cadence_timed_init_network_acs_delivered_ready_quorums.
     }
   Qed.
 
@@ -6957,6 +8618,96 @@ Section McpCadenceAcsProofs.
       {
         exact Hout.
       }
+    }
+  Qed.
+
+  Lemma cadence_initialized_event_acs_decision_output_ready_quorum_source
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (origin : Validator)
+      (first_slot : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    In (origin, first_slot) pairs ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      pairs =
+        cais_delivered
+          (cadence_acs_lookup_instance
+             window (cas_instances (cls_acs st_before))) /\
+      cadence_quorum_size validators <=
+      cadence_acs_observation_count
+        origin first_slot
+        (cais_readies
+           (cadence_acs_lookup_instance
+              window (cas_instances (cls_acs st_before)))).
+  Proof.
+    intros Hexec Hin Hhonest Hout Hpair.
+    destruct
+      (cadence_initialized_event_acs_decision_output_delivered
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Hexec Hin Hhonest Hout)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix
+          [Hstate_before Hdelivered]]]]]]]]]].
+    assert
+      (Hnetwork_quorums :
+        cadence_network_acs_delivered_ready_quorums net_before).
+    {
+      eapply cadence_timed_step_star_acs_delivered_ready_quorums.
+      {
+        exact Hprefix.
+      }
+      {
+        exact cadence_timed_init_network_acs_delivered_ready_quorums.
+      }
+    }
+    specialize (Hnetwork_quorums v).
+    rewrite Hstate_before in Hnetwork_quorums.
+    simpl in Hnetwork_quorums.
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      exact Hdelivered.
+    }
+    {
+      rewrite Hdelivered in Hpair.
+      pose proof
+        (cadence_acs_lookup_instance_delivered_ready_quorum
+           (st:=cls_acs st_before)
+           window Hnetwork_quorums)
+        as Hinstance_quorums.
+      exact (Hinstance_quorums origin first_slot Hpair).
     }
   Qed.
 
