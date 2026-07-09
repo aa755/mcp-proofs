@@ -10844,5 +10844,37 @@ Section McpCadenceSafetyProofs.
       rewrite Hnum.
       reflexivity.
     Qed.
+
+    Theorem cadence_safety_property_holds_from_no_complete_skip_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      (forall v_complete v_skip t_complete t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_complete ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        cadence_slot_completed_by_time
+          tr t_complete v_complete slot_no ->
+        cadence_slot_skipped_by_time
+          tr t_skip v_skip slot_no ->
+        False) ->
+      cadence_safety_property tr.
+    Proof.
+      intros Hexec Henv Hcomplete_skip_conflict.
+      unfold cadence_safety_property.
+      split.
+      {
+        eapply cadence_log_wf_property_holds; eauto.
+      }
+      {
+        split.
+        {
+          eapply cadence_log_append_only_property_holds; eauto.
+        }
+        {
+          eapply cadence_log_consistency_property_holds_from_no_complete_skip_conflict;
+            eauto.
+        }
+      }
+    Qed.
   End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.
