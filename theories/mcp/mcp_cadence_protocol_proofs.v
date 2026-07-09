@@ -674,6 +674,195 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma cadence_feed_chorus_completions_sent_length_le
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    length
+      (@cr_sent
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_feed_chorus_completions
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) <=
+    4 * length validators *
+    (1 + acs_conductor_window_size conductor_config) *
+    length mcp_outputs.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [| output rest IH]; intros conductor acs.
+    {
+      simpl.
+      lia.
+    }
+    {
+      destruct output as [finalized_vector
+                         | current_log
+                         | speculative_vector
+                         | opened_slot
+                         | completed_slot_no
+                         | mvba_slot mvba_block].
+      {
+        cbn [cadence_feed_chorus_completions].
+        pose proof (IH conductor acs) as IHrest.
+        eapply Nat.le_trans.
+        {
+          exact IHrest.
+        }
+        {
+          repeat apply Nat.mul_le_mono_l.
+          simpl.
+          lia.
+        }
+      }
+      {
+        cbn [cadence_feed_chorus_completions].
+        pose proof (IH conductor acs) as IHrest.
+        eapply Nat.le_trans.
+        {
+          exact IHrest.
+        }
+        {
+          repeat apply Nat.mul_le_mono_l.
+          simpl.
+          lia.
+        }
+      }
+      {
+        cbn [cadence_feed_chorus_completions].
+        pose proof (IH conductor acs) as IHrest.
+        eapply Nat.le_trans.
+        {
+          exact IHrest.
+        }
+        {
+          repeat apply Nat.mul_le_mono_l.
+          simpl.
+          lia.
+        }
+      }
+      {
+        cbn [cadence_feed_chorus_completions].
+        pose proof (IH conductor acs) as IHrest.
+        eapply Nat.le_trans.
+        {
+          exact IHrest.
+        }
+        {
+          repeat apply Nat.mul_le_mono_l.
+          simpl.
+          lia.
+        }
+      }
+      {
+        cbn [cadence_feed_chorus_completions].
+        destruct
+          (acs_conductor_handle_input conductor_config
+             (AcsCInputCompleted completed_slot_no now) conductor)
+          as [conductor_outputs conductor'] eqn:Hconductor.
+        set
+          (routed_conductor :=
+             cadence_route_conductor_outputs
+               validators conductor_config acs_decision_delay
+               me now conductor_outputs conductor' acs).
+        set
+          (routed_rest :=
+             cadence_feed_chorus_completions
+               validators conductor_config acs_decision_delay
+               me now rest
+               (@cr_conductor
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert routed_conductor)
+               (@cr_acs
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert routed_conductor)).
+        cbn [cr_sent length].
+        rewrite List.length_app.
+        assert
+          (Hconductor_outputs_len :
+            length conductor_outputs <=
+            1 + acs_conductor_window_size conductor_config).
+        {
+          eapply acs_conductor_handle_input_outputs_length_le.
+          exact Hconductor.
+        }
+        pose proof
+          (cadence_route_conductor_outputs_sent_length_le
+             me now conductor_outputs conductor' acs) as Hrouted.
+        change
+          (length
+             (@cr_sent
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor) <=
+           4 * length validators * length conductor_outputs)%nat
+          in Hrouted.
+        pose proof
+          (IH
+             (@cr_conductor
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor)
+             (@cr_acs
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor)) as IHrest.
+        change
+          (length
+             (@cr_sent
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_rest) <=
+           4 * length validators *
+           (1 + acs_conductor_window_size conductor_config) *
+           length rest)%nat
+          in IHrest.
+        nia.
+      }
+      {
+        cbn [cadence_feed_chorus_completions].
+        pose proof (IH conductor acs) as IHrest.
+        eapply Nat.le_trans.
+        {
+          exact IHrest.
+        }
+        {
+          repeat apply Nat.mul_le_mono_l.
+          simpl.
+          lia.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_sent_length_le
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    length sent <=
+    4 * length validators *
+    (1 + acs_conductor_window_size conductor_config) *
+    length mcp_outputs.
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_chorus_step in Hfinish.
+    set
+      (routed :=
+         cadence_feed_chorus_completions
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs conductor acs) in Hfinish |- *.
+    inversion Hfinish; subst; clear Hfinish.
+    subst routed.
+    apply cadence_feed_chorus_completions_sent_length_le.
+  Qed.
+
   Lemma cadence_route_conductor_outputs_schedule_open_timer
       (me : Validator) (now : LocalTime)
       (outputs : list AcsConductorOutputT)
