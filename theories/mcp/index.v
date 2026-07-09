@@ -123,6 +123,11 @@
     timers, Chorus outputs remain visible as Cadence outputs, and open-slot
     timers invoke the Chorus open-slot handler.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_acs_proofs] proves first local
+    facts about the executable ACS component: fresh proposals broadcast init
+    and echo messages, ACS decision outputs expose the locally delivered set,
+    and Cadence ACS-decision timers surface those decisions as Cadence outputs.
+
   ** Adversary And Public Key-Parametric Statements
 
   - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
@@ -191,6 +196,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
