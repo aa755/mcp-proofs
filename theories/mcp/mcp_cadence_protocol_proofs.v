@@ -438,6 +438,242 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma acs_conductor_range_from_length
+      (first count : nat) :
+    length (acs_conductor_range_from first count) = count.
+  Proof.
+    revert first.
+    induction count as [| count IH]; intros first; simpl.
+    {
+      reflexivity.
+    }
+    {
+      rewrite IH.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma acs_conductor_window_slots_length
+      (cfg : AcsConductorConfigT) (first_slot : nat) :
+    length (acs_conductor_window_slots cfg first_slot) =
+    acs_conductor_window_size cfg.
+  Proof.
+    unfold acs_conductor_window_slots.
+    rewrite acs_conductor_range_from_length.
+    reflexivity.
+  Qed.
+
+  Lemma acs_conductor_schedule_window_outputs_length
+      (cfg : AcsConductorConfigT) (now first_slot : nat) :
+    length (acs_conductor_schedule_window_outputs cfg now first_slot) =
+    acs_conductor_window_size cfg.
+  Proof.
+    unfold acs_conductor_schedule_window_outputs.
+    rewrite List.length_map.
+    apply acs_conductor_window_slots_length.
+  Qed.
+
+  Lemma acs_conductor_maybe_propose_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (now : LocalTime)
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_maybe_propose cfg now st = (outputs, st') ->
+    length outputs <= 1.
+  Proof.
+    intros Hhandle.
+    unfold acs_conductor_maybe_propose in Hhandle.
+    destruct
+      (acs_conductor_ready cfg st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st)));
+      inversion Hhandle; subst; clear Hhandle; simpl; lia.
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_decided_window_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (now : LocalTime)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_maybe_enter_decided_window cfg now window pairs st =
+      (outputs, st') ->
+    length outputs <= acs_conductor_window_size cfg.
+  Proof.
+    intros Hhandle.
+    unfold acs_conductor_maybe_enter_decided_window in Hhandle.
+    destruct
+      (bool_decide (window = S (acs_current_window st)) &&
+       acs_conductor_ready cfg st).
+    {
+      unfold acs_conductor_enter_window in Hhandle.
+      inversion Hhandle; subst; clear Hhandle.
+      rewrite acs_conductor_schedule_window_outputs_length.
+      lia.
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      simpl.
+      lia.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_pending_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (now : LocalTime)
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_maybe_enter_pending cfg now st = (outputs, st') ->
+    length outputs <= acs_conductor_window_size cfg.
+  Proof.
+    intros Hhandle.
+    unfold acs_conductor_maybe_enter_pending in Hhandle.
+    destruct
+      (acs_conductor_lookup_decision
+         (S (acs_current_window st)) (acs_pending_decisions st))
+      as [pairs |].
+    {
+      eapply acs_conductor_maybe_enter_decided_window_outputs_length_le.
+      exact Hhandle.
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      simpl.
+      lia.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (slot_no : nat)
+      (now : LocalTime)
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_after_completion cfg slot_no now st = (outputs, st') ->
+    length outputs <= 1 + acs_conductor_window_size cfg.
+  Proof.
+    intros Hhandle.
+    unfold acs_conductor_after_completion in Hhandle.
+    destruct (acs_conductor_maybe_propose cfg now _) as [proposal_outputs proposed]
+      eqn:Hpropose.
+    destruct (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hhandle; subst; clear Hhandle.
+    assert (Hproposal_len : length proposal_outputs <= 1).
+    {
+      eapply acs_conductor_maybe_propose_outputs_length_le.
+      exact Hpropose.
+    }
+    assert
+      (Hentry_len :
+        length entry_outputs <= acs_conductor_window_size cfg).
+    {
+      eapply acs_conductor_maybe_enter_pending_outputs_length_le.
+      exact Henter.
+    }
+    rewrite List.length_app.
+    lia.
+  Qed.
+
+  Lemma acs_conductor_after_decision_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_after_decision cfg window pairs now st =
+      (outputs, st') ->
+    length outputs <= acs_conductor_window_size cfg.
+  Proof.
+    intros Hhandle.
+    unfold acs_conductor_after_decision in Hhandle.
+    eapply acs_conductor_maybe_enter_decided_window_outputs_length_le.
+    exact Hhandle.
+  Qed.
+
+  Lemma acs_conductor_handle_input_outputs_length_le
+      (cfg : AcsConductorConfigT)
+      (inp : AcsConductorInput)
+      (st st' : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT) :
+    acs_conductor_handle_input cfg inp st = (outputs, st') ->
+    length outputs <= 1 + acs_conductor_window_size cfg.
+  Proof.
+    intros Hhandle.
+    destruct inp as [slot_no now | window pairs now];
+      cbn [acs_conductor_handle_input] in Hhandle.
+    {
+      eapply acs_conductor_after_completion_outputs_length_le.
+      exact Hhandle.
+    }
+    {
+      assert
+        (Hdecision_len :
+          length outputs <= acs_conductor_window_size cfg).
+      {
+        eapply acs_conductor_after_decision_outputs_length_le.
+        exact Hhandle.
+      }
+      lia.
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_sent_length_le
+      (me : Validator) (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    length
+      (@cr_sent
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)) <=
+    4 * length validators * length outputs.
+  Proof.
+    revert conductor acs.
+    induction outputs as [| output rest IH]; intros conductor acs.
+    {
+      simpl.
+      lia.
+    }
+    {
+      destruct output as [scheduled_slot scheduled_not_before
+                         | window first_slot].
+      {
+        cbn [cadence_route_conductor_outputs cr_sent length].
+        pose proof (IH conductor acs) as IHrest.
+        lia.
+      }
+      {
+        cbn [cadence_route_conductor_outputs cr_sent].
+        destruct
+          (cadence_acs_handle_input validators me
+             (CAcsInputPropose window first_slot) acs)
+          as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+        destruct
+          (cadence_feed_acs_decisions
+             conductor_config now acs_outputs conductor)
+          as [[decision_outputs conductor'] decision_timers] eqn:Hdecisions.
+        assert (Hacs_len : length acs_sent <= 4 * length validators).
+        {
+          eapply cadence_acs_handle_input_sent_length_le.
+          exact Hacs.
+        }
+        cbn [cr_sent length].
+        repeat rewrite List.length_app.
+        rewrite wrap_acs_sent_length.
+        repeat rewrite List.length_map.
+        pose proof (IH conductor' acs') as IHrest.
+        nia.
+      }
+    }
+  Qed.
+
   Lemma cadence_route_conductor_outputs_schedule_open_timer
       (me : Validator) (now : LocalTime)
       (outputs : list AcsConductorOutputT)
