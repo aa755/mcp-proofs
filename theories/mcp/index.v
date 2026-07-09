@@ -134,6 +134,10 @@
     [CadenceEvent], usually caused by a [CTimerOpenSlot] timer, rather than as
     a replayed standalone MCP input.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_safety_proofs] starts the direct
+    safety proof path for executable Cadence by proving that every honest
+    Cadence handler preserves append-only growth of the embedded Chorus log.
+
   - [monad.proofs.consensus.mcp.mcp_cadence_theorem_statements] states the
     executable-Cadence safety and liveness targets over real [CadenceEvent]
     traces.  Its liveness environment uses generic timed-network packet and
@@ -211,6 +215,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
