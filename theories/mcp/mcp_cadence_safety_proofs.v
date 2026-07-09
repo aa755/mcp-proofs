@@ -11457,6 +11457,45 @@ Section McpCadenceSafetyProofs.
       repeat split; assumption.
     Qed.
 
+    Lemma cadence_skipped_observation_higher_in_schedule
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      node_is_honest v = true ->
+      cadence_slot_skipped_by_time tr t v slot_no ->
+      exists higher,
+        slot_no < slot_number higher /\
+        slot_in_schedule (acs_slot_at conductor_config) higher.
+    Proof.
+      intros Hexec Henv Hhonest Hskipped.
+      destruct Hskipped as [higher [ev_open
+        [Hlt [Hin_open [Htime_open [Hout_open Hrest]]]]]].
+      exists higher.
+      split.
+      {
+        exact Hlt.
+      }
+      {
+        eapply cadence_opened_slot_in_schedule.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hin_open.
+        }
+        {
+          exact Hout_open.
+        }
+      }
+    Qed.
+
     Lemma cadence_completed_observation_records_conductor_state
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
