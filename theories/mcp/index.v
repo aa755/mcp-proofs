@@ -128,6 +128,12 @@
     and echo messages, ACS decision outputs expose the locally delivered set,
     and Cadence ACS-decision timers surface those decisions as Cadence outputs.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_trace_observations] defines the
+    trace vocabulary for the executable product protocol.  In this vocabulary,
+    a slot open is observed as [COutputChorus (MOutputOpened s)] in a real
+    [CadenceEvent], usually caused by a [CTimerOpenSlot] timer, rather than as
+    a replayed standalone MCP input.
+
   ** Adversary And Public Key-Parametric Statements
 
   - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
@@ -197,6 +203,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
