@@ -7192,6 +7192,189 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_timed_step_opened_output_no_completed_output
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (opened : SlotT) (slot_no : nat) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_outputs
+        CadenceTimedParamsT v (COutputChorus (MOutputOpened opened)) ev ->
+      @event_outputs
+        CadenceTimedParamsT v (COutputChorus (MOutputCompleted slot_no)) ev ->
+      False.
+    Proof.
+      intros Hstep Hstate Hopened Hcompleted.
+      pose proof
+        (cadence_timed_step_honest_opened_output_is_open_timer
+           (net:=net) (net':=net') (ev:=ev)
+           (st:=st) v opened
+           Hstep Hstate Hopened)
+        as Htimer_event.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        unfold cadence_open_slot_timer_event in Htimer_event;
+        simpl in Htimer_event.
+      all:
+        repeat match goal with
+        | H : context[match ?commands with [] => _ | _ :: _ => _ end] |- _ =>
+            destruct commands; simpl in H
+        end.
+      all: try contradiction.
+      destruct Htimer_event as [Howner Htimer].
+      subst v.
+      rewrite Hstate in Hhandler.
+      simpl in Hhandler.
+      destruct
+        (@cadence_honest_timer_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+           valid_fast_metablock
+           valid_mvba_input valid_mvba_certificate
+           try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_time (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st)
+        as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      destruct Hcompleted as [_ Hcompleted].
+      subst.
+      rewrite Htimer in Hhonest.
+      cbn [cadence_honest_timer_handler] in Hhonest.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals
+           valid_mvba_input valid_mvba_certificate
+           (st_owner scheduled) (MInputOpenSlot opened) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+      remember
+        (@honest_input_timer_commands
+           Validator Payload Root Chunk MerkleProof Share Sig MvbaCert _
+           network_delta phase_gap clock_epsilon
+           (st_owner scheduled) (MInputOpenSlot opened) (cls_chorus st))
+        as mcp_timer_commands.
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           (st_owner scheduled)
+           (local_time (st_owner scheduled) event_time)
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhonest; subst; clear Hhonest.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=st_owner scheduled)
+           (now:=local_time (st_owner scheduled) event_time)
+           (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputCompleted slot_no)
+           Hfinish Hcompleted)
+        as Hmcp_completed.
+      cbn in Hchorus.
+      destruct
+        (slot_opened opened (cls_chorus st) ||
+         slot_resolved opened (cls_chorus st));
+        inversion Hchorus; subst; clear Hchorus;
+        simpl in Hmcp_completed.
+      {
+        contradiction.
+      }
+      {
+        destruct Hmcp_completed as
+          [Hmcp_completed | [Hmcp_completed | []]];
+          discriminate.
+      }
+    Qed.
+
+    Lemma cadence_event_opened_output_no_completed_output
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (ev : CadenceEventT) (v : Validator)
+        (opened : SlotT) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      In ev tr ->
+      cadence_chorus_event_outputs v (MOutputOpened opened) ev ->
+      cadence_chorus_event_outputs v (MOutputCompleted slot_no) ev ->
+      False.
+    Proof.
+      intros Hexec Hhonest Hin Hopened Hcompleted.
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev
+           Hexec Hin)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      change
+        (@event_outputs
+           CadenceTimedParamsT v
+           (COutputChorus (MOutputOpened opened)) ev) in Hopened.
+      change
+        (@event_outputs
+           CadenceTimedParamsT v
+           (COutputChorus (MOutputCompleted slot_no)) ev) in Hcompleted.
+      eapply cadence_timed_step_opened_output_no_completed_output.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hcompleted.
+      }
+    Qed.
+
     Theorem cadence_open_slot_timer_firing_has_prior_conductor_output
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (ev_fire : CadenceEventT)
@@ -12857,6 +13040,304 @@ Section McpCadenceSafetyProofs.
           as Hpreserved.
         unfold cadence_conductor_completed_member_preserved in Hpreserved.
         exact (Hpreserved slot_no Hmember).
+      }
+    Qed.
+
+    Lemma cadence_same_node_positive_completed_skipped_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t_completed t_skipped : GlobalTime)
+        (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      @cadence_honest_node Validator node_is_honest v ->
+      1 <= slot_no ->
+      cadence_slot_completed_by_time tr t_completed v slot_no ->
+      cadence_slot_skipped_by_time tr t_skipped v slot_no ->
+      False.
+    Proof.
+      intros Hexec Hhonest Hslot_positive Hcompleted Hskipped.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct Hcompleted as [ev_completed
+        [Hin_completed [Htime_completed Hout_completed]]].
+      destruct Hskipped as [opened [ev_open
+        [Hlt_open [Hin_open [Htime_open [Hout_open
+          [Hnot_prior_open Hnot_prior_completed]]]]]]].
+      destruct
+        (Nat.lt_ge_cases (te_time ev_completed) (te_time ev_open))
+        as [Hcompleted_before_open | Hopen_before_completed].
+      {
+        apply Hnot_prior_completed.
+        exists ev_completed.
+        repeat split; assumption.
+      }
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev_open
+           Hexec Hin_open)
+        as [pre_open [post_open [net_before_open [net_after_open
+          [Htr_open [Hprefix_open [Hopen_step Hsuffix_open]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest_bool.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before_open) (tr:=pre_open)
+           (st:=cadence_initial_local_state) v
+           Hprefix_open Hinit_state)
+        as [st_before_open Hstate_before_open].
+      assert
+        (Hnot_opened_state :
+          slot_number_opened
+            slot_no
+            (mls_open_slots (cls_chorus st_before_open)) = false).
+      {
+        destruct
+          (slot_number_opened
+             slot_no (mls_open_slots (cls_chorus st_before_open)))
+          eqn:Hopened_state.
+        {
+          destruct
+            (cadence_timed_step_star_opened_slots_source_for_node
+               (net:=@timed_init_network CadenceTimedParamsT)
+               (net':=net_before_open) (tr:=pre_open)
+               (st:=cadence_initial_local_state)
+               (st':=st_before_open) v
+               Hprefix_open Hinit_state Hstate_before_open
+               slot_no Hopened_state)
+            as [Hopened_initial
+              | [ev_prior [opened_prior
+                 [Hin_prior [Hslot_prior Hout_prior]]]]].
+          {
+            simpl in Hopened_initial.
+            discriminate.
+          }
+          {
+            exfalso.
+            apply Hnot_prior_open.
+            exists opened_prior, ev_prior.
+            split.
+            {
+              exact Hslot_prior.
+            }
+            split.
+            {
+              rewrite Htr_open.
+              apply in_app_iff.
+              left.
+              exact Hin_prior.
+            }
+            split.
+            {
+              pose proof
+                (@event_time_in_timed_step_star_bounds
+                   CadenceTimedParamsT
+                   (@timed_init_network CadenceTimedParamsT)
+                   net_before_open pre_open ev_prior
+                   Hprefix_open Hin_prior)
+                as [_ Hprior_before_open_net].
+              destruct (timed_step_time Hopen_step)
+                as [Hopen_after_net _].
+              eapply Nat.le_lt_trans.
+              {
+                exact Hprior_before_open_net.
+              }
+              {
+                exact Hopen_after_net.
+              }
+            }
+            {
+              change
+                (cadence_chorus_event_outputs
+                   v (MOutputOpened opened_prior) ev_prior).
+              exact Hout_prior.
+            }
+          }
+        }
+        {
+          reflexivity.
+        }
+      }
+      assert
+        (Hnot_completed_state :
+          slot_number_completed
+            slot_no
+            (mls_completed_slots (cls_chorus st_before_open)) = false).
+      {
+        destruct
+          (slot_number_completed
+             slot_no (mls_completed_slots (cls_chorus st_before_open)))
+          eqn:Hcompleted_state.
+        {
+          destruct
+            (cadence_timed_step_star_completed_slots_source_for_node
+               (net:=@timed_init_network CadenceTimedParamsT)
+               (net':=net_before_open) (tr:=pre_open)
+               (st:=cadence_initial_local_state)
+               (st':=st_before_open) v
+               Hprefix_open Hinit_state Hstate_before_open
+               slot_no Hcompleted_state)
+            as [Hcompleted_initial
+              | [ev_prior [Hin_prior Hout_prior]]].
+          {
+            simpl in Hcompleted_initial.
+            discriminate.
+          }
+          {
+            exfalso.
+            apply Hnot_prior_completed.
+            exists ev_prior.
+            split.
+            {
+              rewrite Htr_open.
+              apply in_app_iff.
+              left.
+              exact Hin_prior.
+            }
+            split.
+            {
+              pose proof
+                (@event_time_in_timed_step_star_bounds
+                   CadenceTimedParamsT
+                   (@timed_init_network CadenceTimedParamsT)
+                   net_before_open pre_open ev_prior
+                   Hprefix_open Hin_prior)
+                as [_ Hprior_before_open_net].
+              destruct (timed_step_time Hopen_step)
+                as [Hopen_after_net _].
+              eapply Nat.le_lt_trans.
+              {
+                exact Hprior_before_open_net.
+              }
+              {
+                exact Hopen_after_net.
+              }
+            }
+            {
+              change
+                (cadence_chorus_event_outputs
+                   v (MOutputCompleted slot_no) ev_prior).
+              exact Hout_prior.
+            }
+          }
+        }
+        {
+          reflexivity.
+        }
+      }
+      change
+        (@event_outputs
+           CadenceTimedParamsT v
+           (COutputChorus (MOutputOpened opened)) ev_open)
+        in Hout_open.
+      destruct
+        (cadence_timed_step_opened_output_skips_lower_unresolved
+           (net:=net_before_open) (net':=net_after_open)
+           (ev:=ev_open) (st:=st_before_open)
+           v opened (slot_no:=slot_no)
+           Hopen_step Hstate_before_open Hout_open
+           Hslot_positive Hlt_open Hnot_opened_state Hnot_completed_state)
+        as [st_after_open [Hstate_after_open Hskipped_after_open]].
+      rewrite Htr_open in Hin_completed.
+      apply in_app_iff in Hin_completed.
+      destruct Hin_completed as [Hin_completed_pre | Hin_completed_here_post].
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             CadenceTimedParamsT
+             (@timed_init_network CadenceTimedParamsT)
+             net_before_open pre_open ev_completed
+             Hprefix_open Hin_completed_pre)
+          as [_ Hcompleted_before_open_net].
+        destruct (timed_step_time Hopen_step) as [Hopen_after_net _].
+        pose proof
+          (Nat.le_lt_trans
+             _ _ _ Hcompleted_before_open_net Hopen_after_net)
+          as Hcompleted_before_open.
+        exact
+          (Nat.lt_irrefl
+             (te_time ev_completed)
+             (Nat.lt_le_trans
+                _ _ _ Hcompleted_before_open Hopen_before_completed)).
+      }
+      simpl in Hin_completed_here_post.
+      destruct Hin_completed_here_post
+        as [Hcompleted_is_open | Hin_completed_post].
+      {
+        subst ev_completed.
+        change
+          (@event_outputs
+             CadenceTimedParamsT v
+             (COutputChorus (MOutputCompleted slot_no)) ev_open)
+          in Hout_completed.
+        eapply cadence_timed_step_opened_output_no_completed_output.
+        {
+          exact Hopen_step.
+        }
+        {
+          exact Hstate_before_open.
+        }
+        {
+          exact Hout_open.
+        }
+        {
+          exact Hout_completed.
+        }
+      }
+      {
+        destruct
+          (@timed_step_star_event_step
+             CadenceTimedParamsT net_after_open net post_open
+             ev_completed Hsuffix_open Hin_completed_post)
+          as [pre_completed [post_completed
+            [net_before_completed [net_after_completed
+              [Hpost_decomp [Hprefix_completed
+                [Hcompleted_step Hsuffix_completed]]]]]]].
+        destruct
+          (cadence_timed_step_star_preserves_honest_state_shape_for_node
+             (net:=net_after_open) (net':=net_before_completed)
+             (tr:=pre_completed) (st:=st_after_open) v
+             Hprefix_completed Hstate_after_open)
+          as [st_before_completed Hstate_before_completed].
+        pose proof
+          (cadence_timed_step_star_skipped_slots_preserved_for_node
+             (net:=net_after_open) (net':=net_before_completed)
+             (tr:=pre_completed) v
+             (st:=st_after_open) (st':=st_before_completed)
+             Hprefix_completed Hstate_after_open Hstate_before_completed)
+          as Hskipped_preserved.
+        unfold cadence_skipped_slots_preserved in Hskipped_preserved.
+        specialize
+          (Hskipped_preserved slot_no Hskipped_after_open).
+        change
+          (@event_outputs
+             CadenceTimedParamsT v
+             (COutputChorus (MOutputCompleted slot_no)) ev_completed)
+          in Hout_completed.
+        pose proof
+          (cadence_timed_step_completed_output_not_skipped_pre_state
+             (net:=net_before_completed) (net':=net_after_completed)
+             (ev:=ev_completed) (st:=st_before_completed)
+             v slot_no
+             Hcompleted_step Hstate_before_completed Hout_completed)
+          as Hnot_skipped_before_completed.
+        rewrite Hnot_skipped_before_completed in Hskipped_preserved.
+        discriminate.
       }
     Qed.
 
