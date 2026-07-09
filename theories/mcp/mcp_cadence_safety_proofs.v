@@ -650,6 +650,80 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma cadence_honest_open_slot_timer_opened_output_inv
+      (now : LocalTime) (me : Validator)
+      (s opened : SlotT) (st : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerOpenSlot s) st =
+      (outputs, st', sent, timers) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    opened = s.
+  Proof.
+    intros Hhandler Hin.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (@honest_input_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals
+         valid_mvba_input valid_mvba_certificate
+         me (MInputOpenSlot s) (cls_chorus st))
+      as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+    remember
+      (@honest_input_timer_commands
+         Validator Payload Root Chunk MerkleProof Share Sig MvbaCert _
+         network_delta phase_gap clock_epsilon
+         me (MInputOpenSlot s) (cls_chorus st))
+      as mcp_timer_commands.
+    destruct
+      (@cadence_finish_chorus_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs st_final] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (cadence_finish_chorus_step_chorus_output_inv
+         (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+         (chorus:=chorus') (conductor:=cls_conductor st)
+         (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
+      as Hmcp_out.
+    simpl in Hchorus.
+    destruct
+      (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st));
+      inversion Hchorus; subst; clear Hchorus;
+      simpl in Hmcp_out.
+    {
+      contradiction.
+    }
+    {
+      destruct Hmcp_out as [Hopened | [Hlog | []]].
+      {
+        inversion Hopened.
+        reflexivity.
+      }
+      {
+        discriminate.
+      }
+    }
+  Qed.
+
   Lemma cadence_finish_acs_step_no_chorus
       (now : LocalTime)
       (acs_outputs : list (@CadenceAcsOutput Validator))
