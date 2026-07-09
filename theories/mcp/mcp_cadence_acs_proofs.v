@@ -1029,6 +1029,44 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_handle_decide_timer_outputs_nodup
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat)) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    In (CAcsOutputDecided window pairs) outputs ->
+    cadence_acs_state_delivered_origins_nodup st ->
+    List.NoDup (List.map fst pairs).
+  Proof.
+    intros Htimer Hin Hnodup.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [decide_outputs instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    assert
+      (Hdelivered :
+        pairs =
+        cais_delivered
+          (cadence_acs_lookup_instance window (cas_instances st))).
+    {
+      eapply cadence_acs_maybe_decide_outputs_delivered.
+      {
+        exact Hdecide.
+      }
+      {
+        exact Hin.
+      }
+    }
+    rewrite Hdelivered.
+    apply cadence_acs_lookup_instance_nodup.
+    exact Hnodup.
+  Qed.
+
   Lemma cadence_feed_acs_decisions_preserves_acs_output
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
@@ -2138,6 +2176,51 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hfinish.
+    }
+  Qed.
+
+  Lemma cadence_honest_acs_decide_timer_exposes_nodup_decision
+      (now : LocalTime)
+      (me : Validator)
+      (window : nat)
+      (st : CadenceLocalStateT)
+      (acs_outputs : list CadenceAcsOutputT)
+      (acs' : CadenceAcsStateT)
+      (pairs : list (Validator * nat))
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_acs_handle_decide_timer validators window (cls_acs st) =
+      (acs_outputs, acs') ->
+    In (CAcsOutputDecided window pairs) acs_outputs ->
+    cadence_local_acs_delivered_origins_nodup st ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    List.NoDup (List.map fst pairs).
+  Proof.
+    intros Hacs Hin Hnodup _Hhandler.
+    unfold cadence_local_acs_delivered_origins_nodup in Hnodup.
+    eapply cadence_acs_handle_decide_timer_outputs_nodup.
+    {
+      exact Hacs.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hnodup.
     }
   Qed.
 End McpCadenceAcsProofs.
