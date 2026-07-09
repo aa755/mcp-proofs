@@ -674,6 +674,33 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma cadence_route_conductor_schedule_open_map_sent_empty
+      (me : Validator) (now : LocalTime)
+      (slot_nos : list nat)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    @cr_sent
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert
+      (cadence_route_conductor_outputs
+         validators conductor_config acs_decision_delay
+         me now
+         (List.map
+            (acs_conductor_schedule_open_output conductor_config now)
+            slot_nos)
+         conductor acs) = [].
+  Proof.
+    induction slot_nos as [| slot_no rest IH]; simpl.
+    {
+      reflexivity.
+    }
+    {
+      cbn [acs_conductor_schedule_open_output
+           cadence_route_conductor_outputs cr_sent].
+      exact IH.
+    }
+  Qed.
+
   Lemma cadence_feed_chorus_completions_sent_length_le
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
@@ -1188,6 +1215,60 @@ Section McpCadenceProtocolProofs.
       }
       lia.
     }
+  Qed.
+
+  Lemma cadence_honest_startup_handler_sent_empty
+      (me : Validator) (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    @cadence_honest_startup_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timer_commands) ->
+    sent = [].
+  Proof.
+    unfold cadence_honest_startup_handler.
+    unfold acs_conductor_startup.
+    set (slots := acs_conductor_initial_window_slots conductor_config).
+    intros Hhandler.
+    set
+      (routed :=
+         cadence_route_conductor_outputs
+           validators conductor_config acs_decision_delay me 0
+           (List.map
+              (acs_conductor_schedule_open_output conductor_config 0)
+              slots)
+           {|
+             acs_current_window := 1;
+             acs_scheduled_slots := slots;
+             acs_completed_slots := [];
+             acs_last_slots :=
+               [(1, acs_conductor_window_size conductor_config)];
+             acs_proposed_windows := [];
+             acs_pending_decisions := [];
+           |} (cls_acs st)) in Hhandler |- *.
+    inversion Hhandler; subst; clear Hhandler.
+    subst routed.
+    apply cadence_route_conductor_schedule_open_map_sent_empty.
+  Qed.
+
+  Lemma cadence_honest_startup_handler_sent_length_le
+      (me : Validator) (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    @cadence_honest_startup_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timer_commands) ->
+    length sent <= 0.
+  Proof.
+    intros Hhandler.
+    rewrite (cadence_honest_startup_handler_sent_empty Hhandler).
+    reflexivity.
   Qed.
 
   Lemma cadence_route_conductor_outputs_schedule_open_timer
