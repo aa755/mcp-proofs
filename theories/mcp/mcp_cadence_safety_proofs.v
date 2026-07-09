@@ -17,6 +17,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -400,4 +401,306 @@ Section McpCadenceSafetyProofs.
       apply log_extends_refl.
     }
   Qed.
+
+  Section TimedCadenceSafetyProofs.
+    Hypothesis validators_all : forall v : Validator, In v validators.
+    Hypothesis validators_nodup : List.NoDup validators.
+
+    Variable node_is_honest : Validator -> bool.
+    Variable cadence_byzantine_init :
+      Validator -> CadenceByzantineData.
+    Variable cadence_byzantine_net_handler :
+      LocalTime -> Validator -> Validator -> CadenceMessageT ->
+      CadenceByzantineData ->
+      list CadenceOutputT * CadenceByzantineData *
+        list (Validator * CadenceMessageT).
+    Variable cadence_byzantine_input_handler :
+      Validator -> @CadenceInput Validator Payload Root Sig MvbaCert ->
+      CadenceByzantineData ->
+      list CadenceOutputT * CadenceByzantineData *
+        list (Validator * CadenceMessageT).
+    Variable cadence_byzantine_startup_handler :
+      Validator -> CadenceByzantineData ->
+      list CadenceOutputT * CadenceByzantineData *
+        list (Validator * CadenceMessageT) *
+        list (timer_command CadenceTimerT).
+    Variable cadence_byzantine_timer_handler :
+      LocalTime -> Validator -> CadenceTimerT -> CadenceByzantineData ->
+      list CadenceOutputT * CadenceByzantineData *
+        list (Validator * CadenceMessageT) *
+        list (timer_command CadenceTimerT).
+    Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+    Let CadenceTimedParamsT : TimedParams :=
+      CadenceTimedParams
+        (validators:=validators)
+        validators_all validators_nodup node_is_honest
+        network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        conductor_config acs_decision_delay
+        cadence_byzantine_init cadence_byzantine_net_handler
+        cadence_byzantine_input_handler cadence_byzantine_startup_handler
+        cadence_byzantine_timer_handler local_clock.
+    Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
+    Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
+
+    Ltac reduce_cadence_timed_handlers :=
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadenceTimedParamsT CadenceTimedProtocolParams
+         CadenceTimedEnvironmentParams]
+        in *.
+
+    Lemma cadence_timed_step_honest_chorus_log_extends_for_node
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st st' : CadenceLocalStateT) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      tn_state net' v = CadenceHonestNodeState st' ->
+      cadence_chorus_log_extends st st'.
+    Proof.
+      intros Hstep Hstate Hpost.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *.
+      {
+        destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hpost.
+          rewrite Hstate in Hhandler.
+          cbn in Hhandler.
+          destruct
+            (cadence_honest_net_handler
+               validators network_delta
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share recover_proposals fallback_decoded_root
+               sign_entry sign_fallback_entry sign_fallback_slot
+               sign_commit_entries
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fast_commit_certificate
+               valid_fallback_vote valid_mvba_input valid_mvba_certificate
+               try_fast_metablock try_fast_commit_certificate
+               try_fallback_metablock
+               conductor_config acs_decision_delay
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p) st)
+            as [[outs_h st_h] sent_h] eqn:Hhonest.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion H1; subst; clear H1.
+          eapply cadence_honest_net_handler_chorus_log_extends.
+          exact Hhonest.
+        }
+        {
+          rewrite update_node_state_neq in Hpost by exact Hneq.
+          rewrite Hstate in Hpost.
+          inversion Hpost; subst.
+          apply log_extends_refl.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hpost.
+          rewrite Hstate in Hhandler.
+          cbn in Hhandler.
+          destruct
+            (cadence_honest_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate conductor_config acs_decision_delay
+               h inp st)
+            as [[outs_h st_h] sent_h] eqn:Hhonest.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion H1; subst; clear H1.
+          eapply cadence_honest_input_handler_chorus_log_extends.
+          exact Hhonest.
+        }
+        {
+          rewrite update_node_state_neq in Hpost by exact Hneq.
+          rewrite Hstate in Hpost.
+          inversion Hpost; subst.
+          apply log_extends_refl.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hpost.
+          rewrite Hstate in Hhandler.
+          cbn in Hhandler.
+          destruct
+            (cadence_honest_input_handler
+               validators recover_proposals valid_mvba_input
+               valid_mvba_certificate conductor_config acs_decision_delay
+               h inp st)
+            as [[outs_h st_h] sent_h] eqn:Hhonest.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion H1; subst; clear H1.
+          eapply cadence_honest_input_handler_chorus_log_extends.
+          exact Hhonest.
+        }
+        {
+          rewrite update_node_state_neq in Hpost by exact Hneq.
+          rewrite Hstate in Hpost.
+          inversion Hpost; subst.
+          apply log_extends_refl.
+        }
+      }
+      {
+        destruct (decide (v = h)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hpost.
+          rewrite Hstate in Hhandler.
+          cbn in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion H1; subst; clear H1.
+          unfold cadence_chorus_log_extends; simpl.
+          apply log_extends_refl.
+        }
+        {
+          rewrite update_node_state_neq in Hpost by exact Hneq.
+          rewrite Hstate in Hpost.
+          inversion Hpost; subst.
+          apply log_extends_refl.
+        }
+      }
+      {
+        destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hpost.
+          rewrite Hstate in Hhandler.
+          cbn in Hhandler.
+          destruct
+            (cadence_honest_timer_handler
+               validators network_delta phase_gap clock_epsilon
+               proposal_root proposal_chunk proposal_merkle_proof
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share recover_proposals fallback_decoded_root
+               sign_proposal_root sign_entry sign_fallback_entry
+               sign_fallback_slot
+               valid_fast_metablock valid_mvba_input valid_mvba_certificate
+               try_fallback_metablock
+               conductor_config acs_decision_delay
+               (local_clock (st_owner scheduled) event_time)
+               (st_owner scheduled) (st_timer scheduled) st)
+            as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+          inversion Hhandler; subst; clear Hhandler.
+          inversion H1; subst; clear H1.
+          eapply cadence_honest_timer_handler_chorus_log_extends.
+          exact Hhonest.
+        }
+        {
+          rewrite update_node_state_neq in Hpost by exact Hneq.
+          rewrite Hstate in Hpost.
+          inversion Hpost; subst.
+          apply log_extends_refl.
+        }
+      }
+      all:
+        rewrite Hstate in Hpost;
+        inversion Hpost; subst;
+        apply log_extends_refl.
+    Qed.
+
+    Lemma cadence_timed_step_star_honest_chorus_log_extends_for_node
+        (net net' : CadenceNetworkT) (tr : list CadenceEventT)
+        (v : Validator) (st st' : CadenceLocalStateT) :
+      @timed_step_star CadenceTimedParamsT net net' tr ->
+      tn_state net v = CadenceHonestNodeState st ->
+      tn_state net' v = CadenceHonestNodeState st' ->
+      cadence_chorus_log_extends st st'.
+    Proof.
+      intros Hstar.
+      revert st st'.
+      induction Hstar as
+        [net0
+        | net1 net2 net3 ev tr' Hstep Hstar IH ];
+        intros st0 st3 Hstate0 Hstate3.
+      {
+        rewrite Hstate0 in Hstate3.
+        inversion Hstate3; subst; clear Hstate3.
+        apply log_extends_refl.
+      }
+      {
+        destruct
+          (cadence_timed_step_preserves_honest_state_shape_for_node
+             (validators:=validators)
+             (validators_all:=validators_all)
+             (validators_nodup:=validators_nodup)
+             (network_delta:=network_delta)
+             (phase_gap:=phase_gap)
+             (clock_epsilon:=clock_epsilon)
+             (proposal_root:=proposal_root)
+             (proposal_chunk:=proposal_chunk)
+             (proposal_merkle_proof:=proposal_merkle_proof)
+             (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+             (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+             (decrypt_share:=decrypt_share)
+             (recover_proposals:=recover_proposals)
+             (fallback_decoded_root:=fallback_decoded_root)
+             (sign_proposal_root:=sign_proposal_root)
+             (sign_entry:=sign_entry)
+             (sign_fallback_entry:=sign_fallback_entry)
+             (sign_fallback_slot:=sign_fallback_slot)
+             (sign_commit_entries:=sign_commit_entries)
+             (valid_chunk_message:=valid_chunk_message)
+             (valid_vote_message:=valid_vote_message)
+             (valid_fast_metablock:=valid_fast_metablock)
+             (valid_commit_vote:=valid_commit_vote)
+             (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+             (valid_fallback_vote:=valid_fallback_vote)
+             (valid_mvba_input:=valid_mvba_input)
+             (valid_mvba_certificate:=valid_mvba_certificate)
+             (try_fast_metablock:=try_fast_metablock)
+             (try_fast_commit_certificate:=try_fast_commit_certificate)
+             (try_fallback_metablock:=try_fallback_metablock)
+             (conductor_config:=conductor_config)
+             (acs_decision_delay:=acs_decision_delay)
+             (node_is_honest:=node_is_honest)
+             (cadence_byzantine_init:=cadence_byzantine_init)
+             (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
+             (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
+             (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
+             (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
+             (local_clock:=local_clock)
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) v Hstep Hstate0)
+          as [st2 Hstate2].
+        pose proof
+          (cadence_timed_step_honest_chorus_log_extends_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) (st':=st2) v Hstep Hstate0 Hstate2)
+          as Hstep_extends.
+        pose proof (IH st2 st3 Hstate2 Hstate3) as Hsuffix_extends.
+        unfold cadence_chorus_log_extends in *.
+        eapply log_extends_trans; eauto.
+      }
+    Qed.
+  End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.
