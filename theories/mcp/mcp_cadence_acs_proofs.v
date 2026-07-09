@@ -10617,6 +10617,182 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Theorem cadence_safety_event_acs_decision_output_wf_and_range
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    cadence_acs_decision_pairs_wf pairs /\
+    0 < acs_conductor_decision_first_slot conductor_config pairs /\
+    acs_conductor_decision_range_valid
+      conductor_config
+      (@cadence_honest_node Validator node_is_honest)
+      pairs.
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    assert
+      (Hwf : cadence_acs_decision_pairs_wf pairs).
+    {
+      eapply cadence_initialized_event_acs_decision_output_wf.
+      {
+        exact (cadence_safety_environment_median_positive Henv).
+      }
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    unfold cadence_acs_decision_pairs_wf in Hwf.
+    destruct Hwf as [Hpairs_positive [Hnodup Hquorum]].
+    split.
+    {
+      unfold cadence_acs_decision_pairs_wf.
+      split.
+      {
+        exact Hpairs_positive.
+      }
+      split.
+      {
+        exact Hnodup.
+      }
+      {
+        exact Hquorum.
+      }
+    }
+    split.
+    {
+      eapply cadence_safety_environment_median_positive.
+      {
+        exact Henv.
+      }
+      {
+        exact Hpairs_positive.
+      }
+      {
+        exact Hquorum.
+      }
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_range_valid.
+      {
+        exact Henv.
+      }
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Theorem cadence_safety_event_acs_decision_induces_conductor_event
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists now conductor_event,
+      now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      acs_event_input conductor_event =
+        Some (AcsCInputAcsDecided window pairs now) /\
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (acs_event_before conductor_event) =
+        (acs_event_outputs conductor_event,
+         acs_event_after conductor_event) /\
+      cadence_acs_decision_pairs_wf pairs /\
+      0 < acs_conductor_decision_first_slot conductor_config pairs /\
+      acs_conductor_decision_range_valid
+        conductor_config
+        (@cadence_honest_node Validator node_is_honest)
+        pairs.
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    destruct
+      (cadence_safety_event_acs_decision_feeds_valid_conductor
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Henv Hexec Hin Hhonest Hout)
+      as (pre & post & net_before & net_after & st_before
+        & now & outputs & st_after & sent & timers & conductor_outputs
+        & _Htr & _Hprefix & _Hstep & _Hsuffix & _Hstate
+        & Hnow & _Hhandler & _Hout & Hconductor
+        & Hmedian_positive & Hrange).
+    pose proof
+      (cadence_safety_event_acs_decision_output_wf_and_range
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Henv Hexec Hin Hhonest Hout)
+      as [Hwf [_Hmedian_positive_again _Hrange_again]].
+    exists now.
+    exists
+      {|
+        acs_event_before := cls_conductor st_before;
+        acs_event_input := Some (AcsCInputAcsDecided window pairs now);
+        acs_event_outputs := conductor_outputs;
+        acs_event_after := cls_conductor st_after;
+      |}.
+    simpl.
+    split.
+    {
+      exact Hnow.
+    }
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hconductor.
+    }
+    split.
+    {
+      exact Hwf.
+    }
+    split.
+    {
+      exact Hmedian_positive.
+    }
+    {
+      exact Hrange.
+    }
+  Qed.
+
   Lemma cadence_acs_quorum_contains_honest_pair
       (pairs : list (Validator * nat)) :
     (forall byz,
