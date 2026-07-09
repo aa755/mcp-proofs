@@ -5561,6 +5561,146 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_honest_event_acs_decision_feeds_conductor
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (st : CadenceLocalStateT)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists now outputs st_after sent timers conductor_outputs,
+      now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      @cadence_honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry
+        sign_fallback_slot
+        valid_fast_metablock
+        valid_mvba_input valid_mvba_certificate
+        try_fallback_metablock
+        conductor_config acs_decision_delay
+        now v (CTimerAcsDecide window) st =
+        (outputs, st_after, sent, timers) /\
+      In (COutputAcs (CAcsOutputDecided window pairs)) outputs /\
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (cls_conductor st) =
+        (conductor_outputs, cls_conductor st_after).
+  Proof.
+    intros Hstep Hstate Hout.
+    assert
+      (Htimer_event :
+        @event_timer CadenceTimedParamsT
+          v (CTimerAcsDecide window) ev).
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_output_is_timer.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hout.
+      }
+    }
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Htimer_event;
+      try contradiction.
+    destruct Htimer_event as [Howner Htimer].
+    subst v.
+    simpl in Hout.
+    destruct Hout as [_ Hout].
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    rewrite Htimer in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot
+         valid_fast_metablock
+         valid_mvba_input valid_mvba_certificate
+         try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerAcsDecide window) st)
+      as [[[handler_outputs st_after] handler_sent] handler_timers]
+      eqn:Hhonest.
+    simpl in Hhandler.
+    injection Hhandler as Houtputs _Hstate_node Hsent Htimer_commands_eq.
+    subst step_outputs step_sent step_timer_commands.
+    exists (@local_time CadenceTimedParamsT (st_owner scheduled) event_time).
+    exists handler_outputs.
+    exists st_after.
+    exists handler_sent.
+    exists handler_timers.
+    assert
+      (Hfeeds :
+        exists conductor_outputs,
+          acs_conductor_handle_input
+            conductor_config
+            (AcsCInputAcsDecided window pairs
+               (@local_time CadenceTimedParamsT
+                  (st_owner scheduled) event_time))
+            (cls_conductor st) =
+            (conductor_outputs, cls_conductor st_after)).
+    {
+      eapply cadence_honest_timer_handler_acs_decision_feeds_conductor.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    destruct Hfeeds as [conductor_outputs Hconductor].
+    exists conductor_outputs.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      exact Hhonest.
+    }
+    split.
+    {
+      exact Hout.
+    }
+    {
+      exact Hconductor.
+    }
+  Qed.
+
   Lemma cadence_timed_step_honest_event_acs_decision_output_quorum
       (net net' : CadenceNetworkT)
       (ev : CadenceEventT)
@@ -6159,6 +6299,153 @@ Section McpCadenceAcsProofs.
       {
         exact Hout.
       }
+    }
+  Qed.
+
+  Lemma cadence_initialized_event_acs_decision_feeds_conductor
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists pre post net_before net_after st_before
+      now outputs st_after sent timers conductor_outputs,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      @cadence_honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry
+        sign_fallback_slot
+        valid_fast_metablock
+        valid_mvba_input valid_mvba_certificate
+        try_fallback_metablock
+        conductor_config acs_decision_delay
+        now v (CTimerAcsDecide window) st_before =
+        (outputs, st_after, sent, timers) /\
+      In (COutputAcs (CAcsOutputDecided window pairs)) outputs /\
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (cls_conductor st_before) =
+        (conductor_outputs, cls_conductor st_after).
+  Proof.
+    intros Hexec Hin Hhonest Hout.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct
+      (cadence_initial_honest_node_state_shape (v:=v) Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre) (st:=initial_state)
+         v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    assert
+      (Hfeed_step :
+        exists now outputs st_after sent timers conductor_outputs,
+          now = @local_time CadenceTimedParamsT v (te_time ev) /\
+          @cadence_honest_timer_handler
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators network_delta phase_gap clock_epsilon
+            proposal_root proposal_chunk proposal_merkle_proof
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share recover_proposals fallback_decoded_root
+            sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot
+            valid_fast_metablock
+            valid_mvba_input valid_mvba_certificate
+            try_fallback_metablock
+            conductor_config acs_decision_delay
+            now v (CTimerAcsDecide window) st_before =
+            (outputs, st_after, sent, timers) /\
+          In (COutputAcs (CAcsOutputDecided window pairs)) outputs /\
+          acs_conductor_handle_input
+            conductor_config
+            (AcsCInputAcsDecided window pairs now)
+            (cls_conductor st_before) =
+            (conductor_outputs, cls_conductor st_after)).
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_feeds_conductor.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hout.
+      }
+    }
+    destruct Hfeed_step as [now Hfeeds].
+    destruct Hfeeds as [outputs Hfeeds].
+    destruct Hfeeds as [st_after Hfeeds].
+    destruct Hfeeds as [sent Hfeeds].
+    destruct Hfeeds as [timers Hfeeds].
+    destruct Hfeeds as [conductor_outputs Hfeeds].
+    destruct Hfeeds as [Hnow [Hhandler [Houtput Hconductor]]].
+    exists pre, post, net_before, net_after, st_before.
+    exists now, outputs, st_after, sent, timers, conductor_outputs.
+    split.
+    {
+      exact Htr.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      exact Hstate_before.
+    }
+    split.
+    {
+      exact Hnow.
+    }
+    split.
+    {
+      exact Hhandler.
+    }
+    split.
+    {
+      exact Houtput.
+    }
+    {
+      exact Hconductor.
     }
   Qed.
 
