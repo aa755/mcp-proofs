@@ -971,6 +971,36 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_maybe_decide_outputs_singleton
+      (timer_window output_window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat)) :
+    cadence_acs_maybe_decide validators timer_window instance =
+      (outputs, instance') ->
+    In (CAcsOutputDecided output_window pairs) outputs ->
+    outputs = [CAcsOutputDecided output_window pairs].
+  Proof.
+    intros Hdecide Hin.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide.
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      simpl in Hin.
+      destruct Hin as [Hhead | Hnil].
+      {
+        inversion Hhead; reflexivity.
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      contradiction.
+    }
+  Qed.
+
   Lemma cadence_acs_maybe_decide_outputs_quorum
       (window : nat)
       (instance instance' : CadenceAcsInstanceStateT)
@@ -1051,6 +1081,33 @@ Section McpCadenceAcsProofs.
       as [decide_outputs instance'] eqn:Hdecide.
     inversion Htimer; subst; clear Htimer.
     eapply cadence_acs_maybe_decide_outputs_window.
+    {
+      exact Hdecide.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_outputs_singleton
+      (timer_window output_window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (pairs : list (Validator * nat)) :
+    cadence_acs_handle_decide_timer validators timer_window st =
+      (outputs, st') ->
+    In (CAcsOutputDecided output_window pairs) outputs ->
+    outputs = [CAcsOutputDecided output_window pairs].
+  Proof.
+    intros Htimer Hin.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators timer_window
+         (cadence_acs_lookup_instance timer_window (cas_instances st)))
+      as [decide_outputs instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    eapply cadence_acs_maybe_decide_outputs_singleton.
     {
       exact Hdecide.
     }
@@ -1422,6 +1479,75 @@ Section McpCadenceAcsProofs.
     {
       exact Hin.
     }
+  Qed.
+
+  Lemma cadence_feed_acs_decisions_singleton_feeds_conductor
+      (now : LocalTime)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : AcsConductorStateT)
+      (cadence_outputs : list CadenceOutputT)
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_feed_acs_decisions
+      conductor_config now [CAcsOutputDecided window pairs] conductor =
+      (cadence_outputs, conductor', timers) ->
+    exists conductor_outputs,
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        conductor =
+        (conductor_outputs, conductor').
+  Proof.
+    cbn [cadence_feed_acs_decisions].
+    destruct
+      (acs_conductor_handle_input
+         conductor_config
+         (AcsCInputAcsDecided window pairs now)
+         conductor)
+      as [conductor_outputs conductor1] eqn:Hconductor.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+         Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs scheduled_timers].
+    intros Hfeed.
+    inversion Hfeed; subst; clear Hfeed.
+    exists conductor_outputs.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_finish_acs_step_singleton_feeds_conductor
+      (now : LocalTime)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (chorus : @McpLocalState
+                  Validator Payload Root Chunk MerkleProof Share Sig)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_acs_step
+      conductor_config now [CAcsOutputDecided window pairs]
+      chorus conductor acs =
+      (cadence_outputs, st', timers) ->
+    exists conductor_outputs,
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        conductor =
+        (conductor_outputs, cls_conductor st').
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now
+         [CAcsOutputDecided window pairs] conductor)
+      as [[decision_outputs conductor'] decision_timers] eqn:Hfeed.
+    inversion Hfinish; subst; clear Hfinish.
+    eapply cadence_feed_acs_decisions_singleton_feeds_conductor.
+    exact Hfeed.
   Qed.
 
   Lemma cadence_acs_handle_input_no_decision_output
@@ -3650,6 +3776,78 @@ Section McpCadenceAcsProofs.
     {
       exact Hsource.
     }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_acs_decision_feeds_conductor
+      (now : LocalTime)
+      (me : Validator)
+      (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (pairs : list (Validator * nat)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+    exists conductor_outputs,
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (cls_conductor st) =
+        (conductor_outputs, cls_conductor st').
+  Proof.
+    intros Hhandler Hout.
+    simpl in Hhandler.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Htimer.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hsource :
+        In (CAcsOutputDecided window pairs) acs_outputs).
+    {
+      eapply cadence_finish_acs_step_acs_output_source.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hout.
+      }
+    }
+    assert
+      (Hsingle :
+        acs_outputs = [CAcsOutputDecided window pairs]).
+    {
+      eapply cadence_acs_handle_decide_timer_outputs_singleton.
+      {
+        exact Htimer.
+      }
+      {
+        exact Hsource.
+      }
+    }
+    unfold cadence_finish_acs_step in Hfinish.
+    rewrite Hsingle in Hfinish.
+    eapply cadence_finish_acs_step_singleton_feeds_conductor.
+    exact Hfinish.
   Qed.
 
   Lemma cadence_honest_timer_handler_acs_decision_output_quorum
