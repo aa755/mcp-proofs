@@ -9867,5 +9867,126 @@ Section McpCadenceSafetyProofs.
         }
       }
     Qed.
+
+    Theorem cadence_log_consistency_property_holds_from_no_complete_skip_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      (forall v_complete v_skip t_complete t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_complete ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        cadence_slot_completed_by_time
+          tr t_complete v_complete slot_no ->
+        cadence_slot_skipped_by_time
+          tr t_skip v_skip slot_no ->
+        False) ->
+      cadence_log_consistency_property tr.
+    Proof.
+      intros Hexec Henv Hcomplete_skip_conflict.
+      pose proof (cadence_fast_commit_certificate_agreement Henv)
+        as Hfast_agree.
+      pose proof (cadence_mvba_certificate_agreement Henv)
+        as Hmvba_agree.
+      pose proof (cadence_fast_mvba_certificate_agreement Henv)
+        as Hfast_mvba_agree.
+      pose proof (cadence_recover_proposals_slot Henv)
+        as Hrecover_slot.
+      unfold cadence_log_consistency_property.
+      intros v1 v2 t1 t2 log1 log2
+        Hhonest1 Hhonest2 Hlog_by_time1 Hlog_by_time2.
+      destruct
+        (cadence_log_resolution_observed_by_time
+           (tr:=tr) (net:=net) (v:=v1) (t:=t1) (log:=log1)
+           Hexec Henv Hhonest1 Hlog_by_time1)
+        as [completed1 [skipped1 [finalized1
+          [Hresolved1 [Hcompleted_finalized1
+            [Hcompleted_observed1 Hskipped_observed1]]]]]].
+      destruct
+        (cadence_log_resolution_observed_by_time
+           (tr:=tr) (net:=net) (v:=v2) (t:=t2) (log:=log2)
+           Hexec Henv Hhonest2 Hlog_by_time2)
+        as [completed2 [skipped2 [finalized2
+          [Hresolved2 [Hcompleted_finalized2
+            [Hcompleted_observed2 Hskipped_observed2]]]]]].
+      pose proof
+        (cadence_log_wf_property_holds
+           (tr:=tr) (net:=net) Hexec Henv)
+        as Hwf_property.
+      destruct
+        (Hwf_property v1 t1 log1 Hhonest1 Hlog_by_time1)
+        as [Hwf1 Huses1].
+      destruct
+        (Hwf_property v2 t2 log2 Hhonest2 Hlog_by_time2)
+        as [Hwf2 Huses2].
+      unfold cadence_log_uses_scheduled_slots in Huses1, Huses2.
+      pose proof
+        (cadence_log_vectors_certified_property_holds
+           (tr:=tr) (net:=net) (v:=v1) (t:=t1) (log:=log1)
+           Hexec Hhonest1 Hlog_by_time1)
+        as Hcert1.
+      pose proof
+        (cadence_log_vectors_certified_property_holds
+           (tr:=tr) (net:=net) (v:=v2) (t:=t2) (log:=log2)
+           Hexec Hhonest2 Hlog_by_time2)
+        as Hcert2.
+      assert
+        (Hcross12 :
+          completed_skipped_cross_conflict_free completed1 skipped2).
+      {
+        unfold completed_skipped_cross_conflict_free.
+        intros slot_no Hcompleted Hskipped.
+        eapply Hcomplete_skip_conflict.
+        {
+          exact Hhonest1.
+        }
+        {
+          exact Hhonest2.
+        }
+        {
+          exact (Hcompleted_observed1 slot_no Hcompleted).
+        }
+        {
+          exact (Hskipped_observed2 slot_no Hskipped).
+        }
+      }
+      assert
+        (Hcross21 :
+          completed_skipped_cross_conflict_free completed2 skipped1).
+      {
+        unfold completed_skipped_cross_conflict_free.
+        intros slot_no Hcompleted Hskipped.
+        eapply Hcomplete_skip_conflict.
+        {
+          exact Hhonest2.
+        }
+        {
+          exact Hhonest1.
+        }
+        {
+          exact (Hcompleted_observed2 slot_no Hcompleted).
+        }
+        {
+          exact (Hskipped_observed1 slot_no Hskipped).
+        }
+      }
+      refine
+        (@logs_consistent_from_resolved_certified
+           Validator Payload Root Sig FastCommitCert MvbaCert _
+           recover_proposals valid_fast_commit_certificate
+           valid_mvba_certificate
+           (slot_in_schedule (acs_slot_at conductor_config))
+           _ Hfast_agree Hmvba_agree Hfast_mvba_agree Hrecover_slot
+           log1 log2 completed1 skipped1 completed2 skipped2
+           Hresolved1 Hresolved2 Hwf1 Hwf2 Huses1 Huses2
+           Hcert1 Hcert2 Hcross12 Hcross21).
+      intros s s' Hs Hs' Hnum.
+      unfold slot_in_schedule in Hs, Hs'.
+      destruct Hs as [_ Hs].
+      destruct Hs' as [_ Hs'].
+      rewrite <- Hs.
+      rewrite <- Hs'.
+      rewrite Hnum.
+      reflexivity.
+    Qed.
   End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.
