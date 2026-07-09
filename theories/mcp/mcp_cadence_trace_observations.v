@@ -202,6 +202,38 @@ Section McpCadenceTraceObservations.
     | _ => False
     end.
 
+  Lemma cadence_open_slot_timer_scheduled_before
+      (tr : list CadenceEventT) (net : @timed_network CadenceTimedParamsT)
+      (ev_fire : CadenceEventT) (v : Validator) (s : SlotT) :
+    initialized_timed_execution tr net ->
+    In ev_fire tr ->
+    cadence_open_slot_timer_event v s ev_fire ->
+    exists deadline ev_sched,
+      In ev_sched tr /\
+      @event_schedules_timer
+        CadenceTimedParamsT v deadline (CTimerOpenSlot s) ev_sched /\
+      te_time ev_sched < te_time ev_fire.
+  Proof.
+    intros Hexec Hin Htimer.
+    unfold cadence_open_slot_timer_event in Htimer.
+    destruct (te_kind ev_fire) eqn:Hkind; try contradiction.
+    destruct Htimer as [Hv Htm].
+    subst.
+    assert
+      (Htimer_event :
+        @event_timer CadenceTimedParamsT v (CTimerOpenSlot s) ev_fire).
+    {
+      unfold event_timer.
+      rewrite Hkind.
+      simpl.
+      split; reflexivity.
+    }
+    exact
+      (@initialized_timer_event_scheduled_before
+         CadenceTimedParamsT tr net ev_fire v (CTimerOpenSlot s)
+         Hexec Hin Htimer_event).
+  Qed.
+
   (**
     A validator has visibly opened [s] by physical time [t] in a real Cadence
     execution prefix.

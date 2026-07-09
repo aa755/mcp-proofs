@@ -1393,6 +1393,389 @@ Section TimedNetwork.
     exact Hle.
   Qed.
 
+  Lemma apply_timer_commands_in_inv :
+    forall h commands timers scheduled,
+      In scheduled (apply_timer_commands h commands timers) ->
+      In scheduled timers \/
+      exists deadline tm,
+        scheduled =
+        {|
+          st_owner := h;
+          st_deadline := deadline;
+          st_timer := tm;
+        |} /\
+        In (ScheduleTimerAt deadline tm) commands.
+  Proof.
+    intros h commands.
+    induction commands as [| command commands IH];
+      intros timers scheduled Hin.
+    {
+      simpl in Hin.
+      left.
+      exact Hin.
+    }
+    destruct command as [deadline tm].
+    simpl in Hin.
+    specialize (IH _ _ Hin).
+    destruct IH as [Hin_old | [deadline' [tm' [Hscheduled Hcmd]]]].
+    {
+      simpl in Hin_old.
+      destruct Hin_old as [Hscheduled | Hin_old].
+      {
+        subst scheduled.
+        right.
+        exists deadline, tm.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          left.
+          reflexivity.
+        }
+      }
+      {
+        left.
+        exact Hin_old.
+      }
+    }
+    {
+      right.
+      exists deadline', tm'.
+      split.
+      {
+        exact Hscheduled.
+      }
+      {
+        right.
+        exact Hcmd.
+      }
+    }
+  Qed.
+
+  Lemma in_remove_timer_keeps_in_original :
+    forall (scheduled fired : scheduled_timer) pre post,
+      In scheduled (pre ++ post) ->
+      In scheduled (pre ++ fired :: post).
+  Proof.
+    intros scheduled fired pre post Hin.
+    apply in_app_iff in Hin.
+    apply in_app_iff.
+    destruct Hin as [Hin | Hin].
+    {
+      left.
+      exact Hin.
+    }
+    {
+      right.
+      simpl.
+      right.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma timed_step_timers_post_source :
+    forall net net' ev scheduled,
+      timed_step net net' ev ->
+      In scheduled (tn_timers net') ->
+      In scheduled (tn_timers net) \/
+      event_schedules_timer
+        (st_owner scheduled) (st_deadline scheduled)
+        (st_timer scheduled) ev.
+  Proof.
+    intros net net' ev scheduled Hstep Hin.
+    destruct Hstep as
+      [ net event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net event_time pre post fired outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net event_time pre post dropped Htime Hpackets
+      | net event_time Htime ];
+      destruct net as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      cbn [Lens.set Lens.over
+        _tn_time _tn_state _tn_packets _tn_timers _tn_started _tn_next_id
+        tn_timers event_schedules_timer event_timer_commands] in *.
+    {
+      simpl in Hin.
+      left.
+      exact Hin.
+    }
+    {
+      simpl in Hin.
+      left.
+      exact Hin.
+    }
+    {
+      simpl in Hin.
+      pose proof
+        (apply_timer_commands_in_inv h timer_commands net_timers scheduled Hin)
+        as [Hin_old | [deadline [tm [Hscheduled Hcmd]]]].
+      {
+        left.
+        exact Hin_old.
+      }
+      {
+        subst scheduled.
+        right.
+        exists timer_commands.
+        simpl.
+        split.
+        {
+          split; reflexivity.
+        }
+        {
+          exact Hcmd.
+        }
+      }
+    }
+    {
+      simpl in Hin.
+      pose proof
+        (apply_timer_commands_in_inv h timer_commands net_timers scheduled Hin)
+        as [Hin_old | [deadline [tm [Hscheduled Hcmd]]]].
+      {
+        left.
+        exact Hin_old.
+      }
+      {
+        subst scheduled.
+        right.
+        exists timer_commands.
+        simpl.
+        split.
+        {
+          split; reflexivity.
+        }
+        {
+          exact Hcmd.
+        }
+      }
+    }
+    {
+      simpl in Hin.
+      pose proof
+        (apply_timer_commands_in_inv
+           (st_owner fired) timer_commands (pre ++ post) scheduled Hin)
+        as [Hin_old | [deadline [tm [Hscheduled Hcmd]]]].
+      {
+        left.
+        rewrite Htimers.
+        eapply in_remove_timer_keeps_in_original.
+        exact Hin_old.
+      }
+      {
+        subst scheduled.
+        right.
+        exists timer_commands.
+        simpl.
+        split.
+        {
+          split; reflexivity.
+        }
+        {
+          exact Hcmd.
+        }
+      }
+    }
+    {
+      simpl in Hin.
+      left.
+      exact Hin.
+    }
+    {
+      simpl in Hin.
+      left.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma timed_step_timer_event_from_pending :
+    forall net net' ev h tm,
+      timed_step net net' ev ->
+      event_timer h tm ev ->
+      exists scheduled,
+        In scheduled (tn_timers net) /\
+        st_owner scheduled = h /\
+        st_timer scheduled = tm.
+  Proof.
+    intros net net' ev h tm Hstep Htimer.
+    destruct Hstep as
+      [ net event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net event_time h' inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net event_time h' inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net event_time h' outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net event_time pre post dropped Htime Hpackets
+      | net event_time Htime ]; simpl in Htimer; try contradiction.
+    destruct Htimer as [Howner Htm].
+    exists scheduled.
+    split.
+    {
+      rewrite Htimers.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    split; assumption.
+  Qed.
+
+  Lemma timed_step_star_timers_post_source :
+    forall net net' tr scheduled,
+      timed_step_star net net' tr ->
+      In scheduled (tn_timers net') ->
+      In scheduled (tn_timers net) \/
+      exists ev_sched,
+        In ev_sched tr /\
+        event_schedules_timer
+          (st_owner scheduled) (st_deadline scheduled)
+          (st_timer scheduled) ev_sched.
+  Proof.
+    intros net net' tr scheduled Hstar.
+    induction Hstar as [net0 | net1 net2 net3 ev tr Hstep Hstar IH];
+      intros Hin.
+    {
+      left.
+      exact Hin.
+    }
+    specialize (IH Hin).
+    destruct IH as [Hin_net2 | [ev_sched [Hin_ev Hscheduled]]].
+    {
+      pose proof
+        (@timed_step_timers_post_source
+           net1 net2 ev scheduled Hstep Hin_net2)
+        as [Hin_net1 | Hscheduled].
+      {
+        left.
+        exact Hin_net1.
+      }
+      {
+        right.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hscheduled.
+        }
+      }
+    }
+    {
+      right.
+      exists ev_sched.
+      split.
+      {
+        simpl.
+        right.
+        exact Hin_ev.
+      }
+      {
+        exact Hscheduled.
+      }
+    }
+  Qed.
+
+  Lemma timed_step_star_timer_event_source :
+    forall net net' tr ev_fire h tm,
+      timed_step_star net net' tr ->
+      In ev_fire tr ->
+      event_timer h tm ev_fire ->
+      (exists scheduled,
+        In scheduled (tn_timers net) /\
+        st_owner scheduled = h /\
+        st_timer scheduled = tm) \/
+      exists deadline ev_sched,
+        In ev_sched tr /\
+        event_schedules_timer h deadline tm ev_sched /\
+        te_time ev_sched < te_time ev_fire.
+  Proof.
+    intros net net' tr ev_fire h tm Hstar Hin Htimer.
+    destruct
+      (@timed_step_star_event_step
+         net net' tr ev_fire Hstar Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    pose proof
+      (@timed_step_timer_event_from_pending
+         net_before net_after ev_fire h tm Hstep Htimer)
+      as [scheduled [Hin_pending [Howner Htm]]].
+    pose proof
+      (@timed_step_star_timers_post_source
+         net net_before pre scheduled Hprefix Hin_pending)
+      as [Hin_initial | [ev_sched [Hin_sched Hscheduled]]].
+    {
+      left.
+      exists scheduled.
+      repeat split; assumption.
+    }
+    {
+      right.
+      exists (st_deadline scheduled), ev_sched.
+      repeat split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_sched.
+      }
+      {
+        rewrite Howner in Hscheduled.
+        rewrite Htm in Hscheduled.
+        exact Hscheduled.
+      }
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             net net_before pre ev_sched Hprefix Hin_sched)
+          as [_ Hsched_time].
+        destruct (timed_step_time Hstep) as [Hstep_time _].
+        lia.
+      }
+    }
+  Qed.
+
+  Lemma initialized_timer_event_scheduled_before :
+    forall tr net ev_fire h tm,
+      initialized_timed_execution tr net ->
+      In ev_fire tr ->
+      event_timer h tm ev_fire ->
+      exists deadline ev_sched,
+        In ev_sched tr /\
+        event_schedules_timer h deadline tm ev_sched /\
+        te_time ev_sched < te_time ev_fire.
+  Proof.
+    intros tr net ev_fire h tm Hexec Hin Htimer.
+    pose proof
+      (@timed_step_star_timer_event_source
+         timed_init_network net tr ev_fire h tm Hexec Hin Htimer)
+      as [[scheduled [Hin_initial _]] | Hsource].
+    {
+      unfold timed_init_network in Hin_initial.
+      simpl in Hin_initial.
+      contradiction.
+    }
+    {
+      exact Hsource.
+    }
+  Qed.
+
   Lemma timed_step_star_last_event_time :
     forall net net' tr ev,
       timed_step_star net net' (tr ++ [ev]) ->
