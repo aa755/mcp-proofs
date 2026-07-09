@@ -1271,6 +1271,51 @@ Section McpCadenceProtocolProofs.
     reflexivity.
   Qed.
 
+  Lemma cadence_honest_net_handler_full_acs_sent_length_le
+      (now : LocalTime) (me src : Validator)
+      (acs_msg : @CadenceAcsMessage Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    @cadence_honest_net_handler_full
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock conductor_config acs_decision_delay
+      now me src (CMsgAcs acs_msg) st =
+      (outputs, st', sent, timer_commands) ->
+    length sent <= 4 * length validators.
+  Proof.
+    cbn [cadence_honest_net_handler_full].
+    destruct
+      (cadence_acs_handle_message
+         validators me src acs_msg (cls_acs st))
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config
+         now acs_outputs (cls_chorus st) (cls_conductor st) acs')
+      as [[cadence_outputs cadence_state] timer_commands0]
+      eqn:Hfinish.
+    intros Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite wrap_acs_sent_length.
+    pose proof
+      (@cadence_acs_handle_message_sent_length_le
+         me src acs_msg (cls_acs st) acs' acs_outputs acs_sent Hacs)
+      as Hsent.
+    lia.
+  Qed.
+
   Lemma cadence_route_conductor_outputs_schedule_open_timer
       (me : Validator) (now : LocalTime)
       (outputs : list AcsConductorOutputT)
