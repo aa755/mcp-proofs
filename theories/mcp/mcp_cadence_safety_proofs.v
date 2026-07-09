@@ -11570,6 +11570,69 @@ Section McpCadenceSafetyProofs.
       repeat split; assumption.
     Qed.
 
+    Lemma cadence_completed_observation_final_conductor_state
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      cadence_slot_completed_by_time tr t v slot_no ->
+      exists pre post ev_completed net_before net_after
+        (st_before st_after : CadenceLocalStateT),
+        tr = pre ++ ev_completed :: post /\
+        @timed_step_star CadenceTimedParamsT
+          (@timed_init_network CadenceTimedParamsT) net_before pre /\
+        @timed_step CadenceTimedParamsT
+          net_before net_after ev_completed /\
+        @timed_step_star CadenceTimedParamsT
+          net_after net post /\
+        te_time ev_completed <= t /\
+        tn_state net_before v = CadenceHonestNodeState st_before /\
+        tn_state net_after v = CadenceHonestNodeState st_after /\
+        acs_conductor_member
+          slot_no (acs_completed_slots (cls_conductor st_after)) = true /\
+        (In v (tn_started net_after) ->
+         exists st_final,
+           tn_state net v = CadenceHonestNodeState st_final /\
+           acs_conductor_member
+             slot_no (acs_completed_slots (cls_conductor st_final)) = true) /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputChorus (MOutputCompleted slot_no)) ev_completed.
+    Proof.
+      intros Hexec Hhonest Hcompleted.
+      destruct
+        (cadence_completed_observation_records_conductor_state
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Hhonest Hcompleted)
+        as (pre & post & ev_completed & net_before & net_after
+          & st_before & st_after & Htr & Hprefix & Hstep & Hsuffix
+          & Htime & Hstate_before & Hstate_after & Hmember & Hout).
+      exists pre, post, ev_completed, net_before, net_after.
+      exists st_before, st_after.
+      repeat split; try assumption.
+      intros Hstarted_after.
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=net_after) (net':=net) (tr:=post)
+           (st:=st_after) v Hsuffix Hstate_after)
+        as [st_final Hstate_final].
+      exists st_final.
+      split.
+      {
+        exact Hstate_final.
+      }
+      {
+        pose proof
+          (cadence_timed_step_star_conductor_completed_member_preserved_for_started_node
+             (net:=net_after) (net':=net) (tr:=post)
+             v (st:=st_after) (st':=st_final)
+             Hsuffix Hstarted_after Hstate_after Hstate_final)
+          as Hpreserved.
+        unfold cadence_conductor_completed_member_preserved in Hpreserved.
+        exact (Hpreserved slot_no Hmember).
+      }
+    Qed.
+
     Lemma cadence_log_resolution_observed_by_time
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime)
