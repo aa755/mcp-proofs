@@ -70,6 +70,10 @@ Section McpCadenceAcsProofs.
   Let CadenceLocalStateT : Type :=
     @CadenceLocalState
       Validator Payload Root Chunk MerkleProof Share Sig.
+  Let CadenceNodeStateT : Type :=
+    @CadenceNodeState
+      Validator Payload Root Chunk MerkleProof Share Sig
+      CadenceByzantineData.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -123,6 +127,29 @@ Section McpCadenceAcsProofs.
 
   Variable conductor_config : AcsConductorConfigT.
   Variable acs_decision_delay : LocalTime.
+  Variable node_is_honest : Validator -> bool.
+  Variable cadence_byzantine_init :
+    Validator -> CadenceByzantineData.
+  Variable cadence_byzantine_net_handler :
+    LocalTime -> Validator -> Validator -> CadenceMessageT ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_input_handler :
+    Validator -> @CadenceInput Validator Payload Root Sig MvbaCert ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_startup_handler :
+    Validator -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable cadence_byzantine_timer_handler :
+    LocalTime -> Validator -> CadenceTimerT -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
 
   Lemma cadence_acs_handle_input_propose_sends_init
       (me dst : Validator)
@@ -1616,6 +1643,252 @@ Section McpCadenceAcsProofs.
       {
         exact Hacs.
       }
+    }
+  Qed.
+
+  Definition cadence_node_acs_delivered_origins_nodup
+      (st : CadenceNodeStateT) : Prop :=
+    match st with
+    | CadenceHonestNodeState honest_state =>
+        cadence_local_acs_delivered_origins_nodup honest_state
+    | CadenceByzantineNodeState _ => True
+    end.
+
+  Lemma cadence_acs_init_state_nodup :
+    cadence_acs_state_delivered_origins_nodup
+      (@cadence_acs_init Validator).
+  Proof.
+    unfold cadence_acs_state_delivered_origins_nodup.
+    simpl.
+    intros window instance Hin.
+    contradiction.
+  Qed.
+
+  Lemma cadence_initial_node_state_acs_nodup
+      (v : Validator) :
+    cadence_node_acs_delivered_origins_nodup
+      (cadence_initial_node_state node_is_honest cadence_byzantine_init v).
+  Proof.
+    unfold cadence_initial_node_state.
+    destruct (node_is_honest v).
+    {
+      unfold cadence_node_acs_delivered_origins_nodup.
+      unfold cadence_initial_local_state.
+      unfold cadence_local_acs_delivered_origins_nodup.
+      simpl.
+      exact cadence_acs_init_state_nodup.
+    }
+    {
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_net_handler_state_nodup
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_net_handler
+      now me src msg st =
+      (outputs, st', sent) ->
+    cadence_node_acs_delivered_origins_nodup st ->
+    cadence_node_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hnodup.
+    unfold cadence_net_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_net_handler
+           validators network_delta
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input valid_mvba_certificate
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me src msg honest_state)
+        as [[outputs0 honest_state'] sent0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hnodup.
+      simpl.
+      eapply cadence_honest_net_handler_state_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_net_handler now me src msg byz_state)
+        as [[outputs0 byz_state'] sent0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_input_handler_state_nodup
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      cadence_byzantine_input_handler
+      me inp st =
+      (outputs, st', sent) ->
+    cadence_node_acs_delivered_origins_nodup st ->
+    cadence_node_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hnodup.
+    unfold cadence_input_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate conductor_config acs_decision_delay
+           me inp honest_state)
+        as [[outputs0 honest_state'] sent0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hnodup.
+      simpl.
+      eapply cadence_honest_input_handler_state_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_input_handler me inp byz_state)
+        as [[outputs0 byz_state'] sent0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_startup_handler_state_nodup
+      (me : Validator)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_startup_handler
+      validators conductor_config acs_decision_delay
+      cadence_byzantine_startup_handler
+      me st =
+      (outputs, st', sent, timers) ->
+    cadence_node_acs_delivered_origins_nodup st ->
+    cadence_node_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hnodup.
+    unfold cadence_startup_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_startup_handler
+           validators conductor_config acs_decision_delay me honest_state)
+        as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hnodup.
+      simpl.
+      eapply cadence_honest_startup_handler_state_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_startup_handler me byz_state)
+        as [[[outputs0 byz_state'] sent0] timers0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
+    }
+  Qed.
+
+  Lemma cadence_timer_handler_state_nodup
+      (now : LocalTime)
+      (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_timer_handler
+      now me tm st =
+      (outputs, st', sent, timers) ->
+    cadence_node_acs_delivered_origins_nodup st ->
+    cadence_node_acs_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hnodup.
+    unfold cadence_timer_handler in Hhandle.
+    destruct st as [honest_state | byz_state].
+    {
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock
+           valid_mvba_input valid_mvba_certificate try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me tm honest_state)
+        as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
+      inversion Hhandle; subst; clear Hhandle.
+      simpl in Hnodup.
+      simpl.
+      eapply cadence_honest_timer_handler_state_nodup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    {
+      destruct
+        (cadence_byzantine_timer_handler now me tm byz_state)
+        as [[[outputs0 byz_state'] sent0] timers0].
+      inversion Hhandle; subst; clear Hhandle.
+      exact I.
     }
   Qed.
 
