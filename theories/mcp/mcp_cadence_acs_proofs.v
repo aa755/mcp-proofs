@@ -452,6 +452,136 @@ Section McpCadenceAcsProofs.
     apply cadence_acs_mark_proposed_own_estimate.
   Qed.
 
+  Lemma cadence_acs_lookup_put_instance_other
+      (target window : nat)
+      (instance : CadenceAcsInstanceStateT)
+      (st : CadenceAcsStateT) :
+    target <> window ->
+    cadence_acs_lookup_instance
+      target (cas_instances (cadence_acs_put_instance window instance st)) =
+    cadence_acs_lookup_instance target (cas_instances st).
+  Proof.
+    intros Hneq.
+    simpl.
+    case_bool_decide.
+    {
+      contradiction.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_preserves_existing_own_estimate
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (window first_slot : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances st)) =
+    Some first_slot ->
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances st')) =
+    Some first_slot.
+  Proof.
+    intros Hown Hhandle.
+    destruct inp as [proposal_window proposal_first_slot].
+    cbn [cadence_acs_handle_input] in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    destruct (bool_decide (0 < proposal_first_slot)).
+    {
+      destruct
+        (cais_own_estimate
+           (cadence_acs_lookup_instance
+              proposal_window (cas_instances st)))
+        as [existing |] eqn:Hproposal.
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hown.
+      }
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me proposal_window me proposal_first_slot
+             (cadence_acs_record_echo me proposal_first_slot me
+                (cadence_acs_mark_echo_sent me
+                   (cadence_acs_mark_proposed proposal_first_slot
+                      (cadence_acs_lookup_instance
+                         proposal_window (cas_instances st))))))
+          as [instance threshold_sent].
+        inversion Hhandle; subst; clear Hhandle.
+        destruct (decide (window = proposal_window)) as [Heq | Hneq].
+        {
+          subst proposal_window.
+          rewrite Hproposal in Hown.
+          discriminate.
+        }
+        {
+          rewrite cadence_acs_lookup_put_instance_other by exact Hneq.
+          exact Hown.
+        }
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hown.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_propose_preserves_other_own_estimate
+      (me : Validator)
+      (target proposal_window proposal_first_slot : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    target <> proposal_window ->
+    cadence_acs_handle_input
+      validators me (CAcsInputPropose proposal_window proposal_first_slot) st =
+      (outputs, st', sent) ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance target (cas_instances st')) =
+    cais_own_estimate
+      (cadence_acs_lookup_instance target (cas_instances st)).
+  Proof.
+    intros Hneq Hhandle.
+    cbn [cadence_acs_handle_input] in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    destruct (bool_decide (0 < proposal_first_slot)).
+    {
+      destruct
+        (cais_own_estimate
+           (cadence_acs_lookup_instance
+              proposal_window (cas_instances st)))
+        as [existing |].
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        reflexivity.
+      }
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me proposal_window me proposal_first_slot
+             (cadence_acs_record_echo me proposal_first_slot me
+                (cadence_acs_mark_echo_sent me
+                   (cadence_acs_mark_proposed proposal_first_slot
+                      (cadence_acs_lookup_instance
+                         proposal_window (cas_instances st))))))
+          as [instance threshold_sent].
+        inversion Hhandle; subst; clear Hhandle.
+        rewrite cadence_acs_lookup_put_instance_other by exact Hneq.
+        reflexivity.
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      reflexivity.
+    }
+  Qed.
+
   Lemma cadence_acs_handle_input_propose_sends_init
       (me dst : Validator)
       (window first_slot : nat)
@@ -2735,6 +2865,203 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hacs_handle.
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_preserves_existing_own_estimate
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (window first_slot : nat) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances acs)) =
+    Some first_slot ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance
+         window
+         (cas_instances
+            (@cr_acs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert
+               (cadence_route_conductor_outputs
+                  validators conductor_config acs_decision_delay me now
+                  outputs conductor acs)))) =
+    Some first_slot.
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH]; intros conductor acs Hown.
+    {
+      simpl.
+      exact Hown.
+    }
+    destruct out as [scheduled_slot scheduled_not_before
+                    | proposed_window proposed_first_slot].
+    {
+      simpl.
+      apply IH.
+      exact Hown.
+    }
+    {
+      cbn [cadence_route_conductor_outputs cr_acs].
+      destruct
+        (cadence_acs_handle_input
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig conductor_config now
+           acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers].
+      apply IH.
+      eapply cadence_acs_handle_input_preserves_existing_own_estimate.
+      {
+        exact Hown.
+      }
+      {
+        exact Hacs_handle.
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_acs_propose_records_own_estimate
+      (me : Validator)
+      (now : LocalTime)
+      (outputs : list AcsConductorOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (window first_slot : nat) :
+    0 < first_slot ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    (forall other_first_slot,
+      In (AcsCOutputAcsPropose window other_first_slot) outputs ->
+      other_first_slot = first_slot) ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances acs)) = None ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance
+         window
+         (cas_instances
+            (@cr_acs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert
+               (cadence_route_conductor_outputs
+                  validators conductor_config acs_decision_delay me now
+                  outputs conductor acs)))) =
+    Some first_slot.
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH];
+      intros conductor acs Hfirst Hin Hunique Hfresh.
+    {
+      simpl in Hin.
+      contradiction.
+    }
+    destruct out as [scheduled_slot scheduled_not_before
+                    | proposed_window proposed_first_slot].
+    {
+      simpl in Hin.
+      destruct Hin as [Hhead | Htail].
+      {
+        discriminate.
+      }
+      cbn [cadence_route_conductor_outputs cr_acs].
+      apply IH.
+      {
+        exact Hfirst.
+      }
+      {
+        exact Htail.
+      }
+      {
+        intros other_first_slot Hother.
+        apply Hunique.
+        right.
+        exact Hother.
+      }
+      {
+        exact Hfresh.
+      }
+    }
+    {
+      simpl in Hin.
+      cbn [cadence_route_conductor_outputs cr_acs].
+      destruct
+        (cadence_acs_handle_input
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig conductor_config now
+           acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers].
+      destruct Hin as [Hhead | Htail].
+      {
+        inversion Hhead; subst proposed_window proposed_first_slot.
+        apply cadence_route_conductor_outputs_preserves_existing_own_estimate.
+        eapply cadence_acs_handle_input_propose_records_own_estimate.
+        {
+          exact Hfirst.
+        }
+        {
+          exact Hfresh.
+        }
+        {
+          exact Hacs_handle.
+        }
+      }
+      {
+        destruct (decide (window = proposed_window)) as [Heq | Hneq].
+        {
+          subst proposed_window.
+          assert (Hproposed_first : proposed_first_slot = first_slot).
+          {
+            apply Hunique.
+            left.
+            reflexivity.
+          }
+          subst proposed_first_slot.
+          apply cadence_route_conductor_outputs_preserves_existing_own_estimate.
+          eapply cadence_acs_handle_input_propose_records_own_estimate.
+          {
+            exact Hfirst.
+          }
+          {
+            exact Hfresh.
+          }
+          {
+            exact Hacs_handle.
+          }
+        }
+        {
+          apply IH.
+          {
+            exact Hfirst.
+          }
+          {
+            exact Htail.
+          }
+          {
+            intros other_first_slot Hother.
+            apply Hunique.
+            right.
+            exact Hother.
+          }
+          {
+            pose proof
+              (@cadence_acs_handle_input_propose_preserves_other_own_estimate
+                 me window proposed_window proposed_first_slot
+                 acs acs' acs_outputs acs_sent Hneq Hacs_handle)
+              as Hpreserve_other.
+            rewrite
+              Hpreserve_other.
+            exact Hfresh.
+          }
+        }
+      }
     }
   Qed.
 
