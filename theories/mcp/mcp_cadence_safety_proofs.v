@@ -19,6 +19,8 @@ Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -1851,6 +1853,62 @@ Section McpCadenceSafetyProofs.
           exact Hlater_extends.
         }
       }
+    Qed.
+
+    Theorem cadence_log_append_only_property_holds
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      cadence_log_append_only_property
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        (proposal_root:=proposal_root)
+        (proposal_chunk:=proposal_chunk)
+        (proposal_merkle_proof:=proposal_merkle_proof)
+        (fallback_reencoded_chunk:=fallback_reencoded_chunk)
+        (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
+        (decrypt_share:=decrypt_share)
+        (recover_proposals:=recover_proposals)
+        (fallback_decoded_root:=fallback_decoded_root)
+        (sign_proposal_root:=sign_proposal_root)
+        (sign_entry:=sign_entry)
+        (sign_fallback_entry:=sign_fallback_entry)
+        (sign_fallback_slot:=sign_fallback_slot)
+        (sign_commit_entries:=sign_commit_entries)
+        (valid_chunk_message:=valid_chunk_message)
+        (valid_vote_message:=valid_vote_message)
+        (valid_fast_metablock:=valid_fast_metablock)
+        (valid_commit_vote:=valid_commit_vote)
+        (valid_fast_commit_certificate:=valid_fast_commit_certificate)
+        (valid_fallback_vote:=valid_fallback_vote)
+        (valid_mvba_input:=valid_mvba_input)
+        (valid_mvba_certificate:=valid_mvba_certificate)
+        (try_fast_metablock:=try_fast_metablock)
+        (try_fast_commit_certificate:=try_fast_commit_certificate)
+        (try_fallback_metablock:=try_fallback_metablock)
+        (conductor_config:=conductor_config)
+        (acs_decision_delay:=acs_decision_delay)
+        (cadence_byzantine_init:=cadence_byzantine_init)
+        (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
+        (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
+        (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
+        (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
+        (local_clock:=local_clock)
+        tr.
+    Proof.
+      intros Hexec v ev_earlier ev_later log_earlier log_later
+        Hhonest Hin_earlier Hin_later Htime Hout_earlier Hout_later.
+      unfold cadence_honest_node in Hhonest.
+      unfold cadence_chorus_event_outputs, cadence_event_outputs in *.
+      eapply
+        (cadence_timed_trace_chorus_log_outputs_append_only
+           (tr:=tr) (net:=net) (v:=v)
+           ev_earlier ev_later log_earlier log_later);
+        eauto.
     Qed.
   End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.
