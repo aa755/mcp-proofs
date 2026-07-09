@@ -5197,6 +5197,87 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Theorem cadence_open_slot_timer_firing_has_prior_conductor_output
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (ev_fire : CadenceEventT)
+        (v : Validator) (s : SlotT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      In ev_fire tr ->
+      cadence_open_slot_timer_event v s ev_fire ->
+      exists deadline ev_sched,
+        In ev_sched tr /\
+        @event_schedules_timer
+          CadenceTimedParamsT v deadline (CTimerOpenSlot s) ev_sched /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputConductor (AcsCOutputScheduleOpen s deadline))
+          ev_sched /\
+        te_time ev_sched < te_time ev_fire.
+    Proof.
+      intros Hexec Hhonest Hin_fire Htimer_fire.
+      destruct
+        (cadence_open_slot_timer_scheduled_before
+           ev_fire v s (tr:=tr) (net:=net)
+           Hexec Hin_fire Htimer_fire)
+        as [deadline [ev_sched
+          [Hin_sched [Hschedules Hsched_before_fire]]]].
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev_sched
+           Hexec Hin_sched)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      exists deadline, ev_sched.
+      repeat split.
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hschedules.
+      }
+      {
+        eapply cadence_timed_step_honest_open_timer_schedule_outputs_conductor.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hschedules.
+        }
+      }
+      {
+        exact Hsched_before_fire.
+      }
+    Qed.
+
     Lemma cadence_timed_step_honest_chorus_property_for_node
         (P : CadenceLocalStateT -> Prop)
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
