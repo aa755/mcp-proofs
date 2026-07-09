@@ -16592,6 +16592,28 @@ Section McpCadenceSafetyProofs.
       repeat split; assumption.
     Qed.
 
+    Lemma cadence_liveness_environment_median_positive
+        (GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity : nat)
+        (watched_slots : list SlotT)
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      CadenceLivenessEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      cadence_acs_median_preserves_positive
+        validators conductor_config.
+    Proof.
+      intros Henv pairs Hpositive Hquorum.
+      eapply (cadence_liveness_acs_median_positive Henv).
+      {
+        intros origin first_slot Hin.
+        exact (Hpositive (origin, first_slot) Hin).
+      }
+      {
+        exact Hquorum.
+      }
+    Qed.
+
     Lemma cadence_liveness_environment_no_early_open
         (GST ell conductor_open_lag timer_lag mvba_latency
          active_slot_bound queue_capacity : nat)

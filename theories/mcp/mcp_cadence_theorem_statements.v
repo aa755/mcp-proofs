@@ -525,15 +525,19 @@ Section McpCadenceTheoremStatements.
         exists proposer,
           In proposer (slot_proposers s);
     (**
-      Honest Conductor openings are canonical Cadence schedule slots.  This
-      is a scheduler-integrity condition, not a progress shortcut: it only
-      constrains slots that the executable wrapper actually opens.
+      The abstract median hook preserves positive ACS estimates.  The
+      executable proof uses this to show that any later open timer scheduled
+      from an ACS decision still names a canonical positive Cadence slot.
+      The actual fact that honest openings are scheduled is derived from this
+      hook plus the timed handler path; it is not assumed directly.
     *)
-    cadence_liveness_conductor_honest_openings_scheduled :
-      forall v t s,
-        cadence_honest_node v ->
-        cadence_slot_opened_by_time tr t v s ->
-        cadence_slot_in_schedule s;
+    cadence_liveness_acs_median_positive :
+      forall pairs,
+        (forall origin first_slot,
+          In (origin, first_slot) pairs ->
+          0 < first_slot) ->
+        cadence_quorum_size validators <= length pairs ->
+        0 < acs_conductor_decision_first_slot conductor_config pairs;
     cadence_liveness_trace_reaches_deadlines :
       forall s,
         In s watched_slots ->
