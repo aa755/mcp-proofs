@@ -1316,6 +1316,66 @@ Section McpCadenceProtocolProofs.
     lia.
   Qed.
 
+  Lemma cadence_honest_timer_handler_acs_decide_sent_empty
+      (now : LocalTime) (me : Validator) (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timer_commands) ->
+    sent = [].
+  Proof.
+    cbn [cadence_honest_timer_handler].
+    destruct
+      (cadence_acs_handle_decide_timer validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[cadence_outputs cadence_state] timer_commands0]
+      eqn:Hfinish.
+    intros Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_timer_handler_acs_decide_sent_length_le
+      (now : LocalTime) (me : Validator) (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timer_commands) ->
+    length sent <= 0.
+  Proof.
+    intros Hhandler.
+    rewrite
+      (@cadence_honest_timer_handler_acs_decide_sent_empty
+         now me window st st' outputs sent timer_commands Hhandler).
+    reflexivity.
+  Qed.
+
   Lemma cadence_route_conductor_outputs_schedule_open_timer
       (me : Validator) (now : LocalTime)
       (outputs : list AcsConductorOutputT)
