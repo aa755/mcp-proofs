@@ -291,6 +291,163 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_send_ready_nodup_delivered_origins
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup (List.map fst (cais_delivered instance')).
+  Proof.
+    intros Hsend Hnodup.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator
+         origin (cais_sent_readies instance)) eqn:Hmember.
+    {
+      inversion Hsend; subst; clear Hsend.
+      exact Hnodup.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      simpl.
+      exact Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_nodup_delivered_origins
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup (List.map fst (cais_delivered instance')).
+  Proof.
+    intros Happly Hnodup.
+    unfold cadence_acs_apply_thresholds in Happly.
+    destruct
+      (bool_decide
+         (cadence_quorum_size validators <=
+          cadence_acs_observation_count
+            origin first_slot (cais_echoes instance))) eqn:Hecho_quorum.
+    {
+      destruct
+        (cadence_acs_send_ready
+           validators me window origin first_slot instance)
+        as [instance1 sent1] eqn:Hsend_echo.
+      assert
+        (Hnodup1 :
+          List.NoDup (List.map fst (cais_delivered instance1))).
+      {
+        eapply cadence_acs_send_ready_nodup_delivered_origins; eauto.
+      }
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance1)))
+        eqn:Hready_quorum.
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance1)
+          as [instance2 sent2] eqn:Hsend_ready.
+        assert
+          (Hnodup2 :
+            List.NoDup (List.map fst (cais_delivered instance2))).
+        {
+          eapply cadence_acs_send_ready_nodup_delivered_origins; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance2))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_nodup_origins.
+          exact Hnodup2.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup2.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_nodup_origins.
+          exact Hnodup1.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup1.
+        }
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance)))
+        eqn:Hready_quorum.
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance)
+          as [instance1 sent1] eqn:Hsend_ready.
+        assert
+          (Hnodup1 :
+            List.NoDup (List.map fst (cais_delivered instance1))).
+        {
+          eapply cadence_acs_send_ready_nodup_delivered_origins; eauto.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_nodup_origins.
+          exact Hnodup1.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup1.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_nodup_origins.
+          exact Hnodup.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hnodup.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_maybe_decide_outputs_delivered
       (window : nat)
       (instance instance' : CadenceAcsInstanceStateT)
