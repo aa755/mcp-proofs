@@ -13584,4 +13584,138 @@ Section McpCadenceAcsProofs.
       exact (Hsender_observation ready_sender Hready_sender_in).
     }
   Qed.
+
+  Theorem cadence_safety_event_acs_decision_conductor_event_with_ready_support
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists now conductor_event origin first_slot ready_sender
+      pre post net_before net_after st_before,
+      now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      acs_event_input conductor_event =
+        Some (AcsCInputAcsDecided window pairs now) /\
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (acs_event_before conductor_event) =
+        (acs_event_outputs conductor_event,
+         acs_event_after conductor_event) /\
+      cadence_acs_decision_pairs_wf pairs /\
+      0 < acs_conductor_decision_first_slot conductor_config pairs /\
+      acs_conductor_decision_range_valid
+        conductor_config
+        (@cadence_honest_node Validator node_is_honest)
+        pairs /\
+      In (origin, first_slot) pairs /\
+      node_is_honest origin = true /\
+      node_is_honest ready_sender = true /\
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      pairs =
+        cais_delivered
+          (cadence_acs_lookup_instance
+             window (cas_instances (cls_acs st_before))) /\
+      In
+        (mkCadenceAcsObservation origin first_slot ready_sender)
+        (cais_readies
+           (cadence_acs_lookup_instance
+              window (cas_instances (cls_acs st_before)))).
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    destruct
+      (cadence_safety_event_acs_decision_induces_conductor_event
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Henv Hexec Hin Hhonest Hout)
+      as (now & conductor_event & Hnow & Hinput & Hhandle
+        & Hwf & Hpositive & Hrange).
+    destruct
+      (cadence_safety_event_acs_decision_honest_origin_honest_ready_observation
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Henv Hexec Hin Hhonest Hout)
+      as (origin & first_slot & ready_sender & pre & post
+        & net_before & net_after & st_before & Hpair & Horigin_honest
+        & Hready_sender_honest & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hdelivered & Hready_observation).
+    exists now, conductor_event, origin, first_slot, ready_sender.
+    exists pre, post, net_before, net_after, st_before.
+    split.
+    {
+      exact Hnow.
+    }
+    split.
+    {
+      exact Hinput.
+    }
+    split.
+    {
+      exact Hhandle.
+    }
+    split.
+    {
+      exact Hwf.
+    }
+    split.
+    {
+      exact Hpositive.
+    }
+    split.
+    {
+      exact Hrange.
+    }
+    split.
+    {
+      exact Hpair.
+    }
+    split.
+    {
+      exact Horigin_honest.
+    }
+    split.
+    {
+      exact Hready_sender_honest.
+    }
+    split.
+    {
+      exact Htr.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      exact Hstate_before.
+    }
+    split.
+    {
+      exact Hdelivered.
+    }
+    {
+      exact Hready_observation.
+    }
+  Qed.
 End McpCadenceAcsProofs.
