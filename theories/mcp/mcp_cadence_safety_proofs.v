@@ -16677,7 +16677,78 @@ Section McpCadenceSafetyProofs.
       intros tr net Hexec Henv.
       eapply cadence_safety_property_holds_from_no_complete_skip_conflict;
         eauto.
-      exact (cadence_safety_conductor_prefix_agreement Henv).
+      intros v_complete v_skip t_complete t_skip slot_no
+        Hcomplete_honest Hskip_honest Hcompleted Hskipped.
+      destruct (decide (v_complete = v_skip)) as [Heq | Hneq].
+      {
+        subst v_skip.
+        destruct slot_no as [|slot_no'].
+        {
+          eapply cadence_safety_conductor_prefix_agreement.
+          {
+            exact Henv.
+          }
+          {
+            exact Hcomplete_honest.
+          }
+          {
+            exact Hcomplete_honest.
+          }
+          {
+            left.
+            reflexivity.
+          }
+          {
+            exact Hcompleted.
+          }
+          {
+            exact Hskipped.
+          }
+        }
+        {
+          eapply
+            (cadence_same_node_positive_completed_skipped_conflict
+               (slot_no:=S slot_no')).
+          {
+            exact Hexec.
+          }
+          {
+            exact Hcomplete_honest.
+          }
+          {
+            apply le_n_S.
+            apply Nat.le_0_l.
+          }
+          {
+            exact Hcompleted.
+          }
+          {
+            exact Hskipped.
+          }
+        }
+      }
+      {
+        eapply cadence_safety_conductor_prefix_agreement.
+        {
+          exact Henv.
+        }
+        {
+          exact Hcomplete_honest.
+        }
+        {
+          exact Hskip_honest.
+        }
+        {
+          right.
+          exact Hneq.
+        }
+        {
+          exact Hcompleted.
+        }
+        {
+          exact Hskipped.
+        }
+      }
     Qed.
   End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.

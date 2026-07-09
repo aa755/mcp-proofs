@@ -302,11 +302,35 @@ Section McpCadenceTheoremStatements.
       False.
 
   (**
+    Public part of the completed/skip conflict obligation.
+
+    The executable handler proof already rules out the same validator both
+    completing and implicitly skipping the same positive slot number.  Slot
+    number [0] is the genesis/log sentinel, and cross-validator conflicts are
+    the genuinely distributed Conductor/ACS agreement obligation.  This
+    predicate therefore leaves only those cases to the environment.
+  *)
+  Definition cadence_external_conductor_prefix_agreement
+      (tr : list CadenceEventT) : Prop :=
+    forall v_complete v_skip t_complete t_skip slot_no,
+      cadence_honest_node v_complete ->
+      cadence_honest_node v_skip ->
+      slot_no = 0 \/ v_complete <> v_skip ->
+      cadence_slot_completed_by_time
+        tr t_complete v_complete slot_no ->
+      cadence_slot_skipped_by_time
+        tr t_skip v_skip slot_no ->
+      False.
+
+  (**
     Module-level assumptions for abstract DA, certificate, and MVBA hooks.
     The [cadence_safety_conductor_prefix_agreement] field is the remaining
     direct-composition proof target for the executable Conductor/ACS layer.
-    It should eventually be derived from ACS agreement and Conductor prefix
-    scheduling; it is not a Chorus vote/certificate progress assumption.
+    It now contains only cross-validator conflicts and the genesis-sentinel
+    case; same-validator positive-slot conflicts are proved from the handlers.
+    The remaining field should eventually be derived from ACS agreement and
+    Conductor prefix scheduling; it is not a Chorus vote/certificate progress
+    assumption.
   *)
   Record CadenceSafetyEnvironment (tr : list CadenceEventT) : Prop := {
     cadence_safety_slot_schedule :
@@ -352,7 +376,7 @@ Section McpCadenceTheoremStatements.
         acs_conductor_decision_range_valid
           conductor_config cadence_honest_node pairs;
     cadence_safety_conductor_prefix_agreement :
-      cadence_conductor_prefix_agreement tr;
+      cadence_external_conductor_prefix_agreement tr;
     cadence_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
