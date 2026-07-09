@@ -1743,6 +1743,160 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_initial_honest_node_state_shape
+      (v : Validator) :
+    node_is_honest v = true ->
+    exists st : CadenceLocalStateT,
+      cadence_initial_node_state node_is_honest cadence_byzantine_init v =
+      CadenceHonestNodeState st.
+  Proof.
+    intros Hhonest.
+    unfold cadence_initial_node_state.
+    rewrite Hhonest.
+    eexists.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_net_handler_honest_state_shape
+      (now : LocalTime)
+      (me src : Validator)
+      (msg : CadenceMessageT)
+      (st : CadenceLocalStateT)
+      (st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate
+      valid_fallback_vote valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_net_handler
+      now me src msg (CadenceHonestNodeState st) =
+      (outputs, st', sent) ->
+    exists honest_st' : CadenceLocalStateT,
+      st' = CadenceHonestNodeState honest_st'.
+  Proof.
+    intros Hhandler.
+    simpl in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators network_delta
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate
+         valid_fallback_vote valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         now me src msg st)
+      as [[outputs0 honest_st'] sent0].
+    inversion Hhandler; subst; clear Hhandler.
+    exists honest_st'.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_input_handler_honest_state_shape
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st : CadenceLocalStateT)
+      (st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_input_handler
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      cadence_byzantine_input_handler
+      me inp (CadenceHonestNodeState st) =
+      (outputs, st', sent) ->
+    exists honest_st' : CadenceLocalStateT,
+      st' = CadenceHonestNodeState honest_st'.
+  Proof.
+    intros Hhandler.
+    simpl in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+         validators recover_proposals valid_mvba_input
+         valid_mvba_certificate conductor_config acs_decision_delay
+         me inp st)
+      as [[outputs0 honest_st'] sent0].
+    inversion Hhandler; subst; clear Hhandler.
+    exists honest_st'.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_startup_handler_honest_state_shape
+      (me : Validator)
+      (st : CadenceLocalStateT)
+      (st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_startup_handler
+      validators conductor_config acs_decision_delay
+      cadence_byzantine_startup_handler
+      me (CadenceHonestNodeState st) =
+      (outputs, st', sent, timers) ->
+    exists honest_st' : CadenceLocalStateT,
+      st' = CadenceHonestNodeState honest_st'.
+  Proof.
+    intros Hhandler.
+    simpl in Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    eexists.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_timer_handler_honest_state_shape
+      (now : LocalTime)
+      (me : Validator)
+      (tm : CadenceTimerT)
+      (st : CadenceLocalStateT)
+      (st' : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_timer_handler
+      now me tm (CadenceHonestNodeState st) =
+      (outputs, st', sent, timers) ->
+    exists honest_st' : CadenceLocalStateT,
+      st' = CadenceHonestNodeState honest_st'.
+  Proof.
+    intros Hhandler.
+    simpl in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot valid_fast_metablock
+         valid_mvba_input valid_mvba_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         now me tm st)
+      as [[[outputs0 honest_st'] sent0] timers0].
+    inversion Hhandler; subst; clear Hhandler.
+    exists honest_st'.
+    reflexivity.
+  Qed.
+
   Definition cadence_network_acs_delivered_origins_nodup
       (net : CadenceNetworkT) : Prop :=
     forall v : Validator,
@@ -2089,6 +2243,126 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_preserves_honest_state_shape_for_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st : CadenceLocalStateT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    exists st' : CadenceLocalStateT,
+      tn_state net' v = CadenceHonestNodeState st'.
+  Proof.
+    intros Hstep Hstate.
+    destruct Hstep as
+      [net0 event_time pre post p outputs d sent new_packets next_id'
+       Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0 as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      simpl in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        eapply cadence_net_handler_honest_state_shape in Hhandler.
+        destruct Hhandler as [st' Hshape].
+        exists st'.
+        exact Hshape.
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        eapply cadence_input_handler_honest_state_shape in Hhandler.
+        destruct Hhandler as [st' Hshape].
+        exists st'.
+        exact Hshape.
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        eapply cadence_input_handler_honest_state_shape in Hhandler.
+        destruct Hhandler as [st' Hshape].
+        exists st'.
+        exact Hshape.
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        eapply cadence_startup_handler_honest_state_shape in Hhandler.
+        destruct Hhandler as [st' Hshape].
+        exists st'.
+        exact Hshape.
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        exact Hstate.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        eapply cadence_timer_handler_honest_state_shape in Hhandler.
+        destruct Hhandler as [st' Hshape].
+        exists st'.
+        exact Hshape.
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        exact Hstate.
+      }
+    }
+    {
+      exists st.
+      exact Hstate.
+    }
+    {
+      exists st.
+      exact Hstate.
+    }
+  Qed.
+
   Lemma cadence_timed_step_star_acs_nodup
       (net net' : CadenceNetworkT) (tr : list CadenceEventT) :
     @timed_step_star CadenceTimedParamsT net net' tr ->
@@ -2128,6 +2402,57 @@ Section McpCadenceAcsProofs.
     }
     {
       exact cadence_timed_init_network_acs_nodup.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_star_preserves_honest_state_shape_for_node
+      (net net' : CadenceNetworkT) (tr : list CadenceEventT)
+      (v : Validator) (st : CadenceLocalStateT) :
+    @timed_step_star CadenceTimedParamsT net net' tr ->
+    tn_state net v = CadenceHonestNodeState st ->
+    exists st' : CadenceLocalStateT,
+      tn_state net' v = CadenceHonestNodeState st'.
+  Proof.
+    intros Hstar.
+    revert st.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st Hstate.
+    {
+      exists st.
+      exact Hstate.
+    }
+    {
+      destruct
+        (cadence_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate)
+        as [st2 Hstate2].
+      eapply IH.
+      exact Hstate2.
+    }
+  Qed.
+
+  Lemma cadence_initialized_honest_state_shape
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    exists st : CadenceLocalStateT,
+      tn_state net v = CadenceHonestNodeState st.
+  Proof.
+    intros Hexec Hhonest.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (cadence_initial_honest_node_state_shape (v:=v) Hhonest)
+      as [st0 Hstate0].
+    eapply cadence_timed_step_star_preserves_honest_state_shape_for_node.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hstate0.
     }
   Qed.
 
