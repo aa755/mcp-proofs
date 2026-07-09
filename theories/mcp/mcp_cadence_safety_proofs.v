@@ -152,6 +152,50 @@ Section McpCadenceSafetyProofs.
       slot_number_completed
         slot_no (mls_completed_slots (cls_chorus st')) = true.
 
+  Definition cadence_opened_slots_source
+      (st : CadenceLocalStateT) (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st')) = true ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st)) = true \/
+      exists opened,
+        slot_number opened = slot_no /\
+        In (COutputChorus (MOutputOpened opened)) outputs.
+
+  Definition cadence_opened_slots_preserved
+      (st st' : CadenceLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st)) = true ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st')) = true.
+
+  Definition cadence_skipped_slots_source
+      (st : CadenceLocalStateT) (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st')) = true ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st)) = true \/
+      exists opened,
+        slot_no < slot_number opened /\
+        slot_number_opened
+          slot_no (mls_open_slots (cls_chorus st)) = false /\
+        slot_number_completed
+          slot_no (mls_completed_slots (cls_chorus st)) = false /\
+        In (COutputChorus (MOutputOpened opened)) outputs.
+
+  Definition cadence_skipped_slots_preserved
+      (st st' : CadenceLocalStateT) : Prop :=
+    forall slot_no,
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st)) = true ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st')) = true.
+
   Definition no_cadence_chorus_outputs
       (outputs : list CadenceOutputT) : Prop :=
     forall out, ~ In (COutputChorus out) outputs.
