@@ -933,6 +933,33 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma mcp_completed_output_count_zero_from_no_completed
+      (mcp_outputs : list McpOutputT) :
+    (forall slot_no, ~ In (MOutputCompleted slot_no) mcp_outputs) ->
+    mcp_completed_output_count mcp_outputs = 0.
+  Proof.
+    induction mcp_outputs as [| output rest IH].
+    {
+      reflexivity.
+    }
+    {
+      intros Hno.
+      destruct output as [finalized_vector
+                         | current_log
+                         | speculative_vector
+                         | opened_slot
+                         | completed_slot_no
+                         | mvba_slot mvba_block];
+        simpl.
+      all: try (apply IH; intros slot_no Hin;
+                apply (Hno slot_no); right; exact Hin).
+      exfalso.
+      apply (Hno completed_slot_no).
+      left.
+      reflexivity.
+    }
+  Qed.
+
   Lemma honest_input_handler_completed_output_count_le_one
       (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st st' : McpLocalStateT)
@@ -1636,6 +1663,153 @@ Section McpCadenceProtocolProofs.
     rewrite Hcompleted_zero in Hrouted.
     rewrite Nat.mul_0_r in Hrouted.
     exact Hrouted.
+  Qed.
+
+  Lemma honest_timer_handler_completed_output_count_zero
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command McpTimerT)) :
+    @honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    mcp_completed_output_count outputs = 0.
+  Proof.
+    destruct tm as [s|s|s|s]; cbn [honest_timer_handler
+      slot_phase_timer_step] ; intros Hhandler.
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (@partition_due_proposals
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root
+           me now st (mls_pending_proposals st))
+        as [remaining sent_proposals] eqn:Hpartition.
+      inversion Hhandler; subst; reflexivity.
+    }
+    all:
+      destruct
+        (@slot_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock me now s st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      inversion Hhandler; subst; clear Hhandler;
+      apply mcp_completed_output_count_zero_from_no_completed;
+      intros slot_no Hin;
+      pose proof
+        (@slot_phase_step_no_completed_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           me now s st slot_no) as Hno_completed;
+      rewrite Hphase in Hno_completed;
+      simpl in Hno_completed;
+      exact (Hno_completed Hin).
+  Qed.
+
+  Lemma cadence_honest_timer_handler_chorus_sent_length_le
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (active_slot_bound : nat) :
+    (forall s : SlotT,
+      active_participating s (cls_chorus st) = true ->
+      length (slot_proposers s) <= length validators) ->
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination
+            network_delta me now (cls_chorus st))
+         (mls_pending_proposals (cls_chorus st))) <= active_slot_bound ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus tm) st =
+      (outputs, st', sent, timer_commands) ->
+    length sent <=
+    (length validators + 3) * (active_slot_bound + 1) *
+    length validators.
+  Proof.
+    intros Hproposers Hdue Hhandler.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (@honest_timer_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now me tm (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+      eqn:Hmcp.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite List.length_app.
+    rewrite wrap_mcp_sent_length.
+    pose proof
+      (@honest_timer_handler_sent_length_le_with_active_due_bound
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _ validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         me now tm (cls_chorus st) active_slot_bound Hproposers Hdue)
+      as Hmcp_sent_bound.
+    rewrite Hmcp in Hmcp_sent_bound.
+    simpl in Hmcp_sent_bound.
+    pose proof
+      (@honest_timer_handler_completed_output_count_zero
+         now me tm (cls_chorus st) chorus' mcp_outputs mcp_sent
+         mcp_timer_commands Hmcp) as Hcompleted_zero.
+    pose proof
+      (@cadence_finish_chorus_step_sent_length_le_completed_count
+         me now mcp_outputs chorus' (cls_conductor st) (cls_acs st)
+         outputs st' routed_sent routed_timers Hfinish)
+      as Hrouted.
+    rewrite Hcompleted_zero in Hrouted.
+    rewrite Nat.mul_0_r in Hrouted.
+    apply Nat.le_0_r in Hrouted.
+    replace (length routed_sent) with 0 by (symmetry; exact Hrouted).
+    rewrite Nat.add_0_r.
+    exact Hmcp_sent_bound.
   Qed.
 
   Lemma cadence_route_conductor_outputs_schedule_open_timer
