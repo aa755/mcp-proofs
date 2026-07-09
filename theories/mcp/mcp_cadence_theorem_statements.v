@@ -263,6 +263,18 @@ Section McpCadenceTheoremStatements.
           cadence_chorus_event_outputs
             v (MOutputCompleted slot_no) ev_completed.
 
+  (**
+    Slot-number resolution as seen through Cadence's public Chorus outputs.
+    A lower slot number can stop blocking the visible log either by completing
+    slot consensus or by being implicitly skipped when a later scheduled slot
+    is opened.
+  *)
+  Definition cadence_slot_resolved_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (slot_no : nat) : Prop :=
+    cadence_slot_completed_by_time tr t v slot_no \/
+    cadence_slot_skipped_by_time tr t v slot_no.
+
   (** * Safety *)
 
   (**
@@ -512,6 +524,16 @@ Section McpCadenceTheoremStatements.
         In s watched_slots ->
         exists proposer,
           In proposer (slot_proposers s);
+    (**
+      Honest Conductor openings are canonical Cadence schedule slots.  This
+      is a scheduler-integrity condition, not a progress shortcut: it only
+      constrains slots that the executable wrapper actually opens.
+    *)
+    cadence_liveness_conductor_honest_openings_scheduled :
+      forall v t s,
+        cadence_honest_node v ->
+        cadence_slot_opened_by_time tr t v s ->
+        cadence_slot_in_schedule s;
     cadence_liveness_trace_reaches_deadlines :
       forall s,
         In s watched_slots ->
@@ -548,6 +570,77 @@ Section McpCadenceTheoremStatements.
       clock_epsilon <= ell + network_delta;
     cadence_liveness_fast_clock_votes_after_open :
       conductor_open_lag + clock_epsilon <= network_delta;
+    (**
+      Executable Conductor/ACS opens every eligible watched slot for each
+      honest validator within the advertised serialization lag.  The event is
+      specifically a [CTimerOpenSlot] firing, because Cadence has no external
+      open-slot input: Conductor outputs schedule timers and the timer handler
+      opens the embedded Chorus/MCP slot.
+
+      This is the main remaining liveness proof obligation for the composed
+      Conductor/ACS layer.  It should be derived from startup, ACS delivery,
+      Conductor readiness, and timer fairness; it is not a claim that votes,
+      certificates, finalizations, or logs already exist.
+    *)
+    cadence_liveness_conductor_opens_watched_slots :
+      forall s v,
+        In s watched_slots ->
+        cadence_liveness_slot_eligible GST ell s ->
+        cadence_honest_node v ->
+        exists ev,
+          In ev tr /\
+          cadence_open_slot_timer_event v s ev /\
+          cadence_chorus_event_outputs v (MOutputOpened s) ev /\
+          te_time ev <= slot_start network_delta s + conductor_open_lag;
+    (**
+      The wrapper must not start an eligible watched slot before its public
+      global start time.  This keeps the liveness proof from exploiting a
+      premature local-clock timer to manufacture extra time for the slot
+      protocol.
+    *)
+    cadence_liveness_conductor_no_early_open :
+      forall s v ev,
+        In s watched_slots ->
+        cadence_liveness_slot_eligible GST ell s ->
+        cadence_honest_node v ->
+        In ev tr ->
+        cadence_chorus_event_outputs v (MOutputOpened s) ev ->
+        slot_start network_delta s <= te_time ev;
+    (**
+      Opening a watched slot and later skipping the same slot number at another
+      honest validator are incompatible.  This is the liveness-side form of
+      the prefix agreement needed for visible logs: otherwise a higher-slot
+      open could abort the watched slot before its MVBA timer has a chance to
+      make the vector visible.
+    *)
+    cadence_liveness_conductor_no_honest_open_skip_conflict :
+      forall v_open v_skip t_open t_skip slot_no,
+        cadence_honest_node v_open ->
+        cadence_honest_node v_skip ->
+        cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
+        cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False;
+    (**
+      Earlier slot numbers are resolved by the same observation deadline used
+      for the watched-slot log conclusion.  Cadence's embedded Chorus log is
+      emitted in slot-number order, so a completed watched slot can still be
+      invisible if some lower number remains neither completed nor skipped.
+
+      This should ultimately be proved from Conductor window totality and the
+      executable skip-on-higher-open rule.
+    *)
+    cadence_liveness_conductor_resolves_prefix :
+      forall s v slot_no,
+        In s watched_slots ->
+        cadence_liveness_slot_eligible GST ell s ->
+        cadence_honest_node v ->
+        0 < slot_no ->
+        slot_no < slot_number s ->
+        cadence_slot_resolved_by_time
+          tr
+            (cadence_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v slot_no;
     cadence_liveness_honest_quorum :
       cadence_honest_quorum;
     cadence_liveness_honest_votes_verify :
