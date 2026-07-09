@@ -23,7 +23,9 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -6351,6 +6353,93 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_safety_environment_median_positive
+      (tr : list CadenceEventT) :
+    CadenceSafetyEnvironment tr ->
+    forall decided_pairs,
+      cadence_acs_pairs_positive decided_pairs ->
+      cadence_quorum_size validators <= length decided_pairs ->
+      0 <
+        acs_conductor_decision_first_slot
+          conductor_config decided_pairs.
+  Proof.
+    intros Henv decided_pairs Hpositive Hquorum.
+    eapply (cadence_safety_acs_median_positive Henv).
+    {
+      intros origin first_slot Hin.
+      exact (Hpositive (origin, first_slot) Hin).
+    }
+    {
+      exact Hquorum.
+    }
+  Qed.
+
+  Lemma cadence_initialized_event_acs_decision_output_range_valid
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    acs_conductor_decision_range_valid
+      conductor_config
+      (@cadence_honest_node Validator node_is_honest)
+      pairs.
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    eapply (cadence_safety_acs_median_range Henv).
+    {
+      intros origin first_slot Hpair.
+      pose proof
+        (cadence_initialized_event_acs_decision_output_positive
+           (tr:=tr) (net:=net) (v:=v)
+           ev window pairs
+           (cadence_safety_environment_median_positive Henv)
+           Hexec Hin Hhonest Hout)
+        as Hpositive.
+      exact (Hpositive (origin, first_slot) Hpair).
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_nodup.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_quorum.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_quorum_contains_honest_pair
       (pairs : list (Validator * nat)) :
     (forall byz,
@@ -6497,6 +6586,45 @@ Section McpCadenceAcsProofs.
       {
         exact Hout.
       }
+    }
+  Qed.
+
+  Lemma cadence_safety_event_acs_decision_output_contains_honest_pair
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists origin first_slot,
+      In (origin, first_slot) pairs /\
+      node_is_honest origin = true.
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    eapply cadence_initialized_event_acs_decision_output_contains_honest_pair.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hin.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact (cadence_safety_byzantine_bound Henv).
+    }
+    {
+      exact Hout.
     }
   Qed.
 End McpCadenceAcsProofs.

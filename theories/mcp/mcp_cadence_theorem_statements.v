@@ -274,6 +274,46 @@ Section McpCadenceTheoremStatements.
   Record CadenceSafetyEnvironment (tr : list CadenceEventT) : Prop := {
     cadence_safety_slot_schedule :
       CadenceSlotScheduleEnvironment;
+    (**
+      At most one third of the validator set is Byzantine.  This finite-set
+      form is what the executable ACS proof uses: a quorum-sized decision set
+      with no duplicate origins must contain an honest origin.
+    *)
+    cadence_safety_byzantine_bound :
+      forall byz,
+        List.NoDup byz ->
+        (forall v, In v byz -> node_is_honest v = false) ->
+        length byz <= length validators / 3;
+    (**
+      The median selected from positive quorum estimates is itself positive.
+      This is the small well-formedness contract needed to maintain Conductor
+      pending-decision invariants while executable ACS decisions are being fed
+      back into the Conductor.
+    *)
+    cadence_safety_acs_median_positive :
+      forall pairs,
+        (forall origin first_slot,
+          In (origin, first_slot) pairs ->
+          0 < first_slot) ->
+        cadence_quorum_size validators <= length pairs ->
+        0 < acs_conductor_decision_first_slot conductor_config pairs;
+    (**
+      The abstract median hook in [conductor_config] respects ACS validity.
+      Whenever executable ACS returns a positive, duplicate-free quorum of
+      estimates, the selected first slot lies between two honest estimates.
+      This is the active Conductor paper's median/range obligation, stated as
+      a contract on the configured median function rather than as a
+      trace-progress assumption.
+    *)
+    cadence_safety_acs_median_range :
+      forall pairs,
+        (forall origin first_slot,
+          In (origin, first_slot) pairs ->
+          0 < first_slot) ->
+        List.NoDup (List.map fst pairs) ->
+        cadence_quorum_size validators <= length pairs ->
+        acs_conductor_decision_range_valid
+          conductor_config cadence_honest_node pairs;
     cadence_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
