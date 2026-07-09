@@ -16567,6 +16567,85 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_liveness_environment_opens_watched_slot_by_time
+        (GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity : nat)
+        (watched_slots : list SlotT)
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (s : SlotT) (v : Validator) :
+      CadenceLivenessEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      In s watched_slots ->
+      @cadence_liveness_slot_eligible Validator
+        network_delta GST ell s ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_opened_by_time
+        tr (slot_start network_delta s + conductor_open_lag) v s.
+    Proof.
+      intros Henv Hin Heligible Hhonest.
+      destruct
+        (cadence_liveness_conductor_opens_watched_slots
+           Henv (s:=s) (v:=v) Hin Heligible Hhonest)
+        as [ev [Hin_ev [_Htimer [Hopened Htime]]]].
+      exists ev.
+      repeat split; assumption.
+    Qed.
+
+    Lemma cadence_liveness_environment_no_early_open
+        (GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity : nat)
+        (watched_slots : list SlotT)
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (s : SlotT) (v : Validator) (ev : CadenceEventT) :
+      CadenceLivenessEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      In s watched_slots ->
+      @cadence_liveness_slot_eligible Validator
+        network_delta GST ell s ->
+      @cadence_honest_node Validator node_is_honest v ->
+      In ev tr ->
+      @event_outputs CadenceTimedParamsT
+        v (COutputChorus (MOutputOpened s)) ev ->
+      slot_start network_delta s <= te_time ev.
+    Proof.
+      intros Henv Hin Heligible Hhonest Hin_ev Hopened.
+      exact
+        (cadence_liveness_conductor_no_early_open
+           Henv (s:=s) (v:=v) ev
+           Hin Heligible Hhonest Hin_ev Hopened).
+    Qed.
+
+    Lemma cadence_liveness_environment_resolves_prefix_by_deadline
+        (GST ell conductor_open_lag timer_lag mvba_latency
+         active_slot_bound queue_capacity : nat)
+        (watched_slots : list SlotT)
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (s : SlotT) (v : Validator) (slot_no : nat) :
+      CadenceLivenessEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      In s watched_slots ->
+      @cadence_liveness_slot_eligible Validator
+        network_delta GST ell s ->
+      @cadence_honest_node Validator node_is_honest v ->
+      0 < slot_no ->
+      slot_no < slot_number s ->
+      cadence_slot_resolved_by_time
+        tr
+          (@cadence_liveness_observation_deadline Validator
+             network_delta phase_gap
+             conductor_open_lag mvba_latency s)
+        v slot_no.
+    Proof.
+      intros Henv Hin Heligible Hhonest Hpositive Hlt.
+      exact
+        (cadence_liveness_conductor_resolves_prefix
+           Henv (s:=s) (v:=v)
+           Hin Heligible Hhonest Hpositive Hlt).
+    Qed.
+
     Theorem cadence_safety_statement_holds :
       forall (tr : list CadenceEventT) (net : CadenceNetworkT),
         @initialized_timed_execution CadenceTimedParamsT tr net ->
