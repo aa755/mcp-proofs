@@ -112,6 +112,348 @@ Section McpCadenceSafetyProofs.
       (st st' : CadenceLocalStateT) : Prop :=
     log_extends (mls_log (cls_chorus st)) (mls_log (cls_chorus st')).
 
+  Definition no_cadence_chorus_outputs
+      (outputs : list CadenceOutputT) : Prop :=
+    forall out, ~ In (COutputChorus out) outputs.
+
+  Lemma no_cadence_chorus_outputs_app
+      (xs ys : list CadenceOutputT) :
+    no_cadence_chorus_outputs xs ->
+    no_cadence_chorus_outputs ys ->
+    no_cadence_chorus_outputs (xs ++ ys).
+  Proof.
+    intros Hxs Hys out Hin.
+    apply in_app_or in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      exact (Hxs out Hin).
+    }
+    {
+      exact (Hys out Hin).
+    }
+  Qed.
+
+  Lemma cadence_route_schedule_open_no_chorus
+      (out : @AcsConductorOutput Validator) :
+    no_cadence_chorus_outputs
+      (fst
+         (@cadence_route_schedule_open
+            Validator Payload Root Sig out)).
+  Proof.
+    destruct out; simpl; intros chorus Hin;
+      destruct Hin as [Hin | []]; inversion Hin.
+  Qed.
+
+  Lemma cadence_route_conductor_schedule_outputs_no_chorus
+      (outputs : list (@AcsConductorOutput Validator)) :
+    no_cadence_chorus_outputs
+      (fst
+         (@cadence_route_conductor_schedule_outputs
+            Validator Payload Root Sig outputs)).
+  Proof.
+    induction outputs as [| out rest IH].
+    {
+      simpl; intros chorus Hin; exact Hin.
+    }
+    {
+      simpl.
+      destruct
+        (@cadence_route_schedule_open
+           Validator Payload Root Sig out)
+        as [outs1 timers1] eqn:Hroute.
+      destruct
+        (@cadence_route_conductor_schedule_outputs
+           Validator Payload Root Sig rest)
+        as [outs2 timers2] eqn:Hrest.
+      apply no_cadence_chorus_outputs_app.
+      {
+        pose proof (cadence_route_schedule_open_no_chorus out) as Hno.
+        rewrite Hroute in Hno.
+        exact Hno.
+      }
+      {
+        inversion Hrest; subst.
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_acs_decisions_no_chorus
+      (now : LocalTime)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (conductor : @AcsConductorState Validator) :
+    no_cadence_chorus_outputs
+      (fst
+         (fst
+            (@cadence_feed_acs_decisions
+               Validator Payload Root Sig conductor_config
+               now outputs conductor))).
+  Proof.
+    revert conductor.
+    induction outputs as [| acs_output rest IH]; intros conductor.
+    {
+      simpl; intros chorus Hin; exact Hin.
+    }
+    {
+      destruct acs_output as [window pairs].
+      simpl.
+      destruct
+        (@acs_conductor_after_decision
+           Validator conductor_config window pairs now conductor)
+        as [conductor_outputs conductor'] eqn:Hconductor.
+      destruct
+        (@cadence_route_conductor_schedule_outputs
+           Validator Payload Root Sig conductor_outputs)
+        as [scheduled_outputs timer_commands] eqn:Hschedule.
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig conductor_config now rest conductor')
+        as [[rest_outputs conductor''] rest_timer_commands] eqn:Hrest.
+      intros chorus Hin.
+      cbn in Hin.
+      apply List.in_inv in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        inversion Hin.
+      }
+      {
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          pose proof
+            (cadence_route_conductor_schedule_outputs_no_chorus
+               conductor_outputs) as Hno_schedule.
+          rewrite Hschedule in Hno_schedule.
+          exact (Hno_schedule chorus Hin).
+        }
+        {
+          specialize (IH conductor').
+          rewrite Hrest in IH.
+          exact (IH chorus Hin).
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_no_chorus
+      (me : Validator) (now : LocalTime)
+      (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    no_cadence_chorus_outputs
+      (@cr_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH]; intros conductor acs.
+    {
+      simpl; intros chorus Hin; exact Hin.
+    }
+    {
+      destruct out as [s not_before | window first_slot].
+      {
+        simpl.
+        intros chorus Hin.
+        apply List.in_inv in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          inversion Hin.
+        }
+        {
+          exact (IH conductor acs chorus Hin).
+        }
+      }
+      {
+        cbn [cadence_route_conductor_outputs cr_outputs].
+        destruct
+          (@cadence_acs_handle_input
+             Validator _ validators me
+             (CAcsInputPropose window first_slot) acs)
+          as [[acs_outputs acs'] acs_sent].
+      destruct
+          (@cadence_feed_acs_decisions
+             Validator Payload Root Sig conductor_config
+             now acs_outputs conductor)
+          as [[decision_outputs conductor'] decision_timers] eqn:Hdecisions.
+        intros chorus Hin.
+        apply List.in_inv in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          inversion Hin.
+        }
+        {
+          apply in_app_or in Hin.
+          destruct Hin as [Hin | Hin].
+          {
+            pose proof
+              (cadence_feed_acs_decisions_no_chorus
+                 now acs_outputs conductor) as Hno_decisions.
+            rewrite Hdecisions in Hno_decisions.
+            exact (Hno_decisions chorus Hin).
+          }
+          {
+            exact (IH conductor' acs' chorus Hin).
+          }
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_no_chorus
+      (me : Validator) (now : LocalTime)
+      (outputs : list McpOutputT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    no_cadence_chorus_outputs
+      (@cr_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_feed_chorus_completions
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction outputs as [| out rest IH]; intros conductor acs.
+    {
+      simpl; intros chorus Hin; exact Hin.
+    }
+    {
+      destruct out as
+        [pv
+        | log
+        | pv
+        | s
+        | slot_no
+        | s mb];
+        simpl;
+        try exact (IH conductor acs).
+      destruct
+        (@acs_conductor_after_completion
+           Validator conductor_config slot_no now conductor)
+        as [conductor_outputs conductor'] eqn:Hconductor.
+      remember
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ validators conductor_config
+           acs_decision_delay me now conductor_outputs conductor' acs)
+        as routed_conductor eqn:Hrouted.
+      simpl.
+      apply no_cadence_chorus_outputs_app.
+      {
+        subst routed_conductor.
+        apply cadence_route_conductor_outputs_no_chorus.
+      }
+      {
+        exact (IH
+          (@cr_conductor
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert routed_conductor)
+          (@cr_acs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert routed_conductor)).
+      }
+    }
+  Qed.
+
+  Lemma cadence_mapped_chorus_output_inv
+      (out : McpOutputT) (outputs : list McpOutputT) :
+    In (COutputChorus out) (List.map COutputChorus outputs) ->
+    In out outputs.
+  Proof.
+    induction outputs as [| output rest IH].
+    {
+      simpl; intros Hin; exact Hin.
+    }
+    {
+      simpl.
+      intros Hin.
+      apply List.in_inv in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        inversion Hin; subst.
+        left; reflexivity.
+      }
+      {
+        right.
+        exact (IH Hin).
+      }
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_chorus_output_inv
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (out : McpOutputT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now mcp_outputs
+      chorus conductor acs =
+      (cadence_outputs, st', sent, timers) ->
+    In (COutputChorus out) cadence_outputs ->
+    In out mcp_outputs.
+  Proof.
+    intros Hfinish Hin.
+    unfold cadence_finish_chorus_step in Hfinish.
+    destruct
+      (cadence_feed_chorus_completions
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs)
+      as [routed_outputs routed_conductor routed_acs
+          routed_sent routed_timers] eqn:Hrouted.
+    inversion Hfinish; subst; clear Hfinish.
+    apply in_app_or in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      exact (cadence_mapped_chorus_output_inv out mcp_outputs Hin).
+    }
+    {
+      pose proof
+        (cadence_feed_chorus_completions_no_chorus
+           me now mcp_outputs conductor acs) as Hno.
+      rewrite Hrouted in Hno.
+      exfalso.
+      exact (Hno out Hin).
+    }
+  Qed.
+
+  Lemma cadence_finish_acs_step_no_chorus
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (out : McpOutputT)
+      (cadence_outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (cadence_outputs, st', timers) ->
+    ~ In (COutputChorus out) cadence_outputs.
+  Proof.
+    intros Hfinish Hin.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (cadence_feed_acs_decisions conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers] eqn:Hdecisions.
+    inversion Hfinish; subst; clear Hfinish.
+    pose proof
+      (cadence_feed_acs_decisions_no_chorus
+         now acs_outputs conductor) as Hno.
+    rewrite Hdecisions in Hno.
+    exact (Hno out Hin).
+  Qed.
+
   Lemma cadence_honest_net_handler_chorus_log_extends
       (now : LocalTime) (me src : Validator)
       (msg : CadenceMessageT)
