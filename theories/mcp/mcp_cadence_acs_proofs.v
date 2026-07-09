@@ -4111,6 +4111,56 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_route_conductor_outputs_singleton_acs_propose_ready_output_pre_not_sent
+      (me dst : Validator)
+      (now : LocalTime)
+      (window first_slot : nat)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    In
+      (dst,
+       @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (CAcsMsgReady window me first_slot me))
+      (@cr_sent
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay me now
+            [AcsCOutputAcsPropose window first_slot]
+            conductor acs)) ->
+    cadence_acs_member_validator me
+      (cais_sent_readies
+         (cadence_acs_lookup_instance window (cas_instances acs))) = false.
+  Proof.
+    intros Hin.
+    cbn [cadence_route_conductor_outputs cr_sent] in Hin.
+    destruct
+      (cadence_acs_handle_input
+         validators me (CAcsInputPropose window first_slot) acs)
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers].
+    cbn [cadence_route_conductor_outputs cr_sent] in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      unfold wrap_acs_sent in Hin.
+      apply in_map_iff in Hin.
+      destruct Hin as [[dst' msg'] [Heq Hin]].
+      simpl in Heq.
+      inversion Heq; subst.
+      eapply cadence_acs_handle_input_propose_ready_output_pre_not_sent;
+        eauto.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
   Lemma cadence_route_conductor_outputs_preserves_existing_own_estimate
       (me : Validator)
       (now : LocalTime)
