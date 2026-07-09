@@ -3592,6 +3592,66 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_honest_timer_handler_acs_decision_output_delivered
+      (now : LocalTime)
+      (me : Validator)
+      (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (pairs : list (Validator * nat)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+    pairs =
+      cais_delivered
+        (cadence_acs_lookup_instance window (cas_instances (cls_acs st))).
+  Proof.
+    intros Hhandler Hout.
+    simpl in Hhandler.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hsource :
+        In (CAcsOutputDecided window pairs) acs_outputs).
+    {
+      eapply cadence_finish_acs_step_acs_output_source.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hout.
+      }
+    }
+    eapply cadence_acs_handle_decide_timer_outputs_delivered.
+    {
+      exact Hacs.
+    }
+    {
+      exact Hsource.
+    }
+  Qed.
+
   Lemma cadence_honest_timer_handler_acs_decision_output_quorum
       (now : LocalTime)
       (me : Validator)
@@ -3647,6 +3707,91 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hsource.
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_acs_decision_output_delivered_any_window
+      (now : LocalTime)
+      (me : Validator)
+      (timer_window output_window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (pairs : list (Validator * nat)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide timer_window) st =
+      (outputs, st', sent, timers) ->
+    In (COutputAcs (CAcsOutputDecided output_window pairs)) outputs ->
+    output_window = timer_window /\
+    pairs =
+      cais_delivered
+        (cadence_acs_lookup_instance
+           timer_window (cas_instances (cls_acs st))).
+  Proof.
+    intros Hhandler Hout.
+    simpl in Hhandler.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators timer_window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hsource :
+        In (CAcsOutputDecided output_window pairs) acs_outputs).
+    {
+      eapply cadence_finish_acs_step_acs_output_source.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hout.
+      }
+    }
+    split.
+    {
+      eapply cadence_acs_handle_decide_timer_outputs_window.
+      {
+        exact Hacs.
+      }
+      {
+        exact Hsource.
+      }
+    }
+    {
+      assert (Hwindow : output_window = timer_window).
+      {
+        eapply cadence_acs_handle_decide_timer_outputs_window.
+        {
+          exact Hacs.
+        }
+        {
+          exact Hsource.
+        }
+      }
+      subst output_window.
+      eapply cadence_acs_handle_decide_timer_outputs_delivered.
+      {
+        exact Hacs.
+      }
+      {
+        exact Hsource.
+      }
     }
   Qed.
 
@@ -4309,6 +4454,90 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_honest_event_acs_decision_output_delivered
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (st : CadenceLocalStateT)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    pairs =
+      cais_delivered
+        (cadence_acs_lookup_instance window (cas_instances (cls_acs st))).
+  Proof.
+    intros Hstep Hstate Hout.
+    assert
+      (Htimer_event :
+        @event_timer CadenceTimedParamsT
+          v (CTimerAcsDecide window) ev).
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_output_is_timer.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hout.
+      }
+    }
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Htimer_event;
+      try contradiction.
+    destruct Htimer_event as [Howner Htimer].
+    subst v.
+    simpl in Hout.
+    destruct Hout as [_ Hout].
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot
+         valid_fast_metablock
+         valid_mvba_input valid_mvba_certificate
+         try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st)
+      as [[[honest_outputs honest_state] honest_sent] honest_timers]
+      eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite Htimer in Hhonest.
+    eapply cadence_honest_timer_handler_acs_decision_output_delivered.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
+
   Lemma cadence_timed_step_honest_event_acs_decision_output_quorum
       (net net' : CadenceNetworkT)
       (ev : CadenceEventT)
@@ -4834,6 +5063,82 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_initialized_event_acs_decision_output_delivered
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      pairs =
+        cais_delivered
+          (cadence_acs_lookup_instance
+             window (cas_instances (cls_acs st_before))).
+  Proof.
+    intros Hexec Hin Hhonest Hout.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct
+      (cadence_initial_honest_node_state_shape (v:=v) Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre) (st:=initial_state)
+         v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_output_delivered.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
   Lemma cadence_initialized_event_acs_decision_output_quorum
       (tr : list CadenceEventT)
       (net : CadenceNetworkT)
@@ -4878,6 +5183,155 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hout.
+    }
+  Qed.
+
+  Lemma cadence_acs_quorum_contains_honest_pair
+      (pairs : list (Validator * nat)) :
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    List.NoDup (List.map fst pairs) ->
+    cadence_quorum_size validators <= length pairs ->
+    exists origin first_slot,
+      In (origin, first_slot) pairs /\
+      node_is_honest origin = true.
+  Proof.
+    intros Hbyz_bound Hnodup Hquorum.
+    destruct
+      (existsb
+         (fun pair => node_is_honest (fst pair)) pairs)
+      eqn:Hexists.
+    {
+      apply existsb_exists in Hexists.
+      destruct Hexists as [[origin first_slot] [Hin Hhonest]].
+      simpl in Hhonest.
+      exists origin, first_slot.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+    }
+    {
+      assert
+        (Hall_byz :
+          forall origin,
+            In origin (List.map fst pairs) ->
+            node_is_honest origin = false).
+      {
+        intros origin Hin_origin.
+        apply in_map_iff in Hin_origin.
+        destruct Hin_origin as [[origin' first_slot] [Horigin Hin]].
+        simpl in Horigin.
+        subst origin'.
+        destruct (node_is_honest origin) eqn:Hhonest.
+        {
+          assert
+            (Hexists_true :
+              existsb
+                (fun pair => node_is_honest (fst pair)) pairs = true).
+          {
+            apply existsb_exists.
+            exists (origin, first_slot).
+            split.
+            {
+              exact Hin.
+            }
+            {
+              simpl.
+              exact Hhonest.
+            }
+          }
+          rewrite Hexists_true in Hexists.
+          discriminate.
+        }
+        {
+          reflexivity.
+        }
+      }
+      pose proof
+        (Hbyz_bound (List.map fst pairs) Hnodup Hall_byz)
+        as Hsmall.
+      rewrite length_map in Hsmall.
+      unfold cadence_quorum_size in Hquorum.
+      assert
+        (Hmono :
+          length validators / 3 <=
+          (2 * length validators) / 3).
+      {
+        apply Nat.div_le_mono.
+        {
+          lia.
+        }
+        {
+          lia.
+        }
+      }
+      lia.
+    }
+  Qed.
+
+  Lemma cadence_initialized_event_acs_decision_output_contains_honest_pair
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v0, In v0 byz -> node_is_honest v0 = false) ->
+      length byz <= length validators / 3) ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists origin first_slot,
+      In (origin, first_slot) pairs /\
+      node_is_honest origin = true.
+  Proof.
+    intros Hexec Hin Hhonest Hbyz_bound Hout.
+    eapply cadence_acs_quorum_contains_honest_pair.
+    {
+      exact Hbyz_bound.
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_nodup.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      eapply cadence_initialized_event_acs_decision_output_quorum.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hout.
+      }
     }
   Qed.
 End McpCadenceAcsProofs.
