@@ -178,6 +178,119 @@ Section McpCadenceAcsProofs.
     exact Hdst.
   Qed.
 
+  Lemma cadence_acs_delivered_origin_true_exists
+      (origin : Validator)
+      (delivered : list (Validator * nat)) :
+    cadence_acs_delivered_origin origin delivered = true ->
+    exists first_slot,
+      In (origin, first_slot) delivered.
+  Proof.
+    induction delivered as [| [origin' first_slot'] rest IH]; simpl.
+    {
+      discriminate.
+    }
+    case_bool_decide as Hsame.
+    {
+      subst.
+      intros _.
+      exists first_slot'.
+      left; reflexivity.
+    }
+    {
+      intros Hseen.
+      destruct (IH Hseen) as [first_slot Hin].
+      exists first_slot.
+      right; exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_acs_delivered_origin_false_not_in
+      (origin : Validator) (first_slot : nat)
+      (delivered : list (Validator * nat)) :
+    cadence_acs_delivered_origin origin delivered = false ->
+    ~ In (origin, first_slot) delivered.
+  Proof.
+    induction delivered as [| [origin' first_slot'] rest IH]; simpl.
+    {
+      intros _ Hin.
+      contradiction.
+    }
+    case_bool_decide as Hsame.
+    {
+      discriminate.
+    }
+    {
+      intros Hseen Hin.
+      destruct Hin as [Hhead | Htail].
+      {
+        inversion Hhead; subst; clear Hhead.
+        contradiction.
+      }
+      {
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_origin_seen
+      (origin : Validator) (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cadence_acs_delivered_origin
+      origin
+      (cais_delivered
+         (cadence_acs_mark_delivered origin first_slot instance)) = true.
+  Proof.
+    unfold cadence_acs_mark_delivered.
+    destruct
+      (cadence_acs_delivered_origin
+         origin (cais_delivered instance)) eqn:Hseen.
+    {
+      exact Hseen.
+    }
+    {
+      simpl.
+      rewrite bool_decide_true by reflexivity.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_nodup_origins
+      (origin : Validator) (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_mark_delivered origin first_slot instance))).
+  Proof.
+    intros Hnodup.
+    unfold cadence_acs_mark_delivered.
+    destruct
+      (cadence_acs_delivered_origin
+         origin (cais_delivered instance)) eqn:Hseen.
+    {
+      exact Hnodup.
+    }
+    {
+      simpl.
+      constructor.
+      {
+        intro Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [[origin' first_slot'] [Hfst Hin]].
+        simpl in Hfst; subst origin'.
+        pose proof
+          (cadence_acs_delivered_origin_false_not_in
+             origin first_slot' (cais_delivered instance) Hseen)
+          as Hnot_seen.
+        exact (Hnot_seen Hin).
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_maybe_decide_outputs_delivered
       (window : nat)
       (instance instance' : CadenceAcsInstanceStateT)
