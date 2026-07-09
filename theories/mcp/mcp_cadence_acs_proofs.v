@@ -448,6 +448,400 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Definition cadence_acs_state_delivered_origins_nodup
+      (st : CadenceAcsStateT) : Prop :=
+    forall window instance,
+      In (window, instance) (cas_instances st) ->
+      List.NoDup (List.map fst (cais_delivered instance)).
+
+  Lemma cadence_acs_lookup_instance_nodup_from_list
+      (window : nat)
+      (instances : list (nat * CadenceAcsInstanceStateT)) :
+    (forall window' instance',
+      In (window', instance') instances ->
+      List.NoDup (List.map fst (cais_delivered instance'))) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_lookup_instance window instances))).
+  Proof.
+    induction instances as [| [window' instance'] rest IH]; simpl.
+    {
+      intros _.
+      constructor.
+    }
+    {
+      intros Hnodup_all.
+      case_bool_decide.
+      {
+        apply Hnodup_all with (window' := window').
+        left; reflexivity.
+      }
+      {
+        apply IH.
+        intros other_window other_instance Hin.
+        apply Hnodup_all with (window' := other_window).
+        right; exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_lookup_instance_nodup
+      (window : nat) (st : CadenceAcsStateT) :
+    cadence_acs_state_delivered_origins_nodup st ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_lookup_instance window (cas_instances st)))).
+  Proof.
+    intros Hstate.
+    apply cadence_acs_lookup_instance_nodup_from_list.
+    exact Hstate.
+  Qed.
+
+  Lemma cadence_acs_put_instance_state_nodup
+      (window : nat)
+      (instance : CadenceAcsInstanceStateT)
+      (st : CadenceAcsStateT) :
+    cadence_acs_state_delivered_origins_nodup st ->
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    cadence_acs_state_delivered_origins_nodup
+      (cadence_acs_put_instance window instance st).
+  Proof.
+    intros Hstate Hinstance other_window other_instance Hin.
+    simpl in Hin.
+    destruct Hin as [Hhead | Htail].
+    {
+      inversion Hhead; subst; clear Hhead.
+      exact Hinstance.
+    }
+    {
+      eapply Hstate; eauto.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_proposed_nodup_delivered_origins
+      (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_mark_proposed first_slot instance))).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_mark_echo_sent_nodup_delivered_origins
+      (origin : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_mark_echo_sent origin instance))).
+  Proof.
+    unfold cadence_acs_mark_echo_sent.
+    destruct
+      (cadence_acs_member_validator
+         origin (cais_sent_echoes instance)); simpl; auto.
+  Qed.
+
+  Lemma cadence_acs_record_echo_nodup_delivered_origins
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_record_echo
+               origin first_slot sender instance))).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_record_ready_nodup_delivered_origins
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered
+            (cadence_acs_record_ready
+               origin first_slot sender instance))).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_mark_decided_nodup_delivered_origins
+      (instance : CadenceAcsInstanceStateT) :
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup
+      (List.map fst
+         (cais_delivered (cadence_acs_mark_decided instance))).
+  Proof.
+    simpl.
+    auto.
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_nodup_delivered_origins
+      (window : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    List.NoDup (List.map fst (cais_delivered instance)) ->
+    List.NoDup (List.map fst (cais_delivered instance')).
+  Proof.
+    intros Hdecide Hnodup.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide.
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      apply cadence_acs_mark_decided_nodup_delivered_origins.
+      exact Hnodup.
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      exact Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_state_nodup
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cadence_acs_state_delivered_origins_nodup st ->
+    cadence_acs_state_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct inp as [window first_slot].
+    simpl in Hhandle.
+    destruct
+      (cais_own_estimate
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [estimate |] eqn:Hestimate.
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    {
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window me first_slot
+           (cadence_acs_record_echo me first_slot me
+              (cadence_acs_mark_echo_sent me
+                 (cadence_acs_mark_proposed first_slot
+                    (cadence_acs_lookup_instance
+                       window (cas_instances st))))))
+        as [instance' threshold_sent] eqn:Hthreshold.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_nodup.
+      {
+        exact Hstate.
+      }
+      {
+        eapply cadence_acs_apply_thresholds_nodup_delivered_origins.
+        {
+          exact Hthreshold.
+        }
+        {
+          repeat
+            match goal with
+            | |- List.NoDup
+                (List.map fst
+                   (cais_delivered
+                      (cadence_acs_record_echo _ _ _ _))) =>
+                apply cadence_acs_record_echo_nodup_delivered_origins
+            | |- List.NoDup
+                (List.map fst
+                   (cais_delivered
+                      (cadence_acs_mark_echo_sent _ _))) =>
+                apply cadence_acs_mark_echo_sent_nodup_delivered_origins
+            | |- List.NoDup
+                (List.map fst
+                   (cais_delivered
+                      (cadence_acs_mark_proposed _ _))) =>
+                apply cadence_acs_mark_proposed_nodup_delivered_origins
+            end.
+          apply cadence_acs_lookup_instance_nodup.
+          exact Hstate.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_state_nodup
+      (me src : Validator)
+      (msg : CadenceAcsMessageT)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message validators me src msg st =
+      (outputs, st', sent) ->
+    cadence_acs_state_delivered_origins_nodup st ->
+    cadence_acs_state_delivered_origins_nodup st'.
+  Proof.
+    intros Hhandle Hstate.
+    destruct msg as
+      [window sender first_slot
+      | window origin first_slot echo_sender
+      | window origin first_slot ready_sender];
+      simpl in Hhandle.
+    {
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_member_validator
+             sender
+             (cais_sent_echoes
+                (cadence_acs_lookup_instance
+                   window (cas_instances st)))) eqn:Hsent_echo.
+        {
+          inversion Hhandle; subst; clear Hhandle.
+          exact Hstate.
+        }
+        {
+          destruct
+            (cadence_acs_apply_thresholds
+               validators me window sender first_slot
+               (cadence_acs_record_echo sender first_slot me
+                  (cadence_acs_mark_echo_sent sender
+                     (cadence_acs_lookup_instance
+                        window (cas_instances st)))))
+            as [instance' threshold_sent] eqn:Hthreshold.
+          inversion Hhandle; subst; clear Hhandle.
+          apply cadence_acs_put_instance_state_nodup.
+          {
+            exact Hstate.
+          }
+          {
+            eapply cadence_acs_apply_thresholds_nodup_delivered_origins.
+            {
+              exact Hthreshold.
+            }
+            {
+              apply cadence_acs_record_echo_nodup_delivered_origins.
+              apply cadence_acs_mark_echo_sent_nodup_delivered_origins.
+              apply cadence_acs_lookup_instance_nodup.
+              exact Hstate.
+            }
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+    {
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_echo
+                origin first_slot echo_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance' threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        apply cadence_acs_put_instance_state_nodup.
+        {
+          exact Hstate.
+        }
+        {
+          eapply cadence_acs_apply_thresholds_nodup_delivered_origins.
+          {
+            exact Hthreshold.
+          }
+          {
+            apply cadence_acs_record_echo_nodup_delivered_origins.
+            apply cadence_acs_lookup_instance_nodup.
+            exact Hstate.
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+    {
+      case_bool_decide as Hsrc.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_ready
+                origin first_slot ready_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance' threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        apply cadence_acs_put_instance_state_nodup.
+        {
+          exact Hstate.
+        }
+        {
+          eapply cadence_acs_apply_thresholds_nodup_delivered_origins.
+          {
+            exact Hthreshold.
+          }
+          {
+            apply cadence_acs_record_ready_nodup_delivered_origins.
+            apply cadence_acs_lookup_instance_nodup.
+            exact Hstate.
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_state_nodup
+      (window : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT) :
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    cadence_acs_state_delivered_origins_nodup st ->
+    cadence_acs_state_delivered_origins_nodup st'.
+  Proof.
+    intros Htimer Hstate.
+    unfold cadence_acs_handle_decide_timer in Htimer.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [outputs0 instance'] eqn:Hdecide.
+    inversion Htimer; subst; clear Htimer.
+    apply cadence_acs_put_instance_state_nodup.
+    {
+      exact Hstate.
+    }
+    {
+      eapply cadence_acs_maybe_decide_nodup_delivered_origins.
+      {
+        exact Hdecide.
+      }
+      {
+        apply cadence_acs_lookup_instance_nodup.
+        exact Hstate.
+      }
+    }
+  Qed.
+
   Lemma cadence_acs_maybe_decide_outputs_delivered
       (window : nat)
       (instance instance' : CadenceAcsInstanceStateT)
