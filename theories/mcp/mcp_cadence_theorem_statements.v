@@ -323,6 +323,23 @@ Section McpCadenceTheoremStatements.
       False.
 
   (**
+    Public part of the open/skip conflict obligation used by liveness.
+
+    As with completed/skip safety, same-validator positive-slot open/skip
+    conflicts are a handler invariant.  The environment is only asked for the
+    distributed cross-validator cases and the slot-0 sentinel case.
+  *)
+  Definition cadence_external_conductor_open_skip_agreement
+      (tr : list CadenceEventT) : Prop :=
+    forall v_open v_skip t_open t_skip slot_no,
+      cadence_honest_node v_open ->
+      cadence_honest_node v_skip ->
+      slot_no = 0 \/ v_open <> v_skip ->
+      cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
+      cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+      False.
+
+  (**
     Module-level assumptions for abstract DA, certificate, and MVBA hooks.
     The [cadence_safety_conductor_prefix_agreement] field is the remaining
     direct-composition proof target for the executable Conductor/ACS layer.
@@ -642,12 +659,7 @@ Section McpCadenceTheoremStatements.
       make the vector visible.
     *)
     cadence_liveness_conductor_no_honest_open_skip_conflict :
-      forall v_open v_skip t_open t_skip slot_no,
-        cadence_honest_node v_open ->
-        cadence_honest_node v_skip ->
-        cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
-        cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
-        False;
+      cadence_external_conductor_open_skip_agreement tr;
     (**
       Earlier slot numbers are resolved by the same observation deadline used
       for the watched-slot log conclusion.  Cadence's embedded Chorus log is
