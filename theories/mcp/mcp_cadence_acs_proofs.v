@@ -150,6 +150,28 @@ Section McpCadenceAcsProofs.
     list CadenceOutputT * CadenceByzantineData *
       list (Validator * CadenceMessageT) *
       list (timer_command CadenceTimerT).
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Let CadenceTimedParamsT : TimedParams :=
+    CadenceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_init cadence_byzantine_net_handler
+      cadence_byzantine_input_handler cadence_byzantine_startup_handler
+      cadence_byzantine_timer_handler local_clock.
+  Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
+  Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
 
   Lemma cadence_acs_handle_input_propose_sends_init
       (me dst : Validator)
@@ -1683,6 +1705,21 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Definition cadence_network_acs_delivered_origins_nodup
+      (net : CadenceNetworkT) : Prop :=
+    forall v : Validator,
+      cadence_node_acs_delivered_origins_nodup (tn_state net v).
+
+  Lemma cadence_timed_init_network_acs_nodup :
+    cadence_network_acs_delivered_origins_nodup
+      (@timed_init_network CadenceTimedParamsT).
+  Proof.
+    intros v.
+    unfold timed_init_network.
+    simpl.
+    exact (cadence_initial_node_state_acs_nodup v).
+  Qed.
+
   Lemma cadence_net_handler_state_nodup
       (now : LocalTime)
       (me src : Validator)
@@ -1889,6 +1926,170 @@ Section McpCadenceAcsProofs.
         as [[[outputs0 byz_state'] sent0] timers0].
       inversion Hhandle; subst; clear Hhandle.
       exact I.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_acs_nodup
+      (net net' : CadenceNetworkT) (ev : CadenceEventT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    cadence_network_acs_delivered_origins_nodup net ->
+    cadence_network_acs_delivered_origins_nodup net'.
+  Proof.
+    intros Hstep Hnodup v.
+    unfold cadence_network_acs_delivered_origins_nodup in Hnodup.
+    destruct Hstep as
+      [net0 event_time pre post p outputs d sent new_packets next_id'
+       Htime Hpackets Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0 as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      simpl in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_net_handler_state_nodup.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hnodup.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hnodup.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_input_handler_state_nodup.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hnodup.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hnodup.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_input_handler_state_nodup.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hnodup.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hnodup.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_startup_handler_state_nodup.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hnodup.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hnodup.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        eapply cadence_timer_handler_state_nodup.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hnodup.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hnodup.
+      }
+    }
+    {
+      apply Hnodup.
+    }
+    {
+      apply Hnodup.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_star_acs_nodup
+      (net net' : CadenceNetworkT) (tr : list CadenceEventT) :
+    @timed_step_star CadenceTimedParamsT net net' tr ->
+    cadence_network_acs_delivered_origins_nodup net ->
+    cadence_network_acs_delivered_origins_nodup net'.
+  Proof.
+    intros Hstar.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros Hnodup.
+    {
+      exact Hnodup.
+    }
+    {
+      apply IH.
+      eapply cadence_timed_step_acs_nodup.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+  Qed.
+
+  Lemma cadence_initialized_execution_acs_nodup
+      (tr : list CadenceEventT) (net : CadenceNetworkT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    cadence_network_acs_delivered_origins_nodup net.
+  Proof.
+    intros Hexec.
+    unfold initialized_timed_execution in Hexec.
+    eapply cadence_timed_step_star_acs_nodup.
+    {
+      exact Hexec.
+    }
+    {
+      exact cadence_timed_init_network_acs_nodup.
     }
   Qed.
 
