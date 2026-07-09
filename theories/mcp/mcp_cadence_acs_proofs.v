@@ -173,6 +173,278 @@ Section McpCadenceAcsProofs.
   Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
   Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
 
+  Lemma cadence_acs_lookup_put_instance_same
+      (window : nat)
+      (instance : CadenceAcsInstanceStateT)
+      (st : CadenceAcsStateT) :
+    cadence_acs_lookup_instance
+      window (cas_instances (cadence_acs_put_instance window instance st)) =
+    instance.
+  Proof.
+    simpl.
+    case_bool_decide.
+    {
+      reflexivity.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_acs_send_ready_preserves_own_estimate
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    cais_own_estimate instance' = cais_own_estimate instance.
+  Proof.
+    intros Hsend.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct (cadence_acs_member_validator origin (cais_sent_readies instance)).
+    {
+      inversion Hsend; subst; clear Hsend.
+      reflexivity.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_proposed_own_estimate
+      (first_slot : nat) (instance : CadenceAcsInstanceStateT) :
+    cais_own_estimate (cadence_acs_mark_proposed first_slot instance) =
+    Some first_slot.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_acs_mark_echo_sent_preserves_own_estimate
+      (origin : Validator) (instance : CadenceAcsInstanceStateT) :
+    cais_own_estimate (cadence_acs_mark_echo_sent origin instance) =
+    cais_own_estimate instance.
+  Proof.
+    unfold cadence_acs_mark_echo_sent.
+    destruct (cadence_acs_member_validator origin (cais_sent_echoes instance));
+      reflexivity.
+  Qed.
+
+  Lemma cadence_acs_record_echo_preserves_own_estimate
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : CadenceAcsInstanceStateT) :
+    cais_own_estimate
+      (cadence_acs_record_echo origin first_slot sender instance) =
+    cais_own_estimate instance.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_preserves_own_estimate
+      (origin : Validator) (first_slot : nat)
+      (instance : CadenceAcsInstanceStateT) :
+    cais_own_estimate
+      (cadence_acs_mark_delivered origin first_slot instance) =
+    cais_own_estimate instance.
+  Proof.
+    unfold cadence_acs_mark_delivered.
+    destruct (cadence_acs_delivered_origin origin (cais_delivered instance));
+      reflexivity.
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_preserves_own_estimate
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cais_own_estimate instance' = cais_own_estimate instance.
+  Proof.
+    intros Happly.
+    assert
+      (Hvalue :
+        cais_own_estimate
+          (fst
+             (cadence_acs_apply_thresholds
+                validators me window origin first_slot instance)) =
+        cais_own_estimate instance).
+    {
+      unfold cadence_acs_apply_thresholds.
+      destruct
+        (bool_decide
+           (cadence_quorum_size validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_echoes instance))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance)
+          as [instance1 sent_from_echo] eqn:Hfirst.
+        assert
+          (Hown1 :
+            cais_own_estimate instance1 = cais_own_estimate instance).
+        {
+          eapply cadence_acs_send_ready_preserves_own_estimate.
+          exact Hfirst.
+        }
+        simpl.
+        destruct
+          (bool_decide
+             (cadence_f_plus_one validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          destruct
+            (cadence_acs_send_ready
+               validators me window origin first_slot instance1)
+            as [instance2 sent_from_ready] eqn:Hsecond.
+          assert
+            (Hown2 :
+              cais_own_estimate instance2 =
+              cais_own_estimate instance1).
+          {
+            eapply cadence_acs_send_ready_preserves_own_estimate.
+            exact Hsecond.
+          }
+          simpl.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance2))).
+          {
+            unfold cadence_acs_mark_delivered.
+            destruct
+              (cadence_acs_delivered_origin
+                 origin (cais_delivered instance2));
+              simpl; try rewrite Hown2; exact Hown1.
+          }
+          {
+            rewrite Hown2.
+            exact Hown1.
+          }
+        }
+        {
+          simpl.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance1))).
+          {
+            unfold cadence_acs_mark_delivered.
+            destruct
+              (cadence_acs_delivered_origin
+                 origin (cais_delivered instance1));
+              simpl; exact Hown1.
+          }
+          {
+            exact Hown1.
+          }
+        }
+      }
+      {
+        simpl.
+        destruct
+          (bool_decide
+             (cadence_f_plus_one validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          destruct
+            (cadence_acs_send_ready
+               validators me window origin first_slot instance)
+            as [instance2 sent_from_ready] eqn:Hsecond.
+          assert
+            (Hown2 :
+              cais_own_estimate instance2 =
+              cais_own_estimate instance).
+          {
+            eapply cadence_acs_send_ready_preserves_own_estimate.
+            exact Hsecond.
+          }
+          simpl.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance2))).
+          {
+            unfold cadence_acs_mark_delivered.
+            destruct
+              (cadence_acs_delivered_origin
+                 origin (cais_delivered instance2));
+              simpl; exact Hown2.
+          }
+          {
+            exact Hown2.
+          }
+        }
+        {
+          simpl.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance))).
+          {
+            unfold cadence_acs_mark_delivered.
+            destruct
+              (cadence_acs_delivered_origin
+                 origin (cais_delivered instance));
+              reflexivity.
+          }
+          {
+            reflexivity.
+          }
+        }
+      }
+    }
+    rewrite Happly in Hvalue.
+    simpl in Hvalue.
+    exact Hvalue.
+  Qed.
+
+  Lemma cadence_acs_handle_input_propose_records_own_estimate
+      (me : Validator)
+      (window first_slot : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances st)) = None ->
+    cadence_acs_handle_input
+      validators me (CAcsInputPropose window first_slot) st =
+      (outputs, st', sent) ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances st')) =
+    Some first_slot.
+  Proof.
+    intros Hfresh Hhandle.
+    simpl in Hhandle.
+    rewrite Hfresh in Hhandle.
+    destruct
+      (cadence_acs_apply_thresholds
+         validators me window me first_slot
+         (cadence_acs_record_echo me first_slot me
+            (cadence_acs_mark_echo_sent me
+               (cadence_acs_mark_proposed first_slot
+                  (cadence_acs_lookup_instance window (cas_instances st))))))
+      as [instance threshold_sent] eqn:Hthresholds.
+    inversion Hhandle; subst; clear Hhandle.
+    rewrite cadence_acs_lookup_put_instance_same.
+    pose proof Hthresholds as Hthresholds_own.
+    eapply cadence_acs_apply_thresholds_preserves_own_estimate
+      in Hthresholds_own.
+    rewrite Hthresholds_own.
+    rewrite cadence_acs_record_echo_preserves_own_estimate.
+    rewrite cadence_acs_mark_echo_sent_preserves_own_estimate.
+    apply cadence_acs_mark_proposed_own_estimate.
+  Qed.
+
   Lemma cadence_acs_handle_input_propose_sends_init
       (me dst : Validator)
       (window first_slot : nat)
@@ -2364,6 +2636,48 @@ Section McpCadenceAcsProofs.
           exact Hacs.
         }
       }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_singleton_acs_propose_records_own_estimate
+      (me : Validator)
+      (now : LocalTime)
+      (window first_slot : nat)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    cais_own_estimate
+      (cadence_acs_lookup_instance window (cas_instances acs)) = None ->
+    cais_own_estimate
+      (cadence_acs_lookup_instance
+         window
+         (cas_instances
+            (@cr_acs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert
+               (cadence_route_conductor_outputs
+                  validators conductor_config acs_decision_delay me now
+                  [AcsCOutputAcsPropose window first_slot]
+                  conductor acs)))) =
+    Some first_slot.
+  Proof.
+    intros Hfresh.
+    cbn [cadence_route_conductor_outputs cr_acs].
+    destruct
+      (cadence_acs_handle_input
+         validators me (CAcsInputPropose window first_slot) acs)
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs_handle.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers].
+    cbn [cadence_route_conductor_outputs cr_acs].
+    eapply cadence_acs_handle_input_propose_records_own_estimate.
+    {
+      exact Hfresh.
+    }
+    {
+      exact Hacs_handle.
     }
   Qed.
 
