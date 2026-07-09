@@ -1908,6 +1908,51 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma cadence_finish_acs_step_open_timer_canonical
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command CadenceTimerT))
+      (s : SlotT) (not_before : LocalTime) :
+    acs_conductor_config_wf conductor_config ->
+    acs_conductor_pending_decisions_positive conductor_config conductor ->
+    cadence_acs_outputs_positive_first_slots acs_outputs ->
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', timers) ->
+    In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers ->
+    slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Hcfg Hpending Hpositive Hfinish Hin.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig conductor_config now acs_outputs
+         conductor)
+      as [[decision_outputs conductor'] decision_timers] eqn:Hdecisions.
+    inversion Hfinish; subst; clear Hfinish.
+    eapply cadence_feed_acs_decisions_open_timer_canonical.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hpending.
+    }
+    {
+      exact Hpositive.
+    }
+    {
+      exact Hdecisions.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma cadence_honest_startup_handler_open_timer_source
       (me : Validator)
       (st : CadenceLocalStateT)
@@ -2088,6 +2133,75 @@ Section McpCadenceProtocolProofs.
       {
         exact Hin.
       }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_acs_decide_open_timer_canonical
+      (now : LocalTime) (me : Validator)
+      (window : nat)
+      (st : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (s : SlotT) (not_before : LocalTime) :
+    acs_conductor_config_wf conductor_config ->
+    acs_conductor_pending_decisions_positive
+      conductor_config (cls_conductor st) ->
+    cadence_acs_median_preserves_positive ->
+    cadence_acs_state_positive (cls_acs st) ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers ->
+    slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Hcfg Hpending Hmedian Hacs_positive Hhandler Hin.
+    simpl in Hhandler.
+    destruct
+      (@cadence_acs_handle_decide_timer
+         Validator validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs (cls_chorus st)
+         (cls_conductor st) acs')
+      as [[outputs0 st0] timer_commands] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_finish_acs_step_open_timer_canonical.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hpending.
+    }
+    {
+      eapply cadence_acs_handle_decide_timer_outputs_positive.
+      {
+        exact Hmedian.
+      }
+      {
+        exact Hacs_positive.
+      }
+      {
+        exact Hacs.
+      }
+    }
+    {
+      exact Hfinish.
+    }
+    {
+      exact Hin.
     }
   Qed.
 
