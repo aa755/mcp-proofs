@@ -309,47 +309,4 @@ Section McpCadenceTraceObservations.
     repeat split; assumption.
   Qed.
 
-  Lemma cadence_honest_open_slot_timer_kind_outputs_open
-      (now : LocalTime) (me : Validator)
-      (s : SlotT) (st : CadenceLocalStateT)
-      (outputs : list CadenceOutputT)
-      (st' : CadenceLocalStateT)
-      (sent : list (Validator * CadenceMessageT))
-      (timers : list (timer_command CadenceTimerT))
-      (ev : CadenceEventT) :
-    slot_opened s (cls_chorus st) = false ->
-    slot_resolved s (cls_chorus st) = false ->
-    cadence_honest_timer_handler
-      validators network_delta phase_gap clock_epsilon
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot
-      valid_fast_metablock
-      valid_mvba_input valid_mvba_certificate
-      try_fallback_metablock
-      conductor_config acs_decision_delay
-      now me (CTimerOpenSlot s) st =
-      (outputs, st', sent, timers) ->
-    (exists new_packets timer_commands,
-      te_kind ev =
-        @TimedEventTimer CadenceTimedParamsT
-          me (CTimerOpenSlot s) outputs new_packets timer_commands) ->
-    cadence_chorus_event_outputs
-      me (MOutputOpened s) ev.
-  Proof.
-    intros Hopened Hresolved Hhandler Hkind.
-    destruct Hkind as [new_packets [timer_commands Hkind]].
-    unfold cadence_chorus_event_outputs, cadence_event_outputs.
-    rewrite Hkind.
-    simpl.
-    split.
-    {
-      reflexivity.
-    }
-    {
-      eapply cadence_honest_open_slot_timer_emits_chorus_open; eauto.
-    }
-  Qed.
 End McpCadenceTraceObservations.

@@ -769,6 +769,48 @@ Section McpCadenceProtocol.
         |}
     end.
 
+  Definition cadence_open_chorus_slot
+      (me : Validator)
+      (s : SlotT)
+      (chorus : McpLocalStateT)
+      : list McpOutputT * McpLocalStateT *
+        list (Validator * McpMessageT) *
+        list (timer_command McpTimerT) :=
+    if slot_opened s chorus || slot_resolved s chorus
+    then ([], chorus, [], [])
+    else
+      let chorus' := open_slot_and_skip_lower s chorus in
+      ([MOutputOpened s; MOutputLog (mls_log chorus')],
+       chorus',
+       [],
+       slot_phase_timer_commands network_delta phase_gap clock_epsilon s).
+
+  Fixpoint cadence_open_scheduled_prefix
+      (me : Validator)
+      (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus : McpLocalStateT)
+      : list McpOutputT * McpLocalStateT *
+        list (Validator * McpMessageT) *
+        list (timer_command McpTimerT) :=
+    match scheduled_slots with
+    | [] => ([], chorus, [], [])
+    | slot_no :: rest =>
+        let '(mcp_outputs, chorus', mcp_sent, mcp_timer_commands) :=
+          if bool_decide (slot_no <= target_slot_no)
+          then
+            cadence_open_chorus_slot
+              me (acs_slot_at conductor_config slot_no) chorus
+          else ([], chorus, [], []) in
+        let '(rest_outputs, chorus'', rest_sent, rest_timer_commands) :=
+          cadence_open_scheduled_prefix
+            me target_slot_no rest chorus' in
+        (mcp_outputs ++ rest_outputs,
+         chorus'',
+         mcp_sent ++ rest_sent,
+         mcp_timer_commands ++ rest_timer_commands)
+    end.
+
   Fixpoint cadence_feed_chorus_completions
       (me : Validator)
       (now : LocalTime)
@@ -992,16 +1034,8 @@ Section McpCadenceProtocol.
             now acs_outputs (cls_chorus st) (cls_conductor st) acs' in
         (outputs, st', [], timer_commands)
     | CTimerOpenSlot s =>
-        let '(mcp_outputs, chorus', mcp_sent) :=
-          honest_input_handler
-            validators recover_proposals
-            valid_mvba_input valid_mvba_certificate
-            me (MInputOpenSlot s) (cls_chorus st) in
-        let mcp_timer_commands :=
-          @honest_input_timer_commands
-            Validator Payload Root Chunk MerkleProof Share Sig MvbaCert _
-            network_delta phase_gap clock_epsilon
-            me (MInputOpenSlot s) (cls_chorus st) in
+        let '(mcp_outputs, chorus', mcp_sent, mcp_timer_commands) :=
+          cadence_open_chorus_slot me s (cls_chorus st) in
         let '(outputs, st', routed_sent, routed_timers) :=
           cadence_finish_chorus_step
             me now mcp_outputs chorus'
