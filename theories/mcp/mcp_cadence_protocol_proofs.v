@@ -832,6 +832,201 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Fixpoint mcp_completed_output_count
+      (mcp_outputs : list McpOutputT) : nat :=
+    match mcp_outputs with
+    | [] => 0
+    | MOutputCompleted _ :: rest =>
+        S (mcp_completed_output_count rest)
+    | _ :: rest =>
+        mcp_completed_output_count rest
+    end.
+
+  Lemma mcp_completed_output_count_le_length
+      (mcp_outputs : list McpOutputT) :
+    mcp_completed_output_count mcp_outputs <= length mcp_outputs.
+  Proof.
+    induction mcp_outputs as [| output rest IH].
+    {
+      simpl.
+      lia.
+    }
+    {
+      destruct output; simpl; lia.
+    }
+  Qed.
+
+  Lemma honest_input_handler_completed_output_count_le_one
+      (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * @McpMessage
+        Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    mcp_completed_output_count outs <= 1.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl; lia.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst; simpl; lia.
+    }
+    {
+      destruct
+        (bool_decide
+           (valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true /\
+            mss_mvba_invoked (get_slot_state s st) = true /\
+            slot_finalized s st = false));
+        simpl in Hhandler.
+      {
+        destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s mb st) as [outs_commit st_commit]
+          eqn:Hemit.
+        inversion Hhandler; subst; clear Hhandler.
+        unfold emit_commit_outputs in Hemit.
+        inversion Hemit; subst; clear Hemit.
+        simpl.
+        lia.
+      }
+      {
+        inversion Hhandler; subst; simpl; lia.
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_sent_length_le_completed_count
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT) :
+    length
+      (@cr_sent
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_feed_chorus_completions
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) <=
+    4 * length validators *
+    (1 + acs_conductor_window_size conductor_config) *
+    mcp_completed_output_count mcp_outputs.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [| output rest IH]; intros conductor acs.
+    {
+      simpl.
+      lia.
+    }
+    {
+      destruct output as [finalized_vector
+                         | current_log
+                         | speculative_vector
+                         | opened_slot
+                         | completed_slot_no
+                         | mvba_slot mvba_block].
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        apply IH.
+      }
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        apply IH.
+      }
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        apply IH.
+      }
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        apply IH.
+      }
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        destruct
+          (acs_conductor_handle_input conductor_config
+             (AcsCInputCompleted completed_slot_no now) conductor)
+          as [conductor_outputs conductor'] eqn:Hconductor.
+        set
+          (routed_conductor :=
+             cadence_route_conductor_outputs
+               validators conductor_config acs_decision_delay
+               me now conductor_outputs conductor' acs).
+        set
+          (routed_rest :=
+             cadence_feed_chorus_completions
+               validators conductor_config acs_decision_delay
+               me now rest
+               (@cr_conductor
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert routed_conductor)
+               (@cr_acs
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert routed_conductor)).
+        cbn [cr_sent length].
+        rewrite List.length_app.
+        assert
+          (Hconductor_outputs_len :
+            length conductor_outputs <=
+            1 + acs_conductor_window_size conductor_config).
+        {
+          eapply acs_conductor_handle_input_outputs_length_le.
+          exact Hconductor.
+        }
+        pose proof
+          (cadence_route_conductor_outputs_sent_length_le
+             me now conductor_outputs conductor' acs) as Hrouted.
+        change
+          (length
+             (@cr_sent
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor) <=
+           4 * length validators * length conductor_outputs)%nat
+          in Hrouted.
+        pose proof
+          (IH
+             (@cr_conductor
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor)
+             (@cr_acs
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_conductor)) as IHrest.
+        change
+          (length
+             (@cr_sent
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert MvbaCert routed_rest) <=
+           4 * length validators *
+           (1 + acs_conductor_window_size conductor_config) *
+           mcp_completed_output_count rest)%nat
+          in IHrest.
+        nia.
+      }
+      {
+        cbn [cadence_feed_chorus_completions
+             mcp_completed_output_count].
+        apply IH.
+      }
+    }
+  Qed.
+
   Lemma cadence_finish_chorus_step_sent_length_le
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
@@ -861,6 +1056,138 @@ Section McpCadenceProtocolProofs.
     inversion Hfinish; subst; clear Hfinish.
     subst routed.
     apply cadence_feed_chorus_completions_sent_length_le.
+  Qed.
+
+  Lemma cadence_finish_chorus_step_sent_length_le_completed_count
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    length sent <=
+    4 * length validators *
+    (1 + acs_conductor_window_size conductor_config) *
+    mcp_completed_output_count mcp_outputs.
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_chorus_step in Hfinish.
+    set
+      (routed :=
+         cadence_feed_chorus_completions
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs conductor acs) in Hfinish |- *.
+    inversion Hfinish; subst; clear Hfinish.
+    subst routed.
+    apply cadence_feed_chorus_completions_sent_length_le_completed_count.
+  Qed.
+
+  Lemma cadence_honest_input_handler_sent_length_le
+      (me : Validator) (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @cadence_honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    length sent <=
+    length validators +
+    4 * length validators *
+      (1 + acs_conductor_window_size conductor_config).
+  Proof.
+    destruct inp as [proposal|now s mb cert]; intros Hhandler.
+    {
+      cbn [cadence_honest_input_handler] in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate me
+           (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite wrap_mcp_sent_length.
+      pose proof
+        (@honest_input_handler_sent_length_le
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ validators
+           recover_proposals valid_mvba_input valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st)) as Hsent.
+      rewrite Hmcp in Hsent.
+      simpl in Hsent.
+      lia.
+    }
+    {
+      cbn [cadence_honest_input_handler] in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate me
+           (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] timer_commands]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite List.length_app.
+      rewrite wrap_mcp_sent_length.
+      pose proof
+        (@honest_input_handler_sent_length_le
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ validators
+           recover_proposals valid_mvba_input valid_mvba_certificate
+           me (MInputMvbaDecision s mb cert) (cls_chorus st)) as Hsent.
+      rewrite Hmcp in Hsent.
+      simpl in Hsent.
+      pose proof
+        (@honest_input_handler_completed_output_count_le_one
+           me (MInputMvbaDecision s mb cert) (cls_chorus st)
+           chorus' mcp_outputs mcp_sent Hmcp) as Hcompleted.
+      pose proof
+        (@cadence_finish_chorus_step_sent_length_le_completed_count
+           me now mcp_outputs chorus' (cls_conductor st) (cls_acs st)
+           outputs st' routed_sent timer_commands Hfinish)
+        as Hrouted.
+      assert
+        (Hrouted_one :
+          length routed_sent <=
+          4 * length validators *
+          (1 + acs_conductor_window_size conductor_config)).
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hrouted.
+        }
+        {
+          pose proof
+            (Nat.mul_le_mono_l
+               (mcp_completed_output_count mcp_outputs) 1
+               (4 * length validators *
+                (1 + acs_conductor_window_size conductor_config))
+               Hcompleted) as Hmono.
+          rewrite Nat.mul_1_r in Hmono.
+          exact Hmono.
+        }
+      }
+      lia.
+    }
   Qed.
 
   Lemma cadence_route_conductor_outputs_schedule_open_timer
