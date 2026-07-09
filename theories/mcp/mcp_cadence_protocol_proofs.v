@@ -883,6 +883,56 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma mcp_completed_output_count_app
+      (xs ys : list McpOutputT) :
+    mcp_completed_output_count (xs ++ ys) =
+    mcp_completed_output_count xs + mcp_completed_output_count ys.
+  Proof.
+    induction xs as [| x xs IH].
+    {
+      reflexivity.
+    }
+    {
+      destruct x; simpl; lia.
+    }
+  Qed.
+
+  Lemma mcp_outputs_without_logs_completed_output_count
+      (mcp_outputs : list McpOutputT) :
+    mcp_completed_output_count
+      (mcp_outputs_without_logs mcp_outputs) =
+    mcp_completed_output_count mcp_outputs.
+  Proof.
+    induction mcp_outputs as [| output rest IH].
+    {
+      reflexivity.
+    }
+    {
+      destruct output; simpl; exact IH || f_equal; exact IH.
+    }
+  Qed.
+
+  Lemma coalesce_prefix_open_outputs_completed_output_count_zero
+      (outputs rest_outputs : list McpOutputT) :
+    mcp_completed_output_count outputs = 0 ->
+    mcp_completed_output_count rest_outputs = 0 ->
+    mcp_completed_output_count
+      (coalesce_prefix_open_outputs outputs rest_outputs) = 0.
+  Proof.
+    intros Houtputs Hrest.
+    unfold coalesce_prefix_open_outputs.
+    destruct (mcp_outputs_have_log rest_outputs).
+    {
+      rewrite mcp_completed_output_count_app.
+      rewrite mcp_outputs_without_logs_completed_output_count.
+      lia.
+    }
+    {
+      rewrite mcp_completed_output_count_app.
+      lia.
+    }
+  Qed.
+
   Lemma honest_input_handler_completed_output_count_le_one
       (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st st' : McpLocalStateT)
@@ -1374,6 +1424,218 @@ Section McpCadenceProtocolProofs.
       (@cadence_honest_timer_handler_acs_decide_sent_empty
          now me window st st' outputs sent timer_commands Hhandler).
     reflexivity.
+  Qed.
+
+  Lemma cadence_open_chorus_slot_sent_empty
+      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s st =
+      (outputs, st', sent, timer_commands) ->
+    sent = [].
+  Proof.
+    unfold cadence_open_chorus_slot.
+    destruct (slot_opened s st || slot_resolved s st);
+      intros Hopen; inversion Hopen; reflexivity.
+  Qed.
+
+  Lemma cadence_open_chorus_slot_completed_output_count_zero
+      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s st =
+      (outputs, st', sent, timer_commands) ->
+    mcp_completed_output_count outputs = 0.
+  Proof.
+    unfold cadence_open_chorus_slot.
+    destruct (slot_opened s st || slot_resolved s st);
+      intros Hopen; inversion Hopen; subst; reflexivity.
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_sent_empty
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots st =
+      (outputs, st', sent, timer_commands) ->
+    sent = [].
+  Proof.
+    revert st st' outputs sent timer_commands.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros st st' outputs sent timer_commands Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; reflexivity.
+    }
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) st)
+          as [[[outputs1 st1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest st1)
+          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite
+          (@cadence_open_chorus_slot_sent_empty
+             me (acs_slot_at conductor_config slot_no) st st1
+             outputs1 sent1 timers1 Hopen).
+        rewrite (IH _ _ _ _ _ Hrest).
+        reflexivity.
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest st)
+          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        exact (IH _ _ _ _ _ Hrest).
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_completed_output_count_zero
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots st =
+      (outputs, st', sent, timer_commands) ->
+    mcp_completed_output_count outputs = 0.
+  Proof.
+    revert st st' outputs sent timer_commands.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros st st' outputs sent timer_commands Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; reflexivity.
+    }
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) st)
+          as [[[outputs1 st1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest st1)
+          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply coalesce_prefix_open_outputs_completed_output_count_zero.
+        {
+          eapply (@cadence_open_chorus_slot_completed_output_count_zero
+            me (acs_slot_at conductor_config slot_no) st st1
+            outputs1 sent1 timers1).
+          exact Hopen.
+        }
+        {
+          exact (IH _ _ _ _ _ Hrest).
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest st)
+          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply coalesce_prefix_open_outputs_completed_output_count_zero.
+        {
+          reflexivity.
+        }
+        {
+          exact (IH _ _ _ _ _ Hrest).
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_open_slot_sent_length_le
+      (now : LocalTime) (me : Validator) (s : SlotT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerOpenSlot s) st =
+      (outputs, st', sent, timer_commands) ->
+    length sent <= 0.
+  Proof.
+    cbn [cadence_honest_timer_handler].
+    destruct
+      (cadence_open_scheduled_prefix
+         network_delta phase_gap clock_epsilon conductor_config
+         me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+         (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+      eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+      eqn:Hfinish.
+    intros Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite List.length_app.
+    rewrite wrap_mcp_sent_length.
+    assert (Hmcp_sent_empty : mcp_sent = []).
+    {
+      eapply cadence_open_scheduled_prefix_sent_empty.
+      exact Hopen.
+    }
+    assert
+      (Hcompleted_zero :
+        mcp_completed_output_count mcp_outputs = 0).
+    {
+      eapply cadence_open_scheduled_prefix_completed_output_count_zero.
+      exact Hopen.
+    }
+    pose proof
+      (@cadence_finish_chorus_step_sent_length_le_completed_count
+         me now mcp_outputs chorus' (cls_conductor st) (cls_acs st)
+         outputs st' routed_sent routed_timers Hfinish)
+      as Hrouted.
+    rewrite Hmcp_sent_empty.
+    simpl.
+    rewrite Hcompleted_zero in Hrouted.
+    rewrite Nat.mul_0_r in Hrouted.
+    exact Hrouted.
   Qed.
 
   Lemma cadence_route_conductor_outputs_schedule_open_timer
