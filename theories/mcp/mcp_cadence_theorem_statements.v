@@ -1,0 +1,569 @@
+(**
+  Public theorem statements for executable Cadence.
+
+  The older MCP statements talk about a Chorus/MCP node where slot openings
+  arrive as external [MInputOpenSlot] inputs.  The executable Cadence model is
+  different: one timed node contains Chorus, the ACS/median Conductor, and an
+  executable ACS component.  Conductor scheduling outputs create local
+  [CTimerOpenSlot] timers, ACS proposals are routed to ACS handlers, and ACS
+  decisions are routed back into Conductor.
+
+  This file states the safety and liveness properties over those real
+  Cadence timed events.  The visible log and finalization observations are
+  still Chorus/MCP outputs, but they appear through the Cadence output tag
+  [COutputChorus].  The statement deliberately does not contain replay-style
+  assumptions such as "an ACS decision callback occurs" or "an MCP open-slot
+  input occurs"; those events must be derived from the executable handlers and
+  the timed network/timer assumptions.
+*)
+
+From Stdlib Require Import Arith Bool List Lia.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpCadenceTheoremStatements.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert CadenceByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision CadenceByzantineData}.
+
+  Let SlotT : Type := Slot Validator.
+  Let ProposalT : Type := Proposal Validator Payload.
+  Let ProposalVectorT : Type := ProposalVector Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let FallbackVoteMessageT : Type :=
+    @FallbackVoteMessage Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpLogT : Type := McpLog Validator Payload.
+  Let McpTimerT : Type := @McpTimer Validator.
+  Let CadenceOutputT : Type :=
+    @CadenceOutput Validator Payload Root Sig.
+  Let CadenceTimerT : Type := @CadenceTimer Validator.
+  Let CadenceMessageT : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+
+  (**
+    Boolean classifier used by the wrapper to choose honest or Byzantine
+    handlers.  The honest handlers themselves do not get this classifier.
+  *)
+  Variable node_is_honest : Validator -> bool.
+
+  (**
+    [network_delta] is the post-GST message-delay bound used by the Chorus
+    slot protocol.  [phase_gap] is the configured spacing between Chorus
+    post-deadline phases.  [clock_epsilon] is the public bound used when
+    scheduling local-clock timers so a fast local clock does not fire a phase
+    before its intended global time.
+  *)
+  Variable network_delta phase_gap clock_epsilon : nat.
+
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> ProposalVectorT.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+
+  Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
+  Variable sign_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig.
+
+  Variable valid_chunk_message : ChunkMessageT -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+  Variable valid_fast_metablock : MetaBlockT -> bool.
+  Variable valid_commit_vote : Validator -> CommitVoteRecordT -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+  Variable valid_mvba_input : MetaBlockT -> bool.
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    SlotT -> list VoteMessageT -> option MetaBlockT.
+  Variable try_fast_commit_certificate :
+    SlotT -> list EntryT -> list CommitVoteRecordT ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+
+  (**
+    Cadence uses the active ACS/median Conductor configuration as its single
+    public slot schedule.  There is no separate theorem-level [slot_at]
+    parameter here.
+  *)
+  Variable conductor_config : @AcsConductorConfig Validator.
+
+  (**
+    Delay between an honest node proposing to its local ACS component and
+    reading out the delivered ACS values.  Liveness proofs must relate this to
+    the network bound for ACS init/echo/ready messages.
+  *)
+  Variable acs_decision_delay : LocalTime.
+
+  Variable cadence_byzantine_init :
+    Validator -> CadenceByzantineData.
+  Variable cadence_byzantine_net_handler :
+    LocalTime -> Validator -> Validator -> CadenceMessageT ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_input_handler :
+    Validator -> @CadenceInput Validator Payload Root Sig MvbaCert ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_startup_handler :
+    Validator -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable cadence_byzantine_timer_handler :
+    LocalTime -> Validator -> CadenceTimerT -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+
+  (**
+    Local clock reading for validator [v] at global physical time [t].  This is
+    part of the timed environment, not protocol state available to honest
+    handlers.
+  *)
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Let CadenceTimedParamsT : TimedParams :=
+    CadenceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_init cadence_byzantine_net_handler
+      cadence_byzantine_input_handler cadence_byzantine_startup_handler
+      cadence_byzantine_timer_handler local_clock.
+  Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
+  Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
+  Let CadencePacketT : Type := @timed_packet CadenceTimedParamsT.
+
+  Definition cadence_honest_node (v : Validator) : Prop :=
+    node_is_honest v = true.
+
+  (**
+    Post-GST packet delivery only constrains honest-to-honest traffic.  Packets
+    sent by Byzantine validators, or destined for Byzantine validators, remain
+    adversarially scheduled.
+  *)
+  Definition cadence_reliable_packet (p : CadencePacketT) : Prop :=
+    cadence_honest_node (tp_sender p) /\
+    cadence_honest_node (tp_dst p).
+
+  Definition cadence_slot_in_schedule (s : SlotT) : Prop :=
+    slot_in_schedule (acs_slot_at conductor_config) s.
+
+  (**
+    The executable Conductor configuration is the public slot schedule used by
+    the composed theorem.  The first-deadline condition is the same
+    nonnegative-start requirement used by the standalone MCP statements.
+  *)
+  Record CadenceSlotScheduleEnvironment : Prop := {
+    cadence_slot_schedule_config_wf :
+      acs_conductor_config_wf conductor_config;
+    cadence_slot_schedule_proposers_subset :
+      slot_schedule_proposers_subset
+        validators (acs_slot_at conductor_config);
+    cadence_slot_schedule_first_deadline :
+      network_delta <= slot_deadline (acs_slot_at conductor_config 1);
+    cadence_slot_schedule_oracle_correct :
+      acs_conductor_first_slot_oracle_correct conductor_config
+  }.
+
+  Definition cadence_vector_in_log_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (pv : ProposalVectorT) : Prop :=
+    exists log,
+      cadence_log_output_by_time
+        tr t v log /\
+      log_wf log /\
+      log_contains_vector pv log.
+
+  Definition cadence_log_uses_scheduled_slots (log : McpLogT) : Prop :=
+    forall pv,
+      In pv log ->
+      cadence_slot_in_schedule (pv_slot pv).
+
+  (**
+    Slot [slot_no] was implicitly skipped by validator [v] by time [t].  This
+    is copied from the MCP statement shape but observes real Cadence
+    [COutputChorus] events.
+  *)
+  Definition cadence_slot_skipped_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (slot_no : nat) : Prop :=
+    exists higher ev,
+      slot_no < slot_number higher /\
+      In ev tr /\
+      te_time ev <= t /\
+      cadence_chorus_event_outputs
+        v (MOutputOpened higher) ev /\
+      ( ~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower < te_time ev /\
+          cadence_chorus_event_outputs
+            v (MOutputOpened lower) ev_lower) /\
+      ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed < te_time ev /\
+          cadence_chorus_event_outputs
+            v (MOutputCompleted slot_no) ev_completed.
+
+  (** * Safety *)
+
+  (**
+    Module-level assumptions for abstract DA, certificate, and MVBA hooks.
+    Unlike the replay MCP environment, this record has no Conductor open/skip
+    trace assumptions: those must come from the executable Conductor and ACS
+    components in the composed proof.
+  *)
+  Record CadenceSafetyEnvironment (tr : list CadenceEventT) : Prop := {
+    cadence_safety_slot_schedule :
+      CadenceSlotScheduleEnvironment;
+    cadence_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        cadence_slot_in_schedule s;
+    cadence_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        cadence_slot_in_schedule (metablock_slot mb);
+    cadence_fast_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_fast_commit_certificate s entries' cert' = true ->
+        entries = entries';
+    cadence_mvba_certificate_agreement :
+      forall mb mb' cert cert',
+        valid_mvba_certificate mb cert = true ->
+        valid_mvba_certificate mb' cert' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    cadence_fast_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
+    cadence_recover_proposals_slot :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    cadence_recover_proposals_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries)
+  }.
+
+  Definition cadence_log_wf_property (tr : list CadenceEventT) : Prop :=
+    forall v t log,
+      cadence_honest_node v ->
+      cadence_log_output_by_time
+        tr t v log ->
+      log_wf log /\ cadence_log_uses_scheduled_slots log.
+
+  Definition cadence_log_consistency_property
+      (tr : list CadenceEventT) : Prop :=
+    forall v1 v2 t1 t2 log1 log2,
+      cadence_honest_node v1 ->
+      cadence_honest_node v2 ->
+      cadence_log_output_by_time
+        tr t1 v1 log1 ->
+      cadence_log_output_by_time
+        tr t2 v2 log2 ->
+      logs_consistent log1 log2.
+
+  Definition cadence_log_append_only_property
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev_earlier ev_later log_earlier log_later,
+      cadence_honest_node v ->
+      In ev_earlier tr ->
+      In ev_later tr ->
+      te_time ev_earlier <= te_time ev_later ->
+      cadence_chorus_event_outputs
+        v (MOutputLog log_earlier) ev_earlier ->
+      cadence_chorus_event_outputs
+        v (MOutputLog log_later) ev_later ->
+      log_extends log_earlier log_later.
+
+  Definition cadence_safety_property (tr : list CadenceEventT) : Prop :=
+    cadence_log_wf_property tr /\
+    cadence_log_append_only_property tr /\
+    cadence_log_consistency_property tr.
+
+  Definition cadence_safety_statement : Prop :=
+    forall (tr : list CadenceEventT) (net : CadenceNetworkT),
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      cadence_safety_property tr.
+
+  (** * Liveness *)
+
+  Definition cadence_timer_reaction_lag
+      (timer_lag : nat) : nat :=
+    2 * clock_epsilon + timer_lag + 1.
+
+  Definition cadence_liveness_slot_eligible
+      (GST ell : nat) (s : SlotT) : Prop :=
+    GST + ell <= slot_start network_delta s.
+
+  Definition cadence_liveness_observation_deadline
+      (conductor_open_lag mvba_latency : nat)
+      (s : SlotT) : nat :=
+    slot_start network_delta s + conductor_open_lag +
+      5 * phase_gap + mvba_latency.
+
+  Definition cadence_slot_active_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (s : SlotT) : Prop :=
+    cadence_slot_opened_by_time tr t v s /\
+    ~ cadence_slot_completed_by_time tr t v (slot_number s).
+
+  (**
+    Trace-level bounded-concurrency property for the executable Cadence node.
+    It is phrased over the Cadence observations, so an active slot means the
+    combined node has visibly opened the slot through [CTimerOpenSlot] routing
+    and has not yet surfaced the corresponding Chorus completion output.
+  *)
+  Definition cadence_honest_active_slot_bound
+      (tr : list CadenceEventT) (bound : nat) : Prop :=
+    forall v t active_slots,
+      cadence_honest_node v ->
+      List.NoDup active_slots ->
+      (forall s,
+        In s active_slots ->
+        cadence_slot_active_by_time tr t v s) ->
+      length active_slots <= bound.
+
+  (**
+    Conservative per-event send budget for bounded per-sender queues.  The MCP
+    slot-protocol part scales with the active Chorus slots.  The extra
+    Conductor-window term covers executable ACS init/echo/ready broadcasts
+    triggered by Conductor window proposals.
+  *)
+  Definition cadence_liveness_sender_packet_budget
+      (active_slot_bound : nat) : nat :=
+    (length validators + 4) *
+      (active_slot_bound + acs_conductor_window_size conductor_config + 1) *
+      length validators.
+
+  Definition cadence_liveness_property
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) : Prop :=
+    forall s v,
+      In s watched_slots ->
+      cadence_honest_node v ->
+      cadence_liveness_slot_eligible GST ell s ->
+      exists pv,
+        pv_slot pv = s /\
+        proposal_vector_wf pv /\
+        cadence_vector_in_log_by_time
+          tr
+            (cadence_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v pv.
+
+  Definition cadence_honest_quorum : Prop :=
+    forall byz,
+      NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3.
+
+  (**
+    Environment for the finite executable-Cadence liveness statement.  These
+    fields describe timing, startup, bounded per-sender queues, slot schedule
+    configuration, and abstract verifier behavior.  They do not assume that
+    ACS decisions, Conductor openings, votes, certificates, finalizations, or
+    log entries already occur.
+  *)
+  Record CadenceLivenessEnvironment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
+    cadence_liveness_slot_schedule :
+      CadenceSlotScheduleEnvironment;
+    cadence_liveness_watched_slots_scheduled :
+      forall s,
+        In s watched_slots ->
+        cadence_slot_in_schedule s;
+    cadence_liveness_watched_slots_have_proposers :
+      forall s,
+        In s watched_slots ->
+        exists proposer,
+          In proposer (slot_proposers s);
+    cadence_liveness_trace_reaches_deadlines :
+      forall s,
+        In s watched_slots ->
+        cadence_liveness_observation_deadline
+          conductor_open_lag mvba_latency s <= tn_time net;
+    cadence_liveness_bounded_clock_skew :
+      @bounded_clock_skew
+        CadenceTimedParamsT cadence_honest_node clock_epsilon;
+    cadence_liveness_timer_fairness :
+      @bounded_local_timer_fairness
+        CadenceTimedParamsT timer_lag tr (tn_time net);
+    cadence_liveness_network_delivery :
+      @bounded_queue_delivery_after
+        CadenceTimedParamsT
+        GST network_delta queue_capacity
+        cadence_reliable_packet tr (tn_time net);
+    cadence_liveness_honest_startup :
+      forall v,
+        cadence_honest_node v ->
+        @startup_in_trace_by CadenceTimedParamsT v (tn_time net) tr;
+    cadence_liveness_conductor_bounded_active_slots :
+      cadence_honest_active_slot_bound tr active_slot_bound;
+    cadence_liveness_queue_capacity_bound :
+      cadence_liveness_sender_packet_budget
+        active_slot_bound * (network_delta + 1) <
+      queue_capacity;
+    cadence_liveness_phase_gap_sufficient :
+      network_delta + cadence_timer_reaction_lag timer_lag <= phase_gap;
+    cadence_liveness_open_lag_within_phase :
+      conductor_open_lag + cadence_timer_reaction_lag timer_lag <= phase_gap;
+    cadence_liveness_open_lag_within_network_delta :
+      conductor_open_lag <= network_delta;
+    cadence_liveness_clock_skew_within_gst_grace :
+      clock_epsilon <= ell + network_delta;
+    cadence_liveness_fast_clock_votes_after_open :
+      conductor_open_lag + clock_epsilon <= network_delta;
+    cadence_liveness_honest_quorum :
+      cadence_honest_quorum;
+    cadence_liveness_honest_votes_verify :
+      forall v s slot_state,
+        cadence_honest_node v ->
+        valid_vote_message v
+          (vote_message_for decrypt_share sign_entry v s slot_state) = true;
+    cadence_liveness_honest_commit_votes_verify :
+      forall v s entries,
+        cadence_honest_node v ->
+        valid_commit_vote v
+          (mkCommitVoteRecord
+             s v entries (sign_commit_entries v s entries)) = true;
+    cadence_liveness_honest_fallback_votes_verify :
+      forall v s slot_state,
+        cadence_honest_node v ->
+        valid_fallback_vote v
+          (@fallback_vote_for
+             Validator Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ validators
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             fallback_decoded_root sign_fallback_entry sign_fallback_slot
+             v s slot_state) = true;
+    cadence_liveness_fast_commit_certificate_scheduled :
+      forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        cadence_slot_in_schedule s;
+    cadence_liveness_mvba_certificate_scheduled :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        cadence_slot_in_schedule (metablock_slot mb);
+    cadence_liveness_try_fast_metablock_wf :
+      forall s votes mb,
+        try_fast_metablock s votes = Some mb ->
+        metablock_slot mb = s /\
+        valid_fast_metablock mb = true;
+    cadence_liveness_try_fast_commit_certificate_valid :
+      forall s entries votes cert,
+        try_fast_commit_certificate s entries votes = Some cert ->
+        valid_fast_commit_certificate s entries cert = true;
+    cadence_liveness_try_fallback_metablock_wf :
+      forall s votes mb,
+        try_fallback_metablock s votes = Some mb ->
+        metablock_slot mb = s /\
+        valid_mvba_input mb = true;
+    cadence_liveness_mvba_decisions :
+      forall s v mb t,
+        In s watched_slots ->
+        cadence_liveness_slot_eligible GST ell s ->
+        cadence_honest_node v ->
+        exists ev,
+          In ev tr /\
+          te_time ev <= t /\
+          cadence_chorus_event_outputs
+            v (MOutputMvbaPropose s mb) ev ->
+        valid_mvba_input mb = true ->
+        exists cert ev_decision,
+          valid_mvba_certificate mb cert = true /\
+          In ev_decision tr /\
+          te_time ev_decision <= t + mvba_latency /\
+          @event_input CadenceTimedParamsT
+            v (CInputMvbaDecision
+                 (local_clock v (te_time ev_decision))
+                 s mb cert)
+            ev_decision
+  }.
+
+  Definition cadence_liveness_statement : Prop :=
+    forall
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT),
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceLivenessEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity
+        watched_slots tr net ->
+      cadence_liveness_property
+        GST ell conductor_open_lag mvba_latency
+        watched_slots tr.
+
+  Definition cadence_correctness_statement : Prop :=
+    cadence_safety_statement /\ cadence_liveness_statement.
+End McpCadenceTheoremStatements.
