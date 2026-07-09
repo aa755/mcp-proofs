@@ -912,6 +912,614 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma cadence_acs_record_observation_positive
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (observations : list (@CadenceAcsObservation Validator)) :
+    0 < first_slot ->
+    cadence_acs_observations_positive observations ->
+    cadence_acs_observations_positive
+      (cadence_acs_record_observation
+         origin first_slot sender observations).
+  Proof.
+    intros Hfirst Hpositive obs Hin.
+    unfold cadence_acs_record_observation in Hin.
+    destruct
+      (cadence_acs_observation_seen
+         origin first_slot sender observations).
+    {
+      exact (Hpositive obs Hin).
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst obs.
+        exact Hfirst.
+      }
+      {
+        exact (Hpositive obs Hin).
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_proposed_positive
+      (first_slot : nat)
+      (instance : @CadenceAcsInstanceState Validator) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_mark_proposed first_slot instance).
+  Proof.
+    intros Hfirst Hpositive.
+    unfold cadence_acs_instance_positive in *.
+    simpl.
+    destruct Hpositive as [_ [Hechoes [Hreadies Hdelivered]]].
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_acs_mark_echo_sent_positive
+      (origin : Validator)
+      (instance : @CadenceAcsInstanceState Validator) :
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_mark_echo_sent origin instance).
+  Proof.
+    intros Hpositive.
+    unfold cadence_acs_mark_echo_sent.
+    destruct (cadence_acs_member_validator origin (cais_sent_echoes instance));
+      exact Hpositive.
+  Qed.
+
+  Lemma cadence_acs_record_echo_positive
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : @CadenceAcsInstanceState Validator) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_record_echo origin first_slot sender instance).
+  Proof.
+    intros Hfirst Hpositive.
+    unfold cadence_acs_instance_positive in *.
+    simpl.
+    destruct Hpositive as [Hestimate [Hechoes [Hreadies Hdelivered]]].
+    repeat split; try assumption.
+    eapply cadence_acs_record_observation_positive;
+      eauto.
+  Qed.
+
+  Lemma cadence_acs_mark_ready_sent_positive
+      (origin : Validator)
+      (instance : @CadenceAcsInstanceState Validator) :
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_mark_ready_sent origin instance).
+  Proof.
+    intros Hpositive.
+    exact Hpositive.
+  Qed.
+
+  Lemma cadence_acs_record_ready_positive
+      (origin : Validator) (first_slot : nat) (sender : Validator)
+      (instance : @CadenceAcsInstanceState Validator) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_record_ready origin first_slot sender instance).
+  Proof.
+    intros Hfirst Hpositive.
+    unfold cadence_acs_instance_positive in *.
+    simpl.
+    destruct Hpositive as [Hestimate [Hechoes [Hreadies Hdelivered]]].
+    repeat split; try assumption.
+    eapply cadence_acs_record_observation_positive;
+      eauto.
+  Qed.
+
+  Lemma cadence_acs_mark_delivered_positive
+      (origin : Validator) (first_slot : nat)
+      (instance : @CadenceAcsInstanceState Validator) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive
+      (cadence_acs_mark_delivered origin first_slot instance).
+  Proof.
+    intros Hfirst Hpositive.
+    unfold cadence_acs_mark_delivered.
+    destruct (cadence_acs_delivered_origin origin (cais_delivered instance)).
+    {
+      exact Hpositive.
+    }
+    {
+      unfold cadence_acs_instance_positive in *.
+      simpl.
+      destruct Hpositive as [Hestimate [Hechoes [Hreadies Hdelivered]]].
+      repeat split; try assumption.
+      intros pair Hin.
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst pair.
+        simpl.
+        exact Hfirst.
+      }
+      {
+        exact (Hdelivered pair Hin).
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_send_ready_positive
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : @CadenceAcsInstanceState Validator)
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_positive instance'.
+  Proof.
+    intros Hfirst Hpositive Hsend.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance)).
+    {
+      inversion Hsend; subst; clear Hsend.
+      exact Hpositive.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      apply cadence_acs_record_ready_positive.
+      {
+        exact Hfirst.
+      }
+      {
+        apply cadence_acs_mark_ready_sent_positive.
+        exact Hpositive.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_positive
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : @CadenceAcsInstanceState Validator)
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    0 < first_slot ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    cadence_acs_instance_positive instance'.
+  Proof.
+    intros Hfirst Hpositive Happly.
+    unfold cadence_acs_apply_thresholds in Happly.
+    destruct
+      (bool_decide
+         (cadence_quorum_size validators <=
+          cadence_acs_observation_count
+            origin first_slot (cais_echoes instance))).
+    {
+      destruct
+        (cadence_acs_send_ready
+           validators me window origin first_slot instance)
+        as [instance1 sent1] eqn:Hsend_echo.
+      pose proof
+        (cadence_acs_send_ready_positive
+           me window origin
+           (first_slot:=first_slot) (instance:=instance)
+           (instance':=instance1) (sent:=sent1)
+           Hfirst Hpositive Hsend_echo) as Hpositive1.
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance1))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance1)
+          as [instance2 sent2] eqn:Hsend_ready.
+        pose proof
+          (cadence_acs_send_ready_positive
+             me window origin
+             (first_slot:=first_slot) (instance:=instance1)
+             (instance':=instance2) (sent:=sent2)
+             Hfirst Hpositive1 Hsend_ready) as Hpositive2.
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance2))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_positive;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hpositive2.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_positive;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hpositive1.
+        }
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance))).
+      {
+        destruct
+          (cadence_acs_send_ready
+             validators me window origin first_slot instance)
+          as [instance1 sent1] eqn:Hsend_ready.
+        pose proof
+          (cadence_acs_send_ready_positive
+             me window origin
+             (first_slot:=first_slot) (instance:=instance)
+             (instance':=instance1) (sent:=sent1)
+             Hfirst Hpositive Hsend_ready) as Hpositive1.
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_positive;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hpositive1.
+        }
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          inversion Happly; subst; clear Happly.
+          apply cadence_acs_mark_delivered_positive;
+            assumption.
+        }
+        {
+          inversion Happly; subst; clear Happly.
+          exact Hpositive.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_mark_decided_positive
+      (instance : @CadenceAcsInstanceState Validator) :
+    cadence_acs_instance_positive instance ->
+    cadence_acs_instance_positive (cadence_acs_mark_decided instance).
+  Proof.
+    intros Hpositive.
+    exact Hpositive.
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_instance_positive
+      (window : nat)
+      (instance instance' : @CadenceAcsInstanceState Validator)
+      (outputs : list (@CadenceAcsOutput Validator)) :
+    cadence_acs_instance_positive instance ->
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    cadence_acs_instance_positive instance'.
+  Proof.
+    intros Hpositive Hdecide.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    destruct
+      (bool_decide
+         (cais_decided instance = false /\
+          cadence_quorum_size validators <=
+          length (cais_delivered instance))).
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      apply cadence_acs_mark_decided_positive.
+      exact Hpositive.
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      exact Hpositive.
+    }
+  Qed.
+
+  Lemma cadence_acs_put_instance_state_positive
+      (window : nat)
+      (instance : @CadenceAcsInstanceState Validator)
+      (st : @CadenceAcsState Validator) :
+    cadence_acs_instance_positive instance ->
+    cadence_acs_state_positive st ->
+    cadence_acs_state_positive
+      (cadence_acs_put_instance window instance st).
+  Proof.
+    intros Hinstance Hstate window0 instance0 Hin.
+    simpl in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      inversion Hin; subst; clear Hin.
+      exact Hinstance.
+    }
+    {
+      exact (Hstate window0 instance0 Hin).
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_state_positive
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (st st' : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_state_positive st ->
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    cadence_acs_state_positive st'.
+  Proof.
+    intros Hstate Hhandle.
+    destruct inp as [window first_slot].
+    cbn [cadence_acs_handle_input] in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    unfold cadence_acs_valid_first_slot in Hvalid.
+    apply bool_decide_eq_true_1 in Hvalid.
+    destruct
+      (cais_own_estimate
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [existing |] eqn:Hestimate.
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
+    destruct
+      (cadence_acs_apply_thresholds
+         validators me window me first_slot
+         (cadence_acs_record_echo me first_slot me
+            (cadence_acs_mark_echo_sent me
+               (cadence_acs_mark_proposed first_slot
+                  (cadence_acs_lookup_instance window (cas_instances st))))))
+      as [instance' threshold_sent] eqn:Hthresholds.
+    inversion Hhandle; subst; clear Hhandle.
+    apply cadence_acs_put_instance_state_positive.
+    {
+      eapply cadence_acs_apply_thresholds_positive.
+      {
+        exact Hvalid.
+      }
+      {
+        apply cadence_acs_record_echo_positive.
+        {
+          exact Hvalid.
+        }
+        apply cadence_acs_mark_echo_sent_positive.
+        apply cadence_acs_mark_proposed_positive.
+        {
+          exact Hvalid.
+        }
+        apply cadence_acs_lookup_instance_positive.
+        exact Hstate.
+      }
+      {
+        exact Hthresholds.
+      }
+    }
+    {
+      exact Hstate.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_state_positive
+      (me src : Validator)
+      (msg : @CadenceAcsMessage Validator)
+      (st st' : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_state_positive st ->
+    cadence_acs_handle_message validators me src msg st =
+      (outputs, st', sent) ->
+    cadence_acs_state_positive st'.
+  Proof.
+    intros Hstate Hhandle.
+    destruct msg as [window sender first_slot
+                    | window origin first_slot echo_sender
+                    | window origin first_slot ready_sender];
+      cbn [cadence_acs_handle_message] in Hhandle.
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      unfold cadence_acs_valid_first_slot in Hvalid.
+      apply bool_decide_eq_true_1 in Hvalid.
+      destruct (bool_decide (src = sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_member_validator
+           sender
+           (cais_sent_echoes
+              (cadence_acs_lookup_instance window (cas_instances st)))).
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window sender first_slot
+           (cadence_acs_record_echo sender first_slot me
+              (cadence_acs_mark_echo_sent sender
+                 (cadence_acs_lookup_instance window (cas_instances st)))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_positive.
+      {
+        eapply cadence_acs_apply_thresholds_positive.
+        {
+          exact Hvalid.
+        }
+        {
+          apply cadence_acs_record_echo_positive.
+          {
+            exact Hvalid.
+          }
+          apply cadence_acs_mark_echo_sent_positive.
+          apply cadence_acs_lookup_instance_positive.
+          exact Hstate.
+        }
+        {
+          exact Hthresholds.
+        }
+      }
+      {
+        exact Hstate.
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      unfold cadence_acs_valid_first_slot in Hvalid.
+      apply bool_decide_eq_true_1 in Hvalid.
+      destruct (bool_decide (src = echo_sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_echo origin first_slot echo_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_positive.
+      {
+        eapply cadence_acs_apply_thresholds_positive.
+        {
+          exact Hvalid.
+        }
+        {
+          apply cadence_acs_record_echo_positive.
+          {
+            exact Hvalid.
+          }
+          apply cadence_acs_lookup_instance_positive.
+          exact Hstate.
+        }
+        {
+          exact Hthresholds.
+        }
+      }
+      {
+        exact Hstate.
+      }
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      unfold cadence_acs_valid_first_slot in Hvalid.
+      apply bool_decide_eq_true_1 in Hvalid.
+      destruct (bool_decide (src = ready_sender)).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_ready origin first_slot ready_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      inversion Hhandle; subst; clear Hhandle.
+      apply cadence_acs_put_instance_state_positive.
+      {
+        eapply cadence_acs_apply_thresholds_positive.
+        {
+          exact Hvalid.
+        }
+        {
+          apply cadence_acs_record_ready_positive.
+          {
+            exact Hvalid.
+          }
+          apply cadence_acs_lookup_instance_positive.
+          exact Hstate.
+        }
+        {
+          exact Hthresholds.
+        }
+      }
+      {
+        exact Hstate.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_state_positive
+      (window : nat)
+      (st st' : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator)) :
+    cadence_acs_state_positive st ->
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    cadence_acs_state_positive st'.
+  Proof.
+    intros Hstate Hhandle.
+    unfold cadence_acs_handle_decide_timer in Hhandle.
+    destruct
+      (cadence_acs_maybe_decide
+         validators window
+         (cadence_acs_lookup_instance window (cas_instances st)))
+      as [outputs0 instance'] eqn:Hdecide.
+    inversion Hhandle; subst; clear Hhandle.
+    apply cadence_acs_put_instance_state_positive.
+    {
+      eapply cadence_acs_maybe_decide_instance_positive.
+      {
+        apply cadence_acs_lookup_instance_positive.
+        exact Hstate.
+      }
+      {
+        exact Hdecide.
+      }
+    }
+    {
+      exact Hstate.
+    }
+  Qed.
+
   Lemma cadence_acs_maybe_decide_outputs_positive
       (window : nat)
       (instance : @CadenceAcsInstanceState Validator)
