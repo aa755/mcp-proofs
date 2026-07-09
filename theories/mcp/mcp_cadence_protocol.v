@@ -785,6 +785,28 @@ Section McpCadenceProtocol.
        [],
        slot_phase_timer_commands network_delta phase_gap clock_epsilon s).
 
+  Fixpoint mcp_outputs_have_log
+      (outputs : list McpOutputT) : bool :=
+    match outputs with
+    | [] => false
+    | MOutputLog _ :: _ => true
+    | _ :: rest => mcp_outputs_have_log rest
+    end.
+
+  Fixpoint mcp_outputs_without_logs
+      (outputs : list McpOutputT) : list McpOutputT :=
+    match outputs with
+    | [] => []
+    | MOutputLog _ :: rest => mcp_outputs_without_logs rest
+    | output :: rest => output :: mcp_outputs_without_logs rest
+    end.
+
+  Definition coalesce_prefix_open_outputs
+      (outputs rest_outputs : list McpOutputT) : list McpOutputT :=
+    (if mcp_outputs_have_log rest_outputs
+     then mcp_outputs_without_logs outputs
+     else outputs) ++ rest_outputs.
+
   Fixpoint cadence_open_scheduled_prefix
       (me : Validator)
       (target_slot_no : nat)
@@ -805,7 +827,7 @@ Section McpCadenceProtocol.
         let '(rest_outputs, chorus'', rest_sent, rest_timer_commands) :=
           cadence_open_scheduled_prefix
             me target_slot_no rest chorus' in
-        (mcp_outputs ++ rest_outputs,
+        (coalesce_prefix_open_outputs mcp_outputs rest_outputs,
          chorus'',
          mcp_sent ++ rest_sent,
          mcp_timer_commands ++ rest_timer_commands)
@@ -1035,7 +1057,9 @@ Section McpCadenceProtocol.
         (outputs, st', [], timer_commands)
     | CTimerOpenSlot s =>
         let '(mcp_outputs, chorus', mcp_sent, mcp_timer_commands) :=
-          cadence_open_chorus_slot me s (cls_chorus st) in
+          cadence_open_scheduled_prefix
+            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+            (cls_chorus st) in
         let '(outputs, st', routed_sent, routed_timers) :=
           cadence_finish_chorus_step
             me now mcp_outputs chorus'

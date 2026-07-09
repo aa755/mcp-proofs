@@ -352,6 +352,2476 @@ Section McpCadenceSafetyProofs.
     exact (Hpreserved slot_no Hskipped).
   Qed.
 
+  Lemma opened_slots_source_trans_app
+      (st mid st' : McpLocalStateT)
+      (outs1 outs2 : list McpOutputT) :
+    opened_slots_source st outs1 mid ->
+    opened_slots_source mid outs2 st' ->
+    opened_slots_source st (outs1 ++ outs2) st'.
+  Proof.
+    unfold opened_slots_source.
+    intros Hleft Hright slot_no Hopened.
+    destruct (Hright slot_no Hopened)
+      as [Hmid | [opened [Hslot Hout]]].
+    {
+      destruct (Hleft slot_no Hmid)
+        as [Hold | [opened [Hslot Hout]]].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        exists opened.
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          apply in_or_app.
+          left.
+          exact Hout.
+        }
+      }
+    }
+    {
+      right.
+      exists opened.
+      split.
+      {
+        exact Hslot.
+      }
+      {
+        apply in_or_app.
+        right.
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma completed_slots_source_trans_app
+      (st mid st' : McpLocalStateT)
+      (outs1 outs2 : list McpOutputT) :
+    completed_slots_source st outs1 mid ->
+    completed_slots_source mid outs2 st' ->
+    completed_slots_source st (outs1 ++ outs2) st'.
+  Proof.
+    unfold completed_slots_source.
+    intros Hleft Hright slot_no Hcompleted.
+    destruct (Hright slot_no Hcompleted) as [Hmid | Hout].
+    {
+      destruct (Hleft slot_no Hmid) as [Hold | Hout].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        apply in_or_app.
+        left.
+        exact Hout.
+      }
+    }
+    {
+      right.
+      apply in_or_app.
+      right.
+      exact Hout.
+    }
+  Qed.
+
+  Lemma skipped_slots_source_trans_app
+      (st mid st' : McpLocalStateT)
+      (outs1 outs2 : list McpOutputT) :
+    completed_slots_preserved st mid ->
+    opened_slots_preserved st mid ->
+    skipped_slots_source st outs1 mid ->
+    skipped_slots_source mid outs2 st' ->
+    skipped_slots_source st (outs1 ++ outs2) st'.
+  Proof.
+    unfold skipped_slots_source.
+    intros Hcompleted_preserved Hopened_preserved
+      Hleft Hright slot_no Hskipped.
+    destruct (Hright slot_no Hskipped)
+      as [Hmid | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
+    {
+      destruct (Hleft slot_no Hmid)
+        as [Hold | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        exists opened.
+        split.
+        {
+          exact Hlt.
+        }
+        split.
+        {
+          exact Hnot_opened.
+        }
+        split.
+        {
+          exact Hnot_completed.
+        }
+        {
+          apply in_or_app.
+          left.
+          exact Hout.
+        }
+      }
+    }
+    {
+      right.
+      exists opened.
+      split.
+      {
+        exact Hlt.
+      }
+      split.
+      {
+        destruct
+          (slot_number_opened slot_no (mls_open_slots st))
+          eqn:Hopened_st.
+        {
+          exfalso.
+          specialize (Hopened_preserved slot_no Hopened_st).
+          rewrite Hopened_preserved in Hnot_opened.
+          discriminate.
+        }
+        {
+          reflexivity.
+        }
+      }
+      split.
+      {
+        destruct
+          (slot_number_completed slot_no (mls_completed_slots st))
+          eqn:Hcompleted_st.
+        {
+          exfalso.
+          specialize (Hcompleted_preserved slot_no Hcompleted_st).
+          rewrite Hcompleted_preserved in Hnot_completed.
+          discriminate Hnot_completed.
+        }
+        {
+          reflexivity.
+        }
+      }
+      {
+        apply in_or_app.
+        right.
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma mcp_outputs_without_logs_preserves_completed
+      (outputs : list McpOutputT) (slot_no : nat) :
+    In (MOutputCompleted slot_no) outputs ->
+    In (MOutputCompleted slot_no) (mcp_outputs_without_logs outputs).
+  Proof.
+    induction outputs as [|output rest IH]; intros Hin.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst output.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        destruct output; simpl; try right; apply IH; exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma mcp_outputs_without_logs_completed_inv
+      (outputs : list McpOutputT) (slot_no : nat) :
+    In (MOutputCompleted slot_no) (mcp_outputs_without_logs outputs) ->
+    In (MOutputCompleted slot_no) outputs.
+  Proof.
+    induction outputs as [|output rest IH]; simpl.
+    {
+      intros Hin.
+      exact Hin.
+    }
+    {
+      destruct output; simpl; intros Hin.
+      all: try (destruct Hin as [Hin | Hin];
+        [left; exact Hin | right; apply IH; exact Hin]).
+      right.
+      apply IH.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_outputs_without_logs_no_log
+      (outputs : list McpOutputT) (log : @McpLog Validator Payload) :
+    ~ In (MOutputLog log) (mcp_outputs_without_logs outputs).
+  Proof.
+    induction outputs as [|output rest IH]; simpl.
+    {
+      intros Hin.
+      exact Hin.
+    }
+    {
+      destruct output; simpl; intros Hin; try (destruct Hin as [Hin | Hin];
+        [discriminate | apply IH; exact Hin]).
+      apply IH.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma mcp_outputs_have_log_app_false
+      (xs ys : list McpOutputT) :
+    mcp_outputs_have_log (xs ++ ys) = false ->
+    mcp_outputs_have_log xs = false /\
+    mcp_outputs_have_log ys = false.
+  Proof.
+    induction xs as [|x xs IH]; simpl.
+    {
+      intros H.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact H.
+      }
+    }
+    {
+      destruct x; simpl; intros H; try discriminate.
+      all: specialize (IH H) as [Hxs Hys];
+        split; assumption.
+    }
+  Qed.
+
+  Lemma mcp_outputs_have_log_app_right_true
+      (xs ys : list McpOutputT) :
+    mcp_outputs_have_log ys = true ->
+    mcp_outputs_have_log (xs ++ ys) = true.
+  Proof.
+    induction xs as [|x xs IH]; simpl.
+    {
+      intros H.
+      exact H.
+    }
+    {
+      destruct x; simpl; intros H; try exact (IH H); reflexivity.
+    }
+  Qed.
+
+  Lemma coalesce_prefix_open_outputs_nil_left
+      (outputs : list McpOutputT) :
+    coalesce_prefix_open_outputs [] outputs = outputs.
+  Proof.
+    unfold coalesce_prefix_open_outputs.
+    destruct (mcp_outputs_have_log outputs); reflexivity.
+  Qed.
+
+  Lemma mcp_outputs_without_logs_preserves_opened
+      (outputs : list McpOutputT) (opened : SlotT) :
+    In (MOutputOpened opened) outputs ->
+    In (MOutputOpened opened) (mcp_outputs_without_logs outputs).
+  Proof.
+    induction outputs as [|output rest IH]; intros Hin.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst output.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        destruct output; simpl; try right; apply IH; exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma completed_slots_source_without_logs
+      (st st' : McpLocalStateT) (outputs : list McpOutputT) :
+    completed_slots_source st outputs st' ->
+    completed_slots_source st (mcp_outputs_without_logs outputs) st'.
+  Proof.
+    intros Hsource slot_no Hcompleted.
+    destruct (Hsource slot_no Hcompleted) as [Hold | Hout].
+    {
+      left.
+      exact Hold.
+    }
+    {
+      right.
+      apply mcp_outputs_without_logs_preserves_completed.
+      exact Hout.
+    }
+  Qed.
+
+  Lemma mcp_outputs_without_logs_opened_inv
+      (outputs : list McpOutputT) (opened : SlotT) :
+    In (MOutputOpened opened) (mcp_outputs_without_logs outputs) ->
+    In (MOutputOpened opened) outputs.
+  Proof.
+    induction outputs as [|output rest IH]; simpl.
+    {
+      intros Hin.
+      exact Hin.
+    }
+    {
+      destruct output; simpl; intros Hin.
+      all: try (destruct Hin as [Hin | Hin];
+        [left; exact Hin | right; apply IH; exact Hin]).
+      right.
+      apply IH.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma opened_slots_source_without_logs
+      (st st' : McpLocalStateT) (outputs : list McpOutputT) :
+    opened_slots_source st outputs st' ->
+    opened_slots_source st (mcp_outputs_without_logs outputs) st'.
+  Proof.
+    intros Hsource slot_no Hopened.
+    destruct (Hsource slot_no Hopened)
+      as [Hold | [opened [Hslot Hout]]].
+    {
+      left.
+      exact Hold.
+    }
+    {
+      right.
+      exists opened.
+      split.
+      {
+        exact Hslot.
+      }
+      {
+        apply mcp_outputs_without_logs_preserves_opened.
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma skipped_slots_source_without_logs
+      (st st' : McpLocalStateT) (outputs : list McpOutputT) :
+    skipped_slots_source st outputs st' ->
+    skipped_slots_source st (mcp_outputs_without_logs outputs) st'.
+  Proof.
+    intros Hsource slot_no Hskipped.
+    destruct (Hsource slot_no Hskipped)
+      as [Hold | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
+    {
+      left.
+      exact Hold.
+    }
+    {
+      right.
+      exists opened.
+      repeat split; try assumption.
+      apply mcp_outputs_without_logs_preserves_opened.
+      exact Hout.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_completed_slots_preserved
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    completed_slots_preserved chorus chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      apply completed_slots_preserved_refl.
+    }
+    {
+      apply open_slot_and_skip_lower_completed_slots_preserved.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_completed_slots_source
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    completed_slots_source chorus outputs chorus'.
+  Proof.
+    intros Hopen slot_no Hcompleted.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      left.
+      exact Hcompleted.
+    }
+    {
+      pose proof
+        (open_slot_and_skip_lower_completed_slots_source
+           s chorus slot_no Hcompleted)
+        as Hsource.
+      simpl in Hsource.
+      destruct Hsource as [Hold | Hout].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        contradiction.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_completed_slots_source
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    completed_slots_source chorus outputs chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      intros slot_no Hcompleted.
+      left.
+      exact Hcompleted.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2).
+        {
+          eapply completed_slots_source_trans_app.
+          {
+            eapply completed_slots_source_without_logs.
+            eapply cadence_open_chorus_slot_completed_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+        {
+          eapply completed_slots_source_trans_app.
+          {
+            eapply cadence_open_chorus_slot_completed_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_log_extends
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    log_extends (mls_log chorus) (mls_log chorus').
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      apply log_extends_refl.
+    }
+    {
+      apply open_slot_and_skip_lower_log_extends.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_log_extends
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    log_extends (mls_log chorus) (mls_log chorus').
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      apply log_extends_refl.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply log_extends_trans.
+        {
+          eapply cadence_open_chorus_slot_log_extends.
+          exact Hopen.
+        }
+        {
+          eapply IH.
+          exact Hrest.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_no_log_preserves_log
+      (me : Validator) (s : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_outputs_have_log outputs = false ->
+    mls_log chorus' = mls_log chorus.
+  Proof.
+    intros Hopen Hno_log.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hno_log.
+    {
+      reflexivity.
+    }
+    {
+      discriminate Hno_log.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_log_output_extends_state
+      (me : Validator) (s : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (log : @McpLog Validator Payload) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputLog log) outputs ->
+    log = mls_log chorus'.
+  Proof.
+    intros Hopen Hin.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hlog | [Hlog | []]].
+      {
+        discriminate.
+      }
+      {
+        inversion Hlog; subst; clear Hlog.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_no_log_preserves_log
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_outputs_have_log outputs = false ->
+    mls_log chorus' = mls_log chorus.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hno_log.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      reflexivity.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        unfold coalesce_prefix_open_outputs in Hno_log.
+        destruct (mcp_outputs_have_log outputs2) eqn:Hhas_log_rest.
+        {
+          change
+            (mcp_outputs_have_log
+               (mcp_outputs_without_logs outputs1 ++ outputs2) = false)
+            in Hno_log.
+          pose proof
+            (mcp_outputs_have_log_app_right_true
+               (mcp_outputs_without_logs outputs1) outputs2
+               Hhas_log_rest) as Hhas_log.
+          pose proof (eq_trans (eq_sym Hhas_log) Hno_log) as Htrue_false.
+          discriminate Htrue_false.
+        }
+        {
+          apply mcp_outputs_have_log_app_false in Hno_log.
+          destruct Hno_log as [Hno_log_open Hno_log_rest].
+          assert (Hsame_open : mls_log chorus1 = mls_log chorus).
+          {
+            eapply cadence_open_chorus_slot_no_log_preserves_log;
+              eauto.
+          }
+          assert (Hsame_rest : mls_log chorus' = mls_log chorus1).
+          {
+            eapply IH; eauto.
+          }
+          rewrite Hsame_rest.
+          exact Hsame_open.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hno_log.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_log_output_extends_state
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (log : @McpLog Validator Payload) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputLog log) outputs ->
+    log = mls_log chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hin.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          destruct (mcp_outputs_have_log outputs2) eqn:Hhas_log_rest.
+          {
+            exfalso.
+            eapply mcp_outputs_without_logs_no_log.
+            exact Hin.
+          }
+          assert (Hlog : log = mls_log chorus1).
+          {
+            eapply cadence_open_chorus_slot_log_output_extends_state.
+            {
+              exact Hopen.
+            }
+            {
+              exact Hin.
+            }
+          }
+          assert
+            (Hrest_same :
+              mls_log chorus' = mls_log chorus1).
+          {
+            eapply cadence_open_scheduled_prefix_no_log_preserves_log.
+            {
+              exact Hrest.
+            }
+            {
+              exact Hhas_log_rest.
+            }
+          }
+          rewrite Hlog.
+          symmetry.
+          exact Hrest_same.
+        }
+        {
+          eapply IH; eauto.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_local_state_wf
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_wf chorus ->
+    mcp_local_state_wf chorus'.
+  Proof.
+    intros Hopen Hwf.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      exact Hwf.
+    }
+    {
+      apply open_slot_and_skip_lower_local_state_wf.
+      exact Hwf.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_local_state_wf
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_wf chorus ->
+    mcp_local_state_wf chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hwf.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      exact Hwf.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          eapply cadence_open_chorus_slot_local_state_wf.
+          {
+            exact Hopen.
+          }
+          {
+            exact Hwf.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hwf.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_local_state_uses_slots
+      (slot_ok : SlotT -> Prop)
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_uses_slots slot_ok chorus ->
+    mcp_local_state_uses_slots slot_ok chorus'.
+  Proof.
+    intros Hopen Huses.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      exact Huses.
+    }
+    {
+      apply open_slot_and_skip_lower_uses_slots.
+      exact Huses.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_local_state_uses_slots
+      (slot_ok : SlotT -> Prop)
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_uses_slots slot_ok chorus ->
+    mcp_local_state_uses_slots slot_ok chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Huses.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      exact Huses.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          eapply cadence_open_chorus_slot_local_state_uses_slots.
+          {
+            exact Hopen.
+          }
+          {
+            exact Huses.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Huses.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_local_state_vectors_satisfy
+      (P : ProposalVector Validator Payload -> Prop)
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_vectors_satisfy P chorus ->
+    mcp_local_state_vectors_satisfy P chorus'.
+  Proof.
+    intros Hopen Hsatisfy.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      exact Hsatisfy.
+    }
+    {
+      apply open_slot_and_skip_lower_vectors_satisfy.
+      exact Hsatisfy.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_local_state_vectors_satisfy
+      (P : ProposalVector Validator Payload -> Prop)
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_vectors_satisfy P chorus ->
+    mcp_local_state_vectors_satisfy P chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hsatisfy.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      exact Hsatisfy.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          eapply cadence_open_chorus_slot_local_state_vectors_satisfy.
+          {
+            exact Hopen.
+          }
+          {
+            exact Hsatisfy.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hsatisfy.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_log_resolution_wf
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_log_resolution_wf chorus ->
+    mcp_local_state_log_resolution_wf chorus'.
+  Proof.
+    intros Hopen Hresolution.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      exact Hresolution.
+    }
+    {
+      apply open_slot_and_skip_lower_log_resolution_wf.
+      exact Hresolution.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_log_resolution_wf
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    mcp_local_state_log_resolution_wf chorus ->
+    mcp_local_state_log_resolution_wf chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hresolution.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      exact Hresolution.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          eapply cadence_open_chorus_slot_log_resolution_wf.
+          {
+            exact Hopen.
+          }
+          {
+            exact Hresolution.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hresolution.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_opened_slots_source
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    opened_slots_source chorus outputs chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      intros slot_no Hopened.
+      left.
+      exact Hopened.
+    }
+    {
+      unfold opened_slots_source.
+      intros slot_no Hopened.
+      pose proof
+        (open_slot_and_skip_lower_opened_slots_source
+           s chorus slot_no Hopened)
+        as Hsource.
+      simpl in Hsource.
+      destruct Hsource as [Hold | [opened [Hslot Hout]]].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        exists opened.
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          destruct Hout as [Hout | []].
+          simpl.
+          left.
+          exact Hout.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_opened_slots_preserved
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    opened_slots_preserved chorus chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      apply opened_slots_preserved_refl.
+    }
+    {
+      apply open_slot_and_skip_lower_opened_slots_preserved.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_skipped_slots_source
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    skipped_slots_source chorus outputs chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      intros slot_no Hskipped.
+      left.
+      exact Hskipped.
+    }
+    {
+      unfold skipped_slots_source.
+      intros slot_no Hskipped.
+      pose proof
+        (open_slot_and_skip_lower_skipped_slots_source
+           s chorus slot_no Hskipped)
+        as Hsource.
+      simpl in Hsource.
+      destruct Hsource as
+        [Hold | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        exists opened.
+        repeat split; try assumption.
+        simpl in Hout.
+        destruct Hout as [Hout | []].
+        left.
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_skipped_slots_preserved
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    skipped_slots_preserved chorus chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      apply skipped_slots_preserved_refl.
+    }
+    {
+      apply open_slot_and_skip_lower_skipped_slots_preserved.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_completed_slots_preserved
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    completed_slots_preserved chorus chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      apply completed_slots_preserved_refl.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply completed_slots_preserved_trans.
+        {
+          eapply cadence_open_chorus_slot_completed_slots_preserved.
+          exact Hopen.
+        }
+        {
+          eapply IH.
+          exact Hrest.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_slots_source
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    opened_slots_source chorus outputs chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      intros slot_no Hopened.
+      left.
+      exact Hopened.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2).
+        {
+          eapply opened_slots_source_trans_app.
+          {
+            eapply opened_slots_source_without_logs.
+            eapply cadence_open_chorus_slot_opened_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+        {
+          eapply opened_slots_source_trans_app.
+          {
+            eapply cadence_open_chorus_slot_opened_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_slots_preserved
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    opened_slots_preserved chorus chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      apply opened_slots_preserved_refl.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply opened_slots_preserved_trans.
+        {
+          eapply cadence_open_chorus_slot_opened_slots_preserved.
+          exact Hopen.
+        }
+        {
+          eapply IH.
+          exact Hrest.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_skipped_slots_source
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    skipped_slots_source chorus outputs chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      intros slot_no Hskipped.
+      left.
+      exact Hskipped.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2).
+        {
+          eapply skipped_slots_source_trans_app.
+          {
+            eapply cadence_open_chorus_slot_completed_slots_preserved.
+            exact Hopen.
+          }
+          {
+            eapply cadence_open_chorus_slot_opened_slots_preserved.
+            exact Hopen.
+          }
+          {
+            eapply skipped_slots_source_without_logs.
+            eapply cadence_open_chorus_slot_skipped_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+        {
+          eapply skipped_slots_source_trans_app.
+          {
+            eapply cadence_open_chorus_slot_completed_slots_preserved.
+            exact Hopen.
+          }
+          {
+            eapply cadence_open_chorus_slot_opened_slots_preserved.
+            exact Hopen.
+          }
+          {
+            eapply cadence_open_chorus_slot_skipped_slots_source.
+            exact Hopen.
+          }
+          {
+            eapply IH.
+            exact Hrest.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_skipped_slots_preserved
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    skipped_slots_preserved chorus chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      apply skipped_slots_preserved_refl.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply skipped_slots_preserved_trans.
+        {
+          eapply cadence_open_chorus_slot_skipped_slots_preserved.
+          exact Hopen.
+        }
+        {
+          eapply IH.
+          exact Hrest.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_no_completed_output
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    ~ In (MOutputCompleted slot_no) outputs.
+  Proof.
+    intros Hopen Hin.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hin | [Hin | []]]; discriminate.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_opened_output_matches_state
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number_opened
+      (slot_number opened) (mls_open_slots chorus') = true.
+  Proof.
+    intros Hopen Hin.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hopened | [Hopened | []]].
+      {
+        inversion Hopened; subst; clear Hopened.
+        apply slot_number_opened_open_slot_and_skip_lower.
+      }
+      {
+        discriminate.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_output_matches_state
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number_opened
+      (slot_number opened) (mls_open_slots chorus') = true.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hin.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          assert (Hin1 : In (MOutputOpened opened) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_opened_inv.
+              exact Hin.
+            }
+            {
+              exact Hin.
+            }
+          }
+          assert
+            (Hopened :
+              slot_number_opened
+                (slot_number opened) (mls_open_slots chorus1) = true).
+          {
+            eapply cadence_open_chorus_slot_opened_output_matches_state.
+            {
+              exact Hopen.
+            }
+            {
+              exact Hin1.
+            }
+          }
+          assert (Hpreserved : opened_slots_preserved chorus1 chorus').
+          {
+            eapply cadence_open_scheduled_prefix_opened_slots_preserved.
+            exact Hrest.
+          }
+          exact (Hpreserved (slot_number opened) Hopened).
+        }
+        {
+          eapply IH; eauto.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma slot_number_skipped_false_of_no_member
+      (slot_no : nat) (skipped : list nat) :
+    (forall n, In n skipped -> n <> slot_no) ->
+    slot_number_skipped slot_no skipped = false.
+  Proof.
+    intros Hno_member.
+    destruct (slot_number_skipped slot_no skipped) eqn:Hskipped.
+    {
+      apply slot_number_skipped_true_in in Hskipped.
+      specialize (Hno_member slot_no Hskipped).
+      contradiction.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma implicit_skipped_numbers_self_false
+      (s : SlotT) (opened : list SlotT) (completed : list nat) :
+    slot_number_skipped
+      (slot_number s)
+      (implicit_skipped_numbers s opened completed) = false.
+  Proof.
+    apply slot_number_skipped_false_of_no_member.
+    intros slot_no Hin Heq.
+    subst slot_no.
+    pose proof
+      (implicit_skipped_numbers_lt
+         s opened completed (slot_number s) Hin) as Hlt.
+    lia.
+  Qed.
+
+  Lemma slot_resolved_false_not_skipped
+      (s : SlotT) (st : McpLocalStateT) :
+    slot_resolved s st = false ->
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st) = false.
+  Proof.
+    intros Hresolved.
+    unfold slot_resolved, slot_number_resolved in Hresolved.
+    apply Bool.orb_false_iff in Hresolved as [_ Hskipped].
+    exact Hskipped.
+  Qed.
+
+  Lemma open_slot_and_skip_lower_opened_slot_not_skipped
+      (s : SlotT) (st : McpLocalStateT) :
+    slot_number_skipped
+      (slot_number s) (mls_skipped_slots st) = false ->
+    slot_number_skipped
+      (slot_number s)
+      (mls_skipped_slots (open_slot_and_skip_lower s st)) = false.
+  Proof.
+    intros Hnot_skipped.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    simpl.
+    apply slot_number_skipped_app_false.
+    {
+      apply implicit_skipped_numbers_self_false.
+    }
+    {
+      unfold add_open_slot.
+      destruct (slot_opened s st);
+        simpl;
+        exact Hnot_skipped.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_opened_output_not_skipped
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number_skipped
+      (slot_number opened) (mls_skipped_slots chorus') = false.
+  Proof.
+    intros Hopen Hin.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hguard;
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hopened | [Hopened | []]].
+      {
+        inversion Hopened; subst opened; clear Hopened.
+        apply Bool.orb_false_iff in Hguard as [_ Hresolved].
+        apply open_slot_and_skip_lower_opened_slot_not_skipped.
+        apply slot_resolved_false_not_skipped.
+        exact Hresolved.
+      }
+      {
+        discriminate.
+      }
+    }
+  Qed.
+
+  Lemma skipped_slots_source_preserves_not_skipped_opened
+      (slot_no : nat) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT) :
+    skipped_slots_source st outputs st' ->
+    slot_number_opened slot_no (mls_open_slots st) = true ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots st') = false.
+  Proof.
+    intros Hsource Hopened Hnot_skipped.
+    destruct (slot_number_skipped slot_no (mls_skipped_slots st'))
+      eqn:Hskipped'.
+    {
+      destruct (Hsource slot_no Hskipped')
+        as [Hskipped_old
+           | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
+      {
+        rewrite Hnot_skipped in Hskipped_old.
+        discriminate.
+      }
+      {
+        rewrite Hopened in Hnot_opened.
+        discriminate.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_preserves_not_skipped_opened
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    slot_number_opened slot_no (mls_open_slots chorus) = true ->
+    slot_number_skipped slot_no (mls_skipped_slots chorus) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots chorus') = false.
+  Proof.
+    intros Hprefix Hopened Hnot_skipped.
+    eapply skipped_slots_source_preserves_not_skipped_opened.
+    {
+      eapply cadence_open_scheduled_prefix_skipped_slots_source.
+      exact Hprefix.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      exact Hnot_skipped.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_output_not_skipped
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number_skipped
+      (slot_number opened) (mls_skipped_slots chorus') = false.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hin.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          assert (Hin1 : In (MOutputOpened opened) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_opened_inv.
+              exact Hin.
+            }
+            {
+              exact Hin.
+            }
+          }
+          assert
+            (Hnot_skipped1 :
+              slot_number_skipped
+                (slot_number opened)
+                (mls_skipped_slots chorus1) = false).
+          {
+            eapply cadence_open_chorus_slot_opened_output_not_skipped.
+            {
+              exact Hopen.
+            }
+            {
+              exact Hin1.
+            }
+          }
+          assert
+            (Hopened1 :
+              slot_number_opened
+                (slot_number opened) (mls_open_slots chorus1) = true).
+          {
+            eapply cadence_open_chorus_slot_opened_output_matches_state.
+            {
+              exact Hopen.
+            }
+            {
+              exact Hin1.
+            }
+          }
+          eapply cadence_open_scheduled_prefix_preserves_not_skipped_opened.
+          {
+            exact Hrest.
+          }
+          {
+            exact Hopened1.
+          }
+          {
+            exact Hnot_skipped1.
+          }
+        }
+        {
+          eapply IH.
+          {
+            exact Hrest.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_opened_output_skips_lower_unresolved
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    1 <= slot_no ->
+    slot_no < slot_number opened ->
+    slot_number_opened slot_no (mls_open_slots chorus) = false ->
+    slot_number_completed slot_no (mls_completed_slots chorus) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots chorus') = true.
+  Proof.
+    intros Hopen Hin Hlower Hupper Hnot_opened Hnot_completed.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hopened | [Hopened | []]].
+      {
+        inversion Hopened; subst; clear Hopened.
+        eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
+          eauto.
+      }
+      {
+        discriminate.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_completed_false_preserved
+      (me : Validator) (s : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    slot_number_completed slot_no (mls_completed_slots chorus) = false ->
+    slot_number_completed slot_no (mls_completed_slots chorus') = false.
+  Proof.
+    intros Hopen Hnot_completed.
+    destruct
+      (slot_number_completed slot_no (mls_completed_slots chorus'))
+      eqn:Hcompleted.
+    {
+      assert
+        (Hsource : completed_slots_source chorus outputs chorus').
+      {
+        eapply cadence_open_chorus_slot_completed_slots_source.
+        exact Hopen.
+      }
+      destruct (Hsource slot_no Hcompleted) as [Hold | Hout].
+      {
+        rewrite Hnot_completed in Hold.
+        discriminate.
+      }
+      {
+        exfalso.
+        eapply cadence_open_chorus_slot_no_completed_output; eauto.
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_output_skips_lower_unresolved
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    (forall lower,
+      slot_number lower = slot_no ->
+      ~ In (MOutputOpened lower) outputs) ->
+    1 <= slot_no ->
+    slot_no < slot_number opened ->
+    slot_number_opened slot_no (mls_open_slots chorus) = false ->
+    slot_number_completed slot_no (mls_completed_slots chorus) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots chorus') = true.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hin Hno_lower
+        Hlower Hupper Hnot_opened Hnot_completed.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          assert (Hin1 : In (MOutputOpened opened) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_opened_inv.
+              exact Hin.
+            }
+            {
+              exact Hin.
+            }
+          }
+          assert
+            (Hskipped1 :
+              slot_number_skipped
+                slot_no (mls_skipped_slots chorus1) = true).
+          {
+            eapply
+              cadence_open_chorus_slot_opened_output_skips_lower_unresolved.
+            {
+              exact Hopen.
+            }
+            {
+              exact Hin1.
+            }
+            {
+              exact Hlower.
+            }
+            {
+              exact Hupper.
+            }
+            {
+              exact Hnot_opened.
+            }
+            {
+              exact Hnot_completed.
+            }
+          }
+          assert
+            (Hskipped_preserved :
+              skipped_slots_preserved chorus1 chorus').
+          {
+            eapply cadence_open_scheduled_prefix_skipped_slots_preserved.
+            exact Hrest.
+          }
+          exact (Hskipped_preserved slot_no Hskipped1).
+        }
+        {
+          assert
+            (Hnot_opened1 :
+              slot_number_opened slot_no (mls_open_slots chorus1) = false).
+          {
+            destruct
+              (slot_number_opened slot_no (mls_open_slots chorus1))
+              eqn:Hopened1.
+            {
+              assert
+                (Hsource : opened_slots_source chorus outputs1 chorus1).
+              {
+                eapply cadence_open_chorus_slot_opened_slots_source.
+                exact Hopen.
+              }
+              destruct (Hsource slot_no Hopened1)
+                as [Hold | [lower [Hslot Hout]]].
+              {
+                rewrite Hnot_opened in Hold.
+                discriminate.
+              }
+              {
+                exfalso.
+                specialize (Hno_lower lower Hslot).
+                apply Hno_lower.
+                apply in_or_app.
+                left.
+                destruct (mcp_outputs_have_log outputs2);
+                  [apply mcp_outputs_without_logs_preserves_opened |];
+                exact Hout.
+              }
+            }
+            {
+              reflexivity.
+            }
+          }
+          assert
+            (Hnot_completed1 :
+              slot_number_completed
+                slot_no (mls_completed_slots chorus1) = false).
+          {
+            eapply cadence_open_chorus_slot_completed_false_preserved;
+              eauto.
+          }
+          eapply IH.
+          {
+            exact Hrest.
+          }
+          {
+            exact Hin.
+          }
+          {
+            intros lower Hslot Hin_lower.
+            specialize (Hno_lower lower Hslot).
+            apply Hno_lower.
+            apply in_or_app.
+            right.
+            exact Hin_lower.
+          }
+          {
+            exact Hlower.
+          }
+          {
+            exact Hupper.
+          }
+          {
+            exact Hnot_opened1.
+          }
+          {
+            exact Hnot_completed1.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH; eauto.
+        intros lower Hslot Hin_lower.
+        apply (Hno_lower lower Hslot).
+        rewrite coalesce_prefix_open_outputs_nil_left.
+        exact Hin_lower.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_no_completed_output
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT))
+      (slot_no : nat) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    ~ In (MOutputCompleted slot_no) outputs.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hin.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      exact Hin.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          assert (Hin1 : In (MOutputCompleted slot_no) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_completed_inv.
+              exact Hin.
+            }
+            {
+              exact Hin.
+            }
+          }
+          eapply cadence_open_chorus_slot_no_completed_output.
+          {
+            exact Hopen.
+          }
+          {
+            exact Hin1.
+          }
+        }
+        {
+          eapply IH.
+          {
+            exact Hrest.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+  Qed.
+
   Lemma no_cadence_chorus_outputs_app
       (xs ys : list CadenceOutputT) :
     no_cadence_chorus_outputs xs ->
@@ -683,47 +3153,12 @@ Section McpCadenceSafetyProofs.
       now me (CTimerOpenSlot s) st =
       (outputs, st', sent, timers) ->
     In (COutputChorus (MOutputOpened opened)) outputs ->
-    opened = s.
+    exists fired,
+      CTimerOpenSlot s = CTimerOpenSlot fired.
   Proof.
-    intros Hhandler Hin.
-    cbn [cadence_honest_timer_handler] in Hhandler.
-    destruct
-      (cadence_open_chorus_slot
-         network_delta phase_gap clock_epsilon me s (cls_chorus st))
-      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
-    destruct
-      (@cadence_finish_chorus_step
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators conductor_config acs_decision_delay me now
-         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
-      as [[[cadence_outputs st_final] routed_sent] routed_timers]
-      eqn:Hfinish.
-    inversion Hhandler; subst; clear Hhandler.
-    pose proof
-      (cadence_finish_chorus_step_chorus_output_inv
-         (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
-         (chorus:=chorus') (conductor:=cls_conductor st)
-         (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
-      as Hmcp_out.
-    unfold cadence_open_chorus_slot in Hopen.
-    destruct
-      (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st));
-      inversion Hopen; subst; clear Hopen;
-      simpl in Hmcp_out.
-    {
-      contradiction.
-    }
-    {
-      destruct Hmcp_out as [Hopened | [Hlog | []]].
-      {
-        inversion Hopened.
-        reflexivity.
-      }
-      {
-        discriminate.
-      }
-    }
+    intros _ _.
+    exists s.
+    reflexivity.
   Qed.
 
   Lemma cadence_finish_acs_step_no_chorus
@@ -996,8 +3431,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       unfold cadence_finish_chorus_step in Hhandler.
       destruct
@@ -1008,19 +3445,8 @@ Section McpCadenceSafetyProofs.
             routed_sent routed_timers].
       inversion Hhandler; subst; clear Hhandler.
       unfold cadence_chorus_log_extends; simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
-      {
-        simpl.
-        apply log_extends_refl.
-      }
-      {
-        simpl.
-        apply open_slot_and_skip_lower_log_extends.
-      }
+      eapply cadence_open_scheduled_prefix_log_extends.
+      exact Hopen.
     }
     {
       destruct
@@ -1287,8 +3713,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       unfold cadence_finish_chorus_step in Hhandler.
       destruct
@@ -1299,16 +3727,11 @@ Section McpCadenceSafetyProofs.
             routed_sent routed_timers].
       inversion Hhandler; subst; clear Hhandler.
       unfold cadence_chorus_local_state_wf in *; simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      eapply cadence_open_scheduled_prefix_local_state_wf.
       {
-        exact Hwf.
+        exact Hopen.
       }
       {
-        apply open_slot_and_skip_lower_local_state_wf.
         exact Hwf.
       }
     }
@@ -1596,8 +4019,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       unfold cadence_finish_chorus_step in Hhandler.
       destruct
@@ -1608,16 +4033,11 @@ Section McpCadenceSafetyProofs.
             routed_sent routed_timers].
       inversion Hhandler; subst; clear Hhandler.
       unfold cadence_chorus_local_state_uses_slots in *; simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      eapply cadence_open_scheduled_prefix_local_state_uses_slots.
       {
-        exact Huses.
+        exact Hopen.
       }
       {
-        apply open_slot_and_skip_lower_uses_slots.
         exact Huses.
       }
     }
@@ -1896,8 +4316,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       unfold cadence_finish_chorus_step in Hhandler.
       destruct
@@ -1908,16 +4330,11 @@ Section McpCadenceSafetyProofs.
             routed_sent routed_timers].
       inversion Hhandler; subst; clear Hhandler.
       unfold cadence_chorus_local_state_vectors_satisfy in *; simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      eapply cadence_open_scheduled_prefix_local_state_vectors_satisfy.
       {
-        exact Hsatisfy.
+        exact Hopen.
       }
       {
-        apply open_slot_and_skip_lower_vectors_satisfy.
         exact Hsatisfy.
       }
     }
@@ -2189,8 +4606,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       unfold cadence_finish_chorus_step in Hhandler.
       destruct
@@ -2201,16 +4620,11 @@ Section McpCadenceSafetyProofs.
             routed_sent routed_timers].
       inversion Hhandler; subst; clear Hhandler.
       unfold cadence_chorus_local_state_log_resolution_wf in *; simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      eapply cadence_open_scheduled_prefix_log_resolution_wf.
       {
-        exact Hresolution.
+        exact Hopen.
       }
       {
-        apply open_slot_and_skip_lower_log_resolution_wf.
         exact Hresolution.
       }
     }
@@ -2704,8 +5118,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -2717,29 +5133,27 @@ Section McpCadenceSafetyProofs.
       pose proof Hfinish as Hfinish_copy.
       inversion Hfinish; subst; clear Hfinish.
       simpl in Hcompleted.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      assert
+        (Hsource :
+          completed_slots_source (cls_chorus st) mcp_outputs chorus').
+      {
+        eapply cadence_open_scheduled_prefix_completed_slots_source.
+        exact Hopen.
+      }
+      unfold completed_slots_source in Hsource.
+      destruct (Hsource slot_no Hcompleted) as [Hold | Hout].
       {
         left.
-        exact Hcompleted.
+        exact Hold.
       }
       {
-        pose proof
-          (open_slot_and_skip_lower_completed_slots_source
-             s (cls_chorus st))
-          as Hsource.
-        unfold completed_slots_source in Hsource.
-        destruct (Hsource slot_no Hcompleted) as [Hold | Hout].
+        right.
+        eapply cadence_finish_chorus_step_preserves_mcp_output.
         {
-          left.
-          exact Hold.
+          exact Hout.
         }
         {
-          simpl in Hout.
-          contradiction.
+          exact Hfinish_copy.
         }
       }
     }
@@ -2822,8 +5236,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -2834,18 +5250,12 @@ Section McpCadenceSafetyProofs.
       inversion Hhandler; subst; clear Hhandler.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen.
+      eapply cadence_open_scheduled_prefix_completed_slots_preserved.
       {
-        exact Hcompleted.
+        exact Hopen.
       }
       {
-        exact
-          (open_slot_and_skip_lower_completed_slots_preserved
-             s (cls_chorus st) slot_no Hcompleted).
+        exact Hcompleted.
       }
     }
     {
@@ -3297,8 +5707,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -3308,48 +5720,11 @@ Section McpCadenceSafetyProofs.
         eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
       assert
-        (opened_slots_source (cls_chorus st) mcp_outputs chorus')
-        as Hsource.
+        (Hsource :
+          opened_slots_source (cls_chorus st) mcp_outputs chorus').
       {
-        unfold cadence_open_chorus_slot in Hopen.
-        destruct
-          (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-          eqn:Hguard;
-          inversion Hopen; subst; clear Hopen.
-        {
-          intros slot_no Hopened.
-          left.
-          exact Hopened.
-        }
-        {
-          unfold opened_slots_source.
-          intros slot_no Hopened.
-          pose proof
-            (open_slot_and_skip_lower_opened_slots_source
-               s (cls_chorus st) slot_no Hopened)
-            as Hsource.
-          simpl in Hsource.
-          destruct Hsource as [Hold | [opened [Hslot Hout]]].
-          {
-            left.
-            exact Hold.
-          }
-          {
-            right.
-            exists opened.
-            split.
-            {
-              exact Hslot.
-            }
-            {
-              simpl in Hout.
-              destruct Hout as [Hout | []].
-              simpl.
-              left.
-              exact Hout.
-            }
-          }
-        }
+        eapply cadence_open_scheduled_prefix_opened_slots_source.
+        exact Hopen.
       }
       eapply cadence_finish_chorus_step_opened_slots_source;
         eauto.
@@ -3433,8 +5808,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -3444,20 +5821,11 @@ Section McpCadenceSafetyProofs.
         eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
       assert
-        (opened_slots_preserved (cls_chorus st) chorus')
-        as Hpreserved.
+        (Hpreserved :
+          opened_slots_preserved (cls_chorus st) chorus').
       {
-        unfold cadence_open_chorus_slot in Hopen.
-        destruct
-          (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-          eqn:Hguard;
-          inversion Hopen; subst; clear Hopen.
-        {
-          apply opened_slots_preserved_refl.
-        }
-        {
-          apply open_slot_and_skip_lower_opened_slots_preserved.
-        }
+        eapply cadence_open_scheduled_prefix_opened_slots_preserved.
+        exact Hopen.
       }
       eapply cadence_finish_chorus_step_opened_slots_preserved;
         eauto.
@@ -3920,8 +6288,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -3931,56 +6301,11 @@ Section McpCadenceSafetyProofs.
         eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
       assert
-        (skipped_slots_source (cls_chorus st) mcp_outputs chorus')
-        as Hsource.
+        (Hsource :
+          skipped_slots_source (cls_chorus st) mcp_outputs chorus').
       {
-        unfold cadence_open_chorus_slot in Hopen.
-        destruct
-          (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-          eqn:Hguard;
-          inversion Hopen; subst; clear Hopen.
-        {
-          intros slot_no Hskipped.
-          left.
-          exact Hskipped.
-        }
-        {
-          unfold skipped_slots_source.
-          intros slot_no Hskipped.
-          pose proof
-            (open_slot_and_skip_lower_skipped_slots_source
-               s (cls_chorus st) slot_no Hskipped)
-            as Hsource.
-          simpl in Hsource.
-          destruct Hsource as [Hold | [opened [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
-          {
-            left.
-            exact Hold.
-          }
-          {
-            simpl in Hout.
-            right.
-            exists opened.
-            split.
-            {
-              exact Hlt.
-            }
-            split.
-            {
-              exact Hnot_opened.
-            }
-            split.
-            {
-              exact Hnot_completed.
-            }
-            {
-              destruct Hout as [Hout | []].
-              simpl.
-              left.
-              exact Hout.
-            }
-          }
-        }
+        eapply cadence_open_scheduled_prefix_skipped_slots_source.
+        exact Hopen.
       }
       eapply cadence_finish_chorus_step_skipped_slots_source;
         eauto.
@@ -4064,8 +6389,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -4075,20 +6402,11 @@ Section McpCadenceSafetyProofs.
         eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
       assert
-        (skipped_slots_preserved (cls_chorus st) chorus')
-        as Hpreserved.
+        (Hpreserved :
+          skipped_slots_preserved (cls_chorus st) chorus').
       {
-        unfold cadence_open_chorus_slot in Hopen.
-        destruct
-          (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-          eqn:Hguard;
-          inversion Hopen; subst; clear Hopen.
-        {
-          apply skipped_slots_preserved_refl.
-        }
-        {
-          apply open_slot_and_skip_lower_skipped_slots_preserved.
-        }
+        eapply cadence_open_scheduled_prefix_skipped_slots_preserved.
+        exact Hopen.
       }
       eapply cadence_finish_chorus_step_skipped_slots_preserved;
         eauto.
@@ -4356,8 +6674,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -4373,25 +6693,8 @@ Section McpCadenceSafetyProofs.
            (acs:=cls_acs st) (MOutputLog log) Hfinish Hin) as Hmcp_out.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
-      {
-        destruct Hmcp_out.
-      }
-      {
-        destruct Hmcp_out as [Hlog | [Hlog | []]].
-        {
-          discriminate.
-        }
-        {
-          inversion Hlog; subst.
-          reflexivity.
-        }
-      }
+      eapply cadence_open_scheduled_prefix_log_output_extends_state;
+        eauto.
     }
     {
       destruct
@@ -4671,7 +6974,8 @@ Section McpCadenceSafetyProofs.
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     In (COutputChorus (MOutputOpened opened)) outputs ->
-    tm = CTimerOpenSlot opened.
+    exists fired,
+      tm = CTimerOpenSlot fired.
   Proof.
     intros Hhandler Hin.
     destruct tm as [chorus_timer | s | window];
@@ -4743,11 +7047,7 @@ Section McpCadenceSafetyProofs.
       exact (Hno_opened Hmcp_out).
     }
     {
-      pose proof
-        (@cadence_honest_open_slot_timer_opened_output_inv
-           now me s opened st outputs st' sent timers Hhandler Hin)
-        as Hopened.
-      subst opened.
+      exists s.
       reflexivity.
     }
     {
@@ -5196,6 +7496,7 @@ Section McpCadenceSafetyProofs.
            (chorus:=chorus') (conductor:=cls_conductor st)
            (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
         as Hmcp_out.
+      pose proof Hfinish as Hfinish_copy.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
       eapply honest_input_handler_opened_output_matches_state.
@@ -5268,6 +7569,7 @@ Section McpCadenceSafetyProofs.
            (chorus:=chorus') (conductor:=cls_conductor st)
            (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
         as Hmcp_out.
+      pose proof Hfinish as Hfinish_copy.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
       eapply honest_input_handler_opened_output_skips_lower_unresolved;
@@ -5510,8 +7812,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -5527,26 +7831,8 @@ Section McpCadenceSafetyProofs.
            (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
         as Hmcp_out.
       inversion Hfinish; subst; clear Hfinish.
-      simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
-      {
-        destruct Hmcp_out.
-      }
-      {
-        destruct Hmcp_out as [Hopened | [Hopened | []]].
-        {
-          inversion Hopened; subst.
-          apply slot_number_opened_open_slot_and_skip_lower.
-        }
-        {
-          discriminate.
-        }
-      }
+      eapply cadence_open_scheduled_prefix_opened_output_matches_state;
+        eauto.
     }
     {
       destruct
@@ -5570,14 +7856,14 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
-  Lemma cadence_honest_timer_handler_chorus_opened_output_skips_lower_unresolved
+  Lemma cadence_honest_timer_handler_chorus_opened_output_not_skipped
       (now : LocalTime) (me : Validator)
       (tm : CadenceTimerT)
       (st st' : CadenceLocalStateT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timers : list (timer_command CadenceTimerT))
-      (opened : SlotT) (slot_no : nat) :
+      (opened : SlotT) :
     cadence_honest_timer_handler
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
@@ -5590,16 +7876,10 @@ Section McpCadenceSafetyProofs.
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     In (COutputChorus (MOutputOpened opened)) outputs ->
-    1 <= slot_no ->
-    slot_no < slot_number opened ->
-    slot_number_opened
-      slot_no (mls_open_slots (cls_chorus st)) = false ->
-    slot_number_completed
-      slot_no (mls_completed_slots (cls_chorus st)) = false ->
     slot_number_skipped
-      slot_no (mls_skipped_slots (cls_chorus st')) = true.
+      (slot_number opened) (mls_skipped_slots (cls_chorus st')) = false.
   Proof.
-    intros Hhandler Hin Hlower Hupper Hnot_opened Hnot_completed.
+    intros Hhandler Hin.
     destruct tm as [chorus_timer | s | window];
       cbn [cadence_honest_timer_handler] in Hhandler.
     {
@@ -5670,8 +7950,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -5688,25 +7970,189 @@ Section McpCadenceSafetyProofs.
         as Hmcp_out.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
+      eapply cadence_open_scheduled_prefix_opened_output_not_skipped.
       {
-        destruct Hmcp_out.
+        exact Hopen.
       }
       {
-        destruct Hmcp_out as [Hopened | [Hopened | []]].
+        exact Hmcp_out.
+      }
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer
+           validators window (cls_acs st))
+        as [acs_outputs acs'].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs st_final] timer_commands] eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_finish_acs_step_no_chorus.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_chorus_opened_output_skips_lower_unresolved
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (opened : SlotT) (slot_no : nat) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timers) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    (forall lower,
+      slot_number lower = slot_no ->
+      ~ In (COutputChorus (MOutputOpened lower)) outputs) ->
+    1 <= slot_no ->
+    slot_no < slot_number opened ->
+    slot_number_opened
+      slot_no (mls_open_slots (cls_chorus st)) = false ->
+    slot_number_completed
+      slot_no (mls_completed_slots (cls_chorus st)) = false ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (cls_chorus st')) = true.
+  Proof.
+    intros Hhandler Hin Hno_lower_output
+      Hlower Hupper Hnot_opened Hnot_completed.
+    destruct tm as [chorus_timer | s | window];
+      cbn [cadence_honest_timer_handler] in Hhandler.
+    {
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+        eqn:Hchorus.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
+        as Hmcp_out.
+      assert
+        (Hmcp_handler :
+          mcp_timer_handler
+            validators network_delta phase_gap proposal_root proposal_chunk
+            proposal_merkle_proof fallback_reencoded_chunk
+            fallback_reencoded_merkle_proof decrypt_share
+            fallback_decoded_root sign_proposal_root sign_entry
+            sign_fallback_entry sign_fallback_slot valid_fast_metablock
+            valid_mvba_input try_fallback_metablock
+            (fun (_ : Validator) (_ : McpTimerT)
+                 (d : CadenceByzantineData) =>
+               ([], d, [], []))
+            now me chorus_timer (McpHonestState (cls_chorus st)) =
+          (mcp_outputs, McpHonestState chorus', mcp_sent,
+           mcp_timer_commands)).
+      {
+        unfold mcp_timer_handler.
+        rewrite Hchorus.
+        reflexivity.
+      }
+      pose proof
+        (@mcp_timer_handler_honest_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert CadenceByzantineData _
+           validators network_delta phase_gap proposal_root proposal_chunk
+           proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           (fun (_ : Validator) (_ : McpTimerT)
+                (d : CadenceByzantineData) =>
+             ([], d, [], []))
+           now me chorus_timer (cls_chorus st) chorus'
+           mcp_outputs mcp_sent mcp_timer_commands opened Hmcp_handler)
+        as Hno_opened.
+      exfalso.
+      exact (Hno_opened Hmcp_out).
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
+        as Hmcp_out.
+      pose proof Hfinish as Hfinish_copy.
+      inversion Hfinish; subst; clear Hfinish.
+      eapply cadence_open_scheduled_prefix_opened_output_skips_lower_unresolved.
+      {
+        exact Hopen.
+      }
+      {
+        exact Hmcp_out.
+      }
+      {
+        intros lower Hslot Hraw_lower.
+        apply (Hno_lower_output lower Hslot).
+        eapply cadence_finish_chorus_step_preserves_mcp_output.
         {
-          inversion Hopened; subst.
-          eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
-            eauto.
+          exact Hraw_lower.
         }
         {
-          discriminate.
+          exact Hfinish_copy.
         }
+      }
+      {
+        exact Hlower.
+      }
+      {
+        exact Hupper.
+      }
+      {
+        exact Hnot_opened.
+      }
+      {
+        exact Hnot_completed.
       }
     }
     {
@@ -5825,8 +8271,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -5842,20 +8290,8 @@ Section McpCadenceSafetyProofs.
            (acs:=cls_acs st) (MOutputCompleted slot_no) Hfinish Hin)
         as Hmcp_out.
       inversion Hfinish; subst; clear Hfinish.
-      simpl.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
-      {
-        contradiction.
-      }
-      {
-        destruct Hmcp_out as [Hcompleted | [Hcompleted | []]];
-          discriminate.
-      }
+      exfalso.
+      eapply cadence_open_scheduled_prefix_no_completed_output; eauto.
     }
     {
       destruct
@@ -5973,8 +8409,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -5989,19 +8427,8 @@ Section McpCadenceSafetyProofs.
            (chorus:=chorus') (conductor:=cls_conductor st)
            (acs:=cls_acs st) (MOutputCompleted slot_no) Hfinish Hin)
         as Hmcp_out.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
-      {
-        contradiction.
-      }
-      {
-        destruct Hmcp_out as [Hcompleted | [Hcompleted | []]];
-          discriminate.
-      }
+      exfalso.
+      eapply cadence_open_scheduled_prefix_no_completed_output; eauto.
     }
     {
       destruct
@@ -6226,8 +8653,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
       destruct
         (cadence_finish_chorus_step
@@ -6242,19 +8671,8 @@ Section McpCadenceSafetyProofs.
            (chorus:=chorus') (conductor:=cls_conductor st)
            (acs:=cls_acs st) (MOutputCompleted slot_no) Hfinish Hin)
         as Hmcp_out.
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened s (cls_chorus st) || slot_resolved s (cls_chorus st))
-        eqn:Hguard;
-        inversion Hopen; subst; clear Hopen;
-        simpl in Hmcp_out.
-      {
-        contradiction.
-      }
-      {
-        destruct Hmcp_out as [Hcompleted | [Hcompleted | []]];
-          discriminate.
-      }
+      exfalso.
+      eapply cadence_open_scheduled_prefix_no_completed_output; eauto.
     }
     {
       destruct
@@ -6518,8 +8936,10 @@ Section McpCadenceSafetyProofs.
     }
     {
       destruct
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon me s (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
         (cadence_finish_chorus_step
@@ -6979,9 +9399,10 @@ Section McpCadenceSafetyProofs.
         (opened : SlotT) :
       @timed_step CadenceTimedParamsT net net' ev ->
       tn_state net v = CadenceHonestNodeState st ->
-      @event_outputs
-        CadenceTimedParamsT v (COutputChorus (MOutputOpened opened)) ev ->
-      cadence_open_slot_timer_event v opened ev.
+    @event_outputs
+      CadenceTimedParamsT v (COutputChorus (MOutputOpened opened)) ev ->
+    exists fired,
+      cadence_open_slot_timer_event v fired ev.
     Proof.
       intros Hstep Hstate Hout.
       destruct Hstep as
@@ -7149,19 +9570,21 @@ Section McpCadenceSafetyProofs.
              (st_owner scheduled) (st_timer scheduled) st)
           as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
         inversion Hhandler; subst; clear Hhandler.
-        pose proof
-          (@cadence_honest_timer_handler_opened_output_inv
+      pose proof
+        (@cadence_honest_timer_handler_opened_output_inv
              (local_time (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled)
              st st_h outputs sent timer_commands opened
              Hhonest Hin)
-          as Htimer.
-        unfold cadence_open_slot_timer_event.
-        simpl.
-        split.
-        {
-          reflexivity.
-        }
+        as Htimer.
+      destruct Htimer as [fired Htimer].
+      exists fired.
+      unfold cadence_open_slot_timer_event.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
         {
           exact Htimer.
         }
@@ -7193,6 +9616,7 @@ Section McpCadenceSafetyProofs.
            (st:=st) v opened
            Hstep Hstate Hopened)
         as Htimer_event.
+      destruct Htimer_event as [fired Htimer_event].
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
           Htime Hpackets Hhandler Htag
@@ -7242,9 +9666,11 @@ Section McpCadenceSafetyProofs.
       rewrite Htimer in Hhonest.
       cbn [cadence_honest_timer_handler] in Hhonest.
       destruct
-        ((cadence_open_chorus_slot
-            network_delta phase_gap clock_epsilon
-            (st_owner scheduled) opened (cls_chorus st))
+        ((cadence_open_scheduled_prefix
+            network_delta phase_gap clock_epsilon conductor_config
+            (st_owner scheduled) (slot_number fired)
+            (acs_scheduled_slots (cls_conductor st))
+            (cls_chorus st))
          : list McpOutputT * McpLocalStateT *
            list (Validator * McpMessageT) *
            list (timer_command McpTimerT))
@@ -7261,8 +9687,6 @@ Section McpCadenceSafetyProofs.
         eqn:Hfinish.
       cbn in Hhonest.
       inversion Hhonest; subst; clear Hhonest.
-      try rewrite Hopen in H0.
-      simpl in H0.
       unfold cadence_finish_chorus_step in Hfinish.
       cbn [local_time] in Hfinish.
       destruct
@@ -7277,41 +9701,19 @@ Section McpCadenceSafetyProofs.
         as [routed_outputs routed_conductor routed_acs
             routed_sent0 routed_timers0] eqn:Hrouted.
       inversion Hfinish; subst; clear Hfinish.
-      replace
-        (cadence_open_chorus_slot
-           network_delta phase_gap clock_epsilon
-           (st_owner scheduled) opened (cls_chorus st))
-        with (mcp_outputs, chorus', mcp_sent, mcp_timer_commands)
-        in H0 by (symmetry; exact Hopen).
-      replace
-        (cadence_feed_chorus_completions
-           validators conductor_config acs_decision_delay
-           (st_owner scheduled)
-           (local_clock (st_owner scheduled) event_time)
-           mcp_outputs (cls_conductor st) (cls_acs st))
-        with {|
-          cr_outputs := routed_outputs;
-          cr_conductor := routed_conductor;
-          cr_acs := routed_acs;
-          cr_sent := routed_sent0;
-          cr_timer_commands := routed_timers0;
-        |} in H0 by (symmetry; exact Hrouted).
-      simpl in H0.
       assert
         (Hcompleted_routed :
            In (COutputChorus (MOutputCompleted slot_no))
              (List.map COutputChorus mcp_outputs ++ routed_outputs)).
       {
-        assert
-          (Houtputs_eq :
-             List.map COutputChorus mcp_outputs ++ routed_outputs = outputs).
-        {
-          inversion H0; reflexivity.
-        }
-        rewrite Houtputs_eq.
+        change
+          (local_time (st_owner scheduled) event_time)
+          with
+            (local_clock (st_owner scheduled) event_time)
+          in Hcompleted.
+        rewrite Hrouted in Hcompleted.
         exact Hcompleted.
       }
-      inversion H0; subst; clear H0.
       assert
         (Hmcp_completed :
            In (MOutputCompleted slot_no) mcp_outputs).
@@ -7334,43 +9736,12 @@ Section McpCadenceSafetyProofs.
           exact (Hno (MOutputCompleted slot_no) Hcompleted_routed).
         }
       }
-      unfold cadence_open_chorus_slot in Hopen.
-      destruct
-        (slot_opened opened (cls_chorus st) ||
-         slot_resolved opened (cls_chorus st)) eqn:Hguard in Hopen.
+      eapply cadence_open_scheduled_prefix_no_completed_output.
       {
-        replace
-          (slot_opened opened (cls_chorus st) ||
-           slot_resolved opened (cls_chorus st))
-          with true in Hopen by (symmetry; exact Hguard).
-        assert (Hmcp_outputs_empty : mcp_outputs = []).
-        {
-          inversion Hopen; reflexivity.
-        }
-        rewrite Hmcp_outputs_empty in Hmcp_completed.
-        simpl in Hmcp_completed.
-        exact Hmcp_completed.
+        exact Hopen.
       }
       {
-        replace
-          (slot_opened opened (cls_chorus st) ||
-           slot_resolved opened (cls_chorus st))
-          with false in Hopen by (symmetry; exact Hguard).
-        assert
-          (Hmcp_outputs_open :
-             mcp_outputs =
-             [MOutputOpened opened;
-              MOutputLog
-                (mls_log
-                   (open_slot_and_skip_lower opened (cls_chorus st)))]).
-        {
-          inversion Hopen; reflexivity.
-        }
-        rewrite Hmcp_outputs_open in Hmcp_completed.
-        simpl in Hmcp_completed.
-        destruct Hmcp_completed as
-          [Hmcp_completed | [Hmcp_completed | []]];
-          discriminate.
+        exact Hmcp_completed.
       }
     Qed.
 
@@ -7521,81 +9892,6 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
-    Theorem cadence_opened_output_has_prior_conductor_output
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (ev_open : CadenceEventT)
-        (v : Validator) (opened : SlotT) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      node_is_honest v = true ->
-      In ev_open tr ->
-      cadence_chorus_event_outputs v (MOutputOpened opened) ev_open ->
-      exists deadline ev_sched,
-        In ev_sched tr /\
-        @event_schedules_timer
-          CadenceTimedParamsT v deadline (CTimerOpenSlot opened) ev_sched /\
-        @event_outputs
-          CadenceTimedParamsT v
-          (COutputConductor (AcsCOutputScheduleOpen opened deadline))
-          ev_sched /\
-        te_time ev_sched < te_time ev_open.
-    Proof.
-      intros Hexec Hhonest Hin_open Hout_open.
-      change
-        (@event_outputs
-           CadenceTimedParamsT v
-           (COutputChorus (MOutputOpened opened)) ev_open)
-        in Hout_open.
-      unfold initialized_timed_execution in Hexec.
-      destruct
-        (@timed_step_star_event_step
-           CadenceTimedParamsT
-           (@timed_init_network CadenceTimedParamsT) net tr ev_open
-           Hexec Hin_open)
-        as [pre [post [net_before [net_after
-          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
-      assert
-        (Hinit_state :
-          tn_state (@timed_init_network CadenceTimedParamsT) v =
-          CadenceHonestNodeState cadence_initial_local_state).
-      {
-        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
-          with
-            (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
-               CadenceByzantineData
-               node_is_honest cadence_byzantine_init v)
-          by reflexivity.
-        unfold cadence_initial_node_state.
-        rewrite Hhonest.
-        reflexivity.
-      }
-      destruct
-        (cadence_timed_step_star_preserves_honest_state_shape_for_node
-           (net:=@timed_init_network CadenceTimedParamsT)
-           (net':=net_before) (tr:=pre)
-           (st:=cadence_initial_local_state) v
-           Hprefix Hinit_state)
-        as [st_before Hstate_before].
-      assert
-        (Htimer_open :
-          cadence_open_slot_timer_event v opened ev_open).
-      {
-        eapply cadence_timed_step_honest_opened_output_is_open_timer.
-        {
-          exact Hstep.
-        }
-        {
-          exact Hstate_before.
-        }
-        {
-          exact Hout_open.
-        }
-      }
-      exact
-        (@cadence_open_slot_timer_firing_has_prior_conductor_output
-           tr net ev_open v opened Hexec Hhonest Hin_open Htimer_open).
-    Qed.
-
     Theorem cadence_scheduled_open_timer_in_schedule
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (ev_sched : CadenceEventT)
@@ -7678,42 +9974,6 @@ Section McpCadenceSafetyProofs.
       }
       {
         exact Hscheduled.
-      }
-    Qed.
-
-    Theorem cadence_opened_slot_in_schedule
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (ev_open : CadenceEventT)
-        (v : Validator) (opened : SlotT) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
-      node_is_honest v = true ->
-      In ev_open tr ->
-      cadence_chorus_event_outputs v (MOutputOpened opened) ev_open ->
-      slot_in_schedule (acs_slot_at conductor_config) opened.
-    Proof.
-      intros Hexec Henv Hhonest Hin_open Hout_open.
-      destruct
-        (cadence_opened_output_has_prior_conductor_output
-           (tr:=tr) (net:=net) (v:=v)
-           ev_open opened Hexec Hhonest Hin_open Hout_open)
-        as [deadline [ev_sched
-          [Hin_sched [Hschedules [_Hconductor _Hbefore]]]]].
-      eapply cadence_scheduled_open_timer_in_schedule.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hin_sched.
-      }
-      {
-        exact Hschedules.
       }
     Qed.
 
@@ -9507,6 +11767,8 @@ Section McpCadenceSafetyProofs.
         slot_number_skipped
           slot_no (mls_skipped_slots (cls_chorus st)) = true \/
         exists opened,
+          slot_number_skipped
+            slot_no (mls_skipped_slots (cls_chorus st')) = true /\
           slot_no < slot_number opened /\
           slot_number_opened
             slot_no (mls_open_slots (cls_chorus st)) = false /\
@@ -9544,6 +11806,10 @@ Section McpCadenceSafetyProofs.
         {
           right.
           exists opened.
+          split.
+          {
+            exact Hskipped.
+          }
           split.
           {
             exact Hlt.
@@ -9907,6 +12173,12 @@ Section McpCadenceSafetyProofs.
           @timed_step CadenceTimedParamsT net_before net_after ev_open /\
           @timed_step_star CadenceTimedParamsT net_after net' post /\
           tn_state net_before v = CadenceHonestNodeState st_before /\
+          slot_number_skipped
+            slot_no (mls_skipped_slots (cls_chorus st_before)) = false /\
+          exists st_after,
+            tn_state net_after v = CadenceHonestNodeState st_after /\
+            slot_number_skipped
+              slot_no (mls_skipped_slots (cls_chorus st_after)) = true /\
           slot_no < slot_number opened /\
           slot_number_opened
             slot_no (mls_open_slots (cls_chorus st_before)) = false /\
@@ -9943,13 +12215,21 @@ Section McpCadenceSafetyProofs.
                (st:=st0) (st':=st2)
                v Hstep Hstate0 Hstate2 slot_no Hskipped_mid)
             as [Hskipped_initial
-              | [opened_step [Hlt_step [Hnot_opened_step
-                 [Hnot_completed_step Hout_step]]]]].
+              | [opened_step [Hskipped_after_step [Hlt_step [Hnot_opened_step
+                 [Hnot_completed_step Hout_step]]]]]].
           {
             left.
             exact Hskipped_initial.
           }
           {
+            destruct
+              (slot_number_skipped
+                 slot_no (mls_skipped_slots (cls_chorus st0)))
+              eqn:Hskipped0.
+            {
+              left.
+              reflexivity.
+            }
             right.
             exists [], tr', ev, net1, net2, st0, opened_step.
             split.
@@ -9974,18 +12254,11 @@ Section McpCadenceSafetyProofs.
             }
             split.
             {
-              exact Hlt_step.
-            }
-            split.
-            {
-              exact Hnot_opened_step.
-            }
-            split.
-            {
-              exact Hnot_completed_step.
+              exact Hskipped0.
             }
             {
-              exact Hout_step.
+              exists st2.
+              repeat split; assumption.
             }
           }
         }
@@ -9999,7 +12272,11 @@ Section McpCadenceSafetyProofs.
           destruct Hskipped_event as [opened Hskipped_event].
           destruct Hskipped_event as
             [Htr [Hpre [Hstep_open [Hpost [Hstate_before
-             [Hlt [Hnot_opened [Hnot_completed Hout]]]]]]]].
+             [Hnot_skipped_before Hafter_source]]]]]].
+          destruct Hafter_source as [st_after Hafter_source].
+          destruct Hafter_source as
+            [Hstate_after [Hskipped_after
+             [Hlt [Hnot_opened [Hnot_completed Hout]]]]].
           right.
           exists (ev :: pre), post, ev_open, net_before, net_after,
             st_before, opened.
@@ -10027,18 +12304,11 @@ Section McpCadenceSafetyProofs.
           }
           split.
           {
-            exact Hlt.
-          }
-          split.
-          {
-            exact Hnot_opened.
-          }
-          split.
-          {
-            exact Hnot_completed.
+            exact Hnot_skipped_before.
           }
           {
-            exact Hout.
+            exists st_after.
+            repeat split; assumption.
           }
         }
       }
@@ -10200,13 +12470,17 @@ Section McpCadenceSafetyProofs.
 	          as [[outs_h st_h] sent_h] eqn:Hhonest.
 	        all: inversion Hhandler; subst; clear Hhandler.
 	        all: exists st_h.
-	        all: split;
-	          [ rewrite update_node_state_eq; reflexivity
-	          | split;
-	            [ eapply cadence_honest_net_handler_chorus_log_output_matches_state;
-	              [ exact Hhonest | exact Hin ]
-	            | eapply cadence_honest_net_handler_chorus_log_extends;
-	              exact Hhonest ] ].
+		        all: split;
+		          [ rewrite update_node_state_eq; reflexivity
+		          | split;
+			            [ pose proof
+			                (@cadence_honest_net_handler_chorus_log_output_matches_state
+	                       (local_clock (tp_dst p) event_time)
+	                       (tp_dst p) (tp_src p) (tp_body p)
+	                       st st_h outputs sent log Hhonest Hin) as Hlog_eq;
+			              exact Hlog_eq
+			            | eapply cadence_honest_net_handler_chorus_log_extends;
+			              exact Hhonest ] ].
 	      }
       {
         destruct Hout as [Heq Hin].
@@ -10229,17 +12503,16 @@ Section McpCadenceSafetyProofs.
         }
         split.
         {
-          eapply cadence_honest_input_handler_chorus_log_output_matches_state.
-          {
-            exact Hhonest.
-          }
-          {
-            exact Hin.
-          }
+          pose proof
+            (@cadence_honest_input_handler_chorus_log_output_matches_state
+               h inp st st_h outputs sent log Hhonest Hin) as Hlog_eq.
+          exact Hlog_eq.
         }
         {
           eapply cadence_honest_input_handler_chorus_log_extends.
-          exact Hhonest.
+          {
+            exact Hhonest.
+          }
         }
       }
       {
@@ -10263,17 +12536,16 @@ Section McpCadenceSafetyProofs.
         }
         split.
         {
-          eapply cadence_honest_input_handler_chorus_log_output_matches_state.
-          {
-            exact Hhonest.
-          }
-          {
-            exact Hin.
-          }
+          pose proof
+            (@cadence_honest_input_handler_chorus_log_output_matches_state
+               h inp st st_h outputs sent log Hhonest Hin) as Hlog_eq.
+          exact Hlog_eq.
         }
         {
           eapply cadence_honest_input_handler_chorus_log_extends.
-          exact Hhonest.
+          {
+            exact Hhonest.
+          }
         }
       }
       {
@@ -11109,63 +13381,52 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
-    Lemma cadence_timed_step_opened_output_skips_lower_unresolved
+    Lemma cadence_timed_step_opened_output_not_skipped_post_state
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
-        (v : Validator) (st : CadenceLocalStateT)
-        (opened : SlotT) (slot_no : nat) :
+        (v : Validator) (st : CadenceLocalStateT) (opened : SlotT) :
       @timed_step CadenceTimedParamsT net net' ev ->
       tn_state net v = CadenceHonestNodeState st ->
       @event_outputs
         CadenceTimedParamsT v (COutputChorus (MOutputOpened opened)) ev ->
-      1 <= slot_no ->
-      slot_no < slot_number opened ->
-      slot_number_opened
-        slot_no (mls_open_slots (cls_chorus st)) = false ->
-      slot_number_completed
-        slot_no (mls_completed_slots (cls_chorus st)) = false ->
       exists st',
         tn_state net' v = CadenceHonestNodeState st' /\
         slot_number_skipped
-          slot_no (mls_skipped_slots (cls_chorus st')) = true.
+          (slot_number opened)
+          (mls_skipped_slots (cls_chorus st')) = false.
     Proof.
-      intros Hstep Hstate Hout Hlower Hupper Hnot_opened Hnot_completed.
-      destruct
-        (@cadence_timed_step_chorus_output_matches_pre_post_state
-           (fun st0 st' =>
-             slot_number_opened
-               slot_no (mls_open_slots (cls_chorus st0)) = false ->
-             slot_number_completed
-               slot_no (mls_completed_slots (cls_chorus st0)) = false ->
-             slot_number_skipped
-               slot_no (mls_skipped_slots (cls_chorus st')) = true)
-           (MOutputOpened opened)
-           net net' ev v st)
-        as [st' [Hstate' Hskipped]].
+      intros Hstep Hstate Hout.
+      eapply cadence_timed_step_chorus_output_matches_post_state.
       {
-        intros now me src msg st0 st1 outputs sent Hhandler Hin
-          Hnot_opened_pre Hnot_completed_pre.
-        eapply
-          cadence_honest_net_handler_chorus_opened_output_skips_lower_unresolved;
-          eauto.
+        intros now me src msg st0 st1 outputs sent Hhandler Hin.
+        exfalso.
+        eapply cadence_honest_net_handler_no_opened_output.
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hin.
+        }
       }
       {
-        intros me inp st0 st1 outputs sent Hhandler Hin
-          Hnot_opened_pre Hnot_completed_pre.
-        eapply
-          cadence_honest_input_handler_chorus_opened_output_skips_lower_unresolved;
-          eauto.
+        intros me inp st0 st1 outputs sent Hhandler Hin.
+        exfalso.
+        eapply cadence_honest_input_handler_no_opened_output.
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hin.
+        }
       }
       {
-        intros me st0 st1 outputs sent timers Hhandler Hin
-          _Hnot_opened_pre _Hnot_completed_pre.
+        intros.
         exfalso.
         eapply cadence_honest_startup_handler_no_chorus_output; eauto.
       }
       {
-        intros now me tm st0 st1 outputs sent timers Hhandler Hin
-          Hnot_opened_pre Hnot_completed_pre.
+        intros.
         eapply
-          cadence_honest_timer_handler_chorus_opened_output_skips_lower_unresolved;
+          cadence_honest_timer_handler_chorus_opened_output_not_skipped;
           eauto.
       }
       {
@@ -11177,14 +13438,200 @@ Section McpCadenceSafetyProofs.
       {
         exact Hout.
       }
-      exists st'.
-      split.
+    Qed.
+
+    Lemma cadence_timed_step_opened_output_skips_lower_unresolved
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (opened : SlotT) (slot_no : nat) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_outputs
+        CadenceTimedParamsT v (COutputChorus (MOutputOpened opened)) ev ->
+      (forall lower,
+        slot_number lower = slot_no ->
+        ~ @event_outputs
+            CadenceTimedParamsT v (COutputChorus (MOutputOpened lower)) ev) ->
+      1 <= slot_no ->
+      slot_no < slot_number opened ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st)) = false ->
+      slot_number_completed
+        slot_no (mls_completed_slots (cls_chorus st)) = false ->
+      exists st',
+        tn_state net' v = CadenceHonestNodeState st' /\
+        slot_number_skipped
+          slot_no (mls_skipped_slots (cls_chorus st')) = true.
+    Proof.
+      intros Hstep Hstate Hout Hno_lower_event
+        Hlower Hupper Hnot_opened Hnot_completed.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        destruct net0 as
+          [net_time net_state net_packets net_timers net_started net_next_id];
+        simpl in *;
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        simpl in Hout.
       {
-        exact Hstate'.
+        match type of Hout with
+        | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+            destruct commands
+        end.
+        all: simpl in Hout.
+        all: destruct Hout as [Hdst Hin].
+        all: subst v.
+        all: cbn [cadence_net_handler] in Hhandler.
+        all: rewrite Hstate in Hhandler.
+        all: cbn in Hhandler.
+        all: destruct
+          (cadence_honest_net_handler
+             validators network_delta
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input valid_mvba_certificate
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        all: inversion Hhandler; subst; clear Hhandler.
+        all: exists st_h.
+        all: split.
+        all: try (rewrite update_node_state_eq; reflexivity).
+        all:
+          eapply
+            cadence_honest_net_handler_chorus_opened_output_skips_lower_unresolved;
+          eauto.
       }
       {
-        exact (Hskipped Hnot_opened Hnot_completed).
+        destruct Hout as [Heq Hin].
+        subst v.
+        cbn [cadence_input_handler] in Hhandler.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate conductor_config acs_decision_delay
+             h inp st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_h.
+        split.
+        {
+          rewrite update_node_state_eq.
+          reflexivity.
+        }
+        {
+          eapply
+            cadence_honest_input_handler_chorus_opened_output_skips_lower_unresolved;
+            eauto.
+        }
       }
+      {
+        destruct Hout as [Heq Hin].
+        subst v.
+        cbn [cadence_input_handler] in Hhandler.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals valid_mvba_input
+             valid_mvba_certificate conductor_config acs_decision_delay
+             h inp st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_h.
+        split.
+        {
+          rewrite update_node_state_eq.
+          reflexivity.
+        }
+        {
+          eapply
+            cadence_honest_input_handler_chorus_opened_output_skips_lower_unresolved;
+            eauto.
+        }
+      }
+      {
+        destruct Hout as [Heq Hin].
+        subst v.
+        cbn [cadence_startup_handler] in Hhandler.
+        rewrite Hstate in Hhandler.
+        cbn [cadence_startup_handler] in Hhandler.
+        destruct
+          (@cadence_honest_startup_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators conductor_config acs_decision_delay h st)
+          as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        exfalso.
+        eapply cadence_honest_startup_handler_no_chorus_output;
+          eauto.
+      }
+      {
+        destruct Hout as [Heq Hin].
+        subst v.
+        cbn [cadence_timer_handler] in Hhandler.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_timer_handler
+             validators network_delta phase_gap clock_epsilon
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot
+             valid_fast_metablock valid_mvba_input
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_h.
+        split.
+        {
+          rewrite update_node_state_eq.
+          reflexivity.
+        }
+        {
+          eapply
+            cadence_honest_timer_handler_chorus_opened_output_skips_lower_unresolved;
+            eauto.
+          intros lower Hslot Hin_lower.
+          apply (Hno_lower_event lower Hslot).
+          simpl.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin_lower.
+          }
+        }
+      }
+      all:
+        contradiction.
     Qed.
 
     Lemma cadence_timed_step_completed_output_matches_post_state
@@ -12374,7 +14821,7 @@ Section McpCadenceSafetyProofs.
           exists (pre_open post_open : list CadenceEventT)
             (ev_opened : CadenceEventT) (opened : SlotT)
             (net_before_open net_after_open : CadenceNetworkT)
-            (st_before_open : CadenceLocalStateT),
+            (st_before_open st_after_open : CadenceLocalStateT),
             tr = pre_open ++ ev_opened :: post_open /\
             @timed_step_star CadenceTimedParamsT
               (@timed_init_network CadenceTimedParamsT)
@@ -12386,6 +14833,11 @@ Section McpCadenceSafetyProofs.
             te_time ev_opened <= te_time ev /\
             @tn_state CadenceTimedParamsT net_before_open v =
               CadenceHonestNodeState st_before_open /\
+            @tn_state CadenceTimedParamsT net_after_open v =
+              CadenceHonestNodeState st_after_open /\
+            slot_number_skipped
+              slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+              true /\
             slot_no < slot_number opened /\
             slot_number_opened
               slot_no (mls_open_slots (cls_chorus st_before_open)) =
@@ -12547,6 +14999,11 @@ Section McpCadenceSafetyProofs.
           destruct Hskipped_source as [Hopen_step Hskipped_source].
           destruct Hskipped_source as [Hsuffix_open Hskipped_source].
           destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+          destruct Hskipped_source as
+            [Hnot_skipped_before_open Hskipped_source].
+          destruct Hskipped_source as [st_after_open Hskipped_source].
+          destruct Hskipped_source as [Hstate_after_open Hskipped_source].
+          destruct Hskipped_source as [Hskipped_after_open Hskipped_source].
           destruct Hskipped_source as [Hlt Hskipped_source].
           destruct Hskipped_source as [Hnot_opened Hskipped_source].
           destruct Hskipped_source as [Hnot_completed Hout_opened].
@@ -12557,6 +15014,7 @@ Section McpCadenceSafetyProofs.
           exists net_before_open.
           exists net_after_open.
           exists st_before_open.
+          exists st_after_open.
           assert
             (Hfull_decomp :
               pre ++ ev :: post =
@@ -12630,6 +15088,14 @@ Section McpCadenceSafetyProofs.
           }
           split.
           {
+            exact Hstate_after_open.
+          }
+          split.
+          {
+            exact Hskipped_after_open.
+          }
+          split.
+          {
             exact Hlt.
           }
           split.
@@ -12652,7 +15118,7 @@ Section McpCadenceSafetyProofs.
         (net : CadenceNetworkT)
         (ev_opened : CadenceEventT) (opened : SlotT)
         (net_before_open net_after_open : CadenceNetworkT)
-        (st_before_open : CadenceLocalStateT)
+        (st_before_open st_after_open : CadenceLocalStateT)
         (v : Validator) (slot_no t : nat) :
       node_is_honest v = true ->
       tr = pre_open ++ ev_opened :: post_open ->
@@ -12666,6 +15132,10 @@ Section McpCadenceSafetyProofs.
       te_time ev_opened <= t ->
       tn_state net_before_open v =
         CadenceHonestNodeState st_before_open ->
+      tn_state net_after_open v =
+        CadenceHonestNodeState st_after_open ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st_after_open)) = true ->
       slot_no < slot_number opened ->
       slot_number_opened
         slot_no (mls_open_slots (cls_chorus st_before_open)) = false ->
@@ -12717,7 +15187,8 @@ Section McpCadenceSafetyProofs.
         tr t v slot_no.
     Proof.
       intros Hhonest Htr Hprefix_open Hopen_step Hsuffix_open Htime
-        Hstate_before_open Hlt Hnot_opened Hnot_completed Hout_opened.
+        Hstate_before_open Hstate_after_open Hskipped_after_open
+        Hlt Hnot_opened Hnot_completed Hout_opened.
       assert
         (Hinit_state :
           tn_state (@timed_init_network CadenceTimedParamsT) v =
@@ -12802,171 +15273,170 @@ Section McpCadenceSafetyProofs.
       {
         intros [lower [ev_lower
           [Hlower_slot [Hin_lower [Hlower_time Hout_lower]]]]].
-        assert (Hin_lower_pre : In ev_lower pre_open).
+        rewrite Htr in Hin_lower.
+        apply in_app_iff in Hin_lower.
+        destruct Hin_lower as [Hin_lower_pre | Hin_lower_here_post].
         {
-          eapply cadence_event_strictly_before_split_in_prefix;
-            eauto.
+          destruct
+            (@timed_step_star_event_step
+               CadenceTimedParamsT
+               (@timed_init_network CadenceTimedParamsT)
+               net_before_open pre_open ev_lower
+               Hprefix_open Hin_lower_pre)
+            as [pre_lower [post_lower [net_before_lower
+              [net_after_lower
+                [Hpre_decomp [Hprefix_lower
+                  [Hlower_step Hsuffix_lower]]]]]]].
+          destruct
+            (cadence_timed_step_star_preserves_honest_state_shape_for_node
+               (net:=@timed_init_network CadenceTimedParamsT)
+               (net':=net_before_lower) (tr:=pre_lower)
+               (st:=cadence_initial_local_state) v
+               Hprefix_lower Hinit_state)
+            as [st_before_lower Hstate_before_lower].
+          change
+            (@event_outputs CadenceTimedParamsT
+               v (COutputChorus (MOutputOpened lower)) ev_lower)
+            in Hout_lower.
+          destruct
+            (cadence_timed_step_opened_output_matches_post_state
+               (net:=net_before_lower) (net':=net_after_lower)
+               (ev:=ev_lower) v (st:=st_before_lower) lower
+               Hlower_step Hstate_before_lower Hout_lower)
+            as [st_after_lower
+              [Hstate_after_lower Hopened_after_lower]].
+          pose proof
+            (cadence_timed_step_star_opened_slots_preserved_for_node
+               (net:=net_after_lower) (net':=net_before_open)
+               (tr:=post_lower) v
+               (st:=st_after_lower) (st':=st_before_open)
+               Hsuffix_lower Hstate_after_lower Hstate_before_open)
+            as Hopened_preserved.
+          unfold cadence_opened_slots_preserved in Hopened_preserved.
+          rewrite Hlower_slot in Hopened_after_lower.
+          specialize (Hopened_preserved slot_no Hopened_after_lower).
+          rewrite Hnot_opened in Hopened_preserved.
+          discriminate.
         }
-        destruct
-          (@timed_step_star_event_step
-             CadenceTimedParamsT
-             (@timed_init_network CadenceTimedParamsT)
-             net_before_open pre_open ev_lower
-             Hprefix_open Hin_lower_pre)
-          as [pre_lower [post_lower [net_before_lower
-            [net_after_lower
-              [Hpre_decomp [Hprefix_lower
-                [Hlower_step Hsuffix_lower]]]]]]].
-        destruct
-          (cadence_timed_step_star_preserves_honest_state_shape_for_node
-             (net:=@timed_init_network CadenceTimedParamsT)
-             (net':=net_before_lower) (tr:=pre_lower)
-             (st:=cadence_initial_local_state) v
-             Hprefix_lower Hinit_state)
-          as [st_before_lower Hstate_before_lower].
-        change
-          (@event_outputs CadenceTimedParamsT
-             v (COutputChorus (MOutputOpened lower)) ev_lower)
-          in Hout_lower.
-        destruct
-          (cadence_timed_step_opened_output_matches_post_state
-             (net:=net_before_lower) (net':=net_after_lower)
-             (ev:=ev_lower) v (st:=st_before_lower) lower
-             Hlower_step Hstate_before_lower Hout_lower)
-          as [st_after_lower
-            [Hstate_after_lower Hopened_after_lower]].
-        pose proof
-          (cadence_timed_step_star_opened_slots_preserved_for_node
-             (net:=net_after_lower) (net':=net_before_open)
-             (tr:=post_lower) v
-             (st:=st_after_lower) (st':=st_before_open)
-             Hsuffix_lower Hstate_after_lower Hstate_before_open)
-          as Hopened_preserved.
-        unfold cadence_opened_slots_preserved in Hopened_preserved.
-        rewrite Hlower_slot in Hopened_after_lower.
-        specialize (Hopened_preserved slot_no Hopened_after_lower).
-        rewrite Hnot_opened in Hopened_preserved.
-        discriminate.
+        simpl in Hin_lower_here_post.
+        destruct Hin_lower_here_post as [Hev_lower | Hin_lower_post].
+        {
+          subst ev_lower.
+          change
+            (@event_outputs CadenceTimedParamsT
+               v (COutputChorus (MOutputOpened lower)) ev_opened)
+            in Hout_lower.
+          destruct
+            (cadence_timed_step_opened_output_not_skipped_post_state
+               (net:=net_before_open) (net':=net_after_open)
+               (ev:=ev_opened) v (st:=st_before_open) lower
+               Hopen_step Hstate_before_open Hout_lower)
+            as [st_after_lower
+              [Hstate_after_lower Hnot_skipped_after_lower]].
+          rewrite Hstate_after_open in Hstate_after_lower.
+          inversion Hstate_after_lower; subst st_after_lower.
+          rewrite Hlower_slot in Hnot_skipped_after_lower.
+          rewrite Hnot_skipped_after_lower in Hskipped_after_open.
+          discriminate.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               CadenceTimedParamsT net_after_open net post_open ev_lower
+               Hsuffix_open Hin_lower_post)
+            as [Hpost_after_open _].
+          destruct (timed_step_time Hopen_step) as [_ Hopen_time].
+          rewrite <- Hopen_time in Hpost_after_open.
+          exact
+            (Nat.lt_irrefl
+               (te_time ev_opened)
+               (Nat.lt_le_trans
+                  _ _ _ Hpost_after_open Hlower_time)).
+        }
       }
       {
         intros [ev_completed
           [Hin_completed [Hcompleted_time Hout_completed]]].
-        assert (Hin_completed_pre : In ev_completed pre_open).
+        rewrite Htr in Hin_completed.
+        apply in_app_iff in Hin_completed.
+        destruct Hin_completed as [Hin_completed_pre | Hin_completed_here_post].
         {
-          eapply cadence_event_strictly_before_split_in_prefix;
-            eauto.
+          destruct
+            (@timed_step_star_event_step
+               CadenceTimedParamsT
+               (@timed_init_network CadenceTimedParamsT)
+               net_before_open pre_open ev_completed
+               Hprefix_open Hin_completed_pre)
+            as [pre_completed [post_completed [net_before_completed
+              [net_after_completed
+                [Hpre_decomp [Hprefix_completed
+                  [Hcompleted_step Hsuffix_completed]]]]]]].
+          destruct
+            (cadence_timed_step_star_preserves_honest_state_shape_for_node
+               (net:=@timed_init_network CadenceTimedParamsT)
+               (net':=net_before_completed) (tr:=pre_completed)
+               (st:=cadence_initial_local_state) v
+               Hprefix_completed Hinit_state)
+            as [st_before_completed Hstate_before_completed].
+          change
+            (@event_outputs CadenceTimedParamsT
+               v (COutputChorus (MOutputCompleted slot_no)) ev_completed)
+            in Hout_completed.
+          destruct
+            (cadence_timed_step_completed_output_matches_post_state
+               (net:=net_before_completed) (net':=net_after_completed)
+               (ev:=ev_completed) v (st:=st_before_completed) slot_no
+               Hcompleted_step Hstate_before_completed Hout_completed)
+            as [st_after_completed
+              [Hstate_after_completed Hcompleted_after]].
+          pose proof
+            (cadence_timed_step_star_completed_slots_preserved_for_node
+               (net:=net_after_completed) (net':=net_before_open)
+               (tr:=post_completed) v
+               (st:=st_after_completed) (st':=st_before_open)
+               Hsuffix_completed Hstate_after_completed Hstate_before_open)
+            as Hcompleted_preserved.
+          unfold cadence_completed_slots_preserved in Hcompleted_preserved.
+          specialize (Hcompleted_preserved slot_no Hcompleted_after).
+          rewrite Hnot_completed in Hcompleted_preserved.
+          discriminate.
         }
-        destruct
-          (@timed_step_star_event_step
-             CadenceTimedParamsT
-             (@timed_init_network CadenceTimedParamsT)
-             net_before_open pre_open ev_completed
-             Hprefix_open Hin_completed_pre)
-          as [pre_completed [post_completed [net_before_completed
-            [net_after_completed
-              [Hpre_decomp [Hprefix_completed
-                [Hcompleted_step Hsuffix_completed]]]]]]].
-        destruct
-          (cadence_timed_step_star_preserves_honest_state_shape_for_node
-             (net:=@timed_init_network CadenceTimedParamsT)
-             (net':=net_before_completed) (tr:=pre_completed)
-             (st:=cadence_initial_local_state) v
-             Hprefix_completed Hinit_state)
-          as [st_before_completed Hstate_before_completed].
-        change
-          (@event_outputs CadenceTimedParamsT
-             v (COutputChorus (MOutputCompleted slot_no)) ev_completed)
-          in Hout_completed.
-        destruct
-          (cadence_timed_step_completed_output_matches_post_state
-             (net:=net_before_completed) (net':=net_after_completed)
-             (ev:=ev_completed) v (st:=st_before_completed) slot_no
-             Hcompleted_step Hstate_before_completed Hout_completed)
-          as [st_after_completed
-            [Hstate_after_completed Hcompleted_after]].
-        pose proof
-          (cadence_timed_step_star_completed_slots_preserved_for_node
-             (net:=net_after_completed) (net':=net_before_open)
-             (tr:=post_completed) v
-             (st:=st_after_completed) (st':=st_before_open)
-             Hsuffix_completed Hstate_after_completed Hstate_before_open)
-          as Hcompleted_preserved.
-        unfold cadence_completed_slots_preserved in Hcompleted_preserved.
-        specialize (Hcompleted_preserved slot_no Hcompleted_after).
-        rewrite Hnot_completed in Hcompleted_preserved.
-        discriminate.
-      }
-    Qed.
-
-    Lemma cadence_skipped_observation_has_prior_conductor_output
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (v : Validator) (t : GlobalTime) (slot_no : nat) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      node_is_honest v = true ->
-      cadence_slot_skipped_by_time tr t v slot_no ->
-      exists higher ev_open deadline ev_sched,
-        slot_no < slot_number higher /\
-        In ev_open tr /\
-        te_time ev_open <= t /\
-        cadence_chorus_event_outputs
-          v (MOutputOpened higher) ev_open /\
-        In ev_sched tr /\
-        @event_schedules_timer
-          CadenceTimedParamsT v deadline (CTimerOpenSlot higher) ev_sched /\
-        @event_outputs
-          CadenceTimedParamsT v
-          (COutputConductor (AcsCOutputScheduleOpen higher deadline))
-          ev_sched /\
-        te_time ev_sched < te_time ev_open.
-    Proof.
-      intros Hexec Hhonest Hskipped.
-      destruct Hskipped as [higher [ev_open
-        [Hlt [Hin_open [Htime_open [Hout_open _Hno_prior]]]]]].
-      destruct
-        (cadence_opened_output_has_prior_conductor_output
-           (tr:=tr) (net:=net) (v:=v)
-           ev_open higher Hexec Hhonest Hin_open Hout_open)
-        as [deadline [ev_sched
-          [Hin_sched [Hschedules [Hconductor Hbefore]]]]].
-      exists higher, ev_open, deadline, ev_sched.
-      repeat split; assumption.
-    Qed.
-
-    Lemma cadence_skipped_observation_higher_in_schedule
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (v : Validator) (t : GlobalTime) (slot_no : nat) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
-      node_is_honest v = true ->
-      cadence_slot_skipped_by_time tr t v slot_no ->
-      exists higher,
-        slot_no < slot_number higher /\
-        slot_in_schedule (acs_slot_at conductor_config) higher.
-    Proof.
-      intros Hexec Henv Hhonest Hskipped.
-      destruct Hskipped as [higher [ev_open
-        [Hlt [Hin_open [Htime_open [Hout_open Hrest]]]]]].
-      exists higher.
-      split.
-      {
-        exact Hlt.
-      }
-      {
-        eapply cadence_opened_slot_in_schedule.
+        simpl in Hin_completed_here_post.
+        destruct Hin_completed_here_post
+          as [Hev_completed | Hin_completed_post].
         {
-          exact Hexec.
+          subst ev_completed.
+          change
+            (@event_outputs CadenceTimedParamsT
+               v (COutputChorus (MOutputCompleted slot_no)) ev_opened)
+            in Hout_completed.
+          eapply cadence_timed_step_opened_output_no_completed_output.
+          {
+            exact Hopen_step.
+          }
+          {
+            exact Hstate_before_open.
+          }
+          {
+            exact Hout_opened.
+          }
+          {
+            exact Hout_completed.
+          }
         }
         {
-          exact Henv.
-        }
-        {
-          exact Hhonest.
-        }
-        {
-          exact Hin_open.
-        }
-        {
-          exact Hout_open.
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               CadenceTimedParamsT net_after_open net post_open ev_completed
+               Hsuffix_open Hin_completed_post)
+            as [Hpost_after_open _].
+          destruct (timed_step_time Hopen_step) as [_ Hopen_time].
+          rewrite <- Hopen_time in Hpost_after_open.
+          exact
+            (Nat.lt_irrefl
+               (te_time ev_opened)
+               (Nat.lt_le_trans
+                  _ _ _ Hpost_after_open Hcompleted_time)).
         }
       }
     Qed.
@@ -13133,7 +15603,8 @@ Section McpCadenceSafetyProofs.
       {
         apply Hnot_prior_completed.
         exists ev_completed.
-        repeat split; assumption.
+        repeat split; try assumption.
+        lia.
       }
       unfold initialized_timed_execution in Hexec.
       destruct
@@ -13218,6 +15689,7 @@ Section McpCadenceSafetyProofs.
                 as [_ Hprior_before_open_net].
               destruct (timed_step_time Hopen_step)
                 as [Hopen_after_net _].
+              apply Nat.lt_le_incl.
               eapply Nat.le_lt_trans.
               {
                 exact Hprior_before_open_net.
@@ -13285,6 +15757,7 @@ Section McpCadenceSafetyProofs.
                 as [_ Hprior_before_open_net].
               destruct (timed_step_time Hopen_step)
                 as [Hopen_after_net _].
+              apply Nat.lt_le_incl.
               eapply Nat.le_lt_trans.
               {
                 exact Hprior_before_open_net.
@@ -13313,11 +15786,19 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_timed_step_opened_output_skips_lower_unresolved
            (net:=net_before_open) (net':=net_after_open)
-           (ev:=ev_open) (st:=st_before_open)
-           v opened (slot_no:=slot_no)
-           Hopen_step Hstate_before_open Hout_open
-           Hslot_positive Hlt_open Hnot_opened_state Hnot_completed_state)
-        as [st_after_open [Hstate_after_open Hskipped_after_open]].
+	           (ev:=ev_open) (st:=st_before_open)
+	           v opened (slot_no:=slot_no)
+	           Hopen_step Hstate_before_open Hout_open
+	           (fun lower Hslot Hout_lower =>
+	              Hnot_prior_open
+	                (ex_intro _ lower
+	                  (ex_intro _ ev_open
+	                    (conj Hslot
+	                      (conj Hin_open
+	                        (conj (Nat.le_refl _)
+	                          Hout_lower))))))
+	           Hslot_positive Hlt_open Hnot_opened_state Hnot_completed_state)
+	        as [st_after_open [Hstate_after_open Hskipped_after_open]].
       rewrite Htr_open in Hin_completed.
       apply in_app_iff in Hin_completed.
       destruct Hin_completed as [Hin_completed_pre | Hin_completed_here_post].
@@ -13483,12 +15964,15 @@ Section McpCadenceSafetyProofs.
         destruct Hskipped_source as [net_before_open Hskipped_source].
         destruct Hskipped_source as [net_after_open Hskipped_source].
         destruct Hskipped_source as [st_before_open Hskipped_source].
+        destruct Hskipped_source as [st_after_open Hskipped_source].
         destruct Hskipped_source as [Htr_open Hskipped_source].
         destruct Hskipped_source as [Hprefix_open Hskipped_source].
         destruct Hskipped_source as [Hopen_step Hskipped_source].
         destruct Hskipped_source as [Hsuffix_open Hskipped_source].
         destruct Hskipped_source as [Hopened_time Hskipped_source].
         destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+        destruct Hskipped_source as [Hstate_after_open Hskipped_source].
+        destruct Hskipped_source as [Hskipped_after_open Hskipped_source].
         destruct Hskipped_source as [Hlt Hskipped_source].
         destruct Hskipped_source as [Hnot_opened Hskipped_source].
         destruct Hskipped_source as [Hnot_completed Hout_opened].
@@ -13499,9 +15983,11 @@ Section McpCadenceSafetyProofs.
              (net_before_open:=net_before_open)
              (net_after_open:=net_after_open)
              (st_before_open:=st_before_open)
+             (st_after_open:=st_after_open)
              (v:=v) (slot_no:=slot_no) (t:=t)
              Hhonest_bool Htr_open Hprefix_open Hopen_step Hsuffix_open
-             _ Hstate_before_open Hlt Hnot_opened Hnot_completed
+             _ Hstate_before_open Hstate_after_open Hskipped_after_open
+             Hlt Hnot_opened Hnot_completed
              Hout_opened).
         etransitivity.
         {

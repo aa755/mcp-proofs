@@ -3601,7 +3601,10 @@ Section McpCadenceProtocolProofs.
     {
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
-        (cadence_open_chorus_slot network_delta phase_gap clock_epsilon me open_slot (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number open_slot)
+           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
         (cadence_finish_chorus_step
@@ -3972,7 +3975,10 @@ Section McpCadenceProtocolProofs.
     {
       simpl in Hhandler.
       destruct
-        (cadence_open_chorus_slot network_delta phase_gap clock_epsilon me open_slot (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number open_slot)
+           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
         (cadence_finish_chorus_step
@@ -4652,7 +4658,10 @@ Section McpCadenceProtocolProofs.
     {
       cbn [cadence_honest_timer_handler] in Hhandler.
       destruct
-        (cadence_open_chorus_slot network_delta phase_gap clock_epsilon me open_slot (cls_chorus st))
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number open_slot)
+           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
         (cadence_finish_chorus_step

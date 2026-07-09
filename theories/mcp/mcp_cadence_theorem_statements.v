@@ -254,12 +254,12 @@ Section McpCadenceTheoremStatements.
       ( ~ exists lower ev_lower,
           slot_number lower = slot_no /\
           In ev_lower tr /\
-          te_time ev_lower < te_time ev /\
+          te_time ev_lower <= te_time ev /\
           cadence_chorus_event_outputs
             v (MOutputOpened lower) ev_lower) /\
       ~ exists ev_completed,
           In ev_completed tr /\
-          te_time ev_completed < te_time ev /\
+          te_time ev_completed <= te_time ev /\
           cadence_chorus_event_outputs
             v (MOutputCompleted slot_no) ev_completed.
 
