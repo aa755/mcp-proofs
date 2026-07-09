@@ -217,6 +217,74 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_acs_send_ready_output_pre_not_sent
+      (me dst : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent ->
+    cadence_acs_member_validator origin (cais_sent_readies instance) = false.
+  Proof.
+    intros Hsend Hin.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance))
+      eqn:Hsent.
+    {
+      inversion Hsend; subst; clear Hsend.
+      contradiction.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_acs_send_ready_output_post_sent
+      (me dst : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent ->
+    cadence_acs_member_validator origin (cais_sent_readies instance') = true.
+  Proof.
+    intros Hsend Hin.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance))
+      eqn:Hsent.
+    {
+      inversion Hsend; subst; clear Hsend.
+      contradiction.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      simpl.
+      rewrite bool_decide_true by reflexivity.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_acs_send_ready_no_output_if_sent
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_member_validator origin (cais_sent_readies instance) = true ->
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    instance' = instance /\ sent = [].
+  Proof.
+    intros Halready Hsend.
+    unfold cadence_acs_send_ready in Hsend.
+    rewrite Halready in Hsend.
+    inversion Hsend; subst; clear Hsend.
+    split; reflexivity.
+  Qed.
+
   Lemma cadence_acs_mark_proposed_own_estimate
       (first_slot : nat) (instance : CadenceAcsInstanceStateT) :
     cais_own_estimate (cadence_acs_mark_proposed first_slot instance) =
@@ -412,6 +480,93 @@ Section McpCadenceAcsProofs.
     exact Hvalue.
   Qed.
 
+  Lemma cadence_acs_apply_thresholds_ready_output_pre_not_sent
+      (me dst : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : CadenceAcsInstanceStateT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_apply_thresholds
+      validators me window origin first_slot instance =
+      (instance', sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent ->
+    cadence_acs_member_validator origin (cais_sent_readies instance) = false.
+  Proof.
+    intros Happly Hin.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance))
+      eqn:Hsent.
+    {
+      exfalso.
+      unfold cadence_acs_apply_thresholds in Happly.
+      destruct
+        (bool_decide
+           (cadence_quorum_size validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_echoes instance))).
+      {
+        unfold cadence_acs_send_ready in Happly.
+        rewrite Hsent in Happly.
+        simpl in Happly.
+        destruct
+          (bool_decide
+             (cadence_f_plus_one validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          unfold cadence_acs_send_ready in Happly.
+          rewrite Hsent in Happly.
+          simpl in Happly.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance)));
+            inversion Happly; subst; clear Happly; contradiction.
+        }
+        {
+          simpl in Happly.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance)));
+            inversion Happly; subst; clear Happly; contradiction.
+        }
+      }
+      {
+        simpl in Happly.
+        destruct
+          (bool_decide
+             (cadence_f_plus_one validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance))).
+        {
+          unfold cadence_acs_send_ready in Happly.
+          rewrite Hsent in Happly.
+          simpl in Happly.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance)));
+            inversion Happly; subst; clear Happly; contradiction.
+        }
+        {
+          simpl in Happly.
+          destruct
+            (bool_decide
+               (cadence_quorum_size validators <=
+                cadence_acs_observation_count
+                  origin first_slot (cais_readies instance)));
+            inversion Happly; subst; clear Happly; contradiction.
+        }
+      }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
   Lemma cadence_acs_handle_input_propose_records_own_estimate
       (me : Validator)
       (window first_slot : nat)
@@ -582,6 +737,20 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_broadcast_in_message
+      {Message : Type}
+      (dst : Validator) (msg msg' : Message) :
+    In (dst, msg') (cadence_broadcast validators msg) ->
+    msg' = msg.
+  Proof.
+    unfold cadence_broadcast.
+    intros Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [dst' [Heq _Hin]].
+    inversion Heq; subst.
+    reflexivity.
+  Qed.
+
   Lemma cadence_acs_handle_input_propose_sends_init
       (me dst : Validator)
       (window first_slot : nat)
@@ -619,6 +788,97 @@ Section McpCadenceAcsProofs.
       ((fun dst0 => (dst0, CAcsMsgInit window me first_slot)) dst).
     apply in_map.
     exact Hdst.
+  Qed.
+
+  Lemma cadence_acs_handle_input_propose_ready_output_pre_not_sent
+      (me dst : Validator)
+      (window first_slot : nat)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_input
+      validators me (CAcsInputPropose window first_slot) st =
+      (outputs, st', sent) ->
+    In (dst, CAcsMsgReady window me first_slot me) sent ->
+    cadence_acs_member_validator me
+      (cais_sent_readies
+         (cadence_acs_lookup_instance window (cas_instances st))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_acs_handle_input] in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    destruct (bool_decide (0 < first_slot)).
+    {
+      destruct
+        (cais_own_estimate
+           (cadence_acs_lookup_instance window (cas_instances st)))
+        as [existing |] eqn:Hown.
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window me first_slot
+             (cadence_acs_record_echo me first_slot me
+                (cadence_acs_mark_echo_sent me
+                   (cadence_acs_mark_proposed first_slot
+                      (cadence_acs_lookup_instance
+                         window (cas_instances st))))))
+          as [instance threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        apply in_app_iff in Hin.
+        destruct Hin as [Hin_init | Hin].
+        {
+          pose proof
+            (cadence_broadcast_in_message
+               dst (CAcsMsgInit window me first_slot)
+               (CAcsMsgReady window me first_slot me)
+               Hin_init) as Heq.
+          discriminate Heq.
+        }
+        apply in_app_iff in Hin.
+        destruct Hin as [Hin_echo | Hin_threshold].
+        {
+          pose proof
+            (cadence_broadcast_in_message
+               dst (CAcsMsgEcho window me first_slot me)
+               (CAcsMsgReady window me first_slot me)
+               Hin_echo) as Heq.
+          discriminate Heq.
+        }
+        pose proof Hthreshold as Hpre.
+        eapply cadence_acs_apply_thresholds_ready_output_pre_not_sent
+          in Hpre.
+        {
+          simpl in Hpre.
+          unfold cadence_acs_mark_echo_sent in Hpre.
+          destruct
+            (cadence_acs_member_validator
+               me
+               (cais_sent_echoes
+                  (cadence_acs_mark_proposed first_slot
+                     (cadence_acs_lookup_instance
+                        window (cas_instances st))))).
+          {
+            simpl in Hpre.
+            exact Hpre.
+          }
+          {
+            simpl in Hpre.
+            exact Hpre.
+          }
+        }
+        {
+          exact Hin_threshold.
+        }
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      contradiction.
+    }
   Qed.
 
   Lemma cadence_acs_handle_input_propose_sends_echo
@@ -660,6 +920,203 @@ Section McpCadenceAcsProofs.
       ((fun dst0 => (dst0, CAcsMsgEcho window me first_slot me)) dst).
     apply in_map.
     exact Hdst.
+  Qed.
+
+  Lemma cadence_acs_handle_message_init_ready_output_pre_not_sent
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (sender : Validator)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message
+      validators me src (CAcsMsgInit window sender first_slot) st =
+      (outputs, st', sent) ->
+    In (dst, CAcsMsgReady window sender first_slot me) sent ->
+    cadence_acs_member_validator sender
+      (cais_sent_readies
+         (cadence_acs_lookup_instance window (cas_instances st))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_acs_handle_message] in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid;
+      cbn in Hhandle.
+    {
+      destruct (bool_decide (src = sender)); cbn in Hhandle.
+      {
+        destruct
+          (cadence_acs_member_validator
+             sender
+             (cais_sent_echoes
+                (cadence_acs_lookup_instance window (cas_instances st))))
+          eqn:Hecho.
+        {
+          inversion Hhandle; subst; clear Hhandle.
+          contradiction.
+        }
+        {
+          destruct
+            (cadence_acs_apply_thresholds
+               validators me window sender first_slot
+               (cadence_acs_record_echo sender first_slot me
+                  (cadence_acs_mark_echo_sent sender
+                     (cadence_acs_lookup_instance
+                        window (cas_instances st)))))
+            as [instance threshold_sent] eqn:Hthreshold.
+          inversion Hhandle; subst; clear Hhandle.
+          apply in_app_iff in Hin.
+          destruct Hin as [Hin_echo | Hin_threshold].
+          {
+            pose proof
+              (cadence_broadcast_in_message
+                 dst (CAcsMsgEcho window sender first_slot me)
+                 (CAcsMsgReady window sender first_slot me)
+                 Hin_echo) as Heq.
+            discriminate Heq.
+          }
+          pose proof Hthreshold as Hpre.
+          eapply cadence_acs_apply_thresholds_ready_output_pre_not_sent
+            in Hpre.
+          {
+            simpl in Hpre.
+            unfold cadence_acs_mark_echo_sent in Hpre.
+            destruct
+              (cadence_acs_member_validator
+                 sender
+                 (cais_sent_echoes
+                    (cadence_acs_lookup_instance
+                       window (cas_instances st)))).
+            {
+              simpl in Hpre.
+              exact Hpre.
+            }
+            {
+              simpl in Hpre.
+              exact Hpre.
+            }
+          }
+          {
+            exact Hin_threshold.
+          }
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_echo_ready_output_pre_not_sent
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (origin echo_sender : Validator)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message
+      validators me src
+      (CAcsMsgEcho window origin first_slot echo_sender) st =
+      (outputs, st', sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance window (cas_instances st))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_acs_handle_message] in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid;
+      cbn in Hhandle.
+    {
+      destruct (bool_decide (src = echo_sender)); cbn in Hhandle.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_echo
+                origin first_slot echo_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        pose proof Hthreshold as Hpre.
+        eapply cadence_acs_apply_thresholds_ready_output_pre_not_sent
+          in Hpre.
+        {
+          simpl in Hpre.
+          exact Hpre.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_message_ready_ready_output_pre_not_sent
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (origin ready_sender : Validator)
+      (st st' : CadenceAcsStateT)
+      (outputs : list CadenceAcsOutputT)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    cadence_acs_handle_message
+      validators me src
+      (CAcsMsgReady window origin first_slot ready_sender) st =
+      (outputs, st', sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance window (cas_instances st))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_acs_handle_message] in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid;
+      cbn in Hhandle.
+    {
+      destruct (bool_decide (src = ready_sender)); cbn in Hhandle.
+      {
+        destruct
+          (cadence_acs_apply_thresholds
+             validators me window origin first_slot
+             (cadence_acs_record_ready
+                origin first_slot ready_sender
+                (cadence_acs_lookup_instance
+                   window (cas_instances st))))
+          as [instance threshold_sent] eqn:Hthreshold.
+        inversion Hhandle; subst; clear Hhandle.
+        pose proof Hthreshold as Hpre.
+        eapply cadence_acs_apply_thresholds_ready_output_pre_not_sent
+          in Hpre.
+        {
+          simpl in Hpre.
+          exact Hpre.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
+    }
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      contradiction.
+    }
   Qed.
 
   Lemma cadence_acs_delivered_origin_true_exists
@@ -3874,6 +4331,180 @@ Section McpCadenceAcsProofs.
              FastCommitCert MvbaCert (snd item))) (dst, msg)).
     apply in_map.
     exact Hin.
+  Qed.
+
+  Lemma cadence_wrap_acs_sent_ready_in_inv
+      (dst me origin : Validator)
+      (window first_slot : nat)
+      (sent : list (Validator * CadenceAcsMessageT)) :
+    In
+      (dst,
+       @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (CAcsMsgReady window origin first_slot me))
+      (wrap_acs_sent sent) ->
+    In (dst, CAcsMsgReady window origin first_slot me) sent.
+  Proof.
+    unfold wrap_acs_sent.
+    intros Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [[dst' msg'] [Heq Hin]].
+    simpl in Heq.
+    inversion Heq; subst.
+    exact Hin.
+  Qed.
+
+  Lemma cadence_honest_net_handler_acs_init_ready_output_pre_not_sent
+      (now : LocalTime)
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (sender : Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src
+      (CMsgAcs (CAcsMsgInit window sender first_slot)) st =
+      (outputs, st', sent) ->
+    In
+      (dst,
+       @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (CAcsMsgReady window sender first_slot me))
+      sent ->
+    cadence_acs_member_validator sender
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_honest_net_handler] in Hhandle.
+    destruct
+      (cadence_acs_handle_message
+         validators me src
+         (CAcsMsgInit window sender first_slot) (cls_acs st))
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs (cls_chorus st)
+         (cls_conductor st) acs')
+      as [[outputs0 st0] timer_commands] eqn:Hfinish.
+    inversion Hhandle; subst; clear Hhandle.
+    apply cadence_wrap_acs_sent_ready_in_inv in Hin.
+    eapply cadence_acs_handle_message_init_ready_output_pre_not_sent;
+      eauto.
+  Qed.
+
+  Lemma cadence_honest_net_handler_acs_echo_ready_output_pre_not_sent
+      (now : LocalTime)
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (origin echo_sender : Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src
+      (CMsgAcs (CAcsMsgEcho window origin first_slot echo_sender)) st =
+      (outputs, st', sent) ->
+    In
+      (dst,
+       @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (CAcsMsgReady window origin first_slot me))
+      sent ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_honest_net_handler] in Hhandle.
+    destruct
+      (cadence_acs_handle_message
+         validators me src
+         (CAcsMsgEcho window origin first_slot echo_sender) (cls_acs st))
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs (cls_chorus st)
+         (cls_conductor st) acs')
+      as [[outputs0 st0] timer_commands] eqn:Hfinish.
+    inversion Hhandle; subst; clear Hhandle.
+    apply cadence_wrap_acs_sent_ready_in_inv in Hin.
+    eapply cadence_acs_handle_message_echo_ready_output_pre_not_sent;
+      eauto.
+  Qed.
+
+  Lemma cadence_honest_net_handler_acs_ready_ready_output_pre_not_sent
+      (now : LocalTime)
+      (me src dst : Validator)
+      (window first_slot : nat)
+      (origin ready_sender : Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src
+      (CMsgAcs (CAcsMsgReady window origin first_slot ready_sender)) st =
+      (outputs, st', sent) ->
+    In
+      (dst,
+       @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (CAcsMsgReady window origin first_slot me))
+      sent ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hhandle Hin.
+    cbn [cadence_honest_net_handler] in Hhandle.
+    destruct
+      (cadence_acs_handle_message
+         validators me src
+         (CAcsMsgReady window origin first_slot ready_sender) (cls_acs st))
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs (cls_chorus st)
+         (cls_conductor st) acs')
+      as [[outputs0 st0] timer_commands] eqn:Hfinish.
+    inversion Hhandle; subst; clear Hhandle.
+    apply cadence_wrap_acs_sent_ready_in_inv in Hin.
+    eapply cadence_acs_handle_message_ready_ready_output_pre_not_sent;
+      eauto.
   Qed.
 
   Lemma cadence_route_conductor_outputs_acs_propose_sends_init
