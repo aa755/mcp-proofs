@@ -2788,4 +2788,109 @@ Section McpCadenceAcsProofs.
       exact Hnodup.
     }
   Qed.
+
+  Lemma cadence_initialized_timer_event_acs_decision_output_nodup
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    te_kind ev =
+      @TimedEventTimer CadenceTimedParamsT
+        v (CTimerAcsDecide window) outputs new_packets timer_commands ->
+    In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+    List.NoDup (List.map fst pairs).
+  Proof.
+    intros Hexec Hin Hhonest Hkind Hout.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hprefix_nodup :
+        cadence_network_acs_delivered_origins_nodup net_before).
+    {
+      eapply cadence_timed_step_star_acs_nodup.
+      {
+        exact Hprefix.
+      }
+      {
+        exact cadence_timed_init_network_acs_nodup.
+      }
+    }
+    destruct
+      (cadence_initial_honest_node_state_shape (v:=v) Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre) (st:=initial_state)
+         v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    specialize (Hprefix_nodup v).
+    rewrite Hstate_before in Hprefix_nodup.
+    simpl in Hprefix_nodup.
+    destruct Hstep as
+      [net0 event_time step_pre step_post p step_outputs d sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d sent step_new_packets next_id'
+        Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post p Htime Hpackets
+      | net0 event_time Htime ];
+      try discriminate.
+    destruct net0 as
+      [net_time net_state net_packets net_timers net_started net_next_id].
+    simpl in *.
+    inversion Hkind; subst; clear Hkind.
+    rewrite Hstate_before in Hhandler.
+    simpl in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot valid_fast_metablock
+         valid_mvba_input valid_mvba_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_time (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st_before)
+      as [[[handler_outputs handler_state] handler_sent] handler_timers]
+      eqn:Hhonest_handler.
+    inversion Hhandler; subst; clear Hhandler.
+    match goal with
+    | Htimer :
+        st_timer scheduled = CTimerAcsDecide window |- _ =>
+        rewrite Htimer in Hhonest_handler
+    end.
+    eapply cadence_honest_timer_handler_acs_decision_output_nodup.
+    {
+      exact Hhonest_handler.
+    }
+    {
+      exact Hprefix_nodup.
+    }
+    {
+      exact Hout.
+    }
+  Qed.
 End McpCadenceAcsProofs.
