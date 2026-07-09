@@ -117,6 +117,12 @@
     Conductor ACS proposals into ACS, ACS decisions back into Conductor, and
     Conductor open requests into local timers that open Chorus slots.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs] proves local
+    routing facts about the executable product model: Conductor open requests
+    schedule open-slot timers, Conductor ACS proposals schedule ACS decision
+    timers, Chorus outputs remain visible as Cadence outputs, and open-slot
+    timers invoke the Chorus open-slot handler.
+
   ** Adversary And Public Key-Parametric Statements
 
   - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
@@ -184,6 +190,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
