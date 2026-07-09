@@ -5071,6 +5071,132 @@ Section McpCadenceSafetyProofs.
          CadenceTimedEnvironmentParams]
         in *.
 
+    Lemma cadence_timed_step_honest_open_timer_schedule_outputs_conductor
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (s : SlotT) (not_before : LocalTime) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_schedules_timer CadenceTimedParamsT
+        v not_before (CTimerOpenSlot s) ev ->
+      @event_outputs CadenceTimedParamsT
+        v (COutputConductor (AcsCOutputScheduleOpen s not_before)) ev.
+    Proof.
+      intros Hstep Hstate Hscheduled.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        simpl in Hscheduled.
+      {
+        destruct Hscheduled as [commands [Hcommands _]].
+        unfold event_timer_commands in Hcommands.
+        simpl in Hcommands.
+        exfalso.
+        exact Hcommands.
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        simpl in Hin.
+        contradiction.
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        rewrite Hstate in Htimer_commands.
+        simpl in Htimer_commands.
+        subst timer_commands.
+        simpl in Hin.
+        contradiction.
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        rewrite Hstate in Hhandler.
+        simpl in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply cadence_route_conductor_outputs_open_timer_source.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct Hscheduled as [commands [[Howner Hcommands] Hin]].
+        subst commands.
+        subst v.
+        rewrite Hstate in Hhandler.
+        simpl in Hhandler.
+        destruct
+          (@cadence_honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators network_delta phase_gap clock_epsilon
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot
+             valid_fast_metablock
+             valid_mvba_input valid_mvba_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_time (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        simpl.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply cadence_honest_timer_handler_open_timer_source.
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct Hscheduled as [commands [Hcommands _]].
+        unfold event_timer_commands in Hcommands.
+        simpl in Hcommands.
+        exfalso.
+        exact Hcommands.
+      }
+      {
+        destruct Hscheduled as [commands [Hcommands _]].
+        unfold event_timer_commands in Hcommands.
+        simpl in Hcommands.
+        exfalso.
+        exact Hcommands.
+      }
+    Qed.
+
     Lemma cadence_timed_step_honest_chorus_property_for_node
         (P : CadenceLocalStateT -> Prop)
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
