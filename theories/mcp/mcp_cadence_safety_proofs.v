@@ -19,6 +19,7 @@ Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
@@ -6181,6 +6182,192 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_timed_step_honest_open_timer_schedule_canonical
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (s : SlotT) (not_before : LocalTime) :
+      acs_conductor_config_wf conductor_config ->
+      cadence_acs_median_preserves_positive validators conductor_config ->
+      cadence_local_state_positive conductor_config st ->
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_schedules_timer CadenceTimedParamsT
+        v not_before (CTimerOpenSlot s) ev ->
+      slot_in_schedule (acs_slot_at conductor_config) s.
+    Proof.
+      intros Hcfg Hmedian Hpositive Hstep Hstate Hscheduled.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        simpl in Hscheduled.
+      {
+        match type of Hscheduled with
+        | context[match ?computed_commands with [] => _ | _ :: _ => _ end] =>
+            destruct computed_commands as [| timer_command0 timer_commands0]
+              eqn:Hnet_timer_commands
+        end.
+        {
+          destruct Hscheduled as [commands [Hcommands _]].
+          unfold event_timer_commands in Hcommands.
+          simpl in Hcommands.
+          exfalso.
+          exact Hcommands.
+        }
+        destruct Hscheduled as [commands [[Hdst Hcommands] Hin]].
+        subst v commands.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        cbn in Hnet_timer_commands.
+        unfold
+          cadence_honest_net_handler,
+          cadence_net_timer_commands,
+          cadence_honest_net_timer_commands
+          in Hhandler, Hnet_timer_commands.
+        rewrite Hstate in Hnet_timer_commands.
+        cbn in Hnet_timer_commands.
+        remember
+          (cadence_honest_net_handler_full
+             validators network_delta
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input valid_mvba_certificate
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as full_result eqn:Hfull_result.
+        destruct full_result as [[[outputs_h st_h] sent_h] timers_h].
+        cbn in Hhandler.
+        cbn in Hnet_timer_commands.
+        subst timers_h.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply cadence_honest_net_handler_full_open_timer_canonical.
+        {
+          exact Hcfg.
+        }
+        {
+          exact Hpositive.
+        }
+        {
+          symmetry.
+          exact Hfull_result.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        simpl in Hin.
+        contradiction.
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        rewrite Hstate in Htimer_commands.
+        simpl in Htimer_commands.
+        subst timer_commands.
+        simpl in Hin.
+        contradiction.
+      }
+      {
+        destruct Hscheduled as [commands [[Heq Hcommands] Hin]].
+        subst h commands.
+        rewrite Hstate in Hhandler.
+        simpl in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply cadence_honest_startup_handler_schedule_open_canonical.
+        {
+          exact Hcfg.
+        }
+        {
+          reflexivity.
+        }
+        {
+          eapply cadence_route_conductor_outputs_open_timer_source.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct Hscheduled as [commands [[Howner Hcommands] Hin]].
+        subst commands.
+        subst v.
+        rewrite Hstate in Hhandler.
+        simpl in Hhandler.
+        destruct
+          (@cadence_honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators network_delta phase_gap clock_epsilon
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot
+             valid_fast_metablock
+             valid_mvba_input valid_mvba_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_time (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        eapply cadence_honest_timer_handler_open_timer_canonical.
+        {
+          exact Hcfg.
+        }
+        {
+          exact Hmedian.
+        }
+        {
+          exact Hpositive.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        destruct Hscheduled as [commands [Hcommands _]].
+        unfold event_timer_commands in Hcommands.
+        simpl in Hcommands.
+        exfalso.
+        exact Hcommands.
+      }
+      {
+        destruct Hscheduled as [commands [Hcommands _]].
+        unfold event_timer_commands in Hcommands.
+        simpl in Hcommands.
+        exfalso.
+        exact Hcommands.
+      }
+    Qed.
+
     Lemma cadence_timed_step_honest_opened_output_is_open_timer
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
         (v : Validator) (st : CadenceLocalStateT)
@@ -6536,6 +6723,127 @@ Section McpCadenceSafetyProofs.
       exact
         (@cadence_open_slot_timer_firing_has_prior_conductor_output
            tr net ev_open v opened Hexec Hhonest Hin_open Htimer_open).
+    Qed.
+
+    Theorem cadence_scheduled_open_timer_in_schedule
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (ev_sched : CadenceEventT)
+        (v : Validator) (opened : SlotT) (deadline : LocalTime) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      node_is_honest v = true ->
+      In ev_sched tr ->
+      @event_schedules_timer
+        CadenceTimedParamsT v deadline (CTimerOpenSlot opened) ev_sched ->
+      slot_in_schedule (acs_slot_at conductor_config) opened.
+    Proof.
+      intros Hexec Henv Hhonest Hin_sched Hscheduled.
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev_sched
+           Hexec Hin_sched)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      assert
+        (Hnetwork_positive :
+          cadence_network_state_positive net_before).
+      {
+        eapply cadence_timed_step_star_state_positive.
+        {
+          exact (cadence_safety_environment_median_positive Henv).
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          apply cadence_timed_init_network_state_positive.
+        }
+      }
+      specialize (Hnetwork_positive v).
+      rewrite Hstate_before in Hnetwork_positive.
+      simpl in Hnetwork_positive.
+      eapply cadence_timed_step_honest_open_timer_schedule_canonical.
+      {
+        exact
+          (cadence_slot_schedule_config_wf
+             (cadence_safety_slot_schedule Henv)).
+      }
+      {
+        exact (cadence_safety_environment_median_positive Henv).
+      }
+      {
+        exact Hnetwork_positive.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hscheduled.
+      }
+    Qed.
+
+    Theorem cadence_opened_slot_in_schedule
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (ev_open : CadenceEventT)
+        (v : Validator) (opened : SlotT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      node_is_honest v = true ->
+      In ev_open tr ->
+      cadence_chorus_event_outputs v (MOutputOpened opened) ev_open ->
+      slot_in_schedule (acs_slot_at conductor_config) opened.
+    Proof.
+      intros Hexec Henv Hhonest Hin_open Hout_open.
+      destruct
+        (cadence_opened_output_has_prior_conductor_output
+           (tr:=tr) (net:=net) (v:=v)
+           ev_open opened Hexec Hhonest Hin_open Hout_open)
+        as [deadline [ev_sched
+          [Hin_sched [Hschedules [_Hconductor _Hbefore]]]]].
+      eapply cadence_scheduled_open_timer_in_schedule.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hschedules.
+      }
     Qed.
 
     Lemma cadence_timed_step_honest_chorus_property_for_node
