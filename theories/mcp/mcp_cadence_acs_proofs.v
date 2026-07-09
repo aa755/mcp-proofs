@@ -4557,6 +4557,261 @@ Section McpCadenceAcsProofs.
       eauto.
   Qed.
 
+  Lemma cadence_timed_step_honest_deliver_acs_init_ready_packet_pre_not_sent
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v sender : Validator)
+      (st : CadenceLocalStateT)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgInit window sender first_slot) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window sender first_slot v) ->
+    cadence_acs_member_validator sender
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      try discriminate.
+    inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
+    simpl in Hin.
+    destruct
+      (@tag_packets_from_in
+         CadenceTimedParamsT event_time (tn_next_id net0)
+         (tp_dst delivered) step_sent new_packets next_id' q Htag Hin)
+      as [packet_dst [packet_body
+        [Hsent [Hsrc [Hpacket_dst [Hpacket_body Hsent_at]]]]]].
+    rewrite Hready_body in Hpacket_body.
+    subst packet_body.
+    rewrite Hdst in Hhandler.
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    rewrite Hbody in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators network_delta
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate
+         valid_fallback_vote valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT v event_time)
+         v (tp_src delivered)
+         (@CMsgAcs Validator Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert
+            (CAcsMsgInit window sender first_slot)) st)
+      as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_honest_net_handler_acs_init_ready_output_pre_not_sent.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_honest_deliver_acs_echo_ready_packet_pre_not_sent
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v origin echo_sender : Validator)
+      (st : CadenceLocalStateT)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgEcho window origin first_slot echo_sender) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot v) ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      try discriminate.
+    inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
+    simpl in Hin.
+    destruct
+      (@tag_packets_from_in
+         CadenceTimedParamsT event_time (tn_next_id net0)
+         (tp_dst delivered) step_sent new_packets next_id' q Htag Hin)
+      as [packet_dst [packet_body
+        [Hsent [Hsrc [Hpacket_dst [Hpacket_body Hsent_at]]]]]].
+    rewrite Hready_body in Hpacket_body.
+    subst packet_body.
+    rewrite Hdst in Hhandler.
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    rewrite Hbody in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators network_delta
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate
+         valid_fallback_vote valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT v event_time)
+         v (tp_src delivered)
+         (@CMsgAcs Validator Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert
+            (CAcsMsgEcho window origin first_slot echo_sender)) st)
+      as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_honest_net_handler_acs_echo_ready_output_pre_not_sent.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_honest_deliver_acs_ready_ready_packet_pre_not_sent
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v origin ready_sender : Validator)
+      (st : CadenceLocalStateT)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot ready_sender) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot v) ->
+    cadence_acs_member_validator origin
+      (cais_sent_readies
+         (cadence_acs_lookup_instance
+            window (cas_instances (cls_acs st)))) = false.
+  Proof.
+    intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      try discriminate.
+    inversion Hkind; subst p step_outputs step_new_packets; clear Hkind.
+    simpl in Hin.
+    destruct
+      (@tag_packets_from_in
+         CadenceTimedParamsT event_time (tn_next_id net0)
+         (tp_dst delivered) step_sent new_packets next_id' q Htag Hin)
+      as [packet_dst [packet_body
+        [Hsent [Hsrc [Hpacket_dst [Hpacket_body Hsent_at]]]]]].
+    rewrite Hready_body in Hpacket_body.
+    subst packet_body.
+    rewrite Hdst in Hhandler.
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    rewrite Hbody in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators network_delta
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         sign_commit_entries
+         valid_chunk_message valid_vote_message valid_fast_metablock
+         valid_commit_vote valid_fast_commit_certificate
+         valid_fallback_vote valid_mvba_input valid_mvba_certificate
+         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT v event_time)
+         v (tp_src delivered)
+         (@CMsgAcs Validator Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert
+            (CAcsMsgReady window origin first_slot ready_sender)) st)
+      as [[honest_outputs honest_state] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_honest_net_handler_acs_ready_ready_output_pre_not_sent.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsent.
+    }
+  Qed.
+
   Lemma cadence_route_conductor_outputs_acs_propose_sends_init
       (me dst : Validator)
       (now : LocalTime)
@@ -7384,6 +7639,314 @@ Section McpCadenceAcsProofs.
     }
     {
       exact Hstate0.
+    }
+  Qed.
+
+  Lemma cadence_initialized_honest_event_pre_state
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before.
+  Proof.
+    intros Hexec Hin Hhonest.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr ev Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct
+      (cadence_initial_honest_node_state_shape (v:=v) Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre) (st:=initial_state)
+         v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+  Qed.
+
+  Lemma cadence_initialized_deliver_acs_init_ready_packet_pre_not_sent
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v sender : Validator)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgInit window sender first_slot) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window sender first_slot v) ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      cadence_acs_member_validator sender
+        (cais_sent_readies
+           (cadence_acs_lookup_instance
+              window (cas_instances (cls_acs st_before)))) = false.
+  Proof.
+    intros Hexec Hin Hhonest Hkind Hdst Hbody Hsent Hready_body.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) (v:=v)
+         _ Hexec Hin Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix Hstate_before]]]]]]]]].
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      eapply cadence_timed_step_honest_deliver_acs_init_ready_packet_pre_not_sent.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hkind.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent.
+      }
+      {
+        exact Hready_body.
+      }
+    }
+  Qed.
+
+  Lemma cadence_initialized_deliver_acs_echo_ready_packet_pre_not_sent
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v origin echo_sender : Validator)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgEcho window origin first_slot echo_sender) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot v) ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      cadence_acs_member_validator origin
+        (cais_sent_readies
+           (cadence_acs_lookup_instance
+              window (cas_instances (cls_acs st_before)))) = false.
+  Proof.
+    intros Hexec Hin Hhonest Hkind Hdst Hbody Hsent Hready_body.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) (v:=v)
+         _ Hexec Hin Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix Hstate_before]]]]]]]]].
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      eapply cadence_timed_step_honest_deliver_acs_echo_ready_packet_pre_not_sent.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hkind.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent.
+      }
+      {
+        exact Hready_body.
+      }
+    }
+  Qed.
+
+  Lemma cadence_initialized_deliver_acs_ready_ready_packet_pre_not_sent
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v origin ready_sender : Validator)
+      (delivered q : @timed_packet CadenceTimedParamsT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet CadenceTimedParamsT))
+      (window first_slot : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    te_kind ev = TimedEventDeliver delivered outputs new_packets ->
+    tp_dst delivered = v ->
+    tp_body delivered =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot ready_sender) ->
+    In q (event_sent_packets ev) ->
+    tp_body q =
+      @CMsgAcs Validator Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert
+        (CAcsMsgReady window origin first_slot v) ->
+    exists pre post net_before net_after st_before,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      cadence_acs_member_validator origin
+        (cais_sent_readies
+           (cadence_acs_lookup_instance
+              window (cas_instances (cls_acs st_before)))) = false.
+  Proof.
+    intros Hexec Hin Hhonest Hkind Hdst Hbody Hsent Hready_body.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) (v:=v)
+         _ Hexec Hin Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix Hstate_before]]]]]]]]].
+    exists pre, post, net_before, net_after, st_before.
+    repeat split.
+    {
+      exact Htr.
+    }
+    {
+      exact Hprefix.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      eapply cadence_timed_step_honest_deliver_acs_ready_ready_packet_pre_not_sent.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hkind.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent.
+      }
+      {
+        exact Hready_body.
+      }
     }
   Qed.
 
