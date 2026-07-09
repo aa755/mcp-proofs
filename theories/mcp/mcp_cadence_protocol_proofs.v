@@ -20,6 +20,7 @@ From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
@@ -124,6 +125,318 @@ Section McpCadenceProtocolProofs.
   Variable acs_decision_delay : LocalTime.
 
   Local Opaque cadence_acs_handle_input cadence_feed_acs_decisions.
+
+  Lemma cadence_broadcast_length
+      {Message : Type} (msg : Message) :
+    length (cadence_broadcast validators msg) = length validators.
+  Proof.
+    unfold cadence_broadcast.
+    rewrite List.length_map.
+    reflexivity.
+  Qed.
+
+  Lemma wrap_mcp_sent_length
+      (sent : list (Validator * @McpMessage Validator Root Chunk
+        MerkleProof Share Sig FastCommitCert MvbaCert)) :
+    length
+      (@wrap_mcp_sent
+         Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert sent) =
+    length sent.
+  Proof.
+    unfold wrap_mcp_sent.
+    rewrite List.length_map.
+    reflexivity.
+  Qed.
+
+  Lemma wrap_acs_sent_length
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    length
+      (@wrap_acs_sent
+         Validator Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert sent) =
+    length sent.
+  Proof.
+    unfold wrap_acs_sent.
+    rewrite List.length_map.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_acs_send_ready_sent_length_le
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : @CadenceAcsInstanceState Validator)
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_send_ready validators me window origin first_slot instance =
+      (instance', sent) ->
+    length sent <= length validators.
+  Proof.
+    intros Hsend.
+    unfold cadence_acs_send_ready in Hsend.
+    destruct
+      (cadence_acs_member_validator origin (cais_sent_readies instance)).
+    {
+      inversion Hsend; subst; clear Hsend.
+      simpl.
+      lia.
+    }
+    {
+      inversion Hsend; subst; clear Hsend.
+      rewrite cadence_broadcast_length.
+      lia.
+    }
+  Qed.
+
+  Lemma cadence_acs_apply_thresholds_sent_length_le
+      (me : Validator) (window : nat) (origin : Validator)
+      (first_slot : nat)
+      (instance instance' : @CadenceAcsInstanceState Validator)
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_apply_thresholds validators me window origin first_slot
+      instance =
+      (instance', sent) ->
+    length sent <= 2 * length validators.
+  Proof.
+    intros Happly.
+    unfold cadence_acs_apply_thresholds in Happly.
+    destruct
+      (bool_decide
+         (cadence_quorum_size validators <=
+          cadence_acs_observation_count
+            origin first_slot (cais_echoes instance))).
+    {
+      destruct
+        (cadence_acs_send_ready validators me window origin first_slot
+           instance)
+        as [instance1 sent_from_echo] eqn:Hsend_echo.
+      assert (Hecho_len : length sent_from_echo <= length validators).
+      {
+        unfold cadence_acs_send_ready in Hsend_echo.
+        destruct
+          (cadence_acs_member_validator
+             origin (cais_sent_readies instance));
+          inversion Hsend_echo; subst; clear Hsend_echo;
+          simpl; try rewrite cadence_broadcast_length; lia.
+      }
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance1))).
+      {
+        destruct
+          (cadence_acs_send_ready validators me window origin first_slot
+             instance1)
+          as [instance2 sent_from_ready] eqn:Hsend_ready.
+        assert (Hready_len : length sent_from_ready <= length validators).
+        {
+          unfold cadence_acs_send_ready in Hsend_ready.
+          destruct
+            (cadence_acs_member_validator
+               origin (cais_sent_readies instance1));
+            inversion Hsend_ready; subst; clear Hsend_ready;
+            simpl; try rewrite cadence_broadcast_length; lia.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance2)));
+          inversion Happly; subst; clear Happly;
+          try rewrite List.length_app; simpl; lia.
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1)));
+          inversion Happly; subst; clear Happly;
+          try rewrite List.length_app; simpl; lia.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_f_plus_one validators <=
+            cadence_acs_observation_count
+              origin first_slot (cais_readies instance))).
+      {
+        destruct
+          (cadence_acs_send_ready validators me window origin first_slot
+             instance)
+          as [instance1 sent_from_ready] eqn:Hsend_ready.
+        assert (Hready_len : length sent_from_ready <= length validators).
+        {
+          unfold cadence_acs_send_ready in Hsend_ready.
+          destruct
+            (cadence_acs_member_validator
+               origin (cais_sent_readies instance));
+            inversion Hsend_ready; subst; clear Hsend_ready;
+            simpl; try rewrite cadence_broadcast_length; lia.
+        }
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance1)));
+          inversion Happly; subst; clear Happly;
+          try rewrite List.length_app; simpl; lia.
+      }
+      {
+        destruct
+          (bool_decide
+             (cadence_quorum_size validators <=
+              cadence_acs_observation_count
+                origin first_slot (cais_readies instance)));
+          inversion Happly; subst; clear Happly;
+          try rewrite List.length_app; simpl; lia.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_input_sent_length_le
+      (me : Validator)
+      (inp : CadenceAcsInput)
+      (st st' : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_handle_input validators me inp st =
+      (outputs, st', sent) ->
+    length sent <= 4 * length validators.
+  Proof.
+    intros Hhandle.
+    destruct inp as [window first_slot].
+    cbn [cadence_acs_handle_input] in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot).
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      simpl.
+      lia.
+    }
+    destruct
+      (cais_own_estimate
+         (cadence_acs_lookup_instance window (cas_instances st))).
+    {
+      inversion Hhandle; subst; clear Hhandle.
+      simpl.
+      lia.
+    }
+    destruct
+      (cadence_acs_apply_thresholds
+         validators me window me first_slot
+         (cadence_acs_record_echo me first_slot me
+            (cadence_acs_mark_echo_sent me
+               (cadence_acs_mark_proposed first_slot
+                  (cadence_acs_lookup_instance window (cas_instances st))))))
+      as [instance' threshold_sent] eqn:Hthresholds.
+    assert (Hthresholds_len :
+      length threshold_sent <= 2 * length validators).
+    {
+      eapply cadence_acs_apply_thresholds_sent_length_le.
+      exact Hthresholds.
+    }
+    inversion Hhandle; subst; clear Hhandle.
+    repeat rewrite List.length_app.
+    repeat rewrite cadence_broadcast_length.
+    lia.
+  Qed.
+
+  Lemma cadence_acs_handle_message_sent_length_le
+      (me src : Validator)
+      (msg : @CadenceAcsMessage Validator)
+      (st st' : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (sent : list (Validator * @CadenceAcsMessage Validator)) :
+    cadence_acs_handle_message validators me src msg st =
+      (outputs, st', sent) ->
+    length sent <= 3 * length validators.
+  Proof.
+    intros Hhandle.
+    destruct msg as [window sender first_slot
+                    | window origin first_slot echo_sender
+                    | window origin first_slot ready_sender];
+      cbn [cadence_acs_handle_message] in Hhandle.
+    {
+      destruct (cadence_acs_valid_first_slot first_slot && _).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        simpl.
+        lia.
+      }
+      destruct
+        (cadence_acs_member_validator
+           sender
+           (cais_sent_echoes
+              (cadence_acs_lookup_instance window (cas_instances st)))).
+      {
+        inversion Hhandle; subst; clear Hhandle.
+        simpl.
+        lia.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window sender first_slot
+           (cadence_acs_record_echo sender first_slot me
+              (cadence_acs_mark_echo_sent sender
+                 (cadence_acs_lookup_instance window (cas_instances st)))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      assert (Hthresholds_len :
+        length threshold_sent <= 2 * length validators).
+      {
+        eapply cadence_acs_apply_thresholds_sent_length_le.
+        exact Hthresholds.
+      }
+      inversion Hhandle; subst; clear Hhandle.
+      rewrite List.length_app.
+      rewrite cadence_broadcast_length.
+      lia.
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot && _).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        simpl.
+        lia.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_echo origin first_slot echo_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      assert (Hthresholds_len :
+        length threshold_sent <= 2 * length validators).
+      {
+        eapply cadence_acs_apply_thresholds_sent_length_le.
+        exact Hthresholds.
+      }
+      inversion Hhandle; subst; clear Hhandle.
+      lia.
+    }
+    {
+      destruct (cadence_acs_valid_first_slot first_slot && _).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        simpl.
+        lia.
+      }
+      destruct
+        (cadence_acs_apply_thresholds
+           validators me window origin first_slot
+           (cadence_acs_record_ready origin first_slot ready_sender
+              (cadence_acs_lookup_instance window (cas_instances st))))
+        as [instance' threshold_sent] eqn:Hthresholds.
+      assert (Hthresholds_len :
+        length threshold_sent <= 2 * length validators).
+      {
+        eapply cadence_acs_apply_thresholds_sent_length_le.
+        exact Hthresholds.
+      }
+      inversion Hhandle; subst; clear Hhandle.
+      lia.
+    }
+  Qed.
 
   Lemma cadence_route_conductor_outputs_schedule_open_timer
       (me : Validator) (now : LocalTime)
