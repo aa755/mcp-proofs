@@ -304,6 +304,9 @@ Section McpCadenceProtocol.
         cadence_acs_delivered_origin origin rest
     end.
 
+  Definition cadence_acs_valid_first_slot (first_slot : nat) : bool :=
+    bool_decide (0 < first_slot).
+
   Definition cadence_acs_mark_proposed
       (first_slot : nat) (instance : CadenceAcsInstanceState)
       : CadenceAcsInstanceState :=
@@ -468,26 +471,31 @@ Section McpCadenceProtocol.
         list (Validator * CadenceAcsMessage) :=
     match inp with
     | CAcsInputPropose window first_slot =>
-        let instance := cadence_acs_lookup_instance window (cas_instances st) in
-        let already_proposed :=
-          match cais_own_estimate instance with
-          | Some _ => true
-          | None => false
-          end in
-        if already_proposed
-        then ([], st, [])
-        else
-          let instance := cadence_acs_mark_proposed first_slot instance in
-          let instance := cadence_acs_mark_echo_sent me instance in
+        if cadence_acs_valid_first_slot first_slot
+        then
           let instance :=
-            cadence_acs_record_echo me first_slot me instance in
-          let '(instance, threshold_sent) :=
-            cadence_acs_apply_thresholds me window me first_slot instance in
-        ([],
-         cadence_acs_put_instance window instance st,
-           cadence_broadcast (CAcsMsgInit window me first_slot) ++
-           cadence_broadcast (CAcsMsgEcho window me first_slot me) ++
-           threshold_sent)
+            cadence_acs_lookup_instance window (cas_instances st) in
+          let already_proposed :=
+            match cais_own_estimate instance with
+            | Some _ => true
+            | None => false
+            end in
+          if already_proposed
+          then ([], st, [])
+          else
+            let instance := cadence_acs_mark_proposed first_slot instance in
+            let instance := cadence_acs_mark_echo_sent me instance in
+            let instance :=
+              cadence_acs_record_echo me first_slot me instance in
+            let '(instance, threshold_sent) :=
+              cadence_acs_apply_thresholds me window me first_slot instance in
+          ([],
+           cadence_acs_put_instance window instance st,
+             cadence_broadcast (CAcsMsgInit window me first_slot) ++
+             cadence_broadcast (CAcsMsgEcho window me first_slot me) ++
+             threshold_sent)
+        else
+          ([], st, [])
     end.
 
   Definition cadence_acs_handle_message
@@ -498,7 +506,8 @@ Section McpCadenceProtocol.
         list (Validator * CadenceAcsMessage) :=
     match msg with
     | CAcsMsgInit window sender first_slot =>
-        if bool_decide (src = sender)
+        if cadence_acs_valid_first_slot first_slot &&
+           bool_decide (src = sender)
         then
           let instance :=
             cadence_acs_lookup_instance window (cas_instances st) in
@@ -519,7 +528,8 @@ Section McpCadenceProtocol.
              threshold_sent)
         else ([], st, [])
     | CAcsMsgEcho window origin first_slot echo_sender =>
-        if bool_decide (src = echo_sender)
+        if cadence_acs_valid_first_slot first_slot &&
+           bool_decide (src = echo_sender)
         then
           let instance :=
             cadence_acs_lookup_instance window (cas_instances st) in
@@ -532,7 +542,8 @@ Section McpCadenceProtocol.
           ([], cadence_acs_put_instance window instance st, threshold_sent)
         else ([], st, [])
     | CAcsMsgReady window origin first_slot ready_sender =>
-        if bool_decide (src = ready_sender)
+        if cadence_acs_valid_first_slot first_slot &&
+           bool_decide (src = ready_sender)
         then
           let instance :=
             cadence_acs_lookup_instance window (cas_instances st) in

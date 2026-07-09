@@ -834,6 +834,169 @@ Section McpCadenceProtocolProofs.
     exact Hin.
   Qed.
 
+  Definition cadence_acs_pairs_positive
+      (pairs : list (Validator * nat)) : Prop :=
+    forall pair,
+      In pair pairs ->
+      0 < snd pair.
+
+  Definition cadence_acs_median_preserves_positive : Prop :=
+    forall pairs,
+      cadence_acs_pairs_positive pairs ->
+      cadence_quorum_size validators <= length pairs ->
+      0 < acs_conductor_decision_first_slot conductor_config pairs.
+
+  Definition cadence_acs_observations_positive
+      (observations : list (@CadenceAcsObservation Validator)) : Prop :=
+    forall obs,
+      In obs observations ->
+      0 < cao_first_slot obs.
+
+  Definition cadence_acs_instance_positive
+      (instance : @CadenceAcsInstanceState Validator) : Prop :=
+    match cais_own_estimate instance with
+    | Some first_slot => 0 < first_slot
+    | None => True
+    end /\
+    cadence_acs_observations_positive (cais_echoes instance) /\
+    cadence_acs_observations_positive (cais_readies instance) /\
+    cadence_acs_pairs_positive (cais_delivered instance).
+
+  Definition cadence_acs_state_positive
+      (st : @CadenceAcsState Validator) : Prop :=
+    forall window instance,
+      In (window, instance) (cas_instances st) ->
+      cadence_acs_instance_positive instance.
+
+  Lemma cadence_acs_empty_instance_positive :
+    cadence_acs_instance_positive
+      (@cadence_acs_empty_instance Validator).
+  Proof.
+    unfold cadence_acs_instance_positive.
+    simpl.
+    repeat split;
+      intros item Hin;
+      contradiction.
+  Qed.
+
+  Lemma cadence_acs_lookup_instance_positive
+      (window : nat)
+      (instances : list (nat * @CadenceAcsInstanceState Validator)) :
+    (forall window0 instance,
+      In (window0, instance) instances ->
+      cadence_acs_instance_positive instance) ->
+    cadence_acs_instance_positive
+      (cadence_acs_lookup_instance window instances).
+  Proof.
+    induction instances as [| [head_window head_instance] rest IH];
+      intros Hpositive.
+    {
+      simpl.
+      apply cadence_acs_empty_instance_positive.
+    }
+    {
+      simpl.
+      case_bool_decide.
+      {
+        apply Hpositive with (window0 := head_window).
+        left.
+        reflexivity.
+      }
+      {
+        apply IH.
+        intros window0 instance Hin.
+        apply Hpositive with (window0 := window0).
+        right.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_acs_maybe_decide_outputs_positive
+      (window : nat)
+      (instance : @CadenceAcsInstanceState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (instance' : @CadenceAcsInstanceState Validator) :
+    cadence_acs_median_preserves_positive ->
+    cadence_acs_instance_positive instance ->
+    cadence_acs_maybe_decide validators window instance =
+      (outputs, instance') ->
+    cadence_acs_outputs_positive_first_slots outputs.
+  Proof.
+    intros Hmedian Hinstance Hdecide.
+    unfold cadence_acs_maybe_decide in Hdecide.
+    case_bool_decide.
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      intros output_window pairs Hin.
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        inversion Hin.
+        subst pairs.
+        destruct Hinstance as [_ [_ [_ Hdelivered]]].
+        eapply Hmedian.
+        {
+          exact Hdelivered.
+        }
+        {
+          match goal with
+          | Hready : _ /\ _ |- _ =>
+              destruct Hready as [_ Hlength];
+              exact Hlength
+          end.
+        }
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      inversion Hdecide; subst; clear Hdecide.
+      intros output_window pairs Hin.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_acs_handle_decide_timer_outputs_positive
+      (window : nat)
+      (st : @CadenceAcsState Validator)
+      (outputs : list (@CadenceAcsOutput Validator))
+      (st' : @CadenceAcsState Validator) :
+    cadence_acs_median_preserves_positive ->
+    cadence_acs_state_positive st ->
+    cadence_acs_handle_decide_timer validators window st =
+      (outputs, st') ->
+    cadence_acs_outputs_positive_first_slots outputs.
+  Proof.
+    intros Hmedian Hstate Hhandler.
+    unfold cadence_acs_handle_decide_timer in Hhandler.
+    remember
+      (cadence_acs_lookup_instance window (cas_instances st))
+      as instance eqn:Hlookup.
+    assert (Hinstance : cadence_acs_instance_positive instance).
+    {
+      rewrite Hlookup.
+      apply cadence_acs_lookup_instance_positive.
+      exact Hstate.
+    }
+    destruct
+      (cadence_acs_maybe_decide validators window instance)
+      as [outputs0 instance'] eqn:Hdecide.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_acs_maybe_decide_outputs_positive.
+    {
+      exact Hmedian.
+    }
+    {
+      exact Hinstance.
+    }
+    {
+      exact Hdecide.
+    }
+  Qed.
+
   Lemma acs_conductor_after_decision_schedule_open_canonical
       (cfg : AcsConductorConfigT)
       (window : nat)

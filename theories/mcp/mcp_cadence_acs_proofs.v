@@ -414,6 +414,7 @@ Section McpCadenceAcsProofs.
       (st st' : CadenceAcsStateT)
       (outputs : list CadenceAcsOutputT)
       (sent : list (Validator * CadenceAcsMessageT)) :
+    0 < first_slot ->
     cais_own_estimate
       (cadence_acs_lookup_instance window (cas_instances st)) = None ->
     cadence_acs_handle_input
@@ -423,8 +424,10 @@ Section McpCadenceAcsProofs.
       (cadence_acs_lookup_instance window (cas_instances st')) =
     Some first_slot.
   Proof.
-    intros Hfresh Hhandle.
+    intros Hfirst Hfresh Hhandle.
     simpl in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    rewrite bool_decide_true in Hhandle by exact Hfirst.
     rewrite Hfresh in Hhandle.
     destruct
       (cadence_acs_apply_thresholds
@@ -452,6 +455,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceAcsOutputT)
       (st' : CadenceAcsStateT)
       (sent : list (Validator * CadenceAcsMessageT)) :
+    0 < first_slot ->
     In dst validators ->
     cais_own_estimate
       (cadence_acs_lookup_instance window (cas_instances st)) = None ->
@@ -460,8 +464,10 @@ Section McpCadenceAcsProofs.
       (outputs, st', sent) ->
     In (dst, CAcsMsgInit window me first_slot) sent.
   Proof.
-    intros Hdst Hfresh Hhandle.
+    intros Hfirst Hdst Hfresh Hhandle.
     simpl in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    rewrite bool_decide_true in Hhandle by exact Hfirst.
     rewrite Hfresh in Hhandle.
     destruct
       (cadence_acs_apply_thresholds
@@ -488,6 +494,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceAcsOutputT)
       (st' : CadenceAcsStateT)
       (sent : list (Validator * CadenceAcsMessageT)) :
+    0 < first_slot ->
     In dst validators ->
     cais_own_estimate
       (cadence_acs_lookup_instance window (cas_instances st)) = None ->
@@ -496,8 +503,10 @@ Section McpCadenceAcsProofs.
       (outputs, st', sent) ->
     In (dst, CAcsMsgEcho window me first_slot me) sent.
   Proof.
-    intros Hdst Hfresh Hhandle.
+    intros Hfirst Hdst Hfresh Hhandle.
     simpl in Hhandle.
+    unfold cadence_acs_valid_first_slot in Hhandle.
+    rewrite bool_decide_true in Hhandle by exact Hfirst.
     rewrite Hfresh in Hhandle.
     destruct
       (cadence_acs_apply_thresholds
@@ -965,6 +974,11 @@ Section McpCadenceAcsProofs.
     intros Hhandle Hstate.
     destruct inp as [window first_slot].
     simpl in Hhandle.
+    destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      exact Hstate.
+    }
     destruct
       (cais_own_estimate
          (cadence_acs_lookup_instance window (cas_instances st)))
@@ -1037,6 +1051,11 @@ Section McpCadenceAcsProofs.
       | window origin first_slot ready_sender];
       simpl in Hhandle.
     {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
       case_bool_decide as Hsrc.
       {
         destruct
@@ -1083,6 +1102,11 @@ Section McpCadenceAcsProofs.
       }
     }
     {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
       case_bool_decide as Hsrc.
       {
         destruct
@@ -1116,6 +1140,11 @@ Section McpCadenceAcsProofs.
       }
     }
     {
+      destruct (cadence_acs_valid_first_slot first_slot) eqn:Hvalid.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hstate.
+      }
       case_bool_decide as Hsrc.
       {
         destruct
@@ -1837,6 +1866,11 @@ Section McpCadenceAcsProofs.
     intros Hhandle Hin.
     destruct inp as [proposed_window proposed_first_slot].
     cbn in Hhandle.
+    destruct (cadence_acs_valid_first_slot proposed_first_slot).
+    2: {
+      inversion Hhandle; subst; clear Hhandle.
+      contradiction.
+    }
     destruct
       (cais_own_estimate
          (cadence_acs_lookup_instance
@@ -1879,6 +1913,11 @@ Section McpCadenceAcsProofs.
       | msg_window origin first_slot ready_sender];
       cbn in Hhandle.
     {
+      destruct (cadence_acs_valid_first_slot first_slot).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
       case_bool_decide.
       {
         destruct
@@ -1909,6 +1948,11 @@ Section McpCadenceAcsProofs.
       }
     }
     {
+      destruct (cadence_acs_valid_first_slot first_slot).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
       case_bool_decide.
       {
         destruct
@@ -1927,6 +1971,11 @@ Section McpCadenceAcsProofs.
       }
     }
     {
+      destruct (cadence_acs_valid_first_slot first_slot).
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        contradiction.
+      }
       case_bool_decide.
       {
         destruct
@@ -2645,6 +2694,7 @@ Section McpCadenceAcsProofs.
       (window first_slot : nat)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT) :
+    0 < first_slot ->
     cais_own_estimate
       (cadence_acs_lookup_instance window (cas_instances acs)) = None ->
     cais_own_estimate
@@ -2660,7 +2710,7 @@ Section McpCadenceAcsProofs.
                   conductor acs)))) =
     Some first_slot.
   Proof.
-    intros Hfresh.
+    intros Hfirst Hfresh.
     cbn [cadence_route_conductor_outputs cr_acs].
     destruct
       (cadence_acs_handle_input
@@ -2673,6 +2723,9 @@ Section McpCadenceAcsProofs.
       as [[decision_outputs conductor'] decision_timers].
     cbn [cadence_route_conductor_outputs cr_acs].
     eapply cadence_acs_handle_input_propose_records_own_estimate.
+    {
+      exact Hfirst.
+    }
     {
       exact Hfresh.
     }
