@@ -11067,6 +11067,114 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_skipped_observation_has_prior_conductor_output
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      cadence_slot_skipped_by_time tr t v slot_no ->
+      exists higher ev_open deadline ev_sched,
+        slot_no < slot_number higher /\
+        In ev_open tr /\
+        te_time ev_open <= t /\
+        cadence_chorus_event_outputs
+          v (MOutputOpened higher) ev_open /\
+        In ev_sched tr /\
+        @event_schedules_timer
+          CadenceTimedParamsT v deadline (CTimerOpenSlot higher) ev_sched /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputConductor (AcsCOutputScheduleOpen higher deadline))
+          ev_sched /\
+        te_time ev_sched < te_time ev_open.
+    Proof.
+      intros Hexec Hhonest Hskipped.
+      destruct Hskipped as [higher [ev_open
+        [Hlt [Hin_open [Htime_open [Hout_open _Hno_prior]]]]]].
+      destruct
+        (cadence_opened_output_has_prior_conductor_output
+           (tr:=tr) (net:=net) (v:=v)
+           ev_open higher Hexec Hhonest Hin_open Hout_open)
+        as [deadline [ev_sched
+          [Hin_sched [Hschedules [Hconductor Hbefore]]]]].
+      exists higher, ev_open, deadline, ev_sched.
+      repeat split; assumption.
+    Qed.
+
+    Lemma cadence_completed_observation_records_conductor_state
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      cadence_slot_completed_by_time tr t v slot_no ->
+      exists pre post ev_completed net_before net_after
+        (st_before st_after : CadenceLocalStateT),
+        tr = pre ++ ev_completed :: post /\
+        @timed_step_star CadenceTimedParamsT
+          (@timed_init_network CadenceTimedParamsT) net_before pre /\
+        @timed_step CadenceTimedParamsT
+          net_before net_after ev_completed /\
+        @timed_step_star CadenceTimedParamsT
+          net_after net post /\
+        te_time ev_completed <= t /\
+        tn_state net_before v = CadenceHonestNodeState st_before /\
+        tn_state net_after v = CadenceHonestNodeState st_after /\
+        acs_conductor_member
+          slot_no (acs_completed_slots (cls_conductor st_after)) = true /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputChorus (MOutputCompleted slot_no)) ev_completed.
+    Proof.
+      intros Hexec Hhonest Hcompleted.
+      destruct Hcompleted as [ev_completed
+        [Hin_completed [Htime_completed Hout_completed]]].
+      change
+        (@event_outputs
+           CadenceTimedParamsT v
+           (COutputChorus (MOutputCompleted slot_no)) ev_completed)
+        in Hout_completed.
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev_completed
+           Hexec Hin_completed)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      destruct
+        (cadence_timed_step_completed_output_records_conductor
+           (net:=net_before) (net':=net_after) (ev:=ev_completed)
+           v (st:=st_before) slot_no
+           Hstep Hstate_before Hout_completed)
+        as [st_after [Hstate_after Hrecorded]].
+      exists pre, post, ev_completed, net_before, net_after.
+      exists st_before, st_after.
+      repeat split; assumption.
+    Qed.
+
     Lemma cadence_log_resolution_observed_by_time
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime)
