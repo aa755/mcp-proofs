@@ -535,6 +535,48 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma acs_conductor_member_app_preserved
+      (slot_no : nat) (slots suffix : list nat) :
+    acs_conductor_member slot_no slots = true ->
+    acs_conductor_member slot_no (slots ++ suffix) = true.
+  Proof.
+    revert suffix.
+    induction slots as [| slot rest IH]; intros suffix Hmember;
+      simpl in *.
+    {
+      discriminate.
+    }
+    {
+      case_bool_decide.
+      {
+        reflexivity.
+      }
+      {
+        simpl in *.
+        apply IH.
+        exact Hmember.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_member_add_slot_preserved
+      (slot_no added_slot : nat) (slots : list nat) :
+    acs_conductor_member slot_no slots = true ->
+    acs_conductor_member
+      slot_no (acs_conductor_add_slot added_slot slots) = true.
+  Proof.
+    intros Hmember.
+    unfold acs_conductor_add_slot.
+    destruct (acs_conductor_member added_slot slots).
+    {
+      exact Hmember.
+    }
+    {
+      apply acs_conductor_member_app_preserved.
+      exact Hmember.
+    }
+  Qed.
+
   Lemma acs_conductor_maybe_propose_completed_member_preserved
       (cfg : AcsConductorConfigT)
       (now : LocalTime)
@@ -2008,6 +2050,63 @@ Section McpCadenceProtocolProofs.
     }
   Qed.
 
+  Lemma acs_conductor_after_completion_completed_member_preserved
+      (cfg : AcsConductorConfigT)
+      (completed_slot : nat)
+      (now : LocalTime)
+      (st : AcsConductorStateT)
+      (outputs : list AcsConductorOutputT)
+      (st' : AcsConductorStateT)
+      (slot_no : nat) :
+    acs_conductor_member slot_no (acs_completed_slots st) = true ->
+    acs_conductor_after_completion cfg completed_slot now st =
+      (outputs, st') ->
+    acs_conductor_member slot_no
+      (acs_completed_slots st') = true.
+  Proof.
+    intros Hcompleted Hhandle.
+    unfold acs_conductor_after_completion in Hhandle.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot completed_slot (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose cfg now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hhandle; subst; clear Hhandle.
+    eapply
+      (@acs_conductor_maybe_enter_pending_completed_member_preserved
+         cfg now proposed entry_outputs st' slot_no).
+    {
+      eapply
+        (@acs_conductor_maybe_propose_completed_member_preserved
+           cfg now marked proposal_outputs proposed slot_no).
+      {
+        subst marked.
+        simpl.
+        apply acs_conductor_member_add_slot_preserved.
+        exact Hcompleted.
+      }
+      {
+        exact Hpropose.
+      }
+    }
+    {
+      exact Henter.
+    }
+  Qed.
+
   Lemma cadence_route_conductor_outputs_schedule_only_source
       (me : Validator)
       (now : LocalTime)
@@ -2334,6 +2433,228 @@ Section McpCadenceProtocolProofs.
           routed_timers].
     simpl in Hrecorded.
     inversion Hfinish; subst; clear Hfinish.
+    exact Hrecorded.
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_completed_member_preserved
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (slot_no : nat) :
+    acs_conductor_member slot_no
+      (acs_completed_slots conductor) = true ->
+    acs_conductor_member slot_no
+      (acs_completed_slots
+         (cr_conductor
+            (@cadence_feed_chorus_completions
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators conductor_config acs_decision_delay me now
+               mcp_outputs conductor acs))) = true.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [| out rest IH]; intros conductor acs Hmember.
+    {
+      simpl.
+      exact Hmember.
+    }
+    {
+      destruct out as
+        [pv | log | pv | s | completed_slot | s mb];
+        simpl;
+        try (apply IH; exact Hmember).
+      destruct
+        (acs_conductor_after_completion
+           conductor_config completed_slot now conductor)
+        as [conductor_outputs conductor_after] eqn:Hhandle.
+      remember
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           conductor_outputs conductor_after acs)
+        as routed eqn:Hrouted.
+      simpl.
+      apply IH.
+      subst routed.
+      eapply cadence_route_conductor_outputs_completed_member_preserved.
+      eapply acs_conductor_after_completion_completed_member_preserved.
+      {
+        exact Hmember.
+      }
+      {
+        exact Hhandle.
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_completed_output_records_slot
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (slot_no : nat) :
+    In (MOutputCompleted slot_no) mcp_outputs ->
+    acs_conductor_member slot_no
+      (acs_completed_slots
+         (cr_conductor
+            (@cadence_feed_chorus_completions
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators conductor_config acs_decision_delay me now
+               mcp_outputs conductor acs))) = true.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [| out rest IH]; intros conductor acs Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct out as
+        [finalized_vector
+        | current_log
+        | speculative_vector
+        | opened_slot
+        | completed_slot
+        | mvba_slot mvba_block].
+      {
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          discriminate Hhead.
+        }
+        {
+          apply IH.
+          exact Htail.
+        }
+      }
+      {
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          discriminate Hhead.
+        }
+        {
+          apply IH.
+          exact Htail.
+        }
+      }
+      {
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          discriminate Hhead.
+        }
+        {
+          apply IH.
+          exact Htail.
+        }
+      }
+      {
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          discriminate Hhead.
+        }
+        {
+          apply IH.
+          exact Htail.
+        }
+      }
+      {
+        simpl.
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          inversion Hhead; subst completed_slot; clear Hhead.
+          destruct
+            (acs_conductor_after_completion
+               conductor_config slot_no now conductor)
+            as [conductor_outputs conductor_after] eqn:Hhandle.
+          remember
+            (@cadence_route_conductor_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators conductor_config acs_decision_delay me now
+               conductor_outputs conductor_after acs)
+            as routed eqn:Hrouted.
+          simpl.
+          apply cadence_feed_chorus_completions_completed_member_preserved.
+          subst routed.
+          eapply cadence_route_conductor_outputs_completed_member_preserved.
+          eapply acs_conductor_after_completion_records_completed_member.
+          exact Hhandle.
+        }
+        {
+          destruct
+            (acs_conductor_after_completion
+               conductor_config completed_slot now conductor)
+            as [conductor_outputs conductor_after].
+          remember
+            (@cadence_route_conductor_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators conductor_config acs_decision_delay me now
+               conductor_outputs conductor_after acs)
+            as routed.
+          simpl.
+          apply IH.
+          exact Htail.
+        }
+      }
+      {
+        simpl in Hin.
+        destruct Hin as [Hhead | Htail].
+        {
+          discriminate Hhead.
+        }
+        {
+          apply IH.
+          exact Htail.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_completed_output_records_slot
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (slot_no : nat) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timers) ->
+    In (MOutputCompleted slot_no) mcp_outputs ->
+    acs_conductor_member slot_no
+      (acs_completed_slots (cls_conductor st')) = true.
+  Proof.
+    intros Hfinish Hin.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs routed_sent
+       routed_timers].
+    inversion Hfinish; subst; clear Hfinish.
+    simpl.
+    pose proof
+      (cadence_feed_chorus_completions_completed_output_records_slot
+         me now mcp_outputs conductor acs slot_no Hin) as Hrecorded.
+    rewrite <- Hrouted in Hrecorded.
+    simpl in Hrecorded.
     exact Hrecorded.
   Qed.
 
