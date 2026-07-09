@@ -2725,4 +2725,67 @@ Section McpCadenceAcsProofs.
       exact Hnodup.
     }
   Qed.
+
+  Lemma cadence_honest_timer_handler_acs_decision_output_nodup
+      (now : LocalTime)
+      (me : Validator)
+      (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (pairs : list (Validator * nat)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input valid_mvba_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    cadence_local_acs_delivered_origins_nodup st ->
+    In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+    List.NoDup (List.map fst pairs).
+  Proof.
+    intros Hhandler Hnodup Hout.
+    simpl in Hhandler.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hsource :
+        In (CAcsOutputDecided window pairs) acs_outputs).
+    {
+      eapply cadence_finish_acs_step_acs_output_source.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hout.
+      }
+    }
+    unfold cadence_local_acs_delivered_origins_nodup in Hnodup.
+    eapply cadence_acs_handle_decide_timer_outputs_nodup.
+    {
+      exact Hacs.
+    }
+    {
+      exact Hsource.
+    }
+    {
+      exact Hnodup.
+    }
+  Qed.
 End McpCadenceAcsProofs.
