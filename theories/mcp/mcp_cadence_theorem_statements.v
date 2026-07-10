@@ -525,13 +525,16 @@ Section McpCadenceTheoremStatements.
       False.
 
   (**
-    Public part of the completed/skip conflict obligation.
+    Internal residual completed/skip obligation.
 
     The executable handler proof already rules out the same validator both
     completing and implicitly skipping the same positive slot number.  Slot
     number [0] is the genesis/log sentinel, and cross-validator conflicts are
-    the genuinely distributed Conductor/ACS agreement obligation.  This
-    predicate therefore leaves only those cases to the environment.
+    the genuinely distributed Conductor/ACS agreement obligation.
+
+    This predicate is intentionally not part of the public composition
+    environment.  It is the portion still carried by the intermediate
+    [CadenceSafetyEnvironment] until the Conductor proof derives it.
   *)
   Definition cadence_external_conductor_prefix_agreement
       (tr : list CadenceEventT) : Prop :=
@@ -546,11 +549,13 @@ Section McpCadenceTheoremStatements.
       False.
 
   (**
-    Public part of the open/skip conflict obligation used by liveness.
+    Internal residual open/skip obligation used by the current liveness proof
+    adapters.
 
     As with completed/skip safety, same-validator positive-slot open/skip
-    conflicts are a handler invariant.  The environment is only asked for the
-    distributed cross-validator cases and the slot-0 sentinel case.
+    conflicts are a handler invariant.  The remaining cross-validator and
+    slot-0 cases are Conductor/ACS facts that the final composition proof must
+    derive, not assume through the public environment.
   *)
   Definition cadence_external_conductor_open_skip_agreement
       (tr : list CadenceEventT) : Prop :=
@@ -1095,6 +1100,12 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_honest_startup :
       @startup_by
         CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
+    (**
+      Queue capacity is sized using an active-slot budget.  The public
+      environment does not assume that Cadence actually stays below that budget;
+      the composition proof must derive the concrete active-slot bound from the
+      modeled Conductor/ACS scheduler before this arithmetic budget can be used.
+    *)
     cadence_public_liveness_queue_capacity_bound :
       cadence_liveness_sender_packet_budget
         active_slot_bound * (network_delta + 1) <
