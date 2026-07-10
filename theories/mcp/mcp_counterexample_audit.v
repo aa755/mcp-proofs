@@ -541,6 +541,40 @@ Section PrefixAgreementCounterexample.
     }
   Qed.
 
+  (**
+    These are the schedule-only facts exposed by the current public Cadence
+    statement: the schedule is well formed, all proposers are validators, and
+    the first slot deadline leaves room for the network delay.  They do not
+    constrain the Conductor's ACS median or first-slot-search hooks.
+  *)
+  Lemma audit_positive_slot_schedule_public_shape :
+    slot_schedule_wf audit_positive_slot_at /\
+    slot_schedule_proposers_subset
+      audit_validators audit_positive_slot_at /\
+    1 <= slot_deadline (audit_positive_slot_at 1).
+  Proof.
+    split.
+    {
+      exact audit_positive_slot_schedule_wf.
+    }
+    split.
+    {
+      intros n p _Hpositive Hin.
+      unfold audit_positive_slot_at in Hin.
+      case_bool_decide; subst; simpl in Hin.
+      {
+        exact Hin.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      unfold audit_positive_slot_at.
+      case_bool_decide; simpl; lia.
+    }
+  Qed.
+
   Lemma audit_slot_zero_not_in_positive_schedule :
     slot_schedule_wf audit_positive_slot_at /\
     ~ slot_in_schedule audit_positive_slot_at audit_slot0.
@@ -2254,6 +2288,10 @@ Section AcsSlotZeroAudit.
   *)
   Lemma audit_acs_zero_decision_schedules_nonpaper_slot :
     acs_conductor_config_wf audit_acs_zero_cfg /\
+    slot_schedule_wf (acs_slot_at audit_acs_zero_cfg) /\
+    slot_schedule_proposers_subset
+      audit_validators (acs_slot_at audit_acs_zero_cfg) /\
+    1 <= slot_deadline (acs_slot_at audit_acs_zero_cfg 1) /\
     let '(_, st0) := acs_conductor_startup audit_acs_zero_cfg 0 in
     let '(_, st1) :=
       acs_conductor_handle_input
@@ -2269,6 +2307,18 @@ Section AcsSlotZeroAudit.
     split.
     {
       exact audit_acs_zero_config_wf.
+    }
+    split.
+    {
+      exact (proj1 audit_positive_slot_schedule_public_shape).
+    }
+    split.
+    {
+      exact (proj1 (proj2 audit_positive_slot_schedule_public_shape)).
+    }
+    split.
+    {
+      exact (proj2 (proj2 audit_positive_slot_schedule_public_shape)).
     }
     split.
     {
