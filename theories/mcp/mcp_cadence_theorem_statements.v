@@ -11,18 +11,19 @@
   This file states the intended safety and liveness properties over those real
   Cadence timed events.  The visible log and finalization observations are
   still Chorus/MCP outputs, but they appear through the Cadence output tag
-  [COutputChorus].  ACS and MVBA are exposed through explicit distributed-module
-  contracts over Cadence boundary events.  Cadence still has no external MCP
-  open-slot input: Conductor schedule outputs must become local timers, and the
-  timer handler opens the embedded Chorus slot.
+  [COutputChorus].  ACS and MVBA are exposed through explicit
+  distributed-module contracts at their Cadence boundary events.  Cadence still
+  has no external MCP open-slot input: Conductor schedule outputs must become
+  local timers, and the timer handler opens the embedded Chorus slot.
 
-  The public statements in this file are deliberately stronger than the
-  currently proved internal adapter.  The completed proof
-  [cadence_internal_safety_adapter_holds] consumes [CadenceInternalSafetyEnvironment],
-  which still contains residual Conductor-derived obligations.  The public
-  records below omit those obligations; proving the public statements therefore
-  requires the missing composition proof from executable ACS/Conductor/timer
-  behavior to those residual obligations.
+  The current executable model is still an open model: several paper helper
+  functions, such as Conductor's search/median hooks and Chorus aggregation
+  helpers, are Section parameters.  The honest current theorem statements are
+  therefore conditional adapters over explicitly named internal obligations.
+  The records named "public" below describe the third-party portion of the
+  desired final environment, but they are not sufficient by themselves until
+  the open protocol helpers are made concrete or their construction theorems
+  are proved from code.
 *)
 
 From Stdlib Require Import Arith Bool List Lia Sorting.Permutation.
@@ -136,7 +137,10 @@ Section McpCadenceTheoremStatements.
   (**
     Cadence uses the active ACS/median Conductor configuration as its single
     public slot schedule.  There is no separate theorem-level [slot_at]
-    parameter here.
+    parameter here.  The search and median fields in this configuration are
+    still abstract implementation hooks; an honest final theorem must make
+    them concrete or prove their correctness, not assume Conductor progress in
+    the public environment.
   *)
   Variable conductor_config : @AcsConductorConfig Validator.
 
@@ -217,13 +221,20 @@ Section McpCadenceTheoremStatements.
   (**
     Public schedule facts for Cadence slots.
 
-    This record describes only the MCP problem schedule: positive slot
-    numbers, duplicate-free proposer sets, monotone deadlines, proposer
-    membership, and a first-deadline condition matching the standalone MCP
-    statements.  It does not include Conductor window-size, readiness, local
-    search, or median facts.
+    This record describes static configuration facts: the public slot schedule
+    is well formed, proposer sets are drawn from the validator set, and the
+    public timing parameters agree with the configuration used by the
+    executable Conductor.  It deliberately does not assume correctness of the
+    local-search or median helper hooks; those are implementation facts to be
+    proved by closing the hooks.
   *)
   Record CadencePublicSlotScheduleEnvironment : Prop := {
+    cadence_public_slot_schedule_config_wf :
+      acs_conductor_config_wf conductor_config;
+    cadence_public_slot_schedule_network_delta_matches :
+      acs_conductor_network_delta conductor_config = network_delta;
+    cadence_public_slot_schedule_clock_epsilon_matches :
+      acs_conductor_clock_epsilon conductor_config = clock_epsilon;
     cadence_public_slot_schedule_wf :
       slot_schedule_wf (acs_slot_at conductor_config);
     cadence_public_slot_schedule_proposers_subset :
@@ -690,17 +701,18 @@ Section McpCadenceTheoremStatements.
   }.
 
   (**
-    Public safety environment for the intended executable Cadence composition
-    theorem.  These fields are static configuration, fault-threshold, and
-    third-party module contracts for DA, certificate checking, and MVBA.
+    Third-party portion of the desired executable Cadence safety environment.
+    These fields are static configuration, fault-threshold, and
+    third-party module contracts for DA, certificate domain checking, and MVBA.
 
-    This record deliberately omits the Conductor prefix-agreement fact consumed
-    by [CadenceInternalSafetyEnvironment].  That fact must be derived from the concrete
-    ACS/Conductor/timer composition before [cadence_safety_statement] can be
-    proved.
+    This record is not a complete theorem premise for the current open model:
+    [conductor_config] and the certificate helpers are still abstract.  The
+    omitted Conductor prefix-agreement and fast/cross-path certificate
+    agreement facts must be derived from concrete Chorus/Cadence/Conductor
+    code before a final public safety theorem can use only this third-party
+    environment.
   *)
-  Record CadenceSafetyPublicEnvironment
-      (tr : list CadenceEventT) : Prop := {
+  Record CadenceSafetyPublicEnvironment : Prop := {
     cadence_public_safety_slot_schedule :
       CadencePublicSlotScheduleEnvironment;
     cadence_public_safety_byzantine_bound :
@@ -716,23 +728,12 @@ Section McpCadenceTheoremStatements.
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
         cadence_slot_in_schedule (metablock_slot mb);
-    cadence_public_fast_commit_certificate_agreement :
-      forall s entries entries' cert cert',
-        valid_fast_commit_certificate s entries cert = true ->
-        valid_fast_commit_certificate s entries' cert' = true ->
-        entries = entries';
     cadence_public_mvba_certificate_agreement :
       forall mb mb' cert cert',
         valid_mvba_certificate mb cert = true ->
         valid_mvba_certificate mb' cert' = true ->
         metablock_slot mb = metablock_slot mb' ->
         metablock_entries mb = metablock_entries mb';
-    cadence_public_fast_mvba_certificate_agreement :
-      forall s entries cert mb mvba_cert,
-        valid_fast_commit_certificate s entries cert = true ->
-        valid_mvba_certificate mb mvba_cert = true ->
-        metablock_slot mb = s ->
-        entries = metablock_entries mb;
     cadence_public_recover_proposals_slot :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
@@ -772,10 +773,43 @@ Section McpCadenceTheoremStatements.
         v (MOutputLog log_later) ev_later ->
       log_extends log_earlier log_later.
 
+  (**
+    Visible finalization outputs must carry well-formed vectors for scheduled
+    slots.  This is a public-output safety property, separate from the older
+    internal log-only adapter.
+  *)
+  Definition cadence_finalization_wf_property
+      (tr : list CadenceEventT) : Prop :=
+    forall v t pv,
+      cadence_honest_node v ->
+      cadence_finalized_by_time tr t v pv ->
+      proposal_vector_wf pv /\
+      cadence_slot_in_schedule (pv_slot pv).
+
+  (**
+    Honest finalization outputs for the same slot number agree extensionally.
+    The relation ignores association-list order inside proposal vectors.
+  *)
+  Definition cadence_finalization_consistency_property
+      (tr : list CadenceEventT) : Prop :=
+    forall v1 v2 t1 t2 pv1 pv2,
+      cadence_honest_node v1 ->
+      cadence_honest_node v2 ->
+      cadence_finalized_by_time tr t1 v1 pv1 ->
+      cadence_finalized_by_time tr t2 v2 pv2 ->
+      slot_number (pv_slot pv1) = slot_number (pv_slot pv2) ->
+      proposal_vectors_identical pv1 pv2.
+
   Definition cadence_safety_property (tr : list CadenceEventT) : Prop :=
     cadence_log_wf_property tr /\
     cadence_log_append_only_property tr /\
     cadence_log_consistency_property tr.
+
+  Definition cadence_public_safety_property
+      (tr : list CadenceEventT) : Prop :=
+    cadence_safety_property tr /\
+    cadence_finalization_wf_property tr /\
+    cadence_finalization_consistency_property tr.
 
   (**
     Internal proof-adapter shape for the current safety proof.
@@ -790,11 +824,30 @@ Section McpCadenceTheoremStatements.
       CadenceInternalSafetyEnvironment tr ->
       cadence_safety_property tr.
 
-  Definition cadence_safety_statement : Prop :=
+  (**
+    Desired final public safety target.
+
+    This target is intentionally separate from
+    [cadence_conditional_safety_statement] while the model still has abstract
+    Conductor and Chorus helper functions.  Over arbitrary helper/verifier
+    instantiations it is false; the missing construction theorems are exposed
+    by [CadenceInternalSafetyEnvironment].
+  *)
+  Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadenceEventT) (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyPublicEnvironment tr ->
-      cadence_safety_property tr.
+      CadenceSafetyPublicEnvironment ->
+      cadence_public_safety_property tr.
+
+  (**
+    Current honest conditional safety statement for the open model.  It is
+    conditional on
+    [CadenceInternalSafetyEnvironment], which explicitly lists the residual
+    Conductor and certificate-construction obligations that still need to be
+    proved away for the final public theorem.
+  *)
+  Definition cadence_conditional_safety_statement : Prop :=
+    cadence_internal_safety_adapter.
 
   (** * Liveness *)
 
@@ -846,6 +899,18 @@ Section McpCadenceTheoremStatements.
       (active_slot_bound + acs_conductor_window_size conductor_config + 1) *
       length validators.
 
+  (**
+    Static active-slot budget used only to size sender-fair network queues in
+    the public liveness statement.  The public environment does not assume
+    that Cadence stays below this number; the composition proof must derive
+    the corresponding traffic bound from the executable Conductor/ACS
+    scheduler.  The value is deliberately conservative and depends only on
+    public configuration.
+  *)
+  Definition cadence_public_active_slot_budget : nat :=
+    (length validators + 1) *
+      (acs_conductor_window_size conductor_config + 1).
+
   Definition cadence_liveness_property
       (GST ell conductor_open_lag mvba_latency : nat)
       (watched_slots : list SlotT)
@@ -862,6 +927,80 @@ Section McpCadenceTheoremStatements.
             (cadence_liveness_observation_deadline
                conductor_open_lag mvba_latency s)
             v pv.
+
+  (**
+    Public finite-observation liveness target.
+
+    This is intentionally scoped to [watched_slots]: it is a finite-prefix
+    theorem, not an infinite-run fairness theorem over every future slot.  For
+    each eligible watched slot, every honest validator must visibly finalize a
+    well-formed vector for that slot and have that vector in its visible log by
+    the observation deadline.
+  *)
+  Definition cadence_public_liveness_property
+      (GST ell conductor_open_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) : Prop :=
+    forall s v,
+      In s watched_slots ->
+      cadence_honest_node v ->
+      cadence_liveness_slot_eligible GST ell s ->
+      exists pv,
+        pv_slot pv = s /\
+        proposal_vector_wf pv /\
+        cadence_finalized_by_time
+          tr
+            (cadence_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v pv /\
+        cadence_vector_in_log_by_time
+          tr
+            (cadence_liveness_observation_deadline
+               conductor_open_lag mvba_latency s)
+            v pv.
+
+  (**
+    Bounded callback liveness contract for the ACS module used by Cadence.
+
+    This is a third-party-module assumption, not a Conductor progress
+    assumption.  The premise talks about requests that have actually reached
+    the ACS boundary: at least one honest validator has proposed to the window,
+    and all honest validators have supplied positive estimates by cutoff [t].
+    The conclusion is the ACS response obligation: by [deadline], every honest
+    validator receives one common valid decided set for that ACS window, up to
+    permutation of the list.  The contract does not assert that Conductor ever
+    makes those proposals.
+  *)
+  Definition cadence_acs_boundary_liveness_contract
+      (GST : nat) (tr : list CadenceEventT) : Prop :=
+    forall window t deadline,
+      0 < window ->
+      cadence_acs_honest_participant_by_time tr t window ->
+      cadence_acs_all_honest_proposed_by_time tr t window ->
+      Nat.max t GST + acs_decision_delay <= deadline ->
+      exists pairs,
+        cadence_acs_common_decision_between
+          tr t (Nat.max t GST) deadline window pairs.
+
+  (**
+    Bounded callback liveness contract for the MVBA module used by Cadence.
+
+    This is the distributed MVBA assumption: once a slot instance has an
+    honest participant and every honest participant has submitted a valid MVBA
+    input by cutoff [t], the MVBA module eventually returns certified callbacks
+    for one common valid metablock to those participants.  It does not say that
+    Chorus opens the slot, proposes any particular value, or completes the
+    slot; those facts must be proved from the Cadence/Chorus handlers.
+  *)
+  Definition cadence_mvba_boundary_liveness_contract
+      (GST mvba_latency : nat) (tr : list CadenceEventT) : Prop :=
+    forall s t deadline,
+      cadence_mvba_honest_participant_by_time tr t s ->
+      cadence_mvba_all_participating_honest_proposed_by_time tr t s ->
+      Nat.max t GST + mvba_latency <= deadline ->
+      exists mb,
+        cadence_mvba_common_decision_between
+          tr t (Nat.max t GST) deadline s mb.
 
   Definition cadence_honest_quorum : Prop :=
     forall byz,
@@ -1080,19 +1219,20 @@ Section McpCadenceTheoremStatements.
   }.
 
   (**
-    Public liveness environment for the intended executable Cadence composition
-    theorem.  It contains only static configuration, network/timer/fault
+    Third-party portion of the desired executable Cadence liveness environment.
+    It contains only static configuration, network/timer/fault
     assumptions, and contracts for third-party modules such as DA, ACS, MVBA,
-    signatures, and certificate builders.
+    signatures, and certificate domain checking.
 
-    This record deliberately omits Conductor progress facts such as active-slot
-    boundedness, no-early opening, open/skip agreement, and lower-prefix
-    resolution.  Those are obligations of the concrete ACS/Conductor/timer
-    composition, not assumptions about third-party libraries.
+    This record deliberately omits Conductor progress facts, active-slot
+    accounting, and Chorus aggregation-helper completeness.  Those are
+    obligations of the concrete ACS/Conductor/Chorus/timer composition, not
+    assumptions about third-party libraries.  Consequently this record is not,
+    by itself, a complete premise for a theorem over the current open model.
   *)
   Record CadenceLivenessPublicEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
-       target_active_slot_bound queue_capacity : nat)
+       queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
     cadence_public_liveness_slot_schedule :
@@ -1106,15 +1246,8 @@ Section McpCadenceTheoremStatements.
         In s watched_slots ->
         exists proposer,
           In proposer (slot_proposers s);
-    cadence_public_liveness_acs_decisions :
-      forall window t deadline,
-        0 < window ->
-        cadence_acs_honest_participant_by_time tr t window ->
-        cadence_acs_all_honest_proposed_by_time tr t window ->
-        Nat.max t GST + acs_decision_delay <= deadline ->
-        exists pairs,
-          cadence_acs_common_decision_between
-            tr t (Nat.max t GST) deadline window pairs;
+    cadence_public_liveness_acs_liveness :
+      cadence_acs_boundary_liveness_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
       forall s,
         In s watched_slots ->
@@ -1137,14 +1270,14 @@ Section McpCadenceTheoremStatements.
         CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
     (**
       Queue capacity is sized using an active-slot budget.  The public
-      environment does not assume that Cadence actually stays below
-      [target_active_slot_bound]; the composition proof must derive a concrete
-      active-slot bound from the modeled Conductor/ACS scheduler before this
-      arithmetic budget can be used.
+      environment does not assume that Cadence actually stays below this
+      budget; the composition proof must derive the concrete traffic bound from
+      the modeled Conductor/ACS scheduler before this arithmetic budget can be
+      used.
     *)
     cadence_public_liveness_queue_capacity_bound :
       cadence_liveness_sender_packet_budget
-        target_active_slot_bound * (network_delta + 1) <
+        cadence_public_active_slot_budget * (network_delta + 1) <
       queue_capacity;
     cadence_public_liveness_phase_gap_sufficient :
       network_delta + cadence_timer_reaction_lag timer_lag <= phase_gap;
@@ -1162,17 +1295,34 @@ Section McpCadenceTheoremStatements.
         proposal_vector_wf (recover_proposals s entries);
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
+    (**
+      First-round votes produced by honest handlers pass the abstract
+      vote-message verifier.  This is signature/verifier compatibility for the
+      cryptographic primitives, not a claim that those votes occur in the
+      trace.  Vote occurrence must still be derived from openings, timers, and
+      packet delivery.
+    *)
     cadence_public_liveness_honest_votes_verify :
       forall v s slot_state,
         cadence_honest_node v ->
         valid_vote_message v
           (vote_message_for decrypt_share sign_entry v s slot_state) = true;
+    (**
+      Fast commit votes produced by honest handlers pass the abstract
+      commit-vote verifier.  This rules out a degenerate verifier/signature
+      instantiation that rejects every honest commit vote.
+    *)
     cadence_public_liveness_honest_commit_votes_verify :
       forall v s entries,
         cadence_honest_node v ->
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
+    (**
+      Fallback votes produced by honest handlers pass the abstract fallback
+      verifier.  This is the fallback-domain analogue of the first-round and
+      commit-vote verifier compatibility fields above.
+    *)
     cadence_public_liveness_honest_fallback_votes_verify :
       forall v s slot_state,
         cadence_honest_node v ->
@@ -1191,30 +1341,9 @@ Section McpCadenceTheoremStatements.
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
         cadence_slot_in_schedule (metablock_slot mb);
-    cadence_public_liveness_try_fast_metablock_wf :
-      forall s votes mb,
-        try_fast_metablock s votes = Some mb ->
-        metablock_slot mb = s /\
-        valid_fast_metablock mb = true;
-    cadence_public_liveness_try_fast_commit_certificate_valid :
-      forall s entries votes cert,
-        try_fast_commit_certificate s entries votes = Some cert ->
-        valid_fast_commit_certificate s entries cert = true;
-    cadence_public_liveness_try_fallback_metablock_wf :
-      forall s votes mb,
-        try_fallback_metablock s votes = Some mb ->
-        metablock_slot mb = s /\
-        valid_mvba_input mb = true;
-    cadence_public_liveness_mvba_decisions :
-      forall s t deadline,
-        In s watched_slots ->
-        cadence_liveness_slot_eligible GST ell s ->
-        cadence_mvba_honest_participant_by_time tr t s ->
-        cadence_mvba_all_participating_honest_proposed_by_time tr t s ->
-        Nat.max t GST + mvba_latency <= deadline ->
-        exists mb,
-          cadence_mvba_common_decision_between
-            tr t (Nat.max t GST) deadline s mb
+    cadence_public_liveness_mvba_liveness :
+      cadence_mvba_boundary_liveness_contract
+        GST mvba_latency tr
   }.
 
   (**
@@ -1241,22 +1370,56 @@ Section McpCadenceTheoremStatements.
         GST ell conductor_open_lag mvba_latency
         watched_slots tr.
 
-  Definition cadence_liveness_statement : Prop :=
+  (**
+    Desired final public finite-observation liveness target for executable
+    Cadence.
+
+    The environment below contains only network, timer, validator-set,
+    signature/verifier, DA, ACS, and MVBA contracts.  It intentionally does not
+    assume that Conductor opens watched slots, that Chorus forms votes or
+    certificates, or that finalization/log outputs already occur.  Because the
+    current executable model still leaves some paper helper functions as
+    abstract Section parameters, a proof of this target must close those helper
+    functions by construction before using this as a final theorem.
+  *)
+  Definition cadence_public_liveness_target : Prop :=
     forall
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
-      (target_active_slot_bound queue_capacity : nat)
+      (queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT)
       (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
       CadenceLivenessPublicEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
-        target_active_slot_bound queue_capacity
+        queue_capacity
         watched_slots tr net ->
-      cadence_liveness_property
+      cadence_public_liveness_property
         GST ell conductor_open_lag mvba_latency
         watched_slots tr.
 
-  Definition cadence_correctness_statement : Prop :=
-    cadence_safety_statement /\ cadence_liveness_statement.
+  (**
+    Current honest conditional liveness statement for the open model.  It is
+    not the final top-level Cadence theorem:
+    [CadenceInternalLivenessEnvironment] still exposes Conductor progress,
+    active-slot accounting, prefix resolution, and Chorus aggregation-helper
+    obligations.  Those are proof obligations, not acceptable final public
+    assumptions.
+  *)
+  Definition cadence_conditional_liveness_statement : Prop :=
+    cadence_internal_liveness_adapter.
+
+  Definition cadence_public_correctness_target : Prop :=
+    cadence_public_safety_target /\ cadence_public_liveness_target.
+
+  (**
+    Current conditional correctness statement for the open model.  The name is
+    intentionally explicit: this is not the final public correctness theorem.
+    It should be replaced by [cadence_public_correctness_target] only after the
+    protocol construction obligations in the internal environments have been
+    proved from the executable Cadence/Chorus/Conductor code.
+  *)
+  Definition cadence_conditional_correctness_statement : Prop :=
+    cadence_conditional_safety_statement /\
+    cadence_conditional_liveness_statement.
 End McpCadenceTheoremStatements.
