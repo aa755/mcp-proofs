@@ -143,7 +143,10 @@
     traces.  Its liveness environment uses generic timed-network packet and
     timer assumptions plus the concrete Conductor/ACS schedule, and avoids
     replay assumptions that ACS decisions or MCP open-slot inputs are simply
-    supplied by the environment.
+    supplied by the environment.  These are target statements: the current
+    closed Cadence proof is still the internal safety adapter, while the public
+    executable composition needs the remaining ACS/Conductor/timer composition
+    proof.
 
   ** Adversary And Public Key-Parametric Statements
 

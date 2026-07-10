@@ -12431,7 +12431,7 @@ Section McpCadenceAcsProofs.
 
   Lemma cadence_safety_environment_median_positive
       (tr : list CadenceEventT) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     forall decided_pairs,
       cadence_acs_pairs_positive decided_pairs ->
       cadence_quorum_size validators <= length decided_pairs ->
@@ -12440,7 +12440,9 @@ Section McpCadenceAcsProofs.
           conductor_config decided_pairs.
   Proof.
     intros Henv decided_pairs Hpositive Hquorum.
-    eapply (cadence_safety_acs_median_positive Henv).
+    eapply
+      (cadence_conductor_median_positive
+         (cadence_safety_conductor_implementation Henv)).
     {
       intros origin first_slot Hin.
       exact (Hpositive (origin, first_slot) Hin).
@@ -12457,7 +12459,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -12472,7 +12474,9 @@ Section McpCadenceAcsProofs.
       pairs.
   Proof.
     intros Henv Hexec Hin Hhonest Hout.
-    eapply (cadence_safety_acs_median_range Henv).
+    eapply
+      (cadence_conductor_median_range
+         (cadence_safety_conductor_implementation Henv)).
     {
       intros origin first_slot Hpair.
       pose proof
@@ -12523,7 +12527,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -12760,7 +12764,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -12854,7 +12858,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13163,7 +13167,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13202,7 +13206,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13283,7 +13287,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13398,7 +13402,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13494,7 +13498,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->
@@ -13582,7 +13586,7 @@ Section McpCadenceAcsProofs.
       (v : Validator)
       (window : nat)
       (pairs : list (Validator * nat)) :
-    CadenceSafetyEnvironment tr ->
+    CadenceInternalSafetyEnvironment tr ->
     @initialized_timed_execution CadenceTimedParamsT tr net ->
     In ev tr ->
     node_is_honest v = true ->

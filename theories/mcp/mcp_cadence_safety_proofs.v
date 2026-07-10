@@ -9897,7 +9897,7 @@ Section McpCadenceSafetyProofs.
         (ev_sched : CadenceEventT)
         (v : Validator) (opened : SlotT) (deadline : LocalTime) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
+      CadenceInternalSafetyEnvironment tr ->
       node_is_honest v = true ->
       In ev_sched tr ->
       @event_schedules_timer
@@ -16212,7 +16212,7 @@ Section McpCadenceSafetyProofs.
         (v : Validator) (t : GlobalTime)
         (log : @McpLog Validator Payload) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
+      CadenceInternalSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_log_output_by_time tr t v log ->
       exists (completed skipped : list nat)
@@ -16625,7 +16625,7 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_log_wf_property_holds
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment
+      CadenceInternalSafetyEnvironment
         (validators:=validators)
         (validators_all:=validators_all)
         (validators_nodup:=validators_nodup)
@@ -16737,7 +16737,7 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_log_consistency_property_holds_from_no_complete_skip_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
+      CadenceInternalSafetyEnvironment tr ->
       (forall v_complete v_skip t_complete t_skip slot_no,
         @cadence_honest_node Validator node_is_honest v_complete ->
         @cadence_honest_node Validator node_is_honest v_skip ->
@@ -16858,7 +16858,7 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_safety_property_holds_from_no_complete_skip_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
+      CadenceInternalSafetyEnvironment tr ->
       (forall v_complete v_skip t_complete t_skip slot_no,
         @cadence_honest_node Validator node_is_honest v_complete ->
         @cadence_honest_node Validator node_is_honest v_skip ->
@@ -16892,14 +16892,16 @@ Section McpCadenceSafetyProofs.
          active_slot_bound queue_capacity : nat)
         (watched_slots : list SlotT)
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
-      CadenceLivenessEnvironment
+      CadenceInternalLivenessEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
       cadence_acs_median_preserves_positive
         validators conductor_config.
     Proof.
       intros Henv pairs Hpositive Hquorum.
-      eapply (cadence_liveness_acs_median_positive Henv).
+      eapply
+        (cadence_conductor_median_positive
+           (cadence_liveness_conductor_implementation Henv)).
       {
         intros origin first_slot Hin.
         exact (Hpositive (origin, first_slot) Hin).
@@ -16915,7 +16917,7 @@ Section McpCadenceSafetyProofs.
         (watched_slots : list SlotT)
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (s : SlotT) (v : Validator) (ev : CadenceEventT) :
-      CadenceLivenessEnvironment
+      CadenceInternalLivenessEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
       In s watched_slots ->
@@ -16940,7 +16942,7 @@ Section McpCadenceSafetyProofs.
         (watched_slots : list SlotT)
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceLivenessEnvironment
+      CadenceInternalLivenessEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
       forall v_open v_skip t_open t_skip slot_no,
@@ -17030,7 +17032,7 @@ Section McpCadenceSafetyProofs.
         (watched_slots : list SlotT)
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (s : SlotT) (v : Validator) (slot_no : nat) :
-      CadenceLivenessEnvironment
+      CadenceInternalLivenessEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
         active_slot_bound queue_capacity watched_slots tr net ->
       In s watched_slots ->
@@ -17056,7 +17058,7 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_internal_safety_adapter_holds :
       forall (tr : list CadenceEventT) (net : CadenceNetworkT),
         @initialized_timed_execution CadenceTimedParamsT tr net ->
-        CadenceSafetyEnvironment tr ->
+        CadenceInternalSafetyEnvironment tr ->
         cadence_safety_property tr.
     Proof.
       intros tr net Hexec Henv.
