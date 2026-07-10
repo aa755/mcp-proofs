@@ -838,10 +838,15 @@ Section McpCadenceTheoremStatements.
         CadenceTimedParamsT
         GST network_delta queue_capacity
         cadence_reliable_packet tr (tn_time net);
+    (**
+      Honest Cadence nodes have started before the liveness window.  Requiring
+      startup only by the end of the trace would be too weak: the trace could
+      reach the observation deadline before any honest node initialized its
+      Chorus/Conductor/ACS state.
+    *)
     cadence_liveness_honest_startup :
-      forall v,
-        cadence_honest_node v ->
-        @startup_in_trace_by CadenceTimedParamsT v (tn_time net) tr;
+      @startup_by
+        CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
     cadence_liveness_conductor_bounded_active_slots :
       cadence_honest_active_slot_bound tr active_slot_bound;
     cadence_liveness_queue_capacity_bound :
@@ -852,8 +857,6 @@ Section McpCadenceTheoremStatements.
       network_delta + cadence_timer_reaction_lag timer_lag <= phase_gap;
     cadence_liveness_open_lag_within_phase :
       conductor_open_lag + cadence_timer_reaction_lag timer_lag <= phase_gap;
-    cadence_liveness_open_lag_within_network_delta :
-      conductor_open_lag <= network_delta;
     cadence_liveness_clock_skew_within_gst_grace :
       clock_epsilon <= ell + network_delta;
     cadence_liveness_fast_clock_votes_after_open :
