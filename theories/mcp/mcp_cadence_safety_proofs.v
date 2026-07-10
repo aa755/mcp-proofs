@@ -17053,10 +17053,12 @@ Section McpCadenceSafetyProofs.
            Hin Heligible Hhonest Hpositive Hlt).
     Qed.
 
-    Theorem cadence_safety_statement_with_conductor_obligations_holds :
-      cadence_safety_statement_with_conductor_obligations.
+    Theorem cadence_internal_safety_adapter_holds :
+      forall (tr : list CadenceEventT) (net : CadenceNetworkT),
+        @initialized_timed_execution CadenceTimedParamsT tr net ->
+        CadenceSafetyEnvironment tr ->
+        cadence_safety_property tr.
     Proof.
-      unfold cadence_safety_statement_with_conductor_obligations.
       intros tr net Hexec Henv.
       eapply cadence_safety_property_holds_from_no_complete_skip_conflict;
         eauto.
