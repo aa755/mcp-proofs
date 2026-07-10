@@ -2330,6 +2330,57 @@ Section AcsSlotZeroAudit.
       exact (proj2 audit_slot_zero_not_in_positive_schedule).
     }
   Qed.
+
+  (**
+    The public Cadence schedule fields alone do not imply the internal
+    Conductor decision-shape fields.  This is the direct obstruction to proving
+    the current public Cadence statement from its public environment as written:
+    the public schedule can be perfectly well formed while an unconstrained
+    median hook lets an ACS decision select slot [0].
+  *)
+  Lemma audit_public_schedule_shape_does_not_imply_acs_positive :
+    slot_schedule_wf (acs_slot_at audit_acs_zero_cfg) /\
+    slot_schedule_proposers_subset
+      audit_validators (acs_slot_at audit_acs_zero_cfg) /\
+    1 <= slot_deadline (acs_slot_at audit_acs_zero_cfg 1) /\
+    ~ acs_conductor_all_decisions_positive
+        audit_acs_zero_cfg
+        [{|
+          acs_event_before := acs_conductor_init;
+          acs_event_input := Some (AcsCInputAcsDecided 2 [] 0);
+          acs_event_outputs := [];
+          acs_event_after := acs_conductor_init;
+        |}].
+  Proof.
+    split.
+    {
+      exact (proj1 audit_positive_slot_schedule_public_shape).
+    }
+    split.
+    {
+      exact (proj1 (proj2 audit_positive_slot_schedule_public_shape)).
+    }
+    split.
+    {
+      exact (proj2 (proj2 audit_positive_slot_schedule_public_shape)).
+    }
+    {
+      intros Hpositive.
+      specialize
+        (Hpositive
+           {|
+             acs_event_before := acs_conductor_init;
+             acs_event_input := Some (AcsCInputAcsDecided 2 [] 0);
+             acs_event_outputs := [];
+             acs_event_after := acs_conductor_init;
+           |}
+           2 [] 0).
+      simpl in Hpositive.
+      specialize (Hpositive (or_introl eq_refl) eq_refl).
+      simpl in Hpositive.
+      lia.
+    }
+  Qed.
 End AcsSlotZeroAudit.
 
 (**
