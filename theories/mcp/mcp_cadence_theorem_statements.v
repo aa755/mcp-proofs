@@ -11,13 +11,13 @@
   This file states the safety and liveness properties over those real
   Cadence timed events.  The visible log and finalization observations are
   still Chorus/MCP outputs, but they appear through the Cadence output tag
-  [COutputChorus].  The statement deliberately does not contain replay-style
-  assumptions such as "an ACS decision callback occurs" or "an MCP open-slot
-  input occurs"; those events must be derived from the executable handlers and
-  the timed network/timer assumptions.
+  [COutputChorus].  ACS and MVBA are exposed through explicit distributed-module
+  contracts over Cadence boundary events.  Cadence still has no external MCP
+  open-slot input: Conductor schedule outputs must become local timers, and the
+  timer handler opens the embedded Chorus slot.
 *)
 
-From Stdlib Require Import Arith Bool List Lia.
+From Stdlib Require Import Arith Bool List Lia Sorting.Permutation.
 From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -274,6 +274,229 @@ Section McpCadenceTheoremStatements.
       (v : Validator) (slot_no : nat) : Prop :=
     cadence_slot_completed_by_time tr t v slot_no \/
     cadence_slot_skipped_by_time tr t v slot_no.
+
+  (**
+    Cadence's embedded Chorus instance proposed [mb] to MVBA for slot [s] by
+    global time [t].  The observation is a real Cadence output tagged as
+    [COutputChorus]; MVBA is still an abstract module, but invocation is not an
+    oracle event hidden from the trace.
+  *)
+  Definition cadence_mvba_proposed_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (s : SlotT) (mb : MetaBlockT) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      cadence_chorus_event_outputs v (MOutputMvbaPropose s mb) ev.
+
+  (**
+    Validator [v] has supplied some externally valid MVBA input for slot [s] by
+    [t].  The concrete input is existential because MVBA agreement does not
+    require each local proposal to be the decided value.
+  *)
+  Definition cadence_mvba_valid_proposal_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (s : SlotT) : Prop :=
+    exists mb,
+      cadence_mvba_proposed_by_time tr t v s mb /\
+      valid_mvba_input mb = true /\
+      metablock_slot mb = s.
+
+  (**
+    Validator [v] is participating in the slot-[s] MVBA instance at time [t].
+    The embedded Chorus slot must have been visibly opened and must not already
+    be completed or implicitly skipped.  Later completion does not remove the
+    obligation to receive the MVBA callback; it may be caused by that callback.
+  *)
+  Definition cadence_mvba_participating_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (s : SlotT) : Prop :=
+    cadence_slot_opened_by_time tr t v s /\
+    ~ cadence_slot_completed_by_time tr t v (slot_number s) /\
+    ~ cadence_slot_skipped_by_time tr t v (slot_number s).
+
+  (**
+    At least one honest validator has joined the slot-[s] MVBA instance by
+    cutoff [t].  The abstract MVBA module is only required to terminate
+    instances that have an honest participant.
+  *)
+  Definition cadence_mvba_honest_participant_by_time
+      (tr : list CadenceEventT) (t : GlobalTime) (s : SlotT) : Prop :=
+    exists v,
+      cadence_honest_node v /\
+      cadence_mvba_participating_by_time tr t v s.
+
+  (**
+    All honest validators participating in slot [s] at the proposal cutoff [t]
+    have provided an externally valid input by [t].
+  *)
+  Definition cadence_mvba_all_participating_honest_proposed_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (s : SlotT) : Prop :=
+    forall v,
+      cadence_honest_node v ->
+      cadence_mvba_participating_by_time tr t v s ->
+      cadence_mvba_valid_proposal_by_time tr t v s.
+
+  (**
+    Cadence receives an MVBA decision callback for validator [v] between
+    [start] and [deadline].  The local-time argument in the concrete input is
+    exactly the node's local clock at the global event time; honest handlers do
+    not get global time directly.
+  *)
+  Definition cadence_mvba_decision_input_between
+      (tr : list CadenceEventT) (start deadline : GlobalTime)
+      (v : Validator) (s : SlotT)
+      (mb : MetaBlockT) (cert : MvbaCert) : Prop :=
+    exists ev,
+      In ev tr /\
+      start <= te_time ev /\
+      te_time ev <= deadline /\
+      @event_input CadenceTimedParamsT
+        v (CInputMvbaDecision
+             (local_clock v (te_time ev)) s mb cert)
+        ev.
+
+  (**
+    Distributed MVBA termination and agreement for Cadence: one externally valid
+    metablock [mb] is the decided value for slot [s].  Every honest validator
+    participating at [proposal_cutoff] receives a certified callback for that
+    same [mb] between [callback_start] and [deadline], and no certified callback
+    delivered to such a participant in that interval carries a different
+    metablock.  Certificates may differ by recipient; agreement is on the
+    decided metablock.
+  *)
+  Definition cadence_mvba_common_decision_between
+      (tr : list CadenceEventT)
+      (proposal_cutoff callback_start deadline : GlobalTime)
+      (s : SlotT) (mb : MetaBlockT) : Prop :=
+    valid_mvba_input mb = true /\
+    metablock_slot mb = s /\
+    (forall v,
+      cadence_honest_node v ->
+      cadence_mvba_participating_by_time tr proposal_cutoff v s ->
+      exists cert,
+        valid_mvba_certificate mb cert = true /\
+        cadence_mvba_decision_input_between
+          tr callback_start deadline v s mb cert) /\
+    forall v mb' cert',
+      cadence_honest_node v ->
+      cadence_mvba_participating_by_time tr proposal_cutoff v s ->
+      valid_mvba_certificate mb' cert' = true ->
+      cadence_mvba_decision_input_between
+        tr callback_start deadline v s mb' cert' ->
+      mb' = mb.
+
+  (**
+    Conductor submitted [first_slot] as validator [v]'s estimate to ACS window
+    [window] by global time [t].  This is observed at the Cadence boundary as a
+    [COutputConductor] output; the ACS implementation itself is treated as a
+    module by the liveness statement below.
+  *)
+  Definition cadence_acs_proposed_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (window first_slot : nat) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= t /\
+      cadence_event_outputs
+        v (COutputConductor (AcsCOutputAcsPropose window first_slot)) ev.
+
+  (**
+    Honest validator [v] has supplied a positive ACS estimate for [window] by
+    [t].  Positivity is the external validity condition Conductor needs: ACS
+    estimates are slot numbers, and slot number [0] is outside the paper's
+    canonical schedule.
+  *)
+  Definition cadence_acs_valid_proposal_by_time
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (window : nat) : Prop :=
+    exists first_slot,
+      0 < first_slot /\
+      cadence_acs_proposed_by_time tr t v window first_slot.
+
+  (**
+    At least one honest validator has submitted an ACS estimate for [window] by
+    cutoff [t].  As with MVBA, the abstract ACS progress contract is only
+    required for an instance that has an honest participant.
+  *)
+  Definition cadence_acs_honest_participant_by_time
+      (tr : list CadenceEventT) (t : GlobalTime) (window : nat) : Prop :=
+    exists v,
+      cadence_honest_node v /\
+      cadence_acs_valid_proposal_by_time tr t v window.
+
+  (**
+    All honest validators have submitted positive estimates to ACS window
+    [window] by cutoff [t].  ACS is a global Conductor subprotocol rather than a
+    per-slot instance, so its normal termination premise is over all honest
+    validators, not just validators that opened a particular Chorus slot.
+  *)
+  Definition cadence_acs_all_honest_proposed_by_time
+      (tr : list CadenceEventT) (t : GlobalTime) (window : nat) : Prop :=
+    forall v,
+      cadence_honest_node v ->
+      cadence_acs_valid_proposal_by_time tr t v window.
+
+  (**
+    ACS delivered decision [pairs] for [window] to validator [v] between
+    [start] and [deadline].  The concrete Cadence model represents this as the
+    visible output [COutputAcs (CAcsOutputDecided ...)] before routing the same
+    decision back into Conductor.
+  *)
+  Definition cadence_acs_decision_output_between
+      (tr : list CadenceEventT) (start deadline : GlobalTime)
+      (v : Validator) (window : nat)
+      (pairs : list (Validator * nat)) : Prop :=
+    exists ev,
+      In ev tr /\
+      start <= te_time ev /\
+      te_time ev <= deadline /\
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev.
+
+  (**
+    Validity of an ACS decided set.  The set has no duplicate validators,
+    contains at least a quorum of estimates, every estimate is a positive slot
+    number, and every decided estimate was proposed by the claimed origin before
+    [proposal_cutoff].  Byzantine estimates may appear, but ACS cannot invent an
+    estimate for a validator that never proposed it.
+  *)
+  Definition cadence_acs_decision_valid_by_time
+      (tr : list CadenceEventT) (proposal_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat)) : Prop :=
+    List.NoDup (List.map fst pairs) /\
+    cadence_quorum_size validators <= length pairs /\
+    forall origin first_slot,
+      In (origin, first_slot) pairs ->
+      0 < first_slot /\
+      cadence_acs_proposed_by_time
+        tr proposal_cutoff origin window first_slot.
+
+  (**
+    Distributed ACS termination and agreement for one Conductor window.  One
+    valid decided estimate set [pairs] is delivered to every honest validator
+    between [callback_start] and [deadline], possibly in a different list order
+    at each validator.  Every honest validator receives the same set of
+    estimates for the same window in that interval, modulo permutation, because
+    ACS messages need not preserve a canonical list order.
+  *)
+  Definition cadence_acs_common_decision_between
+      (tr : list CadenceEventT)
+      (proposal_cutoff callback_start deadline : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat)) : Prop :=
+    cadence_acs_decision_valid_by_time tr proposal_cutoff window pairs /\
+    (forall v,
+      cadence_honest_node v ->
+      exists pairs_v,
+        cadence_acs_decision_output_between
+          tr callback_start deadline v window pairs_v /\
+        Permutation pairs_v pairs) /\
+    forall v pairs',
+      cadence_honest_node v ->
+      cadence_acs_decision_output_between
+        tr callback_start deadline v window pairs' ->
+      Permutation pairs' pairs.
 
   (** * Safety *)
 
@@ -545,9 +768,10 @@ Section McpCadenceTheoremStatements.
   (**
     Environment for the finite executable-Cadence liveness statement.  These
     fields describe timing, startup, bounded per-sender queues, slot schedule
-    configuration, and abstract verifier behavior.  They do not assume that
-    ACS decisions, Conductor openings, votes, certificates, finalizations, or
-    log entries already occur.
+    configuration, abstract verifier behavior, and the black-box ACS/MVBA module
+    contracts.  The ACS/MVBA fields talk about distributed module decisions from
+    actual proposal events; they do not assume that votes, certificates,
+    finalizations, or log entries already occur.
   *)
   Record CadenceLivenessEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -579,6 +803,25 @@ Section McpCadenceTheoremStatements.
           0 < first_slot) ->
         cadence_quorum_size validators <= length pairs ->
         0 < acs_conductor_decision_first_slot conductor_config pairs;
+    (**
+      Black-box ACS termination and agreement for one Conductor window.  If at
+      least one honest validator has joined a positive ACS window, and all
+      honest validators have submitted positive estimates by cutoff [t], then
+      after GST ACS delivers one common valid estimate set to all honest
+      validators by [deadline].  This is a distributed module contract: it does
+      not say that a local Conductor proposal wins, and it does not allow
+      different honest validators to observe different decided sets for the same
+      window.
+    *)
+    cadence_liveness_acs_decisions :
+      forall window t deadline,
+        0 < window ->
+        cadence_acs_honest_participant_by_time tr t window ->
+        cadence_acs_all_honest_proposed_by_time tr t window ->
+        Nat.max t GST + acs_decision_delay <= deadline ->
+        exists pairs,
+          cadence_acs_common_decision_between
+            tr t (Nat.max t GST) deadline window pairs;
     cadence_liveness_trace_reaches_deadlines :
       forall s,
         In s watched_slots ->
@@ -615,28 +858,6 @@ Section McpCadenceTheoremStatements.
       clock_epsilon <= ell + network_delta;
     cadence_liveness_fast_clock_votes_after_open :
       conductor_open_lag + clock_epsilon <= network_delta;
-    (**
-      Executable Conductor/ACS opens every eligible watched slot for each
-      honest validator within the advertised serialization lag.  The event is
-      specifically a [CTimerOpenSlot] firing, because Cadence has no external
-      open-slot input: Conductor outputs schedule timers and the timer handler
-      opens the embedded Chorus/MCP slot.
-
-      This is the main remaining liveness proof obligation for the composed
-      Conductor/ACS layer.  It should be derived from startup, ACS delivery,
-      Conductor readiness, and timer fairness; it is not a claim that votes,
-      certificates, finalizations, or logs already exist.
-    *)
-    cadence_liveness_conductor_opens_watched_slots :
-      forall s v,
-        In s watched_slots ->
-        cadence_liveness_slot_eligible GST ell s ->
-        cadence_honest_node v ->
-        exists ev,
-          In ev tr /\
-          cadence_open_slot_timer_event v s ev /\
-          cadence_chorus_event_outputs v (MOutputOpened s) ev /\
-          te_time ev <= slot_start network_delta s + conductor_open_lag;
     (**
       The wrapper must not start an eligible watched slot before its public
       global start time.  This keeps the liveness proof from exploiting a
@@ -726,26 +947,25 @@ Section McpCadenceTheoremStatements.
         try_fallback_metablock s votes = Some mb ->
         metablock_slot mb = s /\
         valid_mvba_input mb = true;
+    (**
+      Black-box MVBA termination and agreement for the Cadence wrapper.  Once at
+      least one honest validator is participating at cutoff [t], and every
+      honest validator participating at cutoff [t] has proposed some valid input
+      for the slot, MVBA decides one valid metablock after GST and supplies
+      certified callbacks for that same metablock to those participants by
+      [deadline].  This is not the older local-oracle assumption that a node's
+      own proposal must win.
+    *)
     cadence_liveness_mvba_decisions :
-      forall s v mb t,
+      forall s t deadline,
         In s watched_slots ->
         cadence_liveness_slot_eligible GST ell s ->
-        cadence_honest_node v ->
-        exists ev,
-          In ev tr /\
-          te_time ev <= t /\
-          cadence_chorus_event_outputs
-            v (MOutputMvbaPropose s mb) ev ->
-        valid_mvba_input mb = true ->
-        exists cert ev_decision,
-          valid_mvba_certificate mb cert = true /\
-          In ev_decision tr /\
-          te_time ev_decision <= t + mvba_latency /\
-          @event_input CadenceTimedParamsT
-            v (CInputMvbaDecision
-                 (local_clock v (te_time ev_decision))
-                 s mb cert)
-            ev_decision
+        cadence_mvba_honest_participant_by_time tr t s ->
+        cadence_mvba_all_participating_honest_proposed_by_time tr t s ->
+        Nat.max t GST + mvba_latency <= deadline ->
+        exists mb,
+          cadence_mvba_common_decision_between
+            tr t (Nat.max t GST) deadline s mb
   }.
 
   Definition cadence_liveness_statement : Prop :=

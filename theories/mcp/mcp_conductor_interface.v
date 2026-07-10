@@ -1912,16 +1912,15 @@ Section McpConductorInterface.
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
     mcp_liveness_module_mvba_decisions :
-      forall s v mb t,
+      forall s t deadline,
         In s watched_slots ->
         mcp_liveness_slot_eligible network_delta GST ell s ->
-        honest_node node_is_honest v ->
-        mcp_mvba_proposed_by_time tr t v s mb ->
-        valid_mvba_input mb = true ->
-        exists cert,
-          valid_mvba_certificate mb cert = true /\
-          mcp_mvba_decision_input_between
-            tr t (t + mvba_latency) v s mb cert
+        mcp_mvba_honest_participant_by_time tr t s ->
+        mcp_mvba_all_participating_honest_proposed_by_time tr t s ->
+        Nat.max t GST + mvba_latency <= deadline ->
+        exists mb,
+          mcp_mvba_common_decision_between
+            tr t (Nat.max t GST) deadline s mb
   }.
 
   Lemma mcp_liveness_environment_from_module_and_conductor

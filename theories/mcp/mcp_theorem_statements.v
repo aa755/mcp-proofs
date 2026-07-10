@@ -504,6 +504,55 @@ Section McpTheoremStatements.
       mcp_event_outputs v (MOutputMvbaPropose s mb) ev.
 
   (**
+    Validator [v] has made a well-formed MVBA proposal for slot [s] by time
+    [t].  The concrete metablock is existential because MVBA agreement does not
+    require every honest validator to propose the same value.
+  *)
+  Definition mcp_mvba_valid_proposal_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT) : Prop :=
+    exists mb,
+      mcp_mvba_proposed_by_time tr t v s mb /\
+      valid_mvba_input mb = true /\
+      metablock_slot mb = s.
+
+  (**
+    Validator [v] is participating in the slot-[s] MVBA instance at time [t].
+    The validator must have visibly opened the slot and must not already have
+    completed or skipped it.  Later completion does not remove this obligation:
+    it may be the result of receiving the MVBA decision itself.
+  *)
+  Definition mcp_mvba_participating_by_time
+      (tr : list McpEventT) (t : nat)
+      (v : Validator) (s : SlotT) : Prop :=
+    mcp_slot_opened_by_time tr t v s /\
+    ~ mcp_slot_completed_by_time tr t v (slot_number s) /\
+    ~ mcp_slot_skipped_by_time tr t v (slot_number s).
+
+  (**
+    At least one honest validator has actually joined the slot-[s] MVBA
+    instance by cutoff [t].  The black-box MVBA termination contract is only
+    required for instances that have such an honest participant.
+  *)
+  Definition mcp_mvba_honest_participant_by_time
+      (tr : list McpEventT) (t : nat) (s : SlotT) : Prop :=
+    exists v,
+      honest_node v /\
+      mcp_mvba_participating_by_time tr t v s.
+
+  (**
+    Every honest validator that is participating in slot [s] at the proposal
+    cutoff [t] has proposed some externally valid input to that MVBA instance by
+    [t].
+  *)
+  Definition mcp_mvba_all_participating_honest_proposed_by_time
+      (tr : list McpEventT) (t : nat) (s : SlotT) : Prop :=
+    forall v,
+      honest_node v ->
+      mcp_mvba_participating_by_time tr t v s ->
+      mcp_mvba_valid_proposal_by_time tr t v s.
+
+  (**
     The black-box MVBA module returned a decision callback to validator [v].
     The protocol handles this as an external input carrying the decided
     metablock and the MVBA certificate that makes the decision transferable.
@@ -522,12 +571,12 @@ Section McpTheoremStatements.
       end.
 
   (**
-    Causal form of an MVBA decision callback.  The callback must occur no
-    earlier than the proposal time whose progress it witnesses, and no later
-    than the advertised MVBA latency bound.  The lower bound is semantically
-    important: a callback delivered before the protocol emits
-    [MOutputMvbaPropose] can be ignored by the handler because the slot has not
-    invoked MVBA yet, and therefore cannot justify liveness.
+    Causal form of an MVBA decision callback.  The callback must occur in the
+    interval chosen by the module-progress assumption.  For post-GST liveness
+    this lower bound is [max t GST], where [t] is the proposal cutoff: a
+    callback delivered before the protocol emits [MOutputMvbaPropose], or before
+    the synchronous part of the execution starts, cannot justify the MVBA
+    latency guarantee.
   *)
   Definition mcp_mvba_decision_input_between
       (tr : list McpEventT) (start deadline : nat)
@@ -542,6 +591,36 @@ Section McpTheoremStatements.
           h = v /\ s' = s /\ mb' = mb /\ cert' = cert
       | _ => False
       end.
+
+  (**
+    A distributed MVBA instance for slot [s] has decided one value [mb].
+    The value is externally valid and for the right slot.  Every honest
+    validator that was participating at [proposal_cutoff] receives a callback
+    for the same [mb] between [callback_start] and [deadline], and no certified
+    callback delivered to such a participant in that interval carries a
+    different metablock.  Certificates are allowed to be per-recipient:
+    agreement is on the decided metablock.
+  *)
+  Definition mcp_mvba_common_decision_between
+      (tr : list McpEventT)
+      (proposal_cutoff callback_start deadline : nat)
+      (s : SlotT) (mb : @MetaBlock Validator Root Sig) : Prop :=
+    valid_mvba_input mb = true /\
+    metablock_slot mb = s /\
+    (forall v,
+      honest_node v ->
+      mcp_mvba_participating_by_time tr proposal_cutoff v s ->
+      exists cert,
+        valid_mvba_certificate mb cert = true /\
+        mcp_mvba_decision_input_between
+          tr callback_start deadline v s mb cert) /\
+    forall v mb' cert',
+      honest_node v ->
+      mcp_mvba_participating_by_time tr proposal_cutoff v s ->
+      valid_mvba_certificate mb' cert' = true ->
+      mcp_mvba_decision_input_between
+        tr callback_start deadline v s mb' cert' ->
+      mb' = mb.
 
   (**
     Validator [v] has emitted a well-formed log snapshot by time [t] that
@@ -1793,25 +1872,29 @@ Section McpTheoremStatements.
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
     (**
-      When an honest validator invokes MVBA for a watched slot with an
-      externally valid meta-block, the black-box MVBA module eventually calls
-      back after that invocation and within [mvba_latency], with a certificate
-      accepted by the protocol verifier.  This is still an assumption about an
-      unmodeled module, but it is a concrete trace-level interface assumption
-      rather than an arbitrary [Prop].  Invalid proposals are intentionally
-      outside this progress guarantee.
+      Black-box MVBA termination and agreement for one slot instance.  If at
+      least one honest validator is participating at cutoff [t], and every
+      honest validator participating at cutoff [t] has proposed some externally
+      valid metablock by [t], then after GST the instance has one externally
+      valid decided metablock [mb], and every such participant receives a
+      certified callback for that same [mb] by [deadline].
+
+      This is the distributed-module contract from the paper, not a local
+      oracle assumption.  In particular, it does not say that a single local
+      [MOutputMvbaPropose] immediately determines the decided value, and it does
+      not allow different honest validators to receive different decided
+      metablocks for the same MVBA instance.
     *)
     mcp_liveness_mvba_decisions :
-      forall s v mb t,
+      forall s t deadline,
         In s watched_slots ->
         mcp_liveness_slot_eligible GST ell s ->
-        honest_node v ->
-        mcp_mvba_proposed_by_time tr t v s mb ->
-        valid_mvba_input mb = true ->
-        exists cert,
-          valid_mvba_certificate mb cert = true /\
-          mcp_mvba_decision_input_between
-            tr t (t + mvba_latency) v s mb cert
+        mcp_mvba_honest_participant_by_time tr t s ->
+        mcp_mvba_all_participating_honest_proposed_by_time tr t s ->
+        Nat.max t GST + mvba_latency <= deadline ->
+        exists mb,
+          mcp_mvba_common_decision_between
+            tr t (Nat.max t GST) deadline s mb
   }.
 
   Definition mcp_liveness_statement : Prop :=

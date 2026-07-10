@@ -16887,31 +16887,6 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
-    Lemma cadence_liveness_environment_opens_watched_slot_by_time
-        (GST ell conductor_open_lag timer_lag mvba_latency
-         active_slot_bound queue_capacity : nat)
-        (watched_slots : list SlotT)
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (s : SlotT) (v : Validator) :
-      CadenceLivenessEnvironment
-        GST ell conductor_open_lag timer_lag mvba_latency
-        active_slot_bound queue_capacity watched_slots tr net ->
-      In s watched_slots ->
-      @cadence_liveness_slot_eligible Validator
-        network_delta GST ell s ->
-      @cadence_honest_node Validator node_is_honest v ->
-      cadence_slot_opened_by_time
-        tr (slot_start network_delta s + conductor_open_lag) v s.
-    Proof.
-      intros Henv Hin Heligible Hhonest.
-      destruct
-        (cadence_liveness_conductor_opens_watched_slots
-           Henv (s:=s) (v:=v) Hin Heligible Hhonest)
-        as [ev [Hin_ev [_Htimer [Hopened Htime]]]].
-      exists ev.
-      repeat split; assumption.
-    Qed.
-
     Lemma cadence_liveness_environment_median_positive
         (GST ell conductor_open_lag timer_lag mvba_latency
          active_slot_bound queue_capacity : nat)
