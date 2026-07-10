@@ -17137,5 +17137,31 @@ Section McpCadenceSafetyProofs.
         }
       }
     Qed.
+
+    (**
+      Public Cadence safety reduces to one composition obligation: every public
+      safety environment for an executable Cadence trace must induce the
+      internal safety environment consumed by the direct handler proof.
+
+      This theorem does not assume the missing Conductor fact silently.  Its
+      first premise is exactly the remaining ACS/Conductor/timer composition
+      proof obligation identified by the public statement audit.
+    *)
+    Theorem cadence_safety_statement_holds_from_public_to_internal :
+      (forall tr,
+        CadenceSafetyPublicEnvironment tr ->
+        CadenceInternalSafetyEnvironment tr) ->
+      cadence_safety_statement.
+    Proof.
+      intros Hpublic_internal tr net Hexec Hpublic.
+      eapply cadence_internal_safety_adapter_holds.
+      {
+        exact Hexec.
+      }
+      {
+        apply Hpublic_internal.
+        exact Hpublic.
+      }
+    Qed.
   End TimedCadenceSafetyProofs.
 End McpCadenceSafetyProofs.
