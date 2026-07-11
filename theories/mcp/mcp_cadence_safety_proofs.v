@@ -19644,6 +19644,97 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Theorem cadence_public_safety_property_holds_from_public_environment_and_open_skip_residual
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      (forall v_open v_skip t_open t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_open ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        slot_no = 0 \/ v_open <> v_skip ->
+        cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
+        cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False) ->
+      cadence_public_safety_property tr.
+    Proof.
+      intros Hexec Henv Hresidual_open_skip.
+      eapply cadence_public_safety_property_holds_from_public_environment_and_no_open_skip_conflict.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        intros v_open v_skip t_open t_skip slot_no
+          Hopen_honest Hskip_honest Hopened Hskipped.
+        destruct (decide (v_open = v_skip)) as [Heq | Hneq].
+        {
+          subst v_skip.
+          destruct slot_no as [| slot_no'].
+          {
+            eapply Hresidual_open_skip.
+            {
+              exact Hopen_honest.
+            }
+            {
+              exact Hopen_honest.
+            }
+            {
+              left.
+              reflexivity.
+            }
+            {
+              exact Hopened.
+            }
+            {
+              exact Hskipped.
+            }
+          }
+          {
+            eapply
+              (cadence_same_node_positive_opened_skipped_conflict
+                 (slot_no:=S slot_no')).
+            {
+              exact Hexec.
+            }
+            {
+              exact Hopen_honest.
+            }
+            {
+              apply le_n_S.
+              apply Nat.le_0_l.
+            }
+            {
+              exact Hopened.
+            }
+            {
+              exact Hskipped.
+            }
+          }
+        }
+        {
+          eapply Hresidual_open_skip.
+          {
+            exact Hopen_honest.
+          }
+          {
+            exact Hskip_honest.
+          }
+          {
+            right.
+            exact Hneq.
+          }
+          {
+            exact Hopened.
+          }
+          {
+            exact Hskipped.
+          }
+        }
+      }
+    Qed.
+
     Lemma cadence_liveness_environment_median_positive
         (GST ell conductor_open_lag timer_lag mvba_latency
          active_slot_bound queue_capacity : nat)
