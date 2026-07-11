@@ -988,6 +988,41 @@ Section McpCadenceProtocol.
       cadence_honest_net_handler_full now me src msg st in
     timer_commands.
 
+  Definition cadence_honest_input_handler_full
+      (me : Validator)
+      (inp : CadenceInput)
+      (st : CadenceLocalState)
+      : list CadenceOutput * CadenceLocalState *
+        list (Validator * CadenceMessage) *
+        list (timer_command CadenceTimer) :=
+    match inp with
+    | CInputProposal proposal =>
+        let '(mcp_outputs, chorus', mcp_sent) :=
+          honest_input_handler
+            validators recover_proposals
+            valid_mvba_input valid_mvba_certificate
+            me (MInputProposal proposal) (cls_chorus st) in
+        (List.map COutputChorus mcp_outputs,
+         {|
+           cls_chorus := chorus';
+           cls_conductor := cls_conductor st;
+           cls_acs := cls_acs st;
+         |},
+         wrap_mcp_sent mcp_sent,
+         [])
+    | CInputMvbaDecision now s mb cert =>
+        let '(mcp_outputs, chorus', mcp_sent) :=
+          honest_input_handler
+            validators recover_proposals
+            valid_mvba_input valid_mvba_certificate
+            me (MInputMvbaDecision s mb cert) (cls_chorus st) in
+        let '(outputs, st', routed_sent, routed_timers) :=
+          cadence_finish_chorus_step
+            me now mcp_outputs chorus'
+            (cls_conductor st) (cls_acs st) in
+        (outputs, st', wrap_mcp_sent mcp_sent ++ routed_sent, routed_timers)
+    end.
+
   Definition cadence_honest_input_handler
       (me : Validator)
       (inp : CadenceInput)
@@ -1022,11 +1057,13 @@ Section McpCadenceProtocol.
     end.
 
   Definition cadence_honest_input_timer_commands
-      (_me : Validator)
-      (_inp : CadenceInput)
-      (_st : CadenceLocalState)
+      (me : Validator)
+      (inp : CadenceInput)
+      (st : CadenceLocalState)
       : list (timer_command CadenceTimer) :=
-    [].
+    let '(_, _, _, timer_commands) :=
+      cadence_honest_input_handler_full me inp st in
+    timer_commands.
 
   Definition cadence_honest_startup_handler
       (_me : Validator)
