@@ -812,42 +812,18 @@ Section McpCadenceTheoremStatements.
     cadence_finalization_consistency_property tr.
 
   (**
-    Internal proof-adapter shape for the current safety proof.
-
-    This is not the public Cadence safety statement: it still consumes
-    [CadenceInternalSafetyEnvironment], whose fields include Conductor implementation
-    obligations and the remaining cross-validator prefix obligation.
-  *)
-  Definition cadence_internal_safety_adapter : Prop :=
-    forall (tr : list CadenceEventT) (net : CadenceNetworkT),
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceInternalSafetyEnvironment tr ->
-      cadence_safety_property tr.
-
-  (**
     Desired final public safety target.
 
-    This target is intentionally separate from
-    [cadence_conditional_safety_statement] while the model still has abstract
-    Conductor and Chorus helper functions.  Over arbitrary helper/verifier
-    instantiations it is false; the missing construction theorems are exposed
-    by [CadenceInternalSafetyEnvironment].
+    The environment below contains only third-party/environment contracts.
+    It does not assume Conductor agreement, Chorus certificate construction,
+    or Cadence log properties.  A proof of this target must derive those
+    protocol facts from the executable Cadence/Chorus/Conductor model.
   *)
   Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadenceEventT) (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
       CadenceSafetyPublicEnvironment ->
       cadence_public_safety_property tr.
-
-  (**
-    Current honest conditional safety statement for the open model.  It is
-    conditional on
-    [CadenceInternalSafetyEnvironment], which explicitly lists the residual
-    Conductor and certificate-construction obligations that still need to be
-    proved away for the final public theorem.
-  *)
-  Definition cadence_conditional_safety_statement : Prop :=
-    cadence_internal_safety_adapter.
 
   (** * Liveness *)
 
@@ -1347,30 +1323,6 @@ Section McpCadenceTheoremStatements.
   }.
 
   (**
-    Internal proof-adapter shape for the current liveness proof path.
-
-    This is not the public Cadence liveness statement: it still consumes
-    [CadenceInternalLivenessEnvironment], whose fields include Conductor implementation
-    obligations, active-slot accounting, no-early-open, open/skip agreement,
-    and prefix-resolution obligations.
-  *)
-  Definition cadence_internal_liveness_adapter : Prop :=
-    forall
-      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
-      (active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list CadenceEventT)
-      (net : CadenceNetworkT),
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceInternalLivenessEnvironment
-        GST ell conductor_open_lag timer_lag mvba_latency
-        active_slot_bound queue_capacity
-        watched_slots tr net ->
-      cadence_liveness_property
-        GST ell conductor_open_lag mvba_latency
-        watched_slots tr.
-
-  (**
     Desired final public finite-observation liveness target for executable
     Cadence.
 
@@ -1398,28 +1350,6 @@ Section McpCadenceTheoremStatements.
         GST ell conductor_open_lag mvba_latency
         watched_slots tr.
 
-  (**
-    Current honest conditional liveness statement for the open model.  It is
-    not the final top-level Cadence theorem:
-    [CadenceInternalLivenessEnvironment] still exposes Conductor progress,
-    active-slot accounting, prefix resolution, and Chorus aggregation-helper
-    obligations.  Those are proof obligations, not acceptable final public
-    assumptions.
-  *)
-  Definition cadence_conditional_liveness_statement : Prop :=
-    cadence_internal_liveness_adapter.
-
   Definition cadence_public_correctness_target : Prop :=
     cadence_public_safety_target /\ cadence_public_liveness_target.
-
-  (**
-    Current conditional correctness statement for the open model.  The name is
-    intentionally explicit: this is not the final public correctness theorem.
-    It should be replaced by [cadence_public_correctness_target] only after the
-    protocol construction obligations in the internal environments have been
-    proved from the executable Cadence/Chorus/Conductor code.
-  *)
-  Definition cadence_conditional_correctness_statement : Prop :=
-    cadence_conditional_safety_statement /\
-    cadence_conditional_liveness_statement.
 End McpCadenceTheoremStatements.
