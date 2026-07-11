@@ -32,6 +32,7 @@ Section McpConductorAcsTheoremProofs.
 
   Let EventT : Type := @AcsConductorEvent Validator.
   Let InputT : Type := @AcsConductorInput Validator.
+  Let OutputT : Type := @AcsConductorOutput Validator.
   Let StateT : Type := @AcsConductorState Validator.
 
   Lemma acs_conductor_execution_from_event_consistent
@@ -3047,6 +3048,194 @@ Section McpConductorAcsTheoremProofs.
           reflexivity.
         }
       }
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_propose_current_window
+      (cfg : @AcsConductorConfig Validator)
+      (now : LocalTime)
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_maybe_propose cfg now st = (outputs, st') ->
+    acs_current_window st' = acs_current_window st.
+  Proof.
+    unfold acs_conductor_maybe_propose.
+    destruct
+      (acs_conductor_ready cfg st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st)));
+      intros Hstep;
+      inversion Hstep;
+      reflexivity.
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_decided_window_current_window_step
+      (cfg : @AcsConductorConfig Validator)
+      (now window : nat)
+      (pairs : list (Validator * nat))
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_maybe_enter_decided_window
+      cfg now window pairs st = (outputs, st') ->
+    acs_current_window st' = acs_current_window st \/
+    acs_current_window st' = S (acs_current_window st).
+  Proof.
+    unfold acs_conductor_maybe_enter_decided_window.
+    case_bool_decide as Hwindow.
+    {
+      simpl.
+      destruct (acs_conductor_ready cfg st) eqn:_Hready.
+      {
+        unfold acs_conductor_enter_window.
+        intros Hstep.
+        inversion Hstep; subst; clear Hstep.
+        right.
+        reflexivity.
+      }
+      {
+        intros Hstep.
+        inversion Hstep; subst; clear Hstep.
+        left.
+        reflexivity.
+      }
+    }
+    {
+      simpl.
+      intros Hstep.
+      inversion Hstep; subst; clear Hstep.
+      left.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_pending_current_window_step
+      (cfg : @AcsConductorConfig Validator)
+      (now : LocalTime)
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_maybe_enter_pending cfg now st = (outputs, st') ->
+    acs_current_window st' = acs_current_window st \/
+    acs_current_window st' = S (acs_current_window st).
+  Proof.
+    unfold acs_conductor_maybe_enter_pending.
+    destruct
+      (acs_conductor_lookup_decision
+         (S (acs_current_window st)) (acs_pending_decisions st))
+      as [pairs |] eqn:_Hlookup.
+    {
+      apply acs_conductor_maybe_enter_decided_window_current_window_step.
+    }
+    {
+      intros Hstep.
+      inversion Hstep; subst; clear Hstep.
+      left.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_decision_current_window_step
+      (cfg : @AcsConductorConfig Validator)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_after_decision cfg window pairs now st =
+      (outputs, st') ->
+    acs_current_window st' = acs_current_window st \/
+    acs_current_window st' = S (acs_current_window st).
+  Proof.
+    unfold acs_conductor_after_decision.
+    intros Hstep.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots := acs_completed_slots st;
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions :=
+            (window, pairs) :: acs_pending_decisions st;
+        |}) in Hstep.
+    pose proof
+      (@acs_conductor_maybe_enter_decided_window_current_window_step
+         cfg now window pairs recorded st' outputs Hstep) as Hcurrent.
+    subst recorded.
+    simpl in Hcurrent.
+    exact Hcurrent.
+  Qed.
+
+  Lemma acs_conductor_after_completion_current_window_step
+      (cfg : @AcsConductorConfig Validator)
+      (completed_slot : nat)
+      (now : LocalTime)
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_after_completion cfg completed_slot now st =
+      (outputs, st') ->
+    acs_current_window st' = acs_current_window st \/
+    acs_current_window st' = S (acs_current_window st).
+  Proof.
+    unfold acs_conductor_after_completion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |}).
+    destruct (acs_conductor_maybe_propose cfg now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    intros Hstep.
+    inversion Hstep; subst outputs st'; clear Hstep.
+    pose proof
+      (@acs_conductor_maybe_propose_current_window
+         cfg now marked proposed proposal_outputs Hpropose)
+      as Hproposed_current.
+    pose proof
+      (@acs_conductor_maybe_enter_pending_current_window_step
+         cfg now proposed entered entry_outputs Henter)
+      as Hentered_current.
+    subst marked.
+    simpl in Hproposed_current.
+    destruct Hentered_current as [Hsame | Hsucc].
+    {
+      left.
+      rewrite Hsame.
+      exact Hproposed_current.
+    }
+    {
+      right.
+      rewrite Hsucc.
+      rewrite Hproposed_current.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma acs_conductor_handle_input_current_window_step
+      (cfg : @AcsConductorConfig Validator)
+      (inp : InputT)
+      (st st' : StateT)
+      (outputs : list OutputT) :
+    acs_conductor_handle_input cfg inp st = (outputs, st') ->
+    acs_current_window st' = acs_current_window st \/
+    acs_current_window st' = S (acs_current_window st).
+  Proof.
+    destruct inp as [completed_slot now | window pairs now].
+    {
+      apply acs_conductor_after_completion_current_window_step.
+    }
+    {
+      apply acs_conductor_after_decision_current_window_step.
     }
   Qed.
 
