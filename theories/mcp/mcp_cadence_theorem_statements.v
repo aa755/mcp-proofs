@@ -574,6 +574,59 @@ Section McpCadenceTheoremStatements.
         tr callback_start deadline v window pairs' ->
       Permutation pairs' pairs.
 
+  (**
+    ACS decision outputs select positive slot numbers.  This is a safety
+    property of the ACS/median boundary for decisions that actually occur; it
+    does not require ACS to make progress or produce any decision.
+  *)
+  Definition cadence_acs_decisions_positive
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev window pairs,
+      cadence_honest_node v ->
+      In ev tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      0 < acs_conductor_decision_first_slot conductor_config pairs.
+
+  (**
+    ACS decision outputs have enough valid honest support for the median slot
+    selected by Conductor to lie between honest estimates.  This is the direct
+    Cadence-trace version of the standalone Conductor's
+    [acs_conductor_all_decisions_range_valid] premise.
+  *)
+  Definition cadence_acs_decisions_range_valid
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev window pairs,
+      cadence_honest_node v ->
+      In ev tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      acs_conductor_decision_range_valid
+        conductor_config cadence_honest_node pairs.
+
+  (**
+    Consecutive ACS windows do not select overlapping slot ranges.  This is an
+    ACS/median safety condition over decided estimate sets, not a Conductor
+    progress assumption: it only relates pairs of decision outputs already
+    present in the trace.
+  *)
+  Definition cadence_acs_decisions_nonoverlap
+      (tr : list CadenceEventT) : Prop :=
+    forall v1 v2 ev1 ev2 window1 window2 pairs1 pairs2,
+      cadence_honest_node v1 ->
+      cadence_honest_node v2 ->
+      In ev1 tr ->
+      In ev2 tr ->
+      cadence_event_outputs
+        v1 (COutputAcs (CAcsOutputDecided window1 pairs1)) ev1 ->
+      cadence_event_outputs
+        v2 (COutputAcs (CAcsOutputDecided window2 pairs2)) ev2 ->
+      2 <= window1 ->
+      S window1 = window2 ->
+      acs_conductor_decision_first_slot conductor_config pairs1 +
+      acs_conductor_window_size conductor_config <=
+      acs_conductor_decision_first_slot conductor_config pairs2.
+
   (** * Safety *)
 
   (**
@@ -703,17 +756,24 @@ Section McpCadenceTheoremStatements.
   (**
     Third-party portion of the desired executable Cadence safety environment.
     These fields are static configuration, fault-threshold, and
-    third-party module contracts for DA, certificate domain checking, and MVBA.
+    third-party module contracts for DA, ACS decision safety, certificate
+    domain checking, and MVBA.
 
-    This record is not a complete theorem premise for the current open model:
-    [conductor_config] still contains abstract search and median hooks, so the
-    omitted Conductor prefix-agreement facts must be derived from concrete
-    Chorus/Cadence/Conductor code before a final public safety theorem can use
-    only this third-party environment.
+    The ACS fields are trace-dependent because they constrain decisions that
+    actually occurred.  They are safety contracts for the ACS/median boundary:
+    they do not assert that ACS decides, that Conductor opens slots, or that
+    Chorus logs/finalizes anything.
   *)
-  Record CadenceSafetyPublicEnvironment : Prop := {
+  Record CadenceSafetyPublicEnvironment
+      (tr : list CadenceEventT) : Prop := {
     cadence_public_safety_slot_schedule :
       CadencePublicSlotScheduleEnvironment;
+    cadence_public_safety_acs_decisions_positive :
+      cadence_acs_decisions_positive tr;
+    cadence_public_safety_acs_decisions_range_valid :
+      cadence_acs_decisions_range_valid tr;
+    cadence_public_safety_acs_decisions_nonoverlap :
+      cadence_acs_decisions_nonoverlap tr;
     cadence_public_safety_byzantine_bound :
       forall byz,
         List.NoDup byz ->
@@ -842,7 +902,7 @@ Section McpCadenceTheoremStatements.
   Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadenceEventT) (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyPublicEnvironment ->
+      CadenceSafetyPublicEnvironment tr ->
       cadence_public_safety_property tr.
 
   (** * Liveness *)
