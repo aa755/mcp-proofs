@@ -605,6 +605,30 @@ Section McpCadenceTheoremStatements.
         conductor_config cadence_honest_node pairs.
 
   (**
+    Same-window ACS agreement, stated at the Conductor boundary.
+
+    Full ACS agreement would identify the decided estimate set for each
+    window, up to permutation.  The Conductor consumes only the selected first
+    slot, so the safety proof needs the weaker consequence below: honest ACS
+    decision callbacks for the same window select the same first slot.  This is
+    an ACS module safety contract, not a Conductor or Chorus progress
+    assumption.
+  *)
+  Definition cadence_acs_decisions_agree
+      (tr : list CadenceEventT) : Prop :=
+    forall v1 v2 ev1 ev2 window pairs1 pairs2,
+      cadence_honest_node v1 ->
+      cadence_honest_node v2 ->
+      In ev1 tr ->
+      In ev2 tr ->
+      cadence_event_outputs
+        v1 (COutputAcs (CAcsOutputDecided window pairs1)) ev1 ->
+      cadence_event_outputs
+        v2 (COutputAcs (CAcsOutputDecided window pairs2)) ev2 ->
+      acs_conductor_decision_first_slot conductor_config pairs1 =
+      acs_conductor_decision_first_slot conductor_config pairs2.
+
+  (**
     Consecutive ACS windows do not select overlapping slot ranges.  This is an
     ACS/median safety condition over decided estimate sets, not a Conductor
     progress assumption: it only relates pairs of decision outputs already
@@ -772,6 +796,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_positive tr;
     cadence_public_safety_acs_decisions_range_valid :
       cadence_acs_decisions_range_valid tr;
+    cadence_public_safety_acs_decisions_agree :
+      cadence_acs_decisions_agree tr;
     cadence_public_safety_acs_decisions_nonoverlap :
       cadence_acs_decisions_nonoverlap tr;
     cadence_public_safety_byzantine_bound :

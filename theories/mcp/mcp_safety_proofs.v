@@ -10,7 +10,7 @@
 *)
 
 From Stdlib Require Import Lia List.
-From stdpp Require Import base.
+From stdpp Require Import base decidable.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.core_proofs.
@@ -1118,6 +1118,167 @@ Section McpWrapperSafetyProofs.
       rewrite Hphase in Hno_completed;
       simpl in Hno_completed;
       exact (Hno_completed Hin).
+  Qed.
+
+  Lemma mcp_slot_mvba_phase_step_no_finalized_output
+      (now : LocalTime) (s : SlotT)
+      (slot_state : @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (pv : ProposalVectorT) :
+    let '(_, outs) :=
+      @slot_mvba_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        _
+        phase_gap valid_fast_metablock
+        valid_mvba_input try_fallback_metablock now s slot_state in
+    In (MOutputFinalized pv) outs ->
+    False.
+  Proof.
+    unfold slot_mvba_phase_step.
+    destruct
+      (bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)); simpl.
+    {
+      destruct
+        (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [mb|].
+      {
+        destruct
+          (bool_decide
+             (valid_fast_metablock mb = true /\
+              valid_mvba_input mb = true)); simpl.
+        {
+          intros [Hin | []].
+          discriminate.
+        }
+        destruct
+          (try_fallback_metablock s (mss_fallback_votes slot_state))
+          as [fallback_mb|].
+        {
+          destruct
+            (bool_decide
+               (metablock_for_slot s fallback_mb = true /\
+                valid_mvba_input fallback_mb = true)); simpl.
+          {
+            intros [Hin | []].
+            discriminate.
+          }
+          contradiction.
+        }
+        contradiction.
+      }
+      destruct
+        (try_fallback_metablock s (mss_fallback_votes slot_state))
+        as [mb|].
+      {
+        destruct
+          (bool_decide
+             (metablock_for_slot s mb = true /\
+              valid_mvba_input mb = true)); simpl.
+        {
+          intros [Hin | []].
+          discriminate.
+        }
+        contradiction.
+      }
+      contradiction.
+    }
+    contradiction.
+  Qed.
+
+  Lemma mcp_slot_phase_step_no_finalized_output
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st : McpLocalStateT) (pv : ProposalVectorT) :
+    let '(outs, _, _) :=
+      @slot_phase_step
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root sign_entry
+        sign_fallback_entry sign_fallback_slot valid_fast_metablock
+        valid_mvba_input try_fallback_metablock me now s st in
+    In (MOutputFinalized pv) outs ->
+    False.
+  Proof.
+    unfold slot_phase_step.
+    destruct (active_participating s st) eqn:Hactive; simpl.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry me now s
+           (get_slot_state s st)) as [slot_state1 sent_vote].
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback].
+      pose proof
+        (mcp_slot_mvba_phase_step_no_finalized_output
+           now s slot_state2 pv)
+        as Hno_finalized.
+      destruct
+        (@slot_mvba_phase_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           _
+           phase_gap valid_fast_metablock
+           valid_mvba_input try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba].
+      simpl in Hno_finalized.
+      exact Hno_finalized.
+    }
+    contradiction.
+  Qed.
+
+  Lemma mcp_timer_handler_honest_no_finalized_output
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (timer_commands : list (timer_command McpTimerT))
+      (pv : ProposalVectorT) :
+    mcp_timer_handler
+      validators network_delta phase_gap proposal_root proposal_chunk
+      proposal_merkle_proof fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      byzantine_timer_handler now me tm (McpHonestState st) =
+      (outs, McpHonestState st', sent, timer_commands) ->
+    ~ In (MOutputFinalized pv) outs.
+  Proof.
+    unfold mcp_timer_handler, honest_timer_handler, slot_phase_timer_step.
+    destruct tm as [s|s|s|s]; simpl.
+    {
+      unfold slot_start_timer_step.
+      destruct
+        (partition_due_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof sign_proposal_root me now st
+           (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      intros Hhandler Hin.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      exact Hin.
+    }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st)
+        as [[outs_phase st_phase] sent_phase] eqn:Hphase;
+      intros Hhandler Hin;
+      inversion Hhandler; subst; clear Hhandler;
+      pose proof
+        (mcp_slot_phase_step_no_finalized_output me now s st pv)
+        as Hno_finalized;
+      rewrite Hphase in Hno_finalized;
+      simpl in Hno_finalized;
+      exact (Hno_finalized Hin).
   Qed.
 
   Lemma mcp_timer_handler_honest_no_opened_output
