@@ -533,6 +533,23 @@ Section McpCadenceTheoremStatements.
         tr proposal_cutoff origin window first_slot.
 
   (**
+    Safety-side ACS validity for decisions that actually occur.  This is the
+    distributed ACS module's external-validity contract: a decided estimate set
+    cannot invent validator estimates, and the decided set has quorum-sized,
+    duplicate-free support.  It is not a Conductor progress assumption because
+    it only constrains ACS decision outputs already present in the trace.
+  *)
+  Definition cadence_acs_decisions_valid
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev window pairs,
+      cadence_honest_node v ->
+      In ev tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_acs_decision_valid_by_time
+        tr (te_time ev) window pairs.
+
+  (**
     Distributed ACS termination and agreement for one Conductor window.  One
     valid decided estimate set [pairs] is delivered to every honest validator
     between [callback_start] and [deadline], possibly in a different list order
@@ -763,6 +780,8 @@ Section McpCadenceTheoremStatements.
       CadencePublicSlotScheduleEnvironment;
     cadence_public_safety_acs_decisions_positive :
       cadence_acs_decisions_positive tr;
+    cadence_public_safety_acs_decisions_valid :
+      cadence_acs_decisions_valid tr;
     cadence_public_safety_acs_decisions_range_valid :
       cadence_acs_decisions_range_valid tr;
     cadence_public_safety_acs_decisions_agree :

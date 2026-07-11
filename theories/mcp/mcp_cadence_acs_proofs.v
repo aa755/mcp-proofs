@@ -12481,6 +12481,86 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
+  Lemma cadence_public_event_acs_decision_feeds_valid_conductor
+      (tr : list CadenceEventT)
+      (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (window : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyPublicEnvironment tr ->
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    In ev tr ->
+    node_is_honest v = true ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    exists pre post net_before net_after st_before
+      now outputs st_after sent timers conductor_outputs,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      @cadence_honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry
+        sign_fallback_slot
+        valid_fast_metablock
+        valid_mvba_input
+        try_fallback_metablock
+        conductor_config acs_decision_delay
+        now v (CTimerAcsDecide window) st_before =
+        (outputs, st_after, sent, timers) /\
+      In (COutputAcs (CAcsOutputDecided window pairs)) outputs /\
+      acs_conductor_handle_input
+        conductor_config
+        (AcsCInputAcsDecided window pairs now)
+        (cls_conductor st_before) =
+        (conductor_outputs, cls_conductor st_after) /\
+      0 < acs_conductor_decision_first_slot conductor_config pairs /\
+      acs_conductor_decision_range_valid
+        conductor_config
+        (@cadence_honest_node Validator node_is_honest)
+        pairs.
+  Proof.
+    intros Henv Hexec Hin Hhonest Hout.
+    pose proof Hhonest as Hhonest_prop.
+    unfold cadence_honest_node in Hhonest_prop.
+    destruct
+      (cadence_initialized_event_acs_decision_feeds_conductor
+         (tr:=tr) (net:=net) (v:=v)
+         ev window pairs Hexec Hin Hhonest Hout)
+      as [pre [post [net_before [net_after [st_before
+        [now [outputs [st_after [sent [timers [conductor_outputs
+          [Htr [Hprefix [Hstep [Hsuffix [Hstate [Hnow
+            [Hhandler [Houtput Hconductor]]]]]]]]]]]]]]]]]]].
+    pose proof
+      (cadence_public_safety_acs_decisions_positive (tr:=tr) Henv)
+      as Hpositive_all.
+    pose proof
+      (cadence_public_safety_acs_decisions_range_valid (tr:=tr) Henv)
+      as Hrange_all.
+    pose proof
+      (Hpositive_all v ev window pairs Hhonest_prop Hin Hout)
+      as Hpositive.
+    pose proof
+      (Hrange_all v ev window pairs Hhonest_prop Hin Hout)
+      as Hrange.
+    exists pre, post, net_before, net_after, st_before.
+    exists now, outputs, st_after, sent, timers, conductor_outputs.
+    repeat split; assumption.
+  Qed.
+
   Lemma cadence_safety_environment_median_positive
       (tr : list CadenceEventT) :
     CadenceInternalSafetyEnvironment tr ->

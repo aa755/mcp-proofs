@@ -16284,6 +16284,96 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_public_opened_observation_schedule_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t v slot_no ->
+      exists opened ev_fire fired deadline ev_sched,
+        slot_number opened = slot_no /\
+        In ev_fire tr /\
+        te_time ev_fire <= t /\
+        @event_outputs
+          CadenceTimedParamsT v (COutputChorus (MOutputOpened opened))
+          ev_fire /\
+        cadence_open_slot_timer_event v fired ev_fire /\
+        slot_no <= slot_number fired /\
+        In ev_sched tr /\
+        @event_schedules_timer
+          CadenceTimedParamsT v deadline (CTimerOpenSlot fired) ev_sched /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputConductor (AcsCOutputScheduleOpen fired deadline))
+          ev_sched /\
+        te_time ev_sched < te_time ev_fire.
+    Proof.
+      intros Hexec Henv Hhonest Hopened.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct
+        (cadence_public_opened_observation_timer_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Henv Hhonest Hopened)
+        as [opened [ev_fire [fired
+          [Hslot [Hin_fire [Htime [Hout [Htimer Hle]]]]]]]].
+      destruct
+        (cadence_open_slot_timer_firing_has_prior_conductor_output
+           (tr:=tr) (net:=net) (v:=v)
+           ev_fire
+           fired Hexec Hhonest_bool Hin_fire Htimer)
+        as [deadline [ev_sched
+          [Hin_sched [Hschedules [Hschedule_output Hsched_before]]]]].
+      exists opened, ev_fire, fired, deadline, ev_sched.
+      repeat split; assumption.
+    Qed.
+
+    Lemma cadence_public_skipped_observation_schedule_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_skipped_by_time tr t v slot_no ->
+      exists higher ev_fire fired deadline ev_sched,
+        slot_no < slot_number higher /\
+        In ev_fire tr /\
+        te_time ev_fire <= t /\
+        @event_outputs
+          CadenceTimedParamsT v (COutputChorus (MOutputOpened higher))
+          ev_fire /\
+        cadence_open_slot_timer_event v fired ev_fire /\
+        slot_number higher <= slot_number fired /\
+        In ev_sched tr /\
+        @event_schedules_timer
+          CadenceTimedParamsT v deadline (CTimerOpenSlot fired) ev_sched /\
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputConductor (AcsCOutputScheduleOpen fired deadline))
+          ev_sched /\
+        te_time ev_sched < te_time ev_fire.
+    Proof.
+      intros Hexec Henv Hhonest Hskipped.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct
+        (cadence_public_skipped_observation_timer_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Henv Hhonest Hskipped)
+        as [higher [ev_fire [fired
+          [Hlt [Hin_fire [Htime [Hout [Htimer Hle]]]]]]]].
+      destruct
+        (cadence_open_slot_timer_firing_has_prior_conductor_output
+           (tr:=tr) (net:=net) (v:=v)
+           ev_fire
+           fired Hexec Hhonest_bool Hin_fire Htimer)
+        as [deadline [ev_sched
+          [Hin_sched [Hschedules [Hschedule_output Hsched_before]]]]].
+      exists higher, ev_fire, fired, deadline, ev_sched.
+      repeat split; assumption.
+    Qed.
+
     Lemma cadence_timed_step_honest_chorus_property_for_node
         (P : CadenceLocalStateT -> Prop)
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
@@ -21466,6 +21556,9 @@ Section McpCadenceSafetyProofs.
             @tn_state CadenceTimedParamsT net_after_open v =
               CadenceHonestNodeState st_after_open /\
             slot_number_skipped
+              slot_no (mls_skipped_slots (cls_chorus st_before_open)) =
+              false /\
+            slot_number_skipped
               slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
               true /\
             slot_no < slot_number opened /\
@@ -21719,6 +21812,10 @@ Section McpCadenceSafetyProofs.
           split.
           {
             exact Hstate_after_open.
+          }
+          split.
+          {
+            exact Hnot_skipped_before_open.
           }
           split.
           {
@@ -23043,6 +23140,143 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_log_resolution_sources_observed_by_time
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime)
+        (log : @McpLog Validator Payload) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      (forall s entries,
+        pv_slot (recover_proposals s entries) = s) ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_log_output_by_time tr t v log ->
+      exists (completed skipped : list nat)
+        (finalized : list (ProposalVector Validator Payload)),
+        log_slots_resolved log completed skipped /\
+        completed_slots_have_finalized_vectors completed skipped finalized /\
+        (forall slot_no,
+          slot_number_completed slot_no completed = true ->
+          cadence_slot_completed_by_time tr t v slot_no) /\
+        forall slot_no,
+          slot_number_skipped slot_no skipped = true ->
+          exists (pre_open post_open : list CadenceEventT)
+            (ev_opened : CadenceEventT) (opened : SlotT)
+            (net_before_open net_after_open : CadenceNetworkT)
+            (st_before_open st_after_open : CadenceLocalStateT),
+            tr = pre_open ++ ev_opened :: post_open /\
+            @timed_step_star CadenceTimedParamsT
+              (@timed_init_network CadenceTimedParamsT)
+              net_before_open pre_open /\
+            @timed_step CadenceTimedParamsT
+              net_before_open net_after_open ev_opened /\
+            @timed_step_star CadenceTimedParamsT
+              net_after_open net post_open /\
+            te_time ev_opened <= t /\
+            @tn_state CadenceTimedParamsT net_before_open v =
+              CadenceHonestNodeState st_before_open /\
+            @tn_state CadenceTimedParamsT net_after_open v =
+              CadenceHonestNodeState st_after_open /\
+            slot_number_skipped
+              slot_no (mls_skipped_slots (cls_chorus st_before_open)) =
+              false /\
+            slot_number_skipped
+              slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+              true /\
+            slot_no < slot_number opened /\
+            slot_number_opened
+              slot_no (mls_open_slots (cls_chorus st_before_open)) =
+              false /\
+            slot_number_completed
+              slot_no (mls_completed_slots (cls_chorus st_before_open)) =
+              false /\
+            @event_outputs
+              CadenceTimedParamsT v
+              (COutputChorus (MOutputOpened opened)) ev_opened.
+    Proof.
+      intros Hexec Hrecover_slot Hhonest Hlog_by_time.
+      destruct Hlog_by_time as [ev [Hin [Htime Hout]]].
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      unfold cadence_chorus_event_outputs, cadence_event_outputs in Hout.
+      destruct
+        (cadence_timed_trace_chorus_log_outputs_resolution_observed
+           (tr:=tr) (net:=net) (v:=v) ev log
+           Hexec Hhonest_bool
+           Hrecover_slot Hin Hout)
+        as [completed [skipped [finalized
+          [Hresolved [Hcompleted_finalized
+            [Hcompleted_observed Hskipped_observed]]]]]].
+      exists completed, skipped, finalized.
+      split.
+      {
+        exact Hresolved.
+      }
+      split.
+      {
+        exact Hcompleted_finalized.
+      }
+      split.
+      {
+        intros slot_no Hcompleted.
+        destruct (Hcompleted_observed slot_no Hcompleted)
+          as [ev_completed [Hin_completed
+            [Hcompleted_time Hout_completed]]].
+        exists ev_completed.
+        split.
+        {
+          exact Hin_completed.
+        }
+        split.
+        {
+          etransitivity.
+          {
+            exact Hcompleted_time.
+          }
+          {
+            exact Htime.
+          }
+        }
+        {
+          unfold cadence_chorus_event_outputs, cadence_event_outputs.
+          exact Hout_completed.
+        }
+      }
+      {
+        intros slot_no Hskipped.
+        destruct (Hskipped_observed slot_no Hskipped)
+          as [pre_open Hskipped_source].
+        destruct Hskipped_source as [post_open Hskipped_source].
+        destruct Hskipped_source as [ev_opened Hskipped_source].
+        destruct Hskipped_source as [opened Hskipped_source].
+        destruct Hskipped_source as [net_before_open Hskipped_source].
+        destruct Hskipped_source as [net_after_open Hskipped_source].
+        destruct Hskipped_source as [st_before_open Hskipped_source].
+        destruct Hskipped_source as [st_after_open Hskipped_source].
+        destruct Hskipped_source as [Htr_open Hskipped_source].
+        destruct Hskipped_source as [Hprefix_open Hskipped_source].
+        destruct Hskipped_source as [Hopen_step Hskipped_source].
+        destruct Hskipped_source as [Hsuffix_open Hskipped_source].
+        destruct Hskipped_source as [Hopened_time Hskipped_source].
+        destruct Hskipped_source as [Hstate_before_open Hskipped_source].
+        destruct Hskipped_source as [Hstate_after_open Hskipped_source].
+        destruct Hskipped_source as [Hnot_skipped_before_open Hskipped_source].
+        destruct Hskipped_source as [Hskipped_after_open Hskipped_source].
+        destruct Hskipped_source as [Hlt Hskipped_source].
+        destruct Hskipped_source as [Hnot_opened Hskipped_source].
+        destruct Hskipped_source as [Hnot_completed Hout_opened].
+        exists pre_open, post_open, ev_opened, opened.
+        exists net_before_open, net_after_open.
+        exists st_before_open, st_after_open.
+        repeat split; try assumption.
+        etransitivity.
+        {
+          exact Hopened_time.
+        }
+        {
+          exact Htime.
+        }
+      }
+    Qed.
+
     Lemma cadence_log_resolution_observed_by_time
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime)
@@ -23129,6 +23363,7 @@ Section McpCadenceSafetyProofs.
         destruct Hskipped_source as [Hopened_time Hskipped_source].
         destruct Hskipped_source as [Hstate_before_open Hskipped_source].
         destruct Hskipped_source as [Hstate_after_open Hskipped_source].
+        destruct Hskipped_source as [_Hnot_skipped_before_open Hskipped_source].
         destruct Hskipped_source as [Hskipped_after_open Hskipped_source].
         destruct Hskipped_source as [Hlt Hskipped_source].
         destruct Hskipped_source as [Hnot_opened Hskipped_source].
