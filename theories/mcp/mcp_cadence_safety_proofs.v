@@ -2174,6 +2174,38 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma cadence_open_chorus_slot_opened_output_number
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number opened = slot_number s.
+  Proof.
+    intros Hopen Hin.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen;
+      simpl in Hin.
+    {
+      contradiction.
+    }
+    {
+      destruct Hin as [Hopened | [Hopened | []]].
+      {
+        inversion Hopened; subst; clear Hopened.
+        reflexivity.
+      }
+      {
+        discriminate.
+      }
+    }
+  Qed.
+
   Lemma cadence_open_scheduled_prefix_opened_output_matches_state
       (me : Validator) (target_slot_no : nat)
       (scheduled_slots : list nat)
@@ -2261,6 +2293,112 @@ Section McpCadenceSafetyProofs.
         inversion Hprefix; subst; clear Hprefix.
         rewrite coalesce_prefix_open_outputs_nil_left in Hin.
         eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_output_le_target
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    (forall slot_no,
+      In slot_no scheduled_slots ->
+      slot_number (acs_slot_at conductor_config slot_no) = slot_no) ->
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_number opened <= target_slot_no.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hnumbers Hprefix Hin.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no))
+        eqn:Hscheduled_le_bool.
+      {
+        apply bool_decide_eq_true_1 in Hscheduled_le_bool.
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        apply in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          assert (Hin1 : In (MOutputOpened opened) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_opened_inv.
+              exact Hin.
+            }
+            {
+              exact Hin.
+            }
+          }
+          pose proof
+            (cadence_open_chorus_slot_opened_output_number
+               Hopen Hin1) as Hopened_number.
+          rewrite (Hnumbers scheduled_slot_no (or_introl eq_refl))
+            in Hopened_number.
+          lia.
+        }
+        {
+          eapply IH.
+          {
+            intros slot_no Hin_rest.
+            apply Hnumbers.
+            right.
+            exact Hin_rest.
+          }
+          {
+            exact Hrest.
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Hin.
+        eapply IH.
+        {
+          intros slot_no Hin_rest.
+          apply Hnumbers.
+          right.
+          exact Hin_rest.
+        }
+        {
+          exact Hrest.
+        }
+        {
+          exact Hin.
+        }
       }
     }
   Qed.
@@ -9450,6 +9588,162 @@ Section McpCadenceSafetyProofs.
       inversion Hfinish; subst; clear Hfinish.
       eapply cadence_open_scheduled_prefix_opened_output_matches_state;
         eauto.
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer
+           validators window (cls_acs st))
+        as [acs_outputs acs'].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs st_final] timer_commands] eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_finish_acs_step_no_chorus.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_chorus_opened_output_le_timer_target
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (opened : SlotT) :
+    (forall slot_no,
+      In slot_no (acs_scheduled_slots (cls_conductor st)) ->
+      slot_number (acs_slot_at conductor_config slot_no) = slot_no) ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timers) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    exists fired,
+      tm = CTimerOpenSlot fired /\
+      slot_number opened <= slot_number fired.
+  Proof.
+    intros Hnumbers Hhandler Hin.
+    destruct tm as [chorus_timer | s | window];
+      cbn [cadence_honest_timer_handler] in Hhandler.
+    {
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+        eqn:Hchorus.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
+        as Hmcp_out.
+      assert
+        (Hmcp_handler :
+          mcp_timer_handler
+            validators network_delta phase_gap proposal_root proposal_chunk
+            proposal_merkle_proof fallback_reencoded_chunk
+            fallback_reencoded_merkle_proof decrypt_share
+            fallback_decoded_root sign_proposal_root sign_entry
+            sign_fallback_entry sign_fallback_slot valid_fast_metablock
+            valid_mvba_input try_fallback_metablock
+            (fun (_ : Validator) (_ : McpTimerT)
+                 (d : CadenceByzantineData) =>
+               ([], d, [], []))
+            now me chorus_timer (McpHonestState (cls_chorus st)) =
+          (mcp_outputs, McpHonestState chorus', mcp_sent,
+           mcp_timer_commands)).
+      {
+        unfold mcp_timer_handler.
+        rewrite Hchorus.
+        reflexivity.
+      }
+      pose proof
+        (@mcp_timer_handler_honest_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert CadenceByzantineData _
+           validators network_delta phase_gap proposal_root proposal_chunk
+           proposal_merkle_proof fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_proposal_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           (fun (_ : Validator) (_ : McpTimerT)
+                (d : CadenceByzantineData) =>
+             ([], d, [], []))
+           now me chorus_timer (cls_chorus st) chorus'
+           mcp_outputs mcp_sent mcp_timer_commands opened Hmcp_handler)
+        as Hno_opened.
+      exfalso.
+      exact (Hno_opened Hmcp_out).
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands] eqn:Hopen.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputOpened opened) Hfinish Hin)
+        as Hmcp_out.
+      exists s.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply cadence_open_scheduled_prefix_opened_output_le_target.
+        {
+          exact Hnumbers.
+        }
+        {
+          exact Hopen.
+        }
+        {
+          exact Hmcp_out.
+        }
+      }
     }
     {
       destruct
