@@ -1215,6 +1215,59 @@ Section McpLocalStateProofs.
     }
   Qed.
 
+  Lemma slot_number_opened_in
+      (slot_no : nat) (s : SlotT) (opened : list SlotT) :
+    slot_number s = slot_no ->
+    In s opened ->
+    slot_number_opened slot_no opened = true.
+  Proof.
+    intros Hslot Hin.
+    induction opened as [|head rest IH].
+    {
+      contradiction.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        subst head.
+        unfold slot_number_opened.
+        simpl.
+        rewrite bool_decide_eq_true_2 by assumption.
+        reflexivity.
+      }
+      {
+        unfold slot_number_opened.
+        simpl.
+        destruct (bool_decide (slot_number head = slot_no)).
+        {
+          reflexivity.
+        }
+        {
+          simpl.
+          fold (slot_number_opened slot_no rest).
+          exact (IH Hin).
+        }
+      }
+    }
+  Qed.
+
+  Lemma active_participating_slot_number_opened
+      (s : SlotT) (st : McpLocalStateT) :
+    active_participating s st = true ->
+    slot_number_opened
+      (slot_number s) (mls_open_slots st) = true.
+  Proof.
+    intros Hactive.
+    eapply slot_number_opened_in.
+    {
+      reflexivity.
+    }
+    {
+      exact (active_participating_opened s st Hactive).
+    }
+  Qed.
+
   Lemma active_participating_not_finalized
       (s : SlotT) (st : McpLocalStateT) :
     active_participating s st = true ->
@@ -7341,6 +7394,61 @@ Section McpInputHandlerProofs.
       inversion Hin; subst slot_no.
       simpl.
       apply slot_number_completed_cons_true.
+    }
+    inversion Hhandler; subst; simpl in Hin; contradiction.
+  Qed.
+
+  Lemma honest_input_handler_completed_output_opened_before
+      (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input
+      valid_mvba_certificate me inp st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_number_opened slot_no (mls_open_slots st) = true.
+  Proof.
+    destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst; simpl in Hin; contradiction.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst; simpl in Hin.
+      { contradiction. }
+      destruct Hin as [Hin | [Hin | []]]; discriminate.
+    }
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s st = true /\
+          mss_mvba_invoked (get_slot_state s st) = true /\
+          slot_finalized s st = false)) eqn:Hcommit_guard;
+      simpl in Hhandler.
+    {
+      apply bool_decide_eq_true_1 in Hcommit_guard.
+      destruct Hcommit_guard as [_ [_ [_ [Hactive _]]]].
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals s mb st) as [outs_commit st_commit] eqn:Hemit.
+      unfold emit_commit_outputs in Hemit.
+      inversion Hemit; subst; clear Hemit.
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      destruct Hin as [Hin | [Hin | [Hin | []]]].
+      { discriminate. }
+      { discriminate. }
+      inversion Hin; subst slot_no.
+      apply active_participating_slot_number_opened.
+      exact Hactive.
     }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
