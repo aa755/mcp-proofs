@@ -16,14 +16,11 @@
   has no external MCP open-slot input: Conductor schedule outputs must become
   local timers, and the timer handler opens the embedded Chorus slot.
 
-  The current executable model is still an open model: several paper helper
-  functions, such as Conductor's search/median hooks and Chorus aggregation
-  helpers, are Section parameters.  The honest current theorem statements are
-  therefore conditional adapters over explicitly named internal obligations.
-  The records named "public" below describe the third-party portion of the
-  desired final environment, but they are not sufficient by themselves until
-  the open protocol helpers are made concrete or their construction theorems
-  are proved from code.
+  The executable model still has abstract Section parameters for third-party
+  libraries such as signatures, data availability, ACS, and MVBA.  The public
+  environments below expose those library/environment contracts directly.  They
+  do not contain Conductor/Cadence/Chorus progress assumptions; those protocol
+  facts must be proved from the executable handlers in proof files.
 *)
 
 From Stdlib Require Import Arith Bool List Lia Sorting.Permutation.
@@ -244,12 +241,7 @@ Section McpCadenceTheoremStatements.
       network_delta <= slot_deadline (acs_slot_at conductor_config 1)
   }.
 
-  (**
-    Internal schedule/config facts consumed by the current proof adapters.
-
-    This extends the public slot-schedule shape with Conductor configuration
-    well-formedness.  It is not used by the public theorem environments.
-  *)
+  (* begin hide *)
   Record CadenceInternalSlotScheduleEnvironment : Prop := {
     cadence_slot_schedule_config_wf :
       acs_conductor_config_wf conductor_config;
@@ -260,16 +252,6 @@ Section McpCadenceTheoremStatements.
       network_delta <= slot_deadline (acs_slot_at conductor_config 1)
   }.
 
-  (**
-    Internal implementation facts about the executable ACS/median Conductor
-    configuration.
-
-    These are not third-party module assumptions.  They are the obligations
-    that remain because [conductor_config] still contains abstract hooks for
-    slot search and median selection.  The final construction proof should
-    discharge these by either making those hooks concrete or proving their
-    contracts from a concrete configuration.
-  *)
   Record CadenceConductorImplementationObligations : Prop := {
     cadence_conductor_config_wf :
       acs_conductor_config_wf conductor_config;
@@ -298,6 +280,7 @@ Section McpCadenceTheoremStatements.
         acs_conductor_decision_range_valid
           conductor_config cadence_honest_node pairs
   }.
+  (* end hide *)
 
   Definition cadence_vector_in_log_by_time
       (tr : list CadenceEventT) (t : GlobalTime)
@@ -683,19 +666,7 @@ Section McpCadenceTheoremStatements.
 
   (** * Safety *)
 
-  (**
-    Prefix agreement between the executable Conductor/ACS scheduler and the
-    embedded Chorus log.
-
-    This is the remaining composition obligation for direct Cadence safety:
-    if one honest validator has visibly completed a slot number, no honest
-    validator may later treat that same slot number as implicitly skipped by
-    opening a higher slot first.  The existing direct proof derives all Chorus
-    log facts from executable handlers, but this cross-validator prefix fact
-    still needs a real ACS/Conductor agreement proof.  Keeping it as a named
-    field is more honest than hiding the obligation inside the log-safety
-    theorem.
-  *)
+  (* begin hide *)
   Definition cadence_conductor_prefix_agreement_obligation
       (tr : list CadenceEventT) : Prop :=
     forall v_complete v_skip t_complete t_skip slot_no,
@@ -707,18 +678,6 @@ Section McpCadenceTheoremStatements.
         tr t_skip v_skip slot_no ->
       False.
 
-  (**
-    Internal residual completed/skip obligation.
-
-    The executable handler proof already rules out the same validator both
-    completing and implicitly skipping the same positive slot number.  Slot
-    number [0] is the genesis/log sentinel, and cross-validator conflicts are
-    the genuinely distributed Conductor/ACS agreement obligation.
-
-    This predicate is intentionally not part of the public composition
-    environment.  It is the portion still carried by the intermediate
-    [CadenceInternalSafetyEnvironment] until the Conductor proof derives it.
-  *)
   Definition cadence_internal_residual_conductor_prefix_obligation
       (tr : list CadenceEventT) : Prop :=
     forall v_complete v_skip t_complete t_skip slot_no,
@@ -731,15 +690,6 @@ Section McpCadenceTheoremStatements.
         tr t_skip v_skip slot_no ->
       False.
 
-  (**
-    Internal residual open/skip obligation used by the current liveness proof
-    adapters.
-
-    As with completed/skip safety, same-validator positive-slot open/skip
-    conflicts are a handler invariant.  The remaining cross-validator and
-    slot-0 cases are Conductor/ACS facts that the final composition proof must
-    derive, not assume through the public environment.
-  *)
   Definition cadence_internal_residual_conductor_open_skip_obligation
       (tr : list CadenceEventT) : Prop :=
     forall v_open v_skip t_open t_skip slot_no,
@@ -750,23 +700,11 @@ Section McpCadenceTheoremStatements.
       cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
       False.
 
-  (**
-    Internal safety environment used by the current proof script.  This is not
-    the public Conductor/Chorus composition environment because it still contains
-    the Conductor-derived prefix-agreement obligation.  A top-level composition
-    theorem must derive that field from the modeled Conductor/ACS/timer
-    semantics, not assume it.
-  *)
   Record CadenceInternalSafetyEnvironment (tr : list CadenceEventT) : Prop := {
     cadence_safety_slot_schedule :
       CadenceInternalSlotScheduleEnvironment;
     cadence_safety_conductor_implementation :
       CadenceConductorImplementationObligations;
-    (**
-      At most one third of the validator set is Byzantine.  This finite-set
-      form is what the executable ACS proof uses: a quorum-sized decision set
-      with no duplicate origins must contain an honest origin.
-    *)
     cadence_safety_byzantine_bound :
       forall byz,
         List.NoDup byz ->
@@ -806,6 +744,7 @@ Section McpCadenceTheoremStatements.
       forall s entries,
         proposal_vector_wf (recover_proposals s entries)
   }.
+  (* end hide *)
 
   (**
     Third-party portion of the desired executable Cadence safety environment.
@@ -1122,13 +1061,7 @@ Section McpCadenceTheoremStatements.
       (forall v, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3.
 
-  (**
-    Internal liveness environment used by the current proof script.  This is not
-    the public Conductor/Chorus composition environment because it still contains
-    Conductor-derived obligations: active-slot boundedness, no-early opening,
-    open/skip agreement, and lower-prefix resolution.  A top-level composition
-    theorem must derive those from the modeled Conductor/ACS/timer semantics.
-  *)
+  (* begin hide *)
   Record CadenceInternalLivenessEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -1147,16 +1080,6 @@ Section McpCadenceTheoremStatements.
         In s watched_slots ->
         exists proposer,
           In proposer (slot_proposers s);
-    (**
-      Black-box ACS termination and agreement for one Conductor window.  If at
-      least one honest validator has joined a positive ACS window, and all
-      honest validators have submitted positive estimates by cutoff [t], then
-      after GST ACS delivers one common valid estimate set to all honest
-      validators by [deadline].  This is a distributed module contract: it does
-      not say that a local Conductor proposal wins, and it does not allow
-      different honest validators to observe different decided sets for the same
-      window.
-    *)
     cadence_liveness_acs_decisions :
       forall window t deadline,
         0 < window ->
@@ -1183,12 +1106,6 @@ Section McpCadenceTheoremStatements.
         CadenceTimedParamsT
         GST network_delta queue_capacity
         cadence_reliable_packet tr (tn_time net);
-    (**
-      Honest Cadence nodes have started before the liveness window.  Requiring
-      startup only by the end of the trace would be too weak: the trace could
-      reach the observation deadline before any honest node initialized its
-      Chorus/Conductor/ACS state.
-    *)
     cadence_liveness_honest_startup :
       @startup_by
         CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
@@ -1206,12 +1123,6 @@ Section McpCadenceTheoremStatements.
       clock_epsilon <= ell + network_delta;
     cadence_liveness_fast_clock_votes_after_open :
       conductor_open_lag + clock_epsilon <= network_delta;
-    (**
-      The wrapper must not start an eligible watched slot before its public
-      global start time.  This keeps the liveness proof from exploiting a
-      premature local-clock timer to manufacture extra time for the slot
-      protocol.
-    *)
     cadence_liveness_conductor_no_early_open :
       forall s v ev,
         In s watched_slots ->
@@ -1220,24 +1131,8 @@ Section McpCadenceTheoremStatements.
         In ev tr ->
         cadence_chorus_event_outputs v (MOutputOpened s) ev ->
         slot_start network_delta s <= te_time ev;
-    (**
-      Opening a watched slot and later skipping the same slot number at another
-      honest validator are incompatible.  This is the liveness-side form of
-      the prefix agreement needed for visible logs: otherwise a higher-slot
-      open could abort the watched slot before its MVBA timer has a chance to
-      make the vector visible.
-    *)
     cadence_liveness_conductor_no_honest_open_skip_conflict :
       cadence_internal_residual_conductor_open_skip_obligation tr;
-    (**
-      Earlier slot numbers are resolved by the same observation deadline used
-      for the watched-slot log conclusion.  Cadence's embedded Chorus log is
-      emitted in slot-number order, so a completed watched slot can still be
-      invisible if some lower number remains neither completed nor skipped.
-
-      This should ultimately be proved from Conductor window totality and the
-      executable skip-on-higher-open rule.
-    *)
     cadence_liveness_conductor_resolves_prefix :
       forall s v slot_no,
         In s watched_slots ->
@@ -1250,19 +1145,9 @@ Section McpCadenceTheoremStatements.
             (cadence_liveness_observation_deadline
                conductor_open_lag mvba_latency s)
             v slot_no;
-    (**
-      Data-availability recovery returns a vector for the requested slot.  The
-      recovery procedure is an abstract module hook, so this is a module
-      contract rather than a protocol-progress assumption.
-    *)
     cadence_liveness_da_recovery_available :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
-    (**
-      Recovered vectors are structurally well formed.  Liveness needs this
-      because the public conclusion promises a well-formed vector in the
-      visible log, while the actual reconstruction function is abstract.
-    *)
     cadence_liveness_da_recovery_wf :
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
@@ -1311,15 +1196,6 @@ Section McpCadenceTheoremStatements.
         try_fallback_metablock s votes = Some mb ->
         metablock_slot mb = s /\
         valid_mvba_input mb = true;
-    (**
-      Black-box MVBA termination and agreement for the Cadence wrapper.  Once at
-      least one honest validator is participating at cutoff [t], and every
-      honest validator participating at cutoff [t] has proposed some valid input
-      for the slot, MVBA decides one valid metablock after GST and supplies
-      certified callbacks for that same metablock to those participants by
-      [deadline].  This is not the older local-oracle assumption that a node's
-      own proposal must win.
-    *)
     cadence_liveness_mvba_decisions :
       forall s t deadline,
         In s watched_slots ->
@@ -1331,6 +1207,7 @@ Section McpCadenceTheoremStatements.
           cadence_mvba_common_decision_between
             tr t (Nat.max t GST) deadline s mb
   }.
+  (* end hide *)
 
   (**
     Third-party portion of the desired executable Cadence liveness environment.

@@ -11829,48 +11829,54 @@ Section McpCadenceSafetyProofs.
         autorewrite with timed_network_state in *;
         simpl in Hout.
       {
-        destruct Hout as [Hdst Hout].
-        subst v.
-        rewrite Hstate in Hhandler |- *.
-        unfold
-          cadence_honest_net_handler,
-          cadence_net_timer_commands,
-          cadence_honest_net_timer_commands
-          in Hhandler |- *.
-        remember
-          (cadence_honest_net_handler_full
-             validators network_delta
-             fallback_reencoded_chunk fallback_reencoded_merkle_proof
-             decrypt_share recover_proposals fallback_decoded_root
-             sign_entry sign_fallback_entry sign_fallback_slot
-             sign_commit_entries
-             valid_chunk_message valid_vote_message valid_fast_metablock
-             valid_commit_vote valid_fast_commit_certificate
-             valid_fallback_vote valid_mvba_input valid_mvba_certificate
-             try_fast_metablock try_fast_commit_certificate
-             try_fallback_metablock
-             conductor_config acs_decision_delay
-             (local_clock (tp_dst p) event_time)
-             (tp_dst p) (tp_src p) (tp_body p) st)
-          as full_result eqn:Hfull_result.
-        destruct full_result as [[[outputs_h st_h] sent_h] timers_h].
-        cbn in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        assert
-          (Hin_timer :
-             In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers_h).
+        remember timer_commands as computed_timer_commands
+          eqn:Htimer_commands_shape.
+        destruct computed_timer_commands as [| timer_command0 timers_rest];
+          simpl in Hout |- *;
+          destruct Hout as [Hdst Hout];
+          subst v;
+          symmetry in Htimer_commands_shape;
+          unfold timer_commands in Htimer_commands_shape;
+          rewrite Hstate in Hhandler, Htimer_commands_shape;
+          unfold
+            cadence_honest_net_handler,
+            cadence_net_timer_commands,
+            cadence_honest_net_timer_commands
+            in Hhandler, Htimer_commands_shape;
+          remember
+            (cadence_honest_net_handler_full
+               validators network_delta
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share recover_proposals fallback_decoded_root
+               sign_entry sign_fallback_entry sign_fallback_slot
+               sign_commit_entries
+               valid_chunk_message valid_vote_message valid_fast_metablock
+               valid_commit_vote valid_fast_commit_certificate
+               valid_fallback_vote valid_mvba_input valid_mvba_certificate
+               try_fast_metablock try_fast_commit_certificate
+               try_fallback_metablock
+               conductor_config acs_decision_delay
+               (local_clock (tp_dst p) event_time)
+               (tp_dst p) (tp_src p) (tp_body p) st)
+            as full_result eqn:Hfull_result;
+          destruct full_result as [[[outputs_h st_h] sent_h] timers_h];
+          cbn in Hhandler, Htimer_commands_shape;
+          inversion Hhandler; subst; clear Hhandler.
         {
-          eapply cadence_honest_net_handler_full_schedule_output_timer.
+          assert
+            (Hin_timer :
+               In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers_h).
           {
-            symmetry.
-            exact Hfull_result.
+            eapply cadence_honest_net_handler_full_schedule_output_timer.
+            {
+              symmetry.
+              exact Hfull_result.
+            }
+            {
+              exact Hout.
+            }
           }
-          {
-            exact Hout.
-          }
-        }
-        destruct timers_h as [| timer_command0 timers_rest].
-        {
+          rewrite Htimer_commands_shape in Hin_timer.
           contradiction.
         }
         {
@@ -11881,6 +11887,20 @@ Section McpCadenceSafetyProofs.
             split; reflexivity.
           }
           {
+            assert
+              (Hin_timer :
+                 In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers_h).
+            {
+              eapply cadence_honest_net_handler_full_schedule_output_timer.
+              {
+                symmetry.
+                exact Hfull_result.
+              }
+              {
+                exact Hout.
+              }
+            }
+            rewrite Htimer_commands_shape in Hin_timer.
             exact Hin_timer.
           }
         }
