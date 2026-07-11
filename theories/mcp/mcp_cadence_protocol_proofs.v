@@ -6273,7 +6273,7 @@ Section McpCadenceProtocolProofs.
            (MInputProposal proposal) (cls_chorus st))
         as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
       inversion Hhandler; subst; clear Hhandler.
-      inversion Htimers; subst; clear Htimers.
+      exfalso.
       apply in_map_iff in Hout.
       destruct Hout as [mcp_output [Hout _]].
       discriminate Hout.
@@ -6299,7 +6299,10 @@ Section McpCadenceProtocolProofs.
            (cls_conductor st) (cls_acs st))
         as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
-      inversion Htimers; subst; clear Htimers.
+      unfold cadence_honest_input_timer_commands,
+        cadence_honest_input_handler_full.
+      rewrite Hmcp.
+      rewrite Hfinish.
       eapply cadence_finish_chorus_step_schedule_output_timer.
       {
         exact Hfinish.
@@ -6338,14 +6341,18 @@ Section McpCadenceProtocolProofs.
     destruct routed as
       [routed_outputs routed_conductor routed_acs routed_sent routed_timers].
     inversion Hhandler; subst; clear Hhandler.
-    eapply cadence_route_conductor_outputs_schedule_output_timer.
-    {
-      symmetry.
-      exact Hrouted.
-    }
-    {
-      exact Hout.
-    }
+    exact
+      (cadence_route_conductor_outputs_schedule_output_timer
+         me 0 conductor_outputs conductor' (cls_acs st)
+         (routed :=
+            {|
+              cr_outputs := outputs;
+              cr_conductor := routed_conductor;
+              cr_acs := routed_acs;
+              cr_sent := sent;
+              cr_timer_commands := timers;
+            |})
+         s not_before (eq_sym Hrouted) Hout).
   Qed.
 
   Lemma cadence_honest_timer_handler_schedule_output_timer
@@ -6591,6 +6598,85 @@ Section McpCadenceProtocolProofs.
     }
     {
       exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_open_timer_source
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (s : SlotT) (not_before : LocalTime) :
+    @cadence_honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    @cadence_honest_input_timer_commands
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st = timers ->
+    In (ScheduleTimerAt not_before (CTimerOpenSlot s)) timers ->
+    In (COutputConductor (AcsCOutputScheduleOpen s not_before)) outputs.
+  Proof.
+    destruct inp as [proposal | now decided_slot mb cert];
+      intros Hhandler Htimers Hin.
+    {
+      cbn [cadence_honest_input_handler
+           cadence_honest_input_timer_commands
+           cadence_honest_input_handler_full] in Hhandler, Htimers.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate me
+           (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold cadence_honest_input_timer_commands,
+        cadence_honest_input_handler_full in Hin.
+      rewrite Hmcp in Hin.
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      cbn [cadence_honest_input_handler
+           cadence_honest_input_timer_commands
+           cadence_honest_input_handler_full] in Hhandler, Htimers.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators recover_proposals valid_mvba_input
+           valid_mvba_certificate me
+           (MInputMvbaDecision decided_slot mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      unfold cadence_honest_input_timer_commands,
+        cadence_honest_input_handler_full in Hin.
+      rewrite Hmcp in Hin.
+      rewrite Hfinish in Hin.
+      eapply cadence_finish_chorus_step_open_timer_source.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hin.
+      }
     }
   Qed.
 
