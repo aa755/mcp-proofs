@@ -5050,6 +5050,17 @@ Section McpCadenceProtocolProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
       destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandler.
+      2: {
+        inversion Hhandler; subst; clear Hhandler.
+        split; assumption.
+      }
+      destruct
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -5070,16 +5081,29 @@ Section McpCadenceProtocolProofs.
            mcp_outputs chorus' (cls_conductor st) (cls_acs st))
         as [[[outputs0 st0] routed_sent] timers] eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
-      eapply cadence_finish_chorus_step_state_positive.
-      {
-        exact Hpending.
-      }
-      {
-        exact Hacs.
-      }
-      {
-        exact Hfinish.
-      }
+      unfold cadence_finish_chorus_step in Hfinish.
+      destruct
+        (@cadence_feed_chorus_completions
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs (cls_conductor st) (cls_acs st))
+        as [routed_outputs routed_conductor routed_acs
+            routed_sent0 routed_timers] eqn:Hrouted.
+      inversion Hfinish; subst; clear Hfinish.
+      pose proof
+        (@cadence_feed_chorus_completions_state_positive
+           me now mcp_outputs (cls_conductor st) (cls_acs st)
+           {|
+             cr_outputs := routed_outputs;
+             cr_conductor := routed_conductor;
+             cr_acs := routed_acs;
+             cr_sent := routed_sent;
+             cr_timer_commands := timers;
+           |}
+           Hpending Hacs Hrouted)
+        as [Hrouted_pending Hrouted_acs].
+      split; assumption.
     }
     {
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
@@ -5416,6 +5440,16 @@ Section McpCadenceProtocolProofs.
     destruct msg as [chorus_msg | acs_msg].
     {
       simpl in Hhandler.
+      destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandler.
+      2: {
+        inversion Hhandler; subst; simpl in Hin; contradiction.
+      }
       destruct
         (honest_net_handler
            validators network_delta
@@ -6195,6 +6229,16 @@ Section McpCadenceProtocolProofs.
     destruct msg as [chorus_msg | acs_msg].
     {
       simpl in Hhandler.
+      destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandler.
+      2: {
+        inversion Hhandler; subst; simpl in Hin; contradiction.
+      }
       destruct
         (honest_net_handler
            validators network_delta

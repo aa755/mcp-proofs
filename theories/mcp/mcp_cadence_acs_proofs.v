@@ -4573,6 +4573,16 @@ Section McpCadenceAcsProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
       destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandler.
+      2: {
+        inversion Hhandler; subst; simpl in Hin; contradiction.
+      }
+      destruct
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -4595,12 +4605,21 @@ Section McpCadenceAcsProofs.
            (cls_conductor st) (cls_acs st))
         as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
       inversion Hhandler; subst; clear Hhandler.
-      eapply cadence_finish_chorus_step_no_acs_decision.
+      apply in_app_or in Hin.
+      destruct Hin as [Hin_chorus | Hin_routed].
       {
-        exact Hfinish.
+        apply in_map_iff in Hin_chorus.
+        destruct Hin_chorus as [mcp_output [Houtput _]].
+        discriminate.
       }
       {
-        exact Hin.
+        eapply cadence_feed_chorus_completions_no_acs_decision.
+        {
+          reflexivity.
+        }
+        {
+          exact Hin_routed.
+        }
       }
     }
     {
@@ -7038,6 +7057,17 @@ Section McpCadenceAcsProofs.
     destruct msg as [chorus_msg | acs_msg].
     {
       destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandle.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hacs.
+      }
+      destruct
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -7120,6 +7150,17 @@ Section McpCadenceAcsProofs.
     destruct msg as [chorus_msg | acs_msg].
     {
       destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandle.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hacs.
+      }
+      destruct
         (honest_net_handler
            validators network_delta
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
@@ -7201,6 +7242,17 @@ Section McpCadenceAcsProofs.
       in Hhandle.
     destruct msg as [chorus_msg | acs_msg].
     {
+      destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive_transfer;
+        simpl in Hhandle.
+      2: {
+        inversion Hhandle; subst; clear Hhandle.
+        exact Hacs.
+      }
       destruct
         (honest_net_handler
            validators network_delta
