@@ -28477,6 +28477,49 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_public_same_node_open_skip_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t_open t_skip slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t_open v slot_no ->
+      cadence_slot_skipped_by_time tr t_skip v slot_no ->
+      False.
+    Proof.
+      intros Hexec Henv Hhonest Hopened Hskipped.
+      destruct slot_no as [| slot_no'].
+      {
+        pose proof
+          (cadence_public_opened_slot_number_positive
+             (tr:=tr) (net:=net) (v:=v) (t:=t_open)
+             (slot_no:=0)
+             Hexec Henv Hhonest Hopened) as Hpositive.
+        lia.
+      }
+      {
+        eapply
+          (cadence_same_node_positive_opened_skipped_conflict
+             (slot_no:=S slot_no')).
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          apply le_n_S.
+          apply Nat.le_0_l.
+        }
+        {
+          exact Hopened.
+        }
+        {
+          exact Hskipped.
+        }
+      }
+    Qed.
+
     Theorem cadence_public_safety_property_holds_from_public_environment_and_open_skip_residual
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
@@ -28504,36 +28547,7 @@ Section McpCadenceSafetyProofs.
         destruct (decide (v_open = v_skip)) as [Heq | Hneq].
         {
           subst v_skip.
-          destruct slot_no as [| slot_no'].
-          {
-            pose proof
-              (cadence_public_opened_slot_number_positive
-                 (tr:=tr) (net:=net) (v:=v_open) (t:=t_open)
-                 (slot_no:=0)
-                 Hexec Henv Hopen_honest Hopened) as Hpositive.
-            lia.
-          }
-          {
-            eapply
-              (cadence_same_node_positive_opened_skipped_conflict
-                 (slot_no:=S slot_no')).
-            {
-              exact Hexec.
-            }
-            {
-              exact Hopen_honest.
-            }
-            {
-              apply le_n_S.
-              apply Nat.le_0_l.
-            }
-            {
-              exact Hopened.
-            }
-            {
-              exact Hskipped.
-            }
-          }
+          eapply cadence_public_same_node_open_skip_conflict; eauto.
         }
         {
           exact
