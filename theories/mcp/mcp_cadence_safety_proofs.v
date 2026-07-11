@@ -17777,6 +17777,51 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_completed_skip_conflict_from_open_skip_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      (forall v_open v_skip t_open t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_open ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
+        cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False) ->
+      forall v_complete v_skip t_complete t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_complete ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        cadence_slot_completed_by_time
+          tr t_complete v_complete slot_no ->
+        cadence_slot_skipped_by_time
+          tr t_skip v_skip slot_no ->
+        False.
+    Proof.
+      intros Hexec Hopen_skip_conflict
+        v_complete v_skip t_complete t_skip slot_no
+        Hcomplete_honest Hskip_honest Hcompleted Hskipped.
+      eapply Hopen_skip_conflict.
+      {
+        exact Hcomplete_honest.
+      }
+      {
+        exact Hskip_honest.
+      }
+      {
+        eapply cadence_completed_observation_implies_opened_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hcomplete_honest.
+        }
+        {
+          exact Hcompleted.
+        }
+      }
+      {
+        exact Hskipped.
+      }
+    Qed.
+
     Lemma cadence_same_node_positive_completed_skipped_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_completed t_skipped : GlobalTime)
@@ -19564,6 +19609,37 @@ Section McpCadenceSafetyProofs.
         {
           eapply cadence_finalization_consistency_property_holds_from_public_environment;
             eauto.
+        }
+      }
+    Qed.
+
+    Theorem cadence_public_safety_property_holds_from_public_environment_and_no_open_skip_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      (forall v_open v_skip t_open t_skip slot_no,
+        @cadence_honest_node Validator node_is_honest v_open ->
+        @cadence_honest_node Validator node_is_honest v_skip ->
+        cadence_slot_number_opened_by_time tr t_open v_open slot_no ->
+        cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+        False) ->
+      cadence_public_safety_property tr.
+    Proof.
+      intros Hexec Henv Hopen_skip_conflict.
+      eapply cadence_public_safety_property_holds_from_public_environment_and_no_complete_skip_conflict.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        eapply cadence_completed_skip_conflict_from_open_skip_conflict.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hopen_skip_conflict.
         }
       }
     Qed.
