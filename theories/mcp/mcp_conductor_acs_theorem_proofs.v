@@ -1230,6 +1230,137 @@ Section McpConductorAcsTheoremProofs.
     apply acs_conductor_maybe_enter_decided_window_no_propose.
   Qed.
 
+  Lemma acs_conductor_next_estimate_after_current_last
+      (cfg : @AcsConductorConfig Validator) now st :
+    acs_conductor_current_last st <
+    acs_conductor_next_estimate cfg st now.
+  Proof.
+    unfold acs_conductor_next_estimate.
+    case_bool_decide; lia.
+  Qed.
+
+  Lemma acs_conductor_maybe_propose_output_after_current_last
+      (cfg : @AcsConductorConfig Validator)
+      now st outputs st' window slot :
+    acs_conductor_maybe_propose cfg now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window slot) outputs ->
+    acs_conductor_current_last st < slot.
+  Proof.
+    unfold acs_conductor_maybe_propose.
+    destruct
+      (acs_conductor_ready cfg st &&
+        negb
+          (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st))).
+    {
+      intros Hhandle Hout.
+      inversion Hhandle.
+      subst outputs st'.
+      simpl in Hout.
+      destruct Hout as [Hout | Hout].
+      {
+        inversion Hout.
+        subst window slot.
+        apply acs_conductor_next_estimate_after_current_last.
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      intros Hhandle Hout.
+      inversion Hhandle.
+      subst outputs st'.
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_proposal_after_current_last
+      (cfg : @AcsConductorConfig Validator)
+      completed_slot now st outputs st' window slot :
+    acs_conductor_after_completion
+      cfg completed_slot now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window slot) outputs ->
+    acs_conductor_current_last st < slot.
+  Proof.
+    intros Hhandle Hout.
+    unfold acs_conductor_after_completion in Hhandle.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot completed_slot
+              (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose cfg now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hhandle.
+    subst outputs st'.
+    apply in_app_or in Hout.
+    destruct Hout as [Hproposal | Hentry].
+    {
+      change (acs_conductor_current_last st)
+        with (acs_conductor_current_last marked).
+      eapply acs_conductor_maybe_propose_output_after_current_last.
+      {
+        exact Hpropose.
+      }
+      {
+        exact Hproposal.
+      }
+    }
+    {
+      exfalso.
+      eapply acs_conductor_maybe_enter_pending_no_propose.
+      {
+        exact Henter.
+      }
+      {
+        exact Hentry.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_handle_input_proposal_after_current_last
+      (cfg : @AcsConductorConfig Validator)
+      inp st outputs st' window slot :
+    acs_conductor_handle_input cfg inp st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window slot) outputs ->
+    acs_conductor_current_last st < slot.
+  Proof.
+    intros Hhandle Hout.
+    destruct inp as [completed_slot now | decision_window pairs now].
+    {
+      eapply acs_conductor_after_completion_proposal_after_current_last.
+      {
+        exact Hhandle.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      exfalso.
+      eapply acs_conductor_after_decision_no_propose.
+      {
+        exact Hhandle.
+      }
+      {
+        exact Hout.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_maybe_enter_decided_window_proposed_windows
       (cfg : @AcsConductorConfig Validator) now window pairs st outputs st' :
     acs_conductor_maybe_enter_decided_window
