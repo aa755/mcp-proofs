@@ -155,6 +155,142 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_range_from_prefix_closed
+      first count low high :
+    In high (acs_conductor_range_from first count) ->
+    first <= low ->
+    low <= high ->
+    In low (acs_conductor_range_from first count).
+  Proof.
+    revert first low high.
+    induction count as [| count IH]; intros first low high Hin Hfirst Hle.
+    {
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst high.
+        assert (low = first) by lia.
+        subst low.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        simpl.
+        destruct (decide (low = first)) as [Heq | Hneq].
+        {
+          left.
+          symmetry.
+          exact Heq.
+        }
+        {
+          right.
+          eapply IH.
+          {
+            exact Hin.
+          }
+          {
+            lia.
+          }
+          {
+            exact Hle.
+          }
+        }
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_window_slots_prefix_closed
+      (cfg : @AcsConductorConfig Validator)
+      first low high :
+    In high (acs_conductor_window_slots cfg first) ->
+    first <= low ->
+    low <= high ->
+    In low (acs_conductor_window_slots cfg first).
+  Proof.
+    unfold acs_conductor_window_slots.
+    apply acs_conductor_range_from_prefix_closed.
+  Qed.
+
+  Lemma acs_conductor_schedule_window_outputs_prefix_closed
+      (cfg : @AcsConductorConfig Validator)
+      now first low high :
+    In high (acs_conductor_window_slots cfg first) ->
+    first <= low ->
+    low <= high ->
+    exists low_not_before,
+      In
+        (AcsCOutputScheduleOpen (acs_slot_at cfg low) low_not_before)
+        (acs_conductor_schedule_window_outputs cfg now first).
+  Proof.
+    intros Hin_high Hfirst Hle.
+    exists (acs_conductor_schedule_time cfg now low).
+    unfold acs_conductor_schedule_window_outputs.
+    change
+      (In
+        (acs_conductor_schedule_open_output cfg now low)
+        (List.map
+           (acs_conductor_schedule_open_output cfg now)
+           (acs_conductor_window_slots cfg first))).
+    apply in_map.
+    eapply acs_conductor_window_slots_prefix_closed.
+    {
+      exact Hin_high.
+    }
+    {
+      exact Hfirst.
+    }
+    {
+      exact Hle.
+    }
+  Qed.
+
+  Lemma acs_conductor_schedule_window_outputs_slot_number_in
+      (cfg : @AcsConductorConfig Validator)
+      now first high not_before :
+    acs_conductor_config_wf cfg ->
+    0 < first ->
+    0 < high ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg high) not_before)
+      (acs_conductor_schedule_window_outputs cfg now first) ->
+    In high (acs_conductor_window_slots cfg first).
+  Proof.
+    intros Hcfg Hfirst Hhigh Hin.
+    unfold acs_conductor_schedule_window_outputs in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [scheduled_no [Hout Hin_scheduled]].
+    unfold acs_conductor_schedule_open_output in Hout.
+    inversion Hout as [[Hslot_eq Hdeadline_eq]].
+    assert (Hscheduled_positive : 0 < scheduled_no).
+    {
+      eapply acs_conductor_window_slots_positive.
+      {
+        exact Hfirst.
+      }
+      {
+        exact Hin_scheduled.
+      }
+    }
+    destruct Hcfg as [_ [_ [Hslot_numbers _Hschedule]]].
+    assert
+      (Hnumbers :
+        slot_number (acs_slot_at cfg scheduled_no) =
+        slot_number (acs_slot_at cfg high)).
+    {
+      rewrite Hslot_eq.
+      reflexivity.
+    }
+    rewrite Hslot_numbers in Hnumbers by exact Hscheduled_positive.
+    rewrite Hslot_numbers in Hnumbers by exact Hhigh.
+    subst scheduled_no.
+    exact Hin_scheduled.
+  Qed.
+
   Lemma acs_conductor_schedule_window_outputs_in
       (cfg : @AcsConductorConfig Validator) now first s not_before :
     In (AcsCOutputScheduleOpen s not_before)
