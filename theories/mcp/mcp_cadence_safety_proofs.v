@@ -119,6 +119,33 @@ Section McpCadenceSafetyProofs.
   Variable conductor_config : AcsConductorConfigT.
   Variable acs_decision_delay : LocalTime.
 
+  Ltac cadence_destruct_active_transfer Hhandler :=
+    match type of Hhandler with
+    | context[if ?active_transfer then _ else _] =>
+        destruct active_transfer eqn:Hactive_transfer;
+        simpl in Hhandler
+    end.
+
+  Ltac cadence_solve_inactive_net_handler :=
+    match goal with
+    | H : ([], ?st, []) = (?outputs, ?st', ?sent) |- _ =>
+        inversion H; subst; clear H; simpl in *;
+        try (unfold cadence_chorus_log_extends; simpl; apply log_extends_refl);
+        try (unfold cadence_chorus_local_state_wf in *; simpl in *; assumption);
+        try (unfold cadence_chorus_local_state_uses_slots in *;
+             simpl in *; assumption);
+        try (unfold cadence_chorus_local_state_vectors_satisfy in *;
+             simpl in *; assumption);
+        try (unfold cadence_chorus_local_state_log_resolution_wf in *;
+             simpl in *; assumption);
+        try (unfold cadence_completed_slots_source; intros; left; assumption);
+        try (unfold cadence_opened_slots_source; intros; left; assumption);
+        try (unfold cadence_skipped_slots_source; intros; left; assumption);
+        try (left; assumption);
+        try contradiction;
+        try tauto
+    end.
+
   Definition cadence_chorus_log_extends
       (st st' : CadenceLocalStateT) : Prop :=
     log_extends (mls_log (cls_chorus st)) (mls_log (cls_chorus st')).
@@ -3350,6 +3377,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
       (honest_net_handler
            validators network_delta
@@ -3628,6 +3657,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -3921,6 +3952,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -4225,6 +4258,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -4517,6 +4552,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -4804,6 +4841,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -4902,6 +4941,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -5434,6 +5475,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -5516,6 +5559,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -6007,6 +6052,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -6089,6 +6136,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -6590,6 +6639,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -7517,6 +7568,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -7851,6 +7904,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -8149,6 +8204,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -8249,6 +8306,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -8343,6 +8402,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -8429,6 +8490,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -9529,6 +9592,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
@@ -9850,6 +9915,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
         in Hhandler.
     {
+      cadence_destruct_active_transfer Hhandler.
+      2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
            validators network_delta
