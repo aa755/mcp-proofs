@@ -1392,6 +1392,260 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_enter_window_schedule_output_member
+      (cfg : @AcsConductorConfig Validator)
+      now window pairs st outputs st' slot_no not_before :
+    acs_conductor_config_wf cfg ->
+    0 < acs_conductor_decision_first_slot cfg pairs ->
+    0 < slot_no ->
+    acs_conductor_enter_window cfg now window pairs st = (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs ->
+    acs_conductor_member slot_no (acs_scheduled_slots st') = true.
+  Proof.
+    intros Hcfg Hfirst_positive Hslot_positive Henter Hin.
+    unfold acs_conductor_enter_window in Henter.
+    inversion Henter; subst outputs st'; clear Henter.
+    simpl.
+    apply acs_conductor_member_add_slots_new.
+    eapply acs_conductor_schedule_window_outputs_slot_number_in.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hfirst_positive.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_decided_window_schedule_output_member
+      (cfg : @AcsConductorConfig Validator)
+      now window pairs st outputs st' slot_no not_before :
+    acs_conductor_config_wf cfg ->
+    0 < acs_conductor_decision_first_slot cfg pairs ->
+    0 < slot_no ->
+    acs_conductor_maybe_enter_decided_window
+      cfg now window pairs st = (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs ->
+    acs_conductor_member slot_no (acs_scheduled_slots st') = true.
+  Proof.
+    intros Hcfg Hfirst_positive Hslot_positive Henter Hin.
+    unfold acs_conductor_maybe_enter_decided_window in Henter.
+    destruct
+      (bool_decide (window = S (acs_current_window st)) &&
+       acs_conductor_ready cfg st) eqn:Hready.
+    {
+      eapply acs_conductor_enter_window_schedule_output_member.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hfirst_positive.
+      }
+      {
+        exact Hslot_positive.
+      }
+      {
+        exact Henter.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      inversion Henter; subst outputs st'; clear Henter.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_decision_schedule_output_member
+      (cfg : @AcsConductorConfig Validator)
+      now window pairs st outputs st' slot_no not_before :
+    acs_conductor_config_wf cfg ->
+    0 < acs_conductor_decision_first_slot cfg pairs ->
+    0 < slot_no ->
+    acs_conductor_after_decision cfg window pairs now st =
+      (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs ->
+    acs_conductor_member slot_no (acs_scheduled_slots st') = true.
+  Proof.
+    intros Hcfg Hfirst_positive Hslot_positive Hafter Hin.
+    unfold acs_conductor_after_decision in Hafter.
+    eapply acs_conductor_maybe_enter_decided_window_schedule_output_member.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hfirst_positive.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      exact Hafter.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_propose_no_schedule_output
+      (cfg : @AcsConductorConfig Validator)
+      now st outputs st' slot_no not_before :
+    acs_conductor_maybe_propose cfg now st = (outputs, st') ->
+    ~ In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs.
+  Proof.
+    intros Hpropose Hin.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    destruct
+      (acs_conductor_ready cfg st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st)));
+      inversion Hpropose; subst outputs st'; clear Hpropose;
+      simpl in Hin.
+    {
+      destruct Hin as [Hin | []].
+      discriminate.
+    }
+    {
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_pending_schedule_output_member
+      (cfg : @AcsConductorConfig Validator)
+      now st outputs st' slot_no not_before :
+    acs_conductor_config_wf cfg ->
+    acs_conductor_pending_decisions_positive cfg st ->
+    0 < slot_no ->
+    acs_conductor_maybe_enter_pending cfg now st = (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs ->
+    acs_conductor_member slot_no (acs_scheduled_slots st') = true.
+  Proof.
+    intros Hcfg Hpending Hslot_positive Henter Hin.
+    unfold acs_conductor_maybe_enter_pending in Henter.
+    destruct
+      (acs_conductor_lookup_decision
+         (S (acs_current_window st)) (acs_pending_decisions st))
+      as [pairs |] eqn:Hlookup.
+    {
+      eapply acs_conductor_maybe_enter_decided_window_schedule_output_member.
+      {
+        exact Hcfg.
+      }
+      {
+        exact (Hpending _ _ Hlookup).
+      }
+      {
+        exact Hslot_positive.
+      }
+      {
+        exact Henter.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      inversion Henter; subst outputs st'; clear Henter.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_schedule_output_member
+      (cfg : @AcsConductorConfig Validator)
+      completed_slot now st outputs st' slot_no not_before :
+    acs_conductor_config_wf cfg ->
+    acs_conductor_pending_decisions_positive cfg st ->
+    0 < slot_no ->
+    acs_conductor_after_completion cfg completed_slot now st =
+      (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen (acs_slot_at cfg slot_no) not_before)
+      outputs ->
+    acs_conductor_member slot_no (acs_scheduled_slots st') = true.
+  Proof.
+    intros Hcfg Hpending Hslot_positive Hcompletion Hin.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in Hcompletion.
+    destruct
+      (acs_conductor_maybe_propose cfg now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs st'; clear Hcompletion.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_proposal | Hin_entry].
+    {
+      exfalso.
+      eapply acs_conductor_maybe_propose_no_schedule_output.
+      {
+        exact Hpropose.
+      }
+      {
+        exact Hin_proposal.
+      }
+    }
+    {
+      eapply
+        (@acs_conductor_maybe_enter_pending_schedule_output_member
+           cfg now proposed entry_outputs entered slot_no not_before).
+      {
+        exact Hcfg.
+      }
+      {
+        pose proof
+          (acs_conductor_maybe_propose_pending
+             cfg now marked Hpropose)
+          as Hproposed_pending.
+        unfold acs_conductor_pending_decisions_positive in *.
+        intros window pairs Hlookup.
+        rewrite Hproposed_pending in Hlookup.
+        subst marked.
+        exact (Hpending window pairs Hlookup).
+      }
+      {
+        exact Hslot_positive.
+      }
+      {
+        exact Henter.
+      }
+      {
+        exact Hin_entry.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_schedule_window_outputs_no_propose
       (cfg : @AcsConductorConfig Validator) now first window slot :
     ~ In (AcsCOutputAcsPropose window slot)
