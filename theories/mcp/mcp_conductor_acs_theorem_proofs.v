@@ -1294,6 +1294,59 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_member_true_in slot slots :
+    acs_conductor_member slot slots = true ->
+    In slot slots.
+  Proof.
+    induction slots as [| head rest IH]; simpl.
+    {
+      intros Hmember.
+      discriminate.
+    }
+    {
+      intros Hmember.
+      apply Bool.orb_true_iff in Hmember.
+      destruct Hmember as [Hhead | Hrest].
+      {
+        apply bool_decide_eq_true_1 in Hhead.
+        left.
+        symmetry.
+        exact Hhead.
+      }
+      {
+        right.
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_member_in_true slot slots :
+    In slot slots ->
+    acs_conductor_member slot slots = true.
+  Proof.
+    induction slots as [| head rest IH]; simpl.
+    {
+      intros [].
+    }
+    {
+      intros [Hhead | Hrest].
+      {
+        subst head.
+        apply Bool.orb_true_iff.
+        left.
+        apply bool_decide_eq_true_2.
+        reflexivity.
+      }
+      {
+        apply Bool.orb_true_iff.
+        right.
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_member_add_slots_preserve slot new_slots slots :
     acs_conductor_member slot slots = true ->
     acs_conductor_member
