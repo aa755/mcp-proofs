@@ -651,6 +651,36 @@ Section McpCadenceTheoremStatements.
       acs_conductor_window_size conductor_config <=
       acs_conductor_decision_first_slot conductor_config pairs2.
 
+  (**
+    Honest nodes' local scheduler does not let a later Conductor open-slot
+    timer overtake an earlier scheduled open-slot timer.
+
+    This is a scheduler/environment condition, not a Conductor progress fact:
+    [timed_step] itself permits any due timer to fire, while a real local timer
+    queue should not fire a later slot-opening callback before an already
+    scheduled lower slot-opening callback for the same node.  The condition is
+    deliberately scoped to [CTimerOpenSlot]; Chorus phase timers and ACS
+    callback timers are handled by their own module contracts.
+  *)
+  Definition cadence_open_slot_timers_no_overtake
+      (tr : list CadenceEventT) : Prop :=
+    forall v lower higher ev_scheduled_lower ev_higher,
+      cadence_honest_node v ->
+      In ev_scheduled_lower tr ->
+      In ev_higher tr ->
+      (exists deadline,
+        @event_schedules_timer CadenceTimedParamsT
+          v deadline (CTimerOpenSlot lower) ev_scheduled_lower) ->
+      @event_timer CadenceTimedParamsT
+        v (CTimerOpenSlot higher) ev_higher ->
+      te_time ev_scheduled_lower < te_time ev_higher ->
+      slot_number lower < slot_number higher ->
+      exists ev_lower,
+        In ev_lower tr /\
+        @event_timer CadenceTimedParamsT
+          v (CTimerOpenSlot lower) ev_lower /\
+        te_time ev_lower <= te_time ev_higher.
+
   (** * Safety *)
 
   (**
@@ -800,6 +830,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_agree tr;
     cadence_public_safety_acs_decisions_nonoverlap :
       cadence_acs_decisions_nonoverlap tr;
+    cadence_public_safety_open_slot_timers_no_overtake :
+      cadence_open_slot_timers_no_overtake tr;
     cadence_public_safety_byzantine_bound :
       forall byz,
         List.NoDup byz ->

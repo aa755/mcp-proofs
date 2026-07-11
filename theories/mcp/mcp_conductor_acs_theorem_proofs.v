@@ -1294,6 +1294,51 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_member_add_slots_preserve slot new_slots slots :
+    acs_conductor_member slot slots = true ->
+    acs_conductor_member
+      slot (acs_conductor_add_slots new_slots slots) = true.
+  Proof.
+    revert slots.
+    induction new_slots as [| added rest IH]; intros slots Hmember.
+    {
+      exact Hmember.
+    }
+    {
+      simpl.
+      apply IH.
+      apply acs_conductor_member_add_slot_preserve.
+      exact Hmember.
+    }
+  Qed.
+
+  Lemma acs_conductor_member_add_slots_new slot new_slots slots :
+    In slot new_slots ->
+    acs_conductor_member
+      slot (acs_conductor_add_slots new_slots slots) = true.
+  Proof.
+    revert slots.
+    induction new_slots as [| added rest IH]; intros slots Hin.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst added.
+        simpl.
+        apply acs_conductor_member_add_slots_preserve.
+        apply acs_conductor_member_add_slot_same.
+      }
+      {
+        simpl.
+        apply IH.
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_schedule_window_outputs_no_propose
       (cfg : @AcsConductorConfig Validator) now first window slot :
     ~ In (AcsCOutputAcsPropose window slot)
