@@ -17659,6 +17659,124 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_completed_observation_implies_opened_by_time
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      node_is_honest v = true ->
+      cadence_slot_completed_by_time tr t v slot_no ->
+      cadence_slot_number_opened_by_time tr t v slot_no.
+    Proof.
+      intros Hexec Hhonest Hcompleted.
+      destruct Hcompleted as [ev_completed
+        [Hin_completed [Htime_completed Hout_completed]]].
+      change
+        (@event_outputs
+           CadenceTimedParamsT v
+           (COutputChorus (MOutputCompleted slot_no)) ev_completed)
+        in Hout_completed.
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev_completed
+           Hexec Hin_completed)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      pose proof
+        (cadence_timed_step_completed_output_opened_pre_state
+           (net:=net_before) (net':=net_after) (ev:=ev_completed)
+           v (st:=st_before) slot_no
+           Hstep Hstate_before Hout_completed)
+        as Hopened_before.
+      destruct
+        (cadence_timed_step_star_opened_slots_source_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state)
+           (st':=st_before) v
+           Hprefix Hinit_state Hstate_before
+           slot_no Hopened_before)
+        as [Hopened_initial
+          | [ev_opened [opened
+             [Hin_opened [Hslot_opened Hout_opened]]]]].
+      {
+        simpl in Hopened_initial.
+        discriminate.
+      }
+      {
+        exists opened.
+        split.
+        {
+          exact Hslot_opened.
+        }
+        {
+          exists ev_opened.
+          split.
+          {
+            rewrite Htr.
+            apply in_app_iff.
+            left.
+            exact Hin_opened.
+          }
+          split.
+          {
+            pose proof
+              (@event_time_in_timed_step_star_bounds
+                 CadenceTimedParamsT
+                 (@timed_init_network CadenceTimedParamsT)
+                 net_before pre ev_opened
+                 Hprefix Hin_opened)
+            as [_ Hopened_before_net].
+            destruct (timed_step_time Hstep) as [Hstep_after _].
+            eapply Nat.le_trans.
+            {
+              exact Hopened_before_net.
+            }
+            {
+              eapply Nat.le_trans.
+              {
+                apply Nat.lt_le_incl.
+                exact Hstep_after.
+              }
+              {
+                exact Htime_completed.
+              }
+            }
+          }
+          {
+            change
+              (cadence_chorus_event_outputs
+                 v (MOutputOpened opened) ev_opened).
+            exact Hout_opened.
+          }
+        }
+      }
+    Qed.
+
     Lemma cadence_same_node_positive_completed_skipped_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_completed t_skipped : GlobalTime)
