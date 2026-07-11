@@ -16374,6 +16374,58 @@ Section McpCadenceSafetyProofs.
       repeat split; assumption.
     Qed.
 
+    Lemma cadence_public_lower_open_timer_fired_before_higher
+        (tr : list CadenceEventT)
+        (v : Validator)
+        (lower higher : SlotT)
+        (deadline : LocalTime)
+        (ev_sched ev_higher : CadenceEventT) :
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      In ev_sched tr ->
+      In ev_higher tr ->
+      @event_schedules_timer
+        CadenceTimedParamsT v deadline (CTimerOpenSlot lower) ev_sched ->
+      cadence_open_slot_timer_event v higher ev_higher ->
+      te_time ev_sched < te_time ev_higher ->
+      slot_number lower < slot_number higher ->
+      exists ev_lower,
+        In ev_lower tr /\
+        cadence_open_slot_timer_event v lower ev_lower /\
+        te_time ev_lower <= te_time ev_higher.
+    Proof.
+      intros Henv Hhonest Hin_sched Hin_higher Hscheduled Hhigher_timer
+        Hsched_before_higher Hlower_lt_higher.
+      assert
+        (Hhigher_event :
+          @event_timer CadenceTimedParamsT
+            v (CTimerOpenSlot higher) ev_higher).
+      {
+        unfold event_timer, cadence_open_slot_timer_event in *.
+        exact Hhigher_timer.
+      }
+      destruct
+        ((cadence_public_safety_open_slot_timers_no_overtake Henv)
+           v lower higher ev_sched ev_higher
+           Hhonest Hin_sched Hin_higher
+           (ex_intro _ deadline Hscheduled)
+           Hhigher_event Hsched_before_higher Hlower_lt_higher)
+        as [ev_lower [Hin_lower [Hlower_timer Htime]]].
+      exists ev_lower.
+      split.
+      {
+        exact Hin_lower.
+      }
+      split.
+      {
+        unfold event_timer, cadence_open_slot_timer_event in *.
+        exact Hlower_timer.
+      }
+      {
+        exact Htime.
+      }
+    Qed.
+
     Lemma cadence_timed_step_honest_chorus_property_for_node
         (P : CadenceLocalStateT -> Prop)
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
