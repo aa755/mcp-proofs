@@ -211,6 +211,15 @@ Section McpConductorAcsProtocol.
       (decision_pairs : list (Validator * nat))
       (decision_local_time : LocalTime).
 
+  #[global] Instance acs_conductor_input_eq_decision :
+      EqDecision AcsConductorInput.
+  Proof.
+    intros x y.
+    unfold Decision.
+    decide equality;
+      first [ apply list_eq_dec_of_decision | apply eq_dec_of_decision ].
+  Defined.
+
   Inductive AcsConductorOutput : Type :=
   | AcsCOutputScheduleOpen
       (scheduled_slot : SlotT)
@@ -218,6 +227,15 @@ Section McpConductorAcsProtocol.
   | AcsCOutputAcsPropose
       (proposed_window : nat)
       (proposed_first_slot : nat).
+
+  #[global] Instance acs_conductor_output_eq_decision :
+      EqDecision AcsConductorOutput.
+  Proof.
+    intros x y.
+    unfold Decision.
+    decide equality;
+      first [ apply list_eq_dec_of_decision | apply eq_dec_of_decision ].
+  Defined.
 
   Definition acs_conductor_schedule_open_output
       (cfg : AcsConductorConfig) (now : LocalTime) (slot_no : nat)

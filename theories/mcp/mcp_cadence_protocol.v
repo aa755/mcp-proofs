@@ -183,10 +183,18 @@ Section McpCadenceProtocol.
       (acs_input_window : nat)
       (acs_input_first_slot : nat).
 
+  #[global] Instance cadence_acs_input_eq_decision :
+      EqDecision CadenceAcsInput.
+  Proof. cadence_decide_equality. Defined.
+
   Inductive CadenceAcsOutput : Type :=
   | CAcsOutputDecided
       (acs_output_window : nat)
       (acs_output_pairs : list (Validator * nat)).
+
+  #[global] Instance cadence_acs_output_eq_decision :
+      EqDecision CadenceAcsOutput.
+  Proof. cadence_decide_equality. Defined.
 
   Record CadenceAcsObservation : Type := mkCadenceAcsObservation {
     (* Validator whose estimate is being broadcast. *)
@@ -614,6 +622,103 @@ Section McpCadenceProtocol.
       (cadence_conductor_output : AcsConductorOutputT)
   | COutputAcs
       (cadence_acs_output : CadenceAcsOutput).
+
+  #[global] Instance cadence_output_eq_decision :
+      EqDecision CadenceOutput.
+  Proof.
+    intros x y.
+    unfold Decision.
+    destruct x as [chorus_out | conductor_out | acs_out];
+      destruct y as [chorus_out' | conductor_out' | acs_out'];
+      try (right; congruence).
+    {
+      destruct (decide (chorus_out = chorus_out')) as [Heq | Hneq].
+      {
+        left.
+        subst.
+        reflexivity.
+      }
+      {
+        right.
+        intros Hcontra.
+        inversion Hcontra.
+        contradiction.
+      }
+    }
+    {
+      destruct conductor_out as [slot not_before | window first_slot];
+        destruct conductor_out' as [slot' not_before' | window' first_slot'];
+        try (right; congruence).
+      {
+        destruct (decide (slot = slot')) as [Hslot | Hslot];
+          destruct (decide (not_before = not_before')) as [Hnot_before | Hnot_before].
+        {
+          left.
+          subst.
+          reflexivity.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+      }
+      {
+        destruct (decide (window = window')) as [Hwindow | Hwindow];
+          destruct (decide (first_slot = first_slot')) as [Hfirst_slot | Hfirst_slot].
+        {
+          left.
+          subst.
+          reflexivity.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+        {
+          right.
+          intros Hcontra.
+          inversion Hcontra.
+          contradiction.
+        }
+      }
+    }
+    {
+      destruct (decide (acs_out = acs_out')) as [Heq | Hneq].
+      {
+        left.
+        subst.
+        reflexivity.
+      }
+      {
+        right.
+        intros Hcontra.
+        inversion Hcontra.
+        contradiction.
+      }
+    }
+  Defined.
 
   Record CadenceLocalState : Type := mkCadenceLocalState {
     (* Executable Chorus/MCP local state. *)
