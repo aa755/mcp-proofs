@@ -706,11 +706,10 @@ Section McpCadenceTheoremStatements.
     third-party module contracts for DA, certificate domain checking, and MVBA.
 
     This record is not a complete theorem premise for the current open model:
-    [conductor_config] and the certificate helpers are still abstract.  The
-    omitted Conductor prefix-agreement and fast/cross-path certificate
-    agreement facts must be derived from concrete Chorus/Cadence/Conductor
-    code before a final public safety theorem can use only this third-party
-    environment.
+    [conductor_config] still contains abstract search and median hooks, so the
+    omitted Conductor prefix-agreement facts must be derived from concrete
+    Chorus/Cadence/Conductor code before a final public safety theorem can use
+    only this third-party environment.
   *)
   Record CadenceSafetyPublicEnvironment : Prop := {
     cadence_public_safety_slot_schedule :
@@ -734,6 +733,27 @@ Section McpCadenceTheoremStatements.
         valid_mvba_certificate mb' cert' = true ->
         metablock_slot mb = metablock_slot mb' ->
         metablock_entries mb = metablock_entries mb';
+    (**
+      Fast-commit certificates are an abstract certificate-library boundary in
+      this model.  If two certificates verify for the same slot, the verifier
+      must bind them to the same entry vector.
+    *)
+    cadence_public_fast_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_fast_commit_certificate s entries' cert' = true ->
+        entries = entries';
+    (**
+      Fast-commit and MVBA certificates are two certificate formats for the
+      same slot value.  Verifying one of each for the same slot must identify
+      the same entry vector.
+    *)
+    cadence_public_fast_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
     cadence_public_recover_proposals_slot :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
