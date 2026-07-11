@@ -931,6 +931,14 @@ Section McpCadenceProtocol.
         list (timer_command CadenceTimer) :=
     match msg with
     | CMsgChorus chorus_msg =>
+        let active_transfer :=
+          match chorus_msg with
+          | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+              active_participating s (cls_chorus st)
+          | _ => true
+          end in
+        if active_transfer
+        then
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_net_handler
             validators network_delta
@@ -949,6 +957,7 @@ Section McpCadenceProtocol.
             me now mcp_outputs chorus'
             (cls_conductor st) (cls_acs st) in
         (outputs, st', wrap_mcp_sent mcp_sent ++ routed_sent, timer_commands)
+        else ([], st, [], [])
     | CMsgAcs acs_msg =>
         let '(acs_outputs, acs', acs_sent) :=
           cadence_acs_handle_message me src acs_msg (cls_acs st) in
