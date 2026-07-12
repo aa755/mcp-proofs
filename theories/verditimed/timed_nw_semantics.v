@@ -385,6 +385,38 @@ Section TimedNetwork.
       te_time ev1 < te_time ev2 ->
       timer_rank tm1 <= timer_rank tm2.
 
+  (**
+    Tracked lower-rank timers do not remain pending while a higher-rank tracked
+    timer for the same node fires.
+
+    [timers_ordered_by] only relates timer events that actually occur.  This
+    predicate is the corresponding local scheduler fairness property for
+    one-shot timers: after a tracked timer has been scheduled, a later firing
+    of a higher-rank tracked timer implies that the lower-rank timer has also
+    fired no later than that event.  Protocols instantiate [Tracked] and
+    [timer_rank]; the timed network semantics itself does not know what the
+    ranks mean.
+  *)
+  Definition timers_no_overtake_by
+      (Eligible : name -> Prop) (Tracked : timer_payload -> Prop)
+      (timer_rank : timer_payload -> nat)
+      (tr : list timed_event) : Prop :=
+    forall h tm_lower tm_higher ev_scheduled_lower ev_higher,
+      Eligible h ->
+      Tracked tm_lower ->
+      Tracked tm_higher ->
+      In ev_scheduled_lower tr ->
+      In ev_higher tr ->
+      (exists deadline,
+        event_schedules_timer h deadline tm_lower ev_scheduled_lower) ->
+      event_timer h tm_higher ev_higher ->
+      te_time ev_scheduled_lower < te_time ev_higher ->
+      timer_rank tm_lower < timer_rank tm_higher ->
+      exists ev_lower,
+        In ev_lower tr /\
+        event_timer h tm_lower ev_lower /\
+        te_time ev_lower <= te_time ev_higher.
+
   Definition timer_fire_base
       (schedule_time deadline : PhysTimeNano) : PhysTimeNano :=
     Nat.max schedule_time deadline.

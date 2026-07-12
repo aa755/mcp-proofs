@@ -651,35 +651,57 @@ Section McpCadenceTheoremStatements.
       acs_conductor_window_size conductor_config <=
       acs_conductor_decision_first_slot conductor_config pairs2.
 
-  (**
-    Honest nodes' local scheduler does not let a later Conductor open-slot
-    timer overtake an earlier scheduled open-slot timer.
+  Definition cadence_tracked_open_slot_timer
+      (tm : CadenceTimerT) : Prop :=
+    match tm with
+    | CTimerOpenSlot _ => True
+    | _ => False
+    end.
 
-    This is a scheduler/environment condition, not a Conductor progress fact:
-    [timed_step] itself permits any due timer to fire, while a real local timer
-    queue should not fire a later slot-opening callback before an already
-    scheduled lower slot-opening callback for the same node.  The condition is
-    deliberately scoped to [CTimerOpenSlot]; Chorus phase timers and ACS
-    callback timers are handled by their own module contracts.
-  *)
-  Definition cadence_open_slot_timers_no_overtake
+  Definition cadence_open_slot_timer_rank
+      (tm : CadenceTimerT) : nat :=
+    match tm with
+    | CTimerOpenSlot s => slot_number s
+    | _ => 0
+    end.
+
+  Definition cadence_timer_no_overtake_by
+      (Tracked : CadenceTimerT -> Prop)
+      (timer_rank : CadenceTimerT -> nat)
       (tr : list CadenceEventT) : Prop :=
-    forall v lower higher ev_scheduled_lower ev_higher,
+    forall v tm_lower tm_higher ev_scheduled_lower ev_higher,
       cadence_honest_node v ->
+      Tracked tm_lower ->
+      Tracked tm_higher ->
       In ev_scheduled_lower tr ->
       In ev_higher tr ->
       (exists deadline,
         @event_schedules_timer CadenceTimedParamsT
-          v deadline (CTimerOpenSlot lower) ev_scheduled_lower) ->
-      @event_timer CadenceTimedParamsT
-        v (CTimerOpenSlot higher) ev_higher ->
+          v deadline tm_lower ev_scheduled_lower) ->
+      @event_timer CadenceTimedParamsT v tm_higher ev_higher ->
       te_time ev_scheduled_lower < te_time ev_higher ->
-      slot_number lower < slot_number higher ->
+      timer_rank tm_lower < timer_rank tm_higher ->
       exists ev_lower,
         In ev_lower tr /\
-        @event_timer CadenceTimedParamsT
-          v (CTimerOpenSlot lower) ev_lower /\
+        @event_timer CadenceTimedParamsT v tm_lower ev_lower /\
         te_time ev_lower <= te_time ev_higher.
+
+  (**
+    The local timer queue does not let a later open-slot timer overtake an
+    earlier scheduled lower open-slot timer for the same honest node.
+
+    This is a scheduler condition over timed-network timer events, instantiated
+    to Cadence's [CTimerOpenSlot] payloads and ordered by slot number.  It is
+    not a Conductor progress fact: it says nothing about which timers Conductor
+    schedules, only how the local timer subsystem orders tracked one-shot timer
+    firings after they have been scheduled.
+  *)
+  Definition cadence_open_slot_timers_no_overtake
+      (tr : list CadenceEventT) : Prop :=
+    cadence_timer_no_overtake_by
+      cadence_tracked_open_slot_timer
+      cadence_open_slot_timer_rank
+      tr.
 
   (** * Safety *)
 

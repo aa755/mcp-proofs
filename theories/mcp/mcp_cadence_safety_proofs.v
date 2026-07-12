@@ -18248,6 +18248,135 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_timed_step_open_slot_timer_outputs_reached_slot
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (fired : SlotT) (slot_no : nat) :
+      (forall scheduled_slot_no,
+        In scheduled_slot_no (acs_scheduled_slots (cls_conductor st)) ->
+        slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+        scheduled_slot_no) ->
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_timer CadenceTimedParamsT v (CTimerOpenSlot fired) ev ->
+      scheduled_prefix_reaches_slot
+        slot_no (acs_scheduled_slots (cls_conductor st)) ->
+      slot_no <= slot_number fired ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st)) = false ->
+      slot_number_completed
+        slot_no (mls_completed_slots (cls_chorus st)) = false ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st)) = false ->
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputChorus
+           (MOutputOpened (acs_slot_at conductor_config slot_no))) ev.
+    Proof.
+      intros Hnumbers Hstep Hstate Htimer_event Hreaches Htarget
+        Hnot_opened Hnot_completed Hnot_skipped.
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        unfold event_timer in Htimer_event;
+        simpl in Htimer_event.
+      all:
+        repeat match goal with
+        | H : context[match ?commands with [] => _ | _ :: _ => _ end] |- _ =>
+            destruct commands; simpl in H
+        end.
+      all:
+        try contradiction.
+      destruct Htimer_event as [Howner Htimer_eq].
+      subst v.
+      rewrite Hstate in Hhandler.
+      simpl in Hhandler.
+      destruct
+        (@cadence_honest_timer_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+           valid_fast_metablock
+           valid_mvba_input
+           try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_time (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st)
+        as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite Htimer_eq in Hhonest.
+      cbn [cadence_honest_timer_handler] in Hhonest.
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           (st_owner scheduled) (slot_number fired)
+           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+        eqn:Hopen.
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           (st_owner scheduled)
+           (local_time (st_owner scheduled) event_time)
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhonest; subst; clear Hhonest.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply cadence_finish_chorus_step_preserves_mcp_output.
+        {
+          eapply cadence_open_scheduled_prefix_opens_reached_slot.
+          {
+            exact Hnumbers.
+          }
+          {
+            exact Hreaches.
+          }
+          {
+            exact Htarget.
+          }
+          {
+            exact Hnot_opened.
+          }
+          {
+            exact Hnot_completed.
+          }
+          {
+            exact Hnot_skipped.
+          }
+          {
+            exact Hopen.
+          }
+        }
+        {
+          exact Hfinish.
+        }
+      }
+    Qed.
+
   Lemma cadence_honest_timer_handler_chorus_opened_output_scheduled_member_source
       (now : LocalTime) (me : Validator)
       (tm : CadenceTimerT)
@@ -22213,13 +22342,27 @@ Section McpCadenceSafetyProofs.
         unfold event_timer, cadence_open_slot_timer_event in *.
         exact Hhigher_timer.
       }
-      destruct
-        ((cadence_public_safety_open_slot_timers_no_overtake Henv)
-           v lower higher ev_sched ev_higher
-           Hhonest Hin_sched Hin_higher
-           (ex_intro _ deadline Hscheduled)
-           Hhigher_event Hsched_before_higher Hlower_lt_higher)
-        as [ev_lower [Hin_lower [Hlower_timer Htime]]].
+      pose proof (cadence_public_safety_open_slot_timers_no_overtake Henv)
+        as Hno_overtake.
+      unfold cadence_open_slot_timers_no_overtake in Hno_overtake.
+      hnf in Hno_overtake.
+      first
+        [ destruct
+            (Hno_overtake
+               v (CTimerOpenSlot lower) (CTimerOpenSlot higher)
+               ev_sched ev_higher
+               Hhonest I I Hin_sched Hin_higher
+               (ex_intro _ deadline Hscheduled)
+               Hhigher_event Hsched_before_higher)
+            as [ev_lower [Hin_lower [Hlower_timer Htime]]];
+          [ simpl; exact Hlower_lt_higher ]
+        | destruct
+            (Hno_overtake
+               v lower higher ev_sched ev_higher
+               Hhonest Hin_sched Hin_higher
+               (ex_intro _ deadline Hscheduled)
+               Hhigher_event Hsched_before_higher Hlower_lt_higher)
+            as [ev_lower [Hin_lower [Hlower_timer Htime]]] ].
       exists ev_lower.
       split.
       {
