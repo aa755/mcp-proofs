@@ -1310,8 +1310,108 @@ Section TimedNetwork.
     destruct Hstep; destruct net;
       cbn [Lens.set Lens.over
         _tn_time _tn_state _tn_packets _tn_timers _tn_started _tn_next_id
-        tn_time te_time] in *;
+      tn_time te_time] in *;
       simpl; lia.
+  Qed.
+
+  Lemma timed_step_started_source :
+    forall net net' ev h,
+      timed_step net net' ev ->
+      In h (tn_started net') ->
+      In h (tn_started net) \/ event_startup h ev.
+  Proof.
+    intros net net' ev h Hstep Hstarted.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent
+        new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h0 inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h0 inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h0 outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline
+        Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0;
+      cbn [Lens.set Lens.over
+        _tn_time _tn_state _tn_packets _tn_timers _tn_started _tn_next_id
+        tn_started event_startup te_kind] in *;
+      simpl in *.
+    all: try (left; exact Hstarted).
+    destruct Hstarted as [Heq | Hstarted].
+    {
+      subst h.
+      right.
+      unfold event_startup.
+      simpl.
+      split; reflexivity.
+    }
+    {
+      left.
+      exact Hstarted.
+    }
+  Qed.
+
+  Lemma timed_step_star_started_source :
+    forall net net' tr h,
+      timed_step_star net net' tr ->
+      In h (tn_started net') ->
+      In h (tn_started net) \/
+      exists ev,
+        In ev tr /\ event_startup h ev.
+  Proof.
+    intros net net' tr h Hstar.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros Hstarted.
+    {
+      left.
+      exact Hstarted.
+    }
+    {
+      destruct (IH Hstarted) as [Hstarted_mid | [ev_start [Hin Hstartup]]].
+      {
+        destruct
+          (timed_step_started_source
+             (net:=net1) (net':=net2) (ev:=ev)
+             h Hstep Hstarted_mid)
+          as [Hstarted_initial | Hstartup].
+        {
+          left.
+          exact Hstarted_initial.
+        }
+        {
+          right.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hstartup.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_start.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin.
+        }
+        {
+          exact Hstartup.
+        }
+      }
+    }
   Qed.
 
   Lemma timed_step_event_sent_at :
