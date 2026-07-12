@@ -16355,6 +16355,78 @@ Section McpCadenceSafetyProofs.
         }
       Qed.
 
+      Lemma cadence_output_schedule_has_acs_source_trace_source
+          (tr : list CadenceEventT) (ev : CadenceEventT)
+          (v : Validator) (outputs : list CadenceOutputT)
+          (s : SlotT) :
+        In ev tr ->
+        (forall out,
+          In out outputs ->
+          @event_outputs CadenceTimedParamsT v out ev) ->
+        cadence_output_schedule_has_acs_source outputs s ->
+        @cadence_schedule_trace_source tr v s.
+      Proof.
+        intros Hin_ev Houtputs Hsource.
+        destruct Hsource as [window [pairs [Hin_decision
+          [slot_no [Hin_slot Hslot]]]]].
+        eapply CadenceScheduleTraceAcsDecision.
+        {
+          exact Hin_ev.
+        }
+        {
+          exact (Houtputs _ Hin_decision).
+        }
+        {
+          exact Hin_slot.
+        }
+        {
+          exact Hslot.
+        }
+      Qed.
+
+      Lemma cadence_finish_acs_step_schedule_output_trace_source
+          (tr : list CadenceEventT) (ev : CadenceEventT)
+          (v : Validator)
+          (now : LocalTime)
+          (acs_outputs : list CadenceAcsOutputT)
+          (chorus : McpLocalStateT)
+          (conductor : AcsConductorStateT)
+          (acs : CadenceAcsStateT)
+          (outputs : list CadenceOutputT)
+          (st' : CadenceLocalStateT)
+          (timers : list (timer_command CadenceTimerT))
+          (s : SlotT) (deadline : LocalTime) :
+        In ev tr ->
+        (forall out,
+          In out outputs ->
+          @event_outputs CadenceTimedParamsT v out ev) ->
+        cadence_finish_acs_step
+          conductor_config now acs_outputs chorus conductor acs =
+          (outputs, st', timers) ->
+        In
+          (COutputConductor (AcsCOutputScheduleOpen s deadline))
+          outputs ->
+        @cadence_schedule_trace_source tr v s.
+      Proof.
+        intros Hin_ev Houtputs Hfinish Hin.
+        eapply cadence_output_schedule_has_acs_source_trace_source.
+        {
+          exact Hin_ev.
+        }
+        {
+          exact Houtputs.
+        }
+        {
+          eapply cadence_finish_acs_step_schedule_output_acs_source.
+          {
+            exact Hfinish.
+          }
+          {
+            exact Hin.
+          }
+        }
+      Qed.
+
       Lemma cadence_timed_net_handlers_honest_projection
           (now : LocalTime) (me src : Validator)
           (msg : CadenceMessageT) (st : CadenceLocalStateT) :
