@@ -33616,60 +33616,17 @@ Section McpCadenceSafetyProofs.
       @event_outputs
         CadenceTimedParamsT v
         (COutputChorus (MOutputOpened opened)) ev_opened ->
-      (forall lower ev_lower,
-        slot_number lower = slot_no ->
-        In ev_lower tr ->
-        te_time ev_lower <= te_time ev_opened ->
-        cadence_chorus_event_outputs
-          (validators:=validators)
-          (validators_all:=validators_all)
-          (validators_nodup:=validators_nodup)
-          (node_is_honest:=node_is_honest)
-          (network_delta:=network_delta)
-          (phase_gap:=phase_gap)
-          (clock_epsilon:=clock_epsilon)
-          (proposal_root:=proposal_root)
-          (proposal_chunk:=proposal_chunk)
-          (proposal_merkle_proof:=proposal_merkle_proof)
-          (fallback_reencoded_chunk:=fallback_reencoded_chunk)
-          (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
-          (decrypt_share:=decrypt_share)
-          (recover_proposals:=recover_proposals)
-          (fallback_decoded_root:=fallback_decoded_root)
-          (sign_proposal_root:=sign_proposal_root)
-          (sign_entry:=sign_entry)
-          (sign_fallback_entry:=sign_fallback_entry)
-          (sign_fallback_slot:=sign_fallback_slot)
-          (sign_commit_entries:=sign_commit_entries)
-          (valid_chunk_message:=valid_chunk_message)
-          (valid_vote_message:=valid_vote_message)
-          (valid_fast_metablock:=valid_fast_metablock)
-          (valid_commit_vote:=valid_commit_vote)
-          (valid_fast_commit_certificate:=valid_fast_commit_certificate)
-          (valid_fallback_vote:=valid_fallback_vote)
-          (valid_mvba_input:=valid_mvba_input)
-          (valid_mvba_certificate:=valid_mvba_certificate)
-          (try_fast_metablock:=try_fast_metablock)
-          (try_fast_commit_certificate:=try_fast_commit_certificate)
-          (try_fallback_metablock:=try_fallback_metablock)
-          (conductor_config:=conductor_config)
-          (acs_decision_delay:=acs_decision_delay)
-          (cadence_byzantine_init:=cadence_byzantine_init)
-          (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
-          (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
-          (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
-          (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
-          (local_clock:=local_clock)
-          v (MOutputOpened lower) ev_lower ->
-        False) ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+        true ->
       scheduled_prefix_reaches_slot
         slot_no (acs_scheduled_slots (cls_conductor st_before_open)) ->
       False.
     Proof.
       intros Henv Hhonest Hslot_positive Htr Hprefix_open Hopen_step
-        _Hsuffix_open Hstate_before_open _Hstate_after_open
+        _Hsuffix_open Hstate_before_open Hstate_after_open
         Hnot_skipped_before Hlt Hnot_opened Hnot_completed
-        Hout_opened Hno_prior_open Hreaches.
+        Hout_opened Hskipped_after Hreaches.
       pose proof Hhonest as Hhonest_bool.
       unfold cadence_honest_node in Hhonest_bool.
       assert
@@ -33809,68 +33766,85 @@ Section McpCadenceSafetyProofs.
           exact Hnot_skipped_before.
         }
       }
-      eapply Hno_prior_open.
-      {
-        exact (Hnumbers slot_no Hin_lower_scheduled).
-      }
-      {
-        rewrite Htr.
-        apply in_app_iff.
-        right.
-        simpl.
-        left.
-        reflexivity.
-      }
-      {
-        reflexivity.
-      }
-      {
-        change
-          (cadence_chorus_event_outputs
-             (validators:=validators)
-             (validators_all:=validators_all)
-             (validators_nodup:=validators_nodup)
-             (node_is_honest:=node_is_honest)
-             (network_delta:=network_delta)
-             (phase_gap:=phase_gap)
-             (clock_epsilon:=clock_epsilon)
-             (proposal_root:=proposal_root)
-             (proposal_chunk:=proposal_chunk)
-             (proposal_merkle_proof:=proposal_merkle_proof)
-             (fallback_reencoded_chunk:=fallback_reencoded_chunk)
-             (fallback_reencoded_merkle_proof:=fallback_reencoded_merkle_proof)
-             (decrypt_share:=decrypt_share)
-             (recover_proposals:=recover_proposals)
-             (fallback_decoded_root:=fallback_decoded_root)
-             (sign_proposal_root:=sign_proposal_root)
-             (sign_entry:=sign_entry)
-             (sign_fallback_entry:=sign_fallback_entry)
-             (sign_fallback_slot:=sign_fallback_slot)
-             (sign_commit_entries:=sign_commit_entries)
-             (valid_chunk_message:=valid_chunk_message)
-             (valid_vote_message:=valid_vote_message)
-             (valid_fast_metablock:=valid_fast_metablock)
-             (valid_commit_vote:=valid_commit_vote)
-             (valid_fast_commit_certificate:=valid_fast_commit_certificate)
-             (valid_fallback_vote:=valid_fallback_vote)
-             (valid_mvba_input:=valid_mvba_input)
-             (valid_mvba_certificate:=valid_mvba_certificate)
-             (try_fast_metablock:=try_fast_metablock)
-             (try_fast_commit_certificate:=try_fast_commit_certificate)
-             (try_fallback_metablock:=try_fallback_metablock)
-             (conductor_config:=conductor_config)
-             (acs_decision_delay:=acs_decision_delay)
-             (cadence_byzantine_init:=cadence_byzantine_init)
-             (cadence_byzantine_net_handler:=cadence_byzantine_net_handler)
-             (cadence_byzantine_input_handler:=cadence_byzantine_input_handler)
-             (cadence_byzantine_startup_handler:=cadence_byzantine_startup_handler)
-             (cadence_byzantine_timer_handler:=cadence_byzantine_timer_handler)
-             (local_clock:=local_clock)
-             v
-             (MOutputOpened (acs_slot_at conductor_config slot_no))
-             ev_opened).
-        exact Hlower_output.
-      }
+      destruct
+        (cadence_timed_step_opened_output_not_skipped_post_state
+           (net:=net_before_open) (net':=net_after_open)
+           (ev:=ev_opened) (st:=st_before_open)
+           v (acs_slot_at conductor_config slot_no)
+           Hopen_step Hstate_before_open Hlower_output)
+        as [st_after_lower [Hstate_after_lower Hnot_skipped_after]].
+      rewrite Hstate_after_open in Hstate_after_lower.
+      inversion Hstate_after_lower; subst st_after_lower.
+      rewrite (Hnumbers slot_no Hin_lower_scheduled) in Hnot_skipped_after.
+      rewrite Hnot_skipped_after in Hskipped_after.
+      discriminate.
+    Qed.
+
+    Lemma cadence_public_skipped_observation_reached_prefix_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t_skip slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      1 <= slot_no ->
+      cadence_slot_skipped_by_time tr t_skip v slot_no ->
+      (forall pre_open post_open ev_opened opened
+          net_before_open net_after_open
+          (st_before_open st_after_open : CadenceLocalStateT),
+        tr = pre_open ++ ev_opened :: post_open ->
+        @timed_step_star CadenceTimedParamsT
+          (@timed_init_network CadenceTimedParamsT)
+          net_before_open pre_open ->
+        @timed_step CadenceTimedParamsT
+          net_before_open net_after_open ev_opened ->
+        @timed_step_star CadenceTimedParamsT
+          net_after_open net post_open ->
+        tn_state net_before_open v =
+          CadenceHonestNodeState st_before_open ->
+        tn_state net_after_open v =
+          CadenceHonestNodeState st_after_open ->
+        slot_number_skipped
+          slot_no (mls_skipped_slots (cls_chorus st_before_open)) =
+          false ->
+        slot_number_skipped
+          slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+          true ->
+        slot_no < slot_number opened ->
+        slot_number_opened
+          slot_no (mls_open_slots (cls_chorus st_before_open)) =
+          false ->
+        slot_number_completed
+          slot_no (mls_completed_slots (cls_chorus st_before_open)) =
+          false ->
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputChorus (MOutputOpened opened)) ev_opened ->
+        scheduled_prefix_reaches_slot
+          slot_no (acs_scheduled_slots (cls_conductor st_before_open))) ->
+      False.
+    Proof.
+      intros Hexec Henv Hhonest Hslot_positive Hskipped Hreaches_source.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct
+        (cadence_positive_skipped_observation_state_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t_skip)
+           (slot_no:=slot_no)
+           Hexec Hhonest Hslot_positive Hskipped)
+        as (pre_open & post_open & ev_opened & opened
+          & net_before_open & net_after_open
+          & st_before_open & st_after_open
+          & Htr & Hprefix_open & Hopen_step & Hsuffix_open
+          & Htime_open & Hstate_before_open & Hstate_after_open
+          & Hnot_skipped_before & Hskipped_after
+          & Hlt & Hnot_opened & Hnot_completed & Hout_opened).
+      eapply
+        (@cadence_skipped_open_event_reaches_contradiction
+           tr pre_open post_open
+           net net_before_open net_after_open
+           v ev_opened opened
+           st_before_open st_after_open slot_no);
+        eauto.
     Qed.
 
     Lemma cadence_public_same_node_open_skip_conflict
