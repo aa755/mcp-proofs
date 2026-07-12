@@ -563,12 +563,19 @@ Section TimedNetwork.
     The semantics also has startup events, timer-firing events, and an idle
     time-advance event.  Reliability and bounded-delay assumptions are not baked
     into [timed_step]; they are stated as separate trace predicates below.
+
+    Startup is the lifecycle boundary for node-local protocol state.  A node can
+    receive packets, external inputs, or timer callbacks only after its startup
+    handler has run.  This matches the intended Verdi-style "node program is
+    initialized before it handles events" model and prevents a late startup from
+    resetting state that was already updated by earlier handlers.
   *)
   Inductive timed_step : timed_network -> timed_network -> timed_event -> Prop :=
   | TimedStepDeliver :
       forall net event_time pre post p outputs d sent new_packets next_id',
         tn_time net < event_time ->
         tn_packets net = pre ++ p :: post ->
+        In (tp_dst p) (tn_started net) ->
         net_handlers
           (local_time (tp_dst p) event_time)
           (tp_dst p) (tp_src p) (tp_body p)
@@ -605,6 +612,7 @@ Section TimedNetwork.
   | TimedStepInput :
       forall net event_time h inp outputs d sent new_packets next_id',
         tn_time net < event_time ->
+        In h (tn_started net) ->
         input_handlers h inp (tn_state net h) =
           (outputs, d, sent) ->
         input_timer_commands h inp (tn_state net h) = [] ->
@@ -624,6 +632,7 @@ Section TimedNetwork.
       forall net event_time h inp outputs d sent timer_commands
         new_packets next_id',
         tn_time net < event_time ->
+        In h (tn_started net) ->
         input_handlers h inp (tn_state net h) =
           (outputs, d, sent) ->
         input_timer_commands h inp (tn_state net h) = timer_commands ->
@@ -671,6 +680,7 @@ Section TimedNetwork.
         new_packets next_id',
         tn_time net < event_time ->
         tn_timers net = pre ++ scheduled :: post ->
+        In (st_owner scheduled) (tn_started net) ->
         st_deadline scheduled <=
         local_time (st_owner scheduled) event_time ->
         handle_timer
