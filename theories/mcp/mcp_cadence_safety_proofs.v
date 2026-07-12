@@ -16088,6 +16088,82 @@ Section McpCadenceSafetyProofs.
       Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
       Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
 
+      Inductive cadence_schedule_trace_source
+          (tr : list CadenceEventT) (v : Validator) (s : SlotT) : Prop :=
+      | CadenceScheduleTraceInitial
+          (slot_no : nat)
+          (slot_in_initial_window :
+            In slot_no
+              (acs_conductor_initial_window_slots conductor_config))
+          (slot_matches_schedule :
+            s = acs_slot_at conductor_config slot_no)
+      | CadenceScheduleTraceAcsDecision
+          (ev : CadenceEventT) (window : nat)
+          (pairs : list (Validator * nat)) (slot_no : nat)
+          (decision_in_trace : In ev tr)
+          (decision_output :
+            @event_outputs CadenceTimedParamsT
+              v (COutputAcs (CAcsOutputDecided window pairs)) ev)
+          (slot_in_decided_window :
+            In slot_no
+              (acs_conductor_window_slots
+                 conductor_config
+                 (acs_conductor_decision_first_slot conductor_config pairs)))
+          (slot_matches_schedule :
+            s = acs_slot_at conductor_config slot_no).
+
+      Lemma cadence_schedule_trace_source_window_source
+          (tr : list CadenceEventT) (v : Validator) (s : SlotT) :
+        @cadence_schedule_trace_source tr v s ->
+        cadence_schedule_has_window_source s.
+      Proof.
+        intros Hsource.
+        destruct Hsource as [slot_no Hin Hslot
+                           | ev window pairs slot_no
+                               _Hin_ev _Hout Hin_slot Hslot].
+        {
+          exists 1, slot_no.
+          unfold acs_conductor_initial_window_slots in Hin.
+          split; [exact Hin|exact Hslot].
+        }
+        {
+          exists
+            (acs_conductor_decision_first_slot conductor_config pairs),
+            slot_no.
+          split; [exact Hin_slot|exact Hslot].
+        }
+      Qed.
+
+      Lemma cadence_schedule_trace_source_mono
+          (tr tr' : list CadenceEventT) (v : Validator) (s : SlotT) :
+        (forall ev, In ev tr -> In ev tr') ->
+        @cadence_schedule_trace_source tr v s ->
+        @cadence_schedule_trace_source tr' v s.
+      Proof.
+        intros Hincl Hsource.
+        destruct Hsource as [slot_no Hin Hslot
+                           | ev window pairs slot_no
+                               Hin_ev Hout Hin_slot Hslot].
+        {
+          eapply CadenceScheduleTraceInitial; eauto.
+        }
+        {
+          eapply CadenceScheduleTraceAcsDecision.
+          {
+            exact (Hincl ev Hin_ev).
+          }
+          {
+            exact Hout.
+          }
+          {
+            exact Hin_slot.
+          }
+          {
+            exact Hslot.
+          }
+        }
+      Qed.
+
       Lemma cadence_timed_net_handlers_honest_projection
           (now : LocalTime) (me src : Validator)
           (msg : CadenceMessageT) (st : CadenceLocalStateT) :
