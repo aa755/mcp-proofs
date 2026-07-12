@@ -3583,6 +3583,197 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Fixpoint scheduled_prefix_reaches_slot
+      (slot_no : nat) (scheduled_slots : list nat) : Prop :=
+    match scheduled_slots with
+    | [] => False
+    | scheduled_slot_no :: rest =>
+        scheduled_slot_no = slot_no \/
+        (scheduled_slot_no < slot_no /\
+         scheduled_prefix_reaches_slot slot_no rest)
+    end.
+
+  Lemma cadence_open_scheduled_prefix_opens_reached_slot
+      (me : Validator) (target_slot_no slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) ->
+    scheduled_prefix_reaches_slot slot_no scheduled_slots ->
+    slot_no <= target_slot_no ->
+    slot_number_opened slot_no (mls_open_slots chorus) = false ->
+    slot_number_completed slot_no (mls_completed_slots chorus) = false ->
+    slot_number_skipped slot_no (mls_skipped_slots chorus) = false ->
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened (acs_slot_at conductor_config slot_no)) outputs.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [| scheduled_slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hnumbers Hreaches
+        Hle_target Hnot_opened Hnot_completed Hnot_skipped Hprefix.
+    {
+      contradiction.
+    }
+    simpl in Hreaches.
+    destruct Hreaches as [Hhead | [Hhead_lt Hreaches_rest]].
+    {
+      subst scheduled_slot_no.
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)) eqn:Hle_bool.
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        assert
+          (Hopen_target :
+            In
+              (MOutputOpened (acs_slot_at conductor_config slot_no))
+              outputs1).
+        {
+          eapply cadence_open_chorus_slot_outputs_unresolved.
+          {
+            rewrite Hnumbers by (left; reflexivity).
+            exact Hnot_opened.
+          }
+          {
+            rewrite Hnumbers by (left; reflexivity).
+            exact Hnot_completed.
+          }
+          {
+            rewrite Hnumbers by (left; reflexivity).
+            exact Hnot_skipped.
+          }
+          {
+            exact Hopen.
+          }
+        }
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2).
+        {
+          apply in_or_app.
+          left.
+          apply mcp_outputs_without_logs_preserves_opened.
+          exact Hopen_target.
+        }
+        {
+          apply in_or_app.
+          left.
+          exact Hopen_target.
+        }
+      }
+      {
+        apply bool_decide_eq_false_1 in Hle_bool.
+        exfalso.
+        apply Hle_bool.
+        exact Hle_target.
+      }
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (scheduled_slot_no <= target_slot_no))
+        eqn:Hle_bool.
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config scheduled_slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        assert
+          (Hscheduled_number :
+            slot_number
+              (acs_slot_at conductor_config scheduled_slot_no) =
+            scheduled_slot_no).
+        {
+          apply Hnumbers.
+          left.
+          reflexivity.
+        }
+        assert
+          (Hbelow_target :
+            slot_number
+              (acs_slot_at conductor_config scheduled_slot_no) <
+            slot_no).
+        {
+          rewrite Hscheduled_number.
+          exact Hhead_lt.
+        }
+        pose proof
+          (cadence_open_chorus_slot_preserves_unresolved_above
+             me
+             (acs_slot_at conductor_config scheduled_slot_no)
+             chorus
+             (slot_no:=slot_no)
+             Hbelow_target Hnot_opened Hnot_completed Hnot_skipped Hopen)
+          as [Hnot_opened1 [Hnot_completed1 Hnot_skipped1]].
+        assert
+          (Htarget_in_rest :
+            In
+              (MOutputOpened (acs_slot_at conductor_config slot_no))
+              outputs2).
+        {
+          eapply IH.
+          {
+            intros rest_slot_no Hin_rest.
+            apply Hnumbers.
+            right.
+            exact Hin_rest.
+          }
+          {
+            exact Hreaches_rest.
+          }
+          {
+            exact Hle_target.
+          }
+          {
+            exact Hnot_opened1.
+          }
+          {
+            exact Hnot_completed1.
+          }
+          {
+            exact Hnot_skipped1.
+          }
+          {
+            exact Hrest.
+          }
+        }
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2);
+          apply in_or_app;
+          right;
+          exact Htarget_in_rest.
+      }
+      {
+        apply bool_decide_eq_false_1 in Hle_bool.
+        exfalso.
+        apply Hle_bool.
+        lia.
+      }
+    }
+  Qed.
+
   Lemma cadence_open_scheduled_prefix_opened_output_skips_lower_unresolved
       (me : Validator) (target_slot_no : nat)
       (scheduled_slots : list nat)
