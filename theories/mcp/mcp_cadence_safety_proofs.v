@@ -3809,6 +3809,27 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma scheduled_slots_prefix_closed_add_slot_later
+      (slot_no : nat) (scheduled_slots : list nat) :
+    scheduled_slots_prefix_closed scheduled_slots ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < slot_no) ->
+    scheduled_slots_prefix_closed
+      (acs_conductor_add_slot slot_no scheduled_slots).
+  Proof.
+    intros Hclosed Hlater.
+    unfold acs_conductor_add_slot.
+    destruct (acs_conductor_member slot_no scheduled_slots).
+    {
+      exact Hclosed.
+    }
+    {
+      apply scheduled_slots_prefix_closed_app_singleton_later;
+        assumption.
+    }
+  Qed.
+
   Lemma scheduled_prefix_reaches_slot_add_slot_existing
       (slot_no added_slot : nat) (scheduled_slots : list nat) :
     scheduled_prefix_reaches_slot slot_no scheduled_slots ->
@@ -3875,6 +3896,49 @@ Section McpCadenceSafetyProofs.
         destruct Hin as [Heq | []].
         subst scheduled_slot_no.
         exact Hadded.
+      }
+    }
+  Qed.
+
+  Lemma scheduled_slots_prefix_closed_add_range_from_later
+      (first count : nat) (scheduled_slots : list nat) :
+    scheduled_slots_prefix_closed scheduled_slots ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < first) ->
+    scheduled_slots_prefix_closed
+      (acs_conductor_add_slots
+         (acs_conductor_range_from first count) scheduled_slots).
+  Proof.
+    revert first scheduled_slots.
+    induction count as [| count IH];
+      intros first scheduled_slots Hclosed Hbelow.
+    {
+      simpl.
+      exact Hclosed.
+    }
+    {
+      simpl.
+      apply IH.
+      {
+        apply scheduled_slots_prefix_closed_add_slot_later.
+        {
+          exact Hclosed.
+        }
+        {
+          exact Hbelow.
+        }
+      }
+      {
+        eapply acs_conductor_add_slot_all_below.
+        {
+          lia.
+        }
+        {
+          intros scheduled_slot_no Hin.
+          specialize (Hbelow scheduled_slot_no Hin).
+          lia.
+        }
       }
     }
   Qed.
