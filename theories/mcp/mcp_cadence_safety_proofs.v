@@ -24014,6 +24014,95 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_public_opened_observation_window_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t v slot_no ->
+      exists opened : SlotT,
+        slot_number opened = slot_no /\
+        cadence_schedule_has_window_source opened.
+    Proof.
+      intros Hexec Henv Hhonest Hopened.
+      destruct
+        (cadence_public_opened_observation_exact_schedule_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Hhonest Hopened)
+        as [opened [ev_fire [deadline [ev_sched
+          [Hslot [_Hin_fire [_Htime_fire [_Hout_fire
+            [Hin_sched [Hschedule_output _Hsched_before]]]]]]]]]].
+      exists opened.
+      split.
+      {
+        exact Hslot.
+      }
+      {
+        eapply cadence_public_schedule_output_window_source.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hin_sched.
+        }
+        {
+          exact Hschedule_output.
+        }
+      }
+    Qed.
+
+    Lemma cadence_public_skipped_observation_window_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_skipped_by_time tr t v slot_no ->
+      exists higher fired : SlotT,
+        slot_no < slot_number higher /\
+        slot_number higher <= slot_number fired /\
+        cadence_schedule_has_window_source fired.
+    Proof.
+      intros Hexec Henv Hhonest Hskipped.
+      destruct
+        (cadence_public_skipped_observation_schedule_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Henv Hhonest Hskipped)
+        as [higher Hsource].
+      destruct Hsource as [ev_fire Hsource].
+      destruct Hsource as [fired Hsource].
+      destruct Hsource as [deadline Hsource].
+      destruct Hsource as [ev_sched Hsource].
+      destruct Hsource as [Hlt Hsource].
+      destruct Hsource as [_Hin_fire Hsource].
+      destruct Hsource as [_Htime_fire Hsource].
+      destruct Hsource as [_Hout_fire Hsource].
+      destruct Hsource as [_Htimer Hsource].
+      destruct Hsource as [Hle Hsource].
+      destruct Hsource as [Hin_sched Hsource].
+      destruct Hsource as [_Hschedules Hsource].
+      destruct Hsource as [Hschedule_output _Hsched_before].
+      exists higher, fired.
+      repeat split; try assumption.
+      eapply cadence_public_schedule_output_window_source.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hschedule_output.
+      }
+    Qed.
+
     Lemma cadence_timed_step_opened_slots_source_for_node
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
         (v : Validator) (st st' : CadenceLocalStateT) :
