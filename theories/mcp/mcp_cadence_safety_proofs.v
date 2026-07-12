@@ -33878,6 +33878,42 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma scheduled_slots_prefix_closed_reaches_member
+        (slot_no : nat) (scheduled_slots : list nat) :
+      scheduled_slots_prefix_closed scheduled_slots ->
+      In slot_no scheduled_slots ->
+      scheduled_prefix_reaches_slot slot_no scheduled_slots.
+    Proof.
+      intros Hclosed Hin.
+      eapply Hclosed.
+      {
+        exact Hin.
+      }
+      {
+        exact Hin.
+      }
+      {
+        lia.
+      }
+    Qed.
+
+    Lemma scheduled_slots_prefix_closed_reaches_member_bool
+        (slot_no : nat) (scheduled_slots : list nat) :
+      scheduled_slots_prefix_closed scheduled_slots ->
+      acs_conductor_member slot_no scheduled_slots = true ->
+      scheduled_prefix_reaches_slot slot_no scheduled_slots.
+    Proof.
+      intros Hclosed Hmember.
+      eapply scheduled_slots_prefix_closed_reaches_member.
+      {
+        exact Hclosed.
+      }
+      {
+        apply cadence_acs_conductor_member_true_in_early.
+        exact Hmember.
+      }
+    Qed.
+
     Lemma cadence_skipped_open_event_reaches_contradiction
         (tr pre_open post_open : list CadenceEventT)
         (net net_before_open net_after_open : CadenceNetworkT)
@@ -34077,6 +34113,62 @@ Section McpCadenceSafetyProofs.
       discriminate.
     Qed.
 
+    Lemma cadence_skipped_open_event_member_contradiction
+        (tr pre_open post_open : list CadenceEventT)
+        (net net_before_open net_after_open : CadenceNetworkT)
+        (v : Validator) (ev_opened : CadenceEventT)
+        (opened : SlotT)
+        (st_before_open st_after_open : CadenceLocalStateT)
+        (slot_no : nat) :
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      1 <= slot_no ->
+      tr = pre_open ++ ev_opened :: post_open ->
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT) net_before_open
+        pre_open ->
+      @timed_step CadenceTimedParamsT
+        net_before_open net_after_open ev_opened ->
+      @timed_step_star CadenceTimedParamsT
+        net_after_open net post_open ->
+      tn_state net_before_open v =
+        CadenceHonestNodeState st_before_open ->
+      tn_state net_after_open v =
+        CadenceHonestNodeState st_after_open ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st_before_open)) =
+        false ->
+      slot_no < slot_number opened ->
+      slot_number_opened
+        slot_no (mls_open_slots (cls_chorus st_before_open)) =
+        false ->
+      slot_number_completed
+        slot_no (mls_completed_slots (cls_chorus st_before_open)) =
+        false ->
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputChorus (MOutputOpened opened)) ev_opened ->
+      slot_number_skipped
+        slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+        true ->
+      cadence_scheduled_slots_prefix_closed st_before_open ->
+      acs_conductor_member
+        slot_no (acs_scheduled_slots (cls_conductor st_before_open)) =
+        true ->
+      False.
+    Proof.
+      intros Henv Hhonest Hslot_positive Htr Hprefix_open Hopen_step
+        Hsuffix_open Hstate_before_open Hstate_after_open
+        Hnot_skipped_before Hlt Hnot_opened Hnot_completed
+        Hout_opened Hskipped_after Hclosed Hmember.
+      eapply cadence_skipped_open_event_reaches_contradiction;
+        eauto.
+      unfold cadence_scheduled_slots_prefix_closed in Hclosed.
+      unfold acs_conductor_scheduled_slots_prefix_closed in Hclosed.
+      eapply scheduled_slots_prefix_closed_reaches_member_bool;
+        eauto.
+    Qed.
+
     Lemma cadence_public_skipped_observation_reached_prefix_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_skip slot_no : nat) :
@@ -34137,6 +34229,85 @@ Section McpCadenceSafetyProofs.
           & Hlt & Hnot_opened & Hnot_completed & Hout_opened).
       eapply
         (@cadence_skipped_open_event_reaches_contradiction
+           tr pre_open post_open
+           net net_before_open net_after_open
+           v ev_opened opened
+           st_before_open st_after_open slot_no);
+        eauto.
+    Qed.
+
+    Lemma cadence_public_skipped_observation_member_conflict
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t_skip slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      1 <= slot_no ->
+      cadence_slot_skipped_by_time tr t_skip v slot_no ->
+      (forall pre_open post_open ev_opened opened
+          net_before_open net_after_open
+          (st_before_open st_after_open : CadenceLocalStateT),
+        tr = pre_open ++ ev_opened :: post_open ->
+        @timed_step_star CadenceTimedParamsT
+          (@timed_init_network CadenceTimedParamsT)
+          net_before_open pre_open ->
+        @timed_step CadenceTimedParamsT
+          net_before_open net_after_open ev_opened ->
+        @timed_step_star CadenceTimedParamsT
+          net_after_open net post_open ->
+        tn_state net_before_open v =
+          CadenceHonestNodeState st_before_open ->
+        tn_state net_after_open v =
+          CadenceHonestNodeState st_after_open ->
+        slot_number_skipped
+          slot_no (mls_skipped_slots (cls_chorus st_before_open)) =
+          false ->
+        slot_number_skipped
+          slot_no (mls_skipped_slots (cls_chorus st_after_open)) =
+          true ->
+        slot_no < slot_number opened ->
+        slot_number_opened
+          slot_no (mls_open_slots (cls_chorus st_before_open)) =
+          false ->
+        slot_number_completed
+          slot_no (mls_completed_slots (cls_chorus st_before_open)) =
+          false ->
+        @event_outputs
+          CadenceTimedParamsT v
+          (COutputChorus (MOutputOpened opened)) ev_opened ->
+        cadence_scheduled_slots_prefix_closed st_before_open /\
+        acs_conductor_member
+          slot_no (acs_scheduled_slots (cls_conductor st_before_open)) =
+          true) ->
+      False.
+    Proof.
+      intros Hexec Henv Hhonest Hslot_positive Hskipped Hmember_source.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct
+        (cadence_positive_skipped_observation_state_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t_skip)
+           (slot_no:=slot_no)
+           Hexec Hhonest Hslot_positive Hskipped)
+        as (pre_open & post_open & ev_opened & opened
+          & net_before_open & net_after_open
+          & st_before_open & st_after_open
+          & Htr & Hprefix_open & Hopen_step & Hsuffix_open
+          & Htime_open & Hstate_before_open & Hstate_after_open
+          & Hnot_skipped_before & Hskipped_after
+          & Hlt & Hnot_opened & Hnot_completed & Hout_opened).
+      destruct
+        (Hmember_source
+           pre_open post_open ev_opened opened
+           net_before_open net_after_open
+           st_before_open st_after_open
+           Htr Hprefix_open Hopen_step Hsuffix_open
+           Hstate_before_open Hstate_after_open
+           Hnot_skipped_before Hskipped_after Hlt
+           Hnot_opened Hnot_completed Hout_opened)
+        as [Hclosed Hmember].
+      eapply
+        (@cadence_skipped_open_event_member_contradiction
            tr pre_open post_open
            net net_before_open net_after_open
            v ev_opened opened
