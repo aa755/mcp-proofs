@@ -25017,6 +25017,68 @@ Section McpCadenceSafetyProofs.
       lia.
     Qed.
 
+    Lemma cadence_event_before_or_same_split_in_prefix
+        (tr pre post : list CadenceEventT)
+        (ev_middle ev : CadenceEventT)
+        (net_before_middle net_after_middle net_final : CadenceNetworkT) :
+      tr = pre ++ ev_middle :: post ->
+      @timed_step CadenceTimedParamsT
+        net_before_middle net_after_middle ev_middle ->
+      @timed_step_star CadenceTimedParamsT net_after_middle net_final post ->
+      In ev tr ->
+      te_time ev <= te_time ev_middle ->
+      In ev pre \/ ev = ev_middle.
+    Proof.
+      intros Htr Hmiddle_step Hsuffix Hin Hbefore.
+      rewrite Htr in Hin.
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_pre | Hin_middle_or_post].
+      {
+        left.
+        exact Hin_pre.
+      }
+      simpl in Hin_middle_or_post.
+      destruct Hin_middle_or_post as [Heq | Hin_post].
+      {
+        right.
+        symmetry.
+        exact Heq.
+      }
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadenceTimedParamsT net_after_middle net_final post ev
+           Hsuffix Hin_post)
+        as [Hafter_middle _].
+      destruct (timed_step_time Hmiddle_step) as [_ Hmiddle_time].
+      lia.
+    Qed.
+
+    Lemma cadence_same_event_open_slot_timer_slot_eq
+        (v : Validator) (left right : SlotT) (ev : CadenceEventT) :
+      cadence_open_slot_timer_event v left ev ->
+      cadence_open_slot_timer_event v right ev ->
+      left = right.
+    Proof.
+      unfold cadence_open_slot_timer_event, event_timer.
+      destruct ev as [event_time event_kind].
+      destruct event_kind as
+        [delivered outputs sent_packets
+        | delivered outputs sent_packets timer_commands
+        | h input outputs sent_packets timer_commands
+        | h outputs sent_packets timer_commands
+        | h timer outputs sent_packets timer_commands
+        | dropped
+        | ];
+        simpl;
+        intros Hleft Hright;
+        try contradiction.
+      destruct Hleft as [_ Hleft].
+      destruct Hright as [_ Hright].
+      subst timer.
+      inversion Hright.
+      reflexivity.
+    Qed.
+
     Lemma cadence_timed_step_star_snoc
         (net1 net2 net3 : CadenceNetworkT)
         (tr : list CadenceEventT) (ev : CadenceEventT) :
