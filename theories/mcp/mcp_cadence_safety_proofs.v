@@ -3618,6 +3618,14 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Definition scheduled_slots_prefix_closed
+      (scheduled_slots : list nat) : Prop :=
+    forall low high,
+      In low scheduled_slots ->
+      In high scheduled_slots ->
+      low <= high ->
+      scheduled_prefix_reaches_slot low scheduled_slots.
+
   Lemma cadence_acs_conductor_member_true_in_early
       (slot_no : nat) (scheduled_slots : list nat) :
     acs_conductor_member slot_no scheduled_slots = true ->
@@ -3706,6 +3714,98 @@ Section McpCadenceSafetyProofs.
           exact Hreaches.
         }
       }
+    }
+  Qed.
+
+  Lemma scheduled_slots_prefix_closed_nil :
+    scheduled_slots_prefix_closed [].
+  Proof.
+    intros low high Hlow _Hhigh _Hle.
+    contradiction.
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_singleton
+      (slot_no : nat) :
+    scheduled_prefix_reaches_slot slot_no [slot_no].
+  Proof.
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma scheduled_slots_prefix_closed_singleton
+      (slot_no : nat) :
+    scheduled_slots_prefix_closed [slot_no].
+  Proof.
+    intros low high Hlow Hhigh _Hle.
+    simpl in Hlow, Hhigh.
+    destruct Hlow as [Hlow | []].
+    destruct Hhigh as [Hhigh | []].
+    subst low high.
+    apply scheduled_prefix_reaches_slot_singleton.
+  Qed.
+
+  Lemma scheduled_slots_prefix_closed_app_ordered
+      (left right : list nat) :
+    scheduled_slots_prefix_closed left ->
+    scheduled_slots_prefix_closed right ->
+    (forall left_slot right_slot,
+      In left_slot left ->
+      In right_slot right ->
+      left_slot < right_slot) ->
+    scheduled_slots_prefix_closed (left ++ right).
+  Proof.
+    intros Hleft Hright Hordered low high Hlow Hhigh Hle.
+    apply in_app_or in Hlow.
+    apply in_app_or in Hhigh.
+    destruct Hlow as [Hlow_left | Hlow_right];
+      destruct Hhigh as [Hhigh_left | Hhigh_right].
+    {
+      apply scheduled_prefix_reaches_slot_app_left.
+      eapply Hleft; eauto.
+    }
+    {
+      apply scheduled_prefix_reaches_slot_app_left.
+      eapply Hleft; eauto.
+    }
+    {
+      specialize (Hordered high low Hhigh_left Hlow_right).
+      lia.
+    }
+    {
+      apply scheduled_prefix_reaches_slot_app_right.
+      {
+        intros left_slot Hin_left.
+        eapply Hordered; eauto.
+      }
+      {
+        eapply Hright; eauto.
+      }
+    }
+  Qed.
+
+  Lemma scheduled_slots_prefix_closed_app_singleton_later
+      (slot_no : nat) (scheduled_slots : list nat) :
+    scheduled_slots_prefix_closed scheduled_slots ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < slot_no) ->
+    scheduled_slots_prefix_closed (scheduled_slots ++ [slot_no]).
+  Proof.
+    intros Hclosed Hlater.
+    eapply scheduled_slots_prefix_closed_app_ordered.
+    {
+      exact Hclosed.
+    }
+    {
+      apply scheduled_slots_prefix_closed_singleton.
+    }
+    {
+      intros left_slot right_slot Hin_left Hin_right.
+      simpl in Hin_right.
+      destruct Hin_right as [Hright | []].
+      subst right_slot.
+      exact (Hlater left_slot Hin_left).
     }
   Qed.
 
