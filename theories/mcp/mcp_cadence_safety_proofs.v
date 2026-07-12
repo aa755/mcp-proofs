@@ -3593,6 +3593,225 @@ Section McpCadenceSafetyProofs.
          scheduled_prefix_reaches_slot slot_no rest)
     end.
 
+  Lemma cadence_acs_conductor_member_true_in_early
+      (slot_no : nat) (scheduled_slots : list nat) :
+    acs_conductor_member slot_no scheduled_slots = true ->
+    In slot_no scheduled_slots.
+  Proof.
+    induction scheduled_slots as [| head rest IH]; simpl.
+    {
+      intros Hmember.
+      discriminate.
+    }
+    {
+      intros Hmember.
+      apply Bool.orb_true_iff in Hmember.
+      destruct Hmember as [Hhead | Hrest].
+      {
+        apply bool_decide_eq_true_1 in Hhead.
+        left.
+        symmetry.
+        exact Hhead.
+      }
+      {
+        right.
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_app_left
+      (slot_no : nat) (left right : list nat) :
+    scheduled_prefix_reaches_slot slot_no left ->
+    scheduled_prefix_reaches_slot slot_no (left ++ right).
+  Proof.
+    induction left as [| head rest IH]; intros Hreaches.
+    {
+      contradiction.
+    }
+    simpl in Hreaches |- *.
+    destruct Hreaches as [Hhead | [Hhead_lt Hrest]].
+    {
+      left.
+      exact Hhead.
+    }
+    {
+      right.
+      split.
+      {
+        exact Hhead_lt.
+      }
+      {
+        exact (IH Hrest).
+      }
+    }
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_app_right
+      (slot_no : nat) (left right : list nat) :
+    (forall scheduled_slot_no,
+      In scheduled_slot_no left ->
+      scheduled_slot_no < slot_no) ->
+    scheduled_prefix_reaches_slot slot_no right ->
+    scheduled_prefix_reaches_slot slot_no (left ++ right).
+  Proof.
+    induction left as [| head rest IH]; intros Hbelow Hreaches.
+    {
+      exact Hreaches.
+    }
+    {
+      simpl.
+      right.
+      split.
+      {
+        apply Hbelow.
+        left.
+        reflexivity.
+      }
+      {
+        eapply IH.
+        {
+          intros scheduled_slot_no Hin.
+          apply Hbelow.
+          right.
+          exact Hin.
+        }
+        {
+          exact Hreaches.
+        }
+      }
+    }
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_add_slot_existing
+      (slot_no added_slot : nat) (scheduled_slots : list nat) :
+    scheduled_prefix_reaches_slot slot_no scheduled_slots ->
+    scheduled_prefix_reaches_slot
+      slot_no (acs_conductor_add_slot added_slot scheduled_slots).
+  Proof.
+    intros Hreaches.
+    unfold acs_conductor_add_slot.
+    destruct (acs_conductor_member added_slot scheduled_slots).
+    {
+      exact Hreaches.
+    }
+    {
+      apply scheduled_prefix_reaches_slot_app_left.
+      exact Hreaches.
+    }
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_add_slots_existing
+      (slot_no : nat) (new_slots scheduled_slots : list nat) :
+    scheduled_prefix_reaches_slot slot_no scheduled_slots ->
+    scheduled_prefix_reaches_slot
+      slot_no (acs_conductor_add_slots new_slots scheduled_slots).
+  Proof.
+    revert scheduled_slots.
+    induction new_slots as [| new_slot rest IH];
+      intros scheduled_slots Hreaches.
+    {
+      exact Hreaches.
+    }
+    {
+      simpl.
+      eapply IH.
+      eapply scheduled_prefix_reaches_slot_add_slot_existing.
+      exact Hreaches.
+    }
+  Qed.
+
+  Lemma acs_conductor_add_slot_all_below
+      (slot_no added_slot : nat) (scheduled_slots : list nat) :
+    added_slot < slot_no ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < slot_no) ->
+    forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_conductor_add_slot added_slot scheduled_slots) ->
+      scheduled_slot_no < slot_no.
+  Proof.
+    intros Hadded Hbelow scheduled_slot_no Hin.
+    unfold acs_conductor_add_slot in Hin.
+    destruct (acs_conductor_member added_slot scheduled_slots).
+    {
+      exact (Hbelow scheduled_slot_no Hin).
+    }
+    {
+      apply in_app_or in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        exact (Hbelow scheduled_slot_no Hin).
+      }
+      {
+        simpl in Hin.
+        destruct Hin as [Heq | []].
+        subst scheduled_slot_no.
+        exact Hadded.
+      }
+    }
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_add_slots_new
+      (slot_no : nat) (new_slots scheduled_slots : list nat) :
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < slot_no) ->
+    scheduled_prefix_reaches_slot slot_no new_slots ->
+    scheduled_prefix_reaches_slot
+      slot_no (acs_conductor_add_slots new_slots scheduled_slots).
+  Proof.
+    revert scheduled_slots.
+    induction new_slots as [| new_slot rest IH];
+      intros scheduled_slots Hbelow Hreaches.
+    {
+      contradiction.
+    }
+    simpl in Hreaches.
+    destruct Hreaches as [Hhead | [Hhead_lt Hrest]].
+    {
+      subst new_slot.
+      simpl.
+      unfold acs_conductor_add_slot.
+      destruct (acs_conductor_member slot_no scheduled_slots) eqn:Hmember.
+      {
+        apply cadence_acs_conductor_member_true_in_early in Hmember.
+        specialize (Hbelow slot_no Hmember).
+        lia.
+      }
+      {
+        eapply scheduled_prefix_reaches_slot_add_slots_existing.
+        apply scheduled_prefix_reaches_slot_app_right.
+        {
+          exact Hbelow.
+        }
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+      }
+    }
+    {
+      simpl.
+      eapply IH.
+      {
+        eapply acs_conductor_add_slot_all_below.
+        {
+          exact Hhead_lt.
+        }
+        {
+          exact Hbelow.
+        }
+      }
+      {
+        exact Hrest.
+      }
+    }
+  Qed.
+
   Lemma acs_conductor_range_from_reaches_between
       (first count low high : nat) :
     In high (acs_conductor_range_from first count) ->
@@ -3654,6 +3873,39 @@ Section McpCadenceSafetyProofs.
   Proof.
     unfold acs_conductor_window_slots.
     eapply acs_conductor_range_from_reaches_between.
+  Qed.
+
+  Lemma scheduled_prefix_reaches_slot_add_window
+      (first low high : nat) (scheduled_slots : list nat) :
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      scheduled_slot_no < low) ->
+    In high (acs_conductor_window_slots conductor_config first) ->
+    first <= low ->
+    low <= high ->
+    scheduled_prefix_reaches_slot
+      low
+      (acs_conductor_add_slots
+         (acs_conductor_window_slots conductor_config first)
+         scheduled_slots).
+  Proof.
+    intros Hbelow Hhigh Hfirst Hle.
+    eapply scheduled_prefix_reaches_slot_add_slots_new.
+    {
+      exact Hbelow.
+    }
+    {
+      eapply acs_conductor_window_slots_reaches_between.
+      {
+        exact Hhigh.
+      }
+      {
+        exact Hfirst.
+      }
+      {
+        exact Hle.
+      }
+    }
   Qed.
 
   Lemma cadence_open_scheduled_prefix_opens_reached_slot
