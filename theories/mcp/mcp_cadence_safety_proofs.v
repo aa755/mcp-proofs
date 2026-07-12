@@ -4052,6 +4052,27 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma scheduled_slots_prefix_closed_range_from
+      (first count : nat) :
+    scheduled_slots_prefix_closed
+      (acs_conductor_range_from first count).
+  Proof.
+    intros low high Hlow Hhigh Hle.
+    eapply acs_conductor_range_from_reaches_between.
+    {
+      exact Hhigh.
+    }
+    {
+      pose proof
+        (acs_conductor_range_from_in_bounds first count low Hlow)
+        as Hbounds.
+      lia.
+    }
+    {
+      exact Hle.
+    }
+  Qed.
+
   Lemma acs_conductor_window_slots_reaches_between
       (first low high : nat) :
     In high (acs_conductor_window_slots conductor_config first) ->
@@ -20776,6 +20797,25 @@ Section McpCadenceSafetyProofs.
         (st : CadenceLocalStateT) : Prop :=
       acs_conductor_scheduled_slots_positive (cls_conductor st).
 
+    Definition acs_conductor_scheduled_slots_prefix_closed
+        (conductor : AcsConductorStateT) : Prop :=
+      scheduled_slots_prefix_closed (acs_scheduled_slots conductor).
+
+    Definition cadence_scheduled_slots_prefix_closed
+        (st : CadenceLocalStateT) : Prop :=
+      acs_conductor_scheduled_slots_prefix_closed (cls_conductor st).
+
+    Lemma cadence_initial_local_state_scheduled_prefix_closed :
+      cadence_scheduled_slots_prefix_closed
+        (@cadence_initial_local_state
+           Validator Payload Root Chunk MerkleProof Share Sig).
+    Proof.
+      unfold cadence_scheduled_slots_prefix_closed.
+      unfold acs_conductor_scheduled_slots_prefix_closed.
+      simpl.
+      apply scheduled_slots_prefix_closed_nil.
+    Qed.
+
     Lemma acs_conductor_add_slot_scheduled_positive
         (added_slot : nat) (slots : list nat) :
       0 < added_slot ->
@@ -21716,6 +21756,37 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_route_conductor_schedule_open_map_prefix_closed
+        (now : LocalTime)
+        (me : Validator)
+        (slot_nos : list nat)
+        (conductor : AcsConductorStateT)
+        (acs : CadenceAcsStateT) :
+      acs_conductor_scheduled_slots_prefix_closed conductor ->
+      acs_conductor_scheduled_slots_prefix_closed
+        (cr_conductor
+           (@cadence_route_conductor_outputs
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators conductor_config acs_decision_delay me now
+              (List.map
+                 (acs_conductor_schedule_open_output conductor_config now)
+                 slot_nos)
+              conductor acs)).
+    Proof.
+      intros Hclosed.
+      induction slot_nos as [| slot_no rest IH].
+      {
+        simpl.
+        exact Hclosed.
+      }
+      {
+        cbn [List.map acs_conductor_schedule_open_output
+             cadence_route_conductor_outputs cr_conductor].
+        exact IH.
+      }
+    Qed.
+
     Lemma cadence_honest_startup_handler_scheduled_positive
         (me : Validator)
         (st st' : CadenceLocalStateT)
@@ -21780,6 +21851,68 @@ Section McpCadenceSafetyProofs.
         {
           exact Hin.
         }
+      }
+    Qed.
+
+    Lemma cadence_honest_startup_handler_scheduled_prefix_closed
+        (me : Validator)
+        (st st' : CadenceLocalStateT)
+        (outputs : list CadenceOutputT)
+        (sent : list (Validator * CadenceMessageT))
+        (timer_commands : list (timer_command CadenceTimerT)) :
+      @cadence_honest_startup_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _
+        validators conductor_config acs_decision_delay me st =
+        (outputs, st', sent, timer_commands) ->
+      cadence_scheduled_slots_prefix_closed st'.
+    Proof.
+      intros Hhandler.
+      unfold cadence_honest_startup_handler in Hhandler.
+      unfold acs_conductor_startup in Hhandler.
+      remember
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me 0
+           (List.map
+              (acs_conductor_schedule_open_output conductor_config 0)
+              (acs_conductor_initial_window_slots conductor_config))
+           {|
+             acs_current_window := 1;
+             acs_scheduled_slots :=
+               acs_conductor_initial_window_slots conductor_config;
+             acs_completed_slots := [];
+             acs_last_slots :=
+               [(1, acs_conductor_window_size conductor_config)];
+             acs_proposed_windows := [];
+             acs_pending_decisions := [];
+           |}
+           (cls_acs st)) as routed eqn:Hrouted.
+      destruct routed as
+        [routed_outputs routed_conductor routed_acs routed_sent
+         routed_timers].
+      inversion Hhandler; subst; clear Hhandler.
+      unfold cadence_scheduled_slots_prefix_closed.
+      unfold acs_conductor_scheduled_slots_prefix_closed.
+      simpl.
+      change routed_conductor with
+        (cr_conductor
+           {|
+             cr_outputs := outputs;
+             cr_conductor := routed_conductor;
+             cr_acs := routed_acs;
+             cr_sent := sent;
+             cr_timer_commands := timer_commands;
+           |}).
+      rewrite Hrouted.
+      eapply cadence_route_conductor_schedule_open_map_prefix_closed.
+      {
+        unfold acs_conductor_scheduled_slots_prefix_closed.
+        simpl.
+        unfold acs_conductor_initial_window_slots.
+        unfold acs_conductor_window_slots.
+        apply scheduled_slots_prefix_closed_range_from.
       }
     Qed.
 
