@@ -16458,6 +16458,94 @@ Section McpCadenceSafetyProofs.
         }
       Qed.
 
+      Lemma cadence_schedule_trace_source_slot_number_window_source
+          (tr : list CadenceEventT) (v : Validator)
+          (s : SlotT) (slot_no : nat) :
+        CadenceSafetyPublicEnvironment tr ->
+        @cadence_honest_node Validator node_is_honest v ->
+        @cadence_schedule_trace_source tr v s ->
+        slot_number s = slot_no ->
+        exists first_slot,
+          In slot_no (acs_conductor_window_slots conductor_config first_slot) /\
+          s = acs_slot_at conductor_config slot_no.
+      Proof.
+        intros Henv Hhonest Hsource Hslot_number.
+        destruct
+          (cadence_public_slot_schedule_wf
+             (cadence_public_safety_slot_schedule Henv))
+          as [Hslot_numbers _Hslot_schedule].
+        destruct Hsource as
+          [source_slot_no Hsource_in Hsource_eq
+          | ev window pairs source_slot_no
+              Hin_ev Hout_decision Hsource_in Hsource_eq].
+        {
+          subst s.
+          assert (Hpositive : 0 < source_slot_no).
+          {
+            eapply
+              (@acs_conductor_window_slots_positive
+                 Validator conductor_config 1 source_slot_no).
+            {
+              lia.
+            }
+            {
+              unfold acs_conductor_initial_window_slots in Hsource_in.
+              exact Hsource_in.
+            }
+          }
+          rewrite Hslot_numbers in Hslot_number by exact Hpositive.
+          subst slot_no.
+          exists 1.
+          split.
+          {
+            unfold acs_conductor_initial_window_slots in Hsource_in.
+            exact Hsource_in.
+          }
+          {
+            reflexivity.
+          }
+        }
+        {
+          subst s.
+          assert
+            (Hfirst_positive :
+              0 <
+              acs_conductor_decision_first_slot conductor_config pairs).
+          {
+            eapply (cadence_public_safety_acs_decisions_positive Henv).
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hin_ev.
+            }
+            {
+              exact Hout_decision.
+            }
+          }
+          assert (Hpositive : 0 < source_slot_no).
+          {
+            eapply acs_conductor_window_slots_positive.
+            {
+              exact Hfirst_positive.
+            }
+            {
+              exact Hsource_in.
+            }
+          }
+          rewrite Hslot_numbers in Hslot_number by exact Hpositive.
+          subst slot_no.
+          exists (acs_conductor_decision_first_slot conductor_config pairs).
+          split.
+          {
+            exact Hsource_in.
+          }
+          {
+            reflexivity.
+          }
+        }
+      Qed.
+
       Lemma cadence_schedule_trace_source_mono
           (tr tr' : list CadenceEventT) (v : Validator) (s : SlotT) :
         (forall ev, In ev tr -> In ev tr') ->
@@ -25692,6 +25780,42 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_public_opened_observation_window_slot_number_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t v slot_no ->
+      exists (opened : SlotT) (first_slot : nat),
+        @slot_number Validator opened = slot_no /\
+        In slot_no (acs_conductor_window_slots conductor_config first_slot) /\
+        opened = acs_slot_at conductor_config slot_no.
+    Proof.
+      intros Hexec Henv Hhonest Hopened.
+      destruct
+        (cadence_public_opened_observation_trace_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Hhonest Hopened)
+        as [opened [Hopened_slot Hsource]].
+      destruct
+        (cadence_schedule_trace_source_slot_number_window_source
+           (tr:=tr) (v:=v) (s:=opened) (slot_no:=slot_no)
+           Henv Hhonest Hsource Hopened_slot)
+        as [first_slot [Hin_slot Hopened_eq]].
+      exists opened, first_slot.
+      repeat split.
+      {
+        exact Hopened_slot.
+      }
+      {
+        exact Hin_slot.
+      }
+      {
+        exact Hopened_eq.
+      }
+    Qed.
+
     Lemma cadence_public_skipped_observation_trace_source
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
@@ -25738,6 +25862,37 @@ Section McpCadenceSafetyProofs.
       {
         exact Hschedule_output.
       }
+    Qed.
+
+    Lemma cadence_public_skipped_observation_fired_window_slot_number_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_skipped_by_time tr t v slot_no ->
+      exists (higher fired : SlotT) (first_slot : nat),
+        slot_no < @slot_number Validator higher /\
+        @slot_number Validator higher <= @slot_number Validator fired /\
+        In (@slot_number Validator fired)
+          (acs_conductor_window_slots conductor_config first_slot) /\
+        fired =
+        acs_slot_at conductor_config (@slot_number Validator fired).
+    Proof.
+      intros Hexec Henv Hhonest Hskipped.
+      destruct
+        (cadence_public_skipped_observation_trace_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Henv Hhonest Hskipped)
+        as [higher [fired [Hlt [Hle Hsource]]]].
+      destruct
+        (cadence_schedule_trace_source_slot_number_window_source
+           (tr:=tr) (v:=v) (s:=fired)
+           (slot_no:=slot_number fired)
+           Henv Hhonest Hsource eq_refl)
+        as [first_slot [Hin_slot Hfired_eq]].
+      exists higher, fired, first_slot.
+      repeat split; try assumption.
     Qed.
 
     Lemma cadence_timed_step_opened_slots_source_for_node
