@@ -651,6 +651,44 @@ Section McpCadenceTheoremStatements.
       acs_conductor_window_size conductor_config <=
       acs_conductor_decision_first_slot conductor_config pairs2.
 
+  (**
+    ACS callbacks are delivered to honest validators in window-prefix order.
+
+    This is an ACS module ordering contract.  It says that if an honest
+    validator has already received a callback for a later Conductor window,
+    and some honest validator has received a callback for an earlier Conductor
+    window, then the later validator has also received an earlier-window
+    callback no later than the later one.  The predicate does not assert that
+    ACS produces any callback; it only rules out delivering later windows while
+    leaving earlier decided windows absent at that same honest node.
+  *)
+  Definition cadence_acs_decisions_prefix_ordered
+      (tr : list CadenceEventT) : Prop :=
+    forall v_source v_target ev_source ev_target
+        window_source window_target pairs_source pairs_target,
+      cadence_honest_node v_source ->
+      cadence_honest_node v_target ->
+      In ev_source tr ->
+      In ev_target tr ->
+      cadence_event_outputs
+        v_source
+        (COutputAcs (CAcsOutputDecided window_source pairs_source))
+        ev_source ->
+      cadence_event_outputs
+        v_target
+        (COutputAcs (CAcsOutputDecided window_target pairs_target))
+        ev_target ->
+      2 <= window_source ->
+      window_source < window_target ->
+      exists ev_target_source pairs_target_source,
+        In ev_target_source tr /\
+        te_time ev_target_source <= te_time ev_target /\
+        cadence_event_outputs
+          v_target
+          (COutputAcs
+             (CAcsOutputDecided window_source pairs_target_source))
+          ev_target_source.
+
   Definition cadence_tracked_open_slot_timer
       (tm : CadenceTimerT) : Prop :=
     match tm with
@@ -810,6 +848,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_agree tr;
     cadence_public_safety_acs_decisions_nonoverlap :
       cadence_acs_decisions_nonoverlap tr;
+    cadence_public_safety_acs_decisions_prefix_ordered :
+      cadence_acs_decisions_prefix_ordered tr;
     cadence_public_safety_open_slot_timers_no_overtake :
       cadence_open_slot_timers_no_overtake tr;
     cadence_public_safety_byzantine_bound :
