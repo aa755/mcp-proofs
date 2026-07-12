@@ -16546,6 +16546,139 @@ Section McpCadenceSafetyProofs.
         }
       Qed.
 
+      Lemma cadence_schedule_trace_source_lower_slot_in_same_window
+          (tr : list CadenceEventT) (v : Validator)
+          (s : SlotT) (slot_no low_slot_no : nat) :
+        CadenceSafetyPublicEnvironment tr ->
+        @cadence_honest_node Validator node_is_honest v ->
+        @cadence_schedule_trace_source tr v s ->
+        slot_number s = slot_no ->
+        (forall first_slot,
+          In slot_no (acs_conductor_window_slots conductor_config first_slot) ->
+          first_slot <= low_slot_no) ->
+        low_slot_no <= slot_no ->
+        @cadence_schedule_trace_source
+          tr v (acs_slot_at conductor_config low_slot_no).
+      Proof.
+        intros Henv Hhonest Hsource Hslot_number Hlower_bound Hlow_le.
+        destruct
+          (cadence_public_slot_schedule_wf
+             (cadence_public_safety_slot_schedule Henv))
+          as [Hslot_numbers _Hslot_schedule].
+        destruct Hsource as
+          [source_slot_no Hsource_in Hsource_eq
+          | ev window pairs source_slot_no
+              Hin_ev Hout_decision Hsource_in Hsource_eq].
+        {
+          subst s.
+          assert (Hpositive : 0 < source_slot_no).
+          {
+            eapply
+              (@acs_conductor_window_slots_positive
+                 Validator conductor_config 1 source_slot_no).
+            {
+              lia.
+            }
+            {
+              unfold acs_conductor_initial_window_slots in Hsource_in.
+              exact Hsource_in.
+            }
+          }
+          rewrite Hslot_numbers in Hslot_number by exact Hpositive.
+          subst slot_no.
+          assert
+            (Hlow_in_initial :
+              In low_slot_no
+                (acs_conductor_initial_window_slots conductor_config)).
+          {
+            unfold acs_conductor_initial_window_slots in *.
+            eapply acs_conductor_window_slots_prefix_closed.
+            {
+              exact Hsource_in.
+            }
+            {
+              eapply Hlower_bound.
+              unfold acs_conductor_initial_window_slots in Hsource_in.
+              exact Hsource_in.
+            }
+            {
+              exact Hlow_le.
+            }
+          }
+          eapply CadenceScheduleTraceInitial.
+          {
+            exact Hlow_in_initial.
+          }
+          {
+            reflexivity.
+          }
+        }
+        {
+          subst s.
+          assert
+            (Hfirst_positive :
+              0 <
+              acs_conductor_decision_first_slot conductor_config pairs).
+          {
+            eapply (cadence_public_safety_acs_decisions_positive Henv).
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hin_ev.
+            }
+            {
+              exact Hout_decision.
+            }
+          }
+          assert (Hpositive : 0 < source_slot_no).
+          {
+            eapply acs_conductor_window_slots_positive.
+            {
+              exact Hfirst_positive.
+            }
+            {
+              exact Hsource_in.
+            }
+          }
+          rewrite Hslot_numbers in Hslot_number by exact Hpositive.
+          subst slot_no.
+          assert
+            (Hlow_in_window :
+              In low_slot_no
+                (acs_conductor_window_slots
+                   conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs))).
+          {
+            eapply acs_conductor_window_slots_prefix_closed.
+            {
+              exact Hsource_in.
+            }
+            {
+              eapply Hlower_bound.
+              exact Hsource_in.
+            }
+            {
+              exact Hlow_le.
+            }
+          }
+          eapply CadenceScheduleTraceAcsDecision.
+          {
+            exact Hin_ev.
+          }
+          {
+            exact Hout_decision.
+          }
+          {
+            exact Hlow_in_window.
+          }
+          {
+            reflexivity.
+          }
+        }
+      Qed.
+
       Lemma cadence_schedule_trace_source_mono
           (tr tr' : list CadenceEventT) (v : Validator) (s : SlotT) :
         (forall ev, In ev tr -> In ev tr') ->
