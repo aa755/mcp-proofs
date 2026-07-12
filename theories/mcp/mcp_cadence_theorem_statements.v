@@ -1005,9 +1005,12 @@ Section McpCadenceTheoremStatements.
 
     This is intentionally scoped to [watched_slots]: it is a finite-prefix
     theorem, not an infinite-run fairness theorem over every future slot.  For
-    each eligible watched slot, every honest validator must visibly finalize a
-    well-formed vector for that slot and have that vector in its visible log by
-    the observation deadline.
+    each watched slot that is part of the public schedule, has at least one
+    proposer, and is late enough after GST, every honest validator must visibly
+    finalize a well-formed vector for that slot and have that vector in its
+    visible log by the observation deadline.  Scheduled-ness and proposer
+    availability are conclusion-side domain conditions on the slots being
+    observed, not environment assumptions about protocol progress.
   *)
   Definition cadence_public_liveness_property
       (GST ell conductor_open_lag mvba_latency : nat)
@@ -1015,6 +1018,8 @@ Section McpCadenceTheoremStatements.
       (tr : list CadenceEventT) : Prop :=
     forall s v,
       In s watched_slots ->
+      cadence_slot_in_schedule s ->
+      (exists proposer, In proposer (slot_proposers s)) ->
       cadence_honest_node v ->
       cadence_liveness_slot_eligible GST ell s ->
       exists pv,
@@ -1235,10 +1240,12 @@ Section McpCadenceTheoremStatements.
     signatures, and certificate domain checking.
 
     This record deliberately omits Conductor progress facts, active-slot
-    accounting, and Chorus aggregation-helper completeness.  Those are
-    obligations of the concrete ACS/Conductor/Chorus/timer composition, not
-    assumptions about third-party libraries.  Consequently this record is not,
-    by itself, a complete premise for a theorem over the current open model.
+    accounting, watched-slot scheduling facts, watched-slot proposer facts, and
+    Chorus aggregation-helper completeness.  Those are either domain
+    conditions in [cadence_public_liveness_property] or obligations of the
+    concrete ACS/Conductor/Chorus/timer composition, not assumptions about
+    third-party libraries.  Consequently this record is not, by itself, a
+    complete premise for a theorem over the current open model.
   *)
   Record CadenceLivenessPublicEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -1247,15 +1254,6 @@ Section McpCadenceTheoremStatements.
       (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
     cadence_public_liveness_slot_schedule :
       CadencePublicSlotScheduleEnvironment;
-    cadence_public_liveness_watched_slots_scheduled :
-      forall s,
-        In s watched_slots ->
-        cadence_slot_in_schedule s;
-    cadence_public_liveness_watched_slots_have_proposers :
-      forall s,
-        In s watched_slots ->
-        exists proposer,
-          In proposer (slot_proposers s);
     cadence_public_liveness_acs_liveness :
       cadence_acs_boundary_liveness_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
