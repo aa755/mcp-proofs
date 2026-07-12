@@ -16291,6 +16291,57 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma cadence_finish_acs_step_schedule_output_member
+      (now : LocalTime)
+      (acs_outputs : list CadenceAcsOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : AcsConductorStateT)
+      (acs : CadenceAcsStateT)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command CadenceTimerT))
+      (slot_no : nat) (deadline : LocalTime) :
+    acs_conductor_config_wf conductor_config ->
+    0 < slot_no ->
+    cadence_acs_outputs_positive_first_slots
+      conductor_config acs_outputs ->
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', timers) ->
+    In
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no) deadline))
+      outputs ->
+    acs_conductor_member
+      slot_no (acs_scheduled_slots (cls_conductor st')) = true.
+  Proof.
+    intros Hcfg Hslot_positive Hpositive Hfinish Hin.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers] eqn:Hfeed.
+    inversion Hfinish; subst outputs st' timers; clear Hfinish.
+    simpl in Hin |- *.
+    eapply cadence_feed_acs_decisions_schedule_output_member.
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hslot_positive.
+    }
+    {
+      exact Hpositive.
+    }
+    {
+      exact Hfeed.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma cadence_finish_chorus_step_conductor_scheduled_member_preserved
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
