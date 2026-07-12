@@ -25079,6 +25079,91 @@ Section McpCadenceSafetyProofs.
       reflexivity.
     Qed.
 
+    Lemma cadence_open_slot_timer_before_higher_in_prefix
+        (tr pre post : list CadenceEventT)
+        (net_before_higher net_after_higher net_final : CadenceNetworkT)
+        (v : Validator) (lower higher : SlotT)
+        (ev_lower ev_higher : CadenceEventT) :
+      tr = pre ++ ev_higher :: post ->
+      @timed_step CadenceTimedParamsT
+        net_before_higher net_after_higher ev_higher ->
+      @timed_step_star CadenceTimedParamsT
+        net_after_higher net_final post ->
+      In ev_lower tr ->
+      cadence_open_slot_timer_event v lower ev_lower ->
+      cadence_open_slot_timer_event v higher ev_higher ->
+      te_time ev_lower <= te_time ev_higher ->
+      slot_number lower < slot_number higher ->
+      In ev_lower pre.
+    Proof.
+      intros Htr Hhigher_step Hsuffix Hin_lower Hlower_timer
+        Hhigher_timer Htime Hslot_lt.
+      assert (Hbefore_or_same : In ev_lower pre \/ ev_lower = ev_higher).
+      {
+        eapply cadence_event_before_or_same_split_in_prefix; eauto.
+      }
+      destruct Hbefore_or_same as [Hin_prefix | Heq].
+      {
+        exact Hin_prefix.
+      }
+      {
+        subst ev_lower.
+        pose proof
+          (cadence_same_event_open_slot_timer_slot_eq
+             v lower higher ev_higher Hlower_timer Hhigher_timer)
+          as Hslots_eq.
+        subst higher.
+        lia.
+      }
+    Qed.
+
+    Lemma cadence_public_schedule_output_lower_timer_fired_in_prefix_before_higher
+        (tr pre post : list CadenceEventT)
+        (net net_before_higher net_after_higher : CadenceNetworkT)
+        (v : Validator) (lower higher : SlotT)
+        (deadline : LocalTime)
+        (ev_sched ev_higher : CadenceEventT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      tr = pre ++ ev_higher :: post ->
+      @timed_step CadenceTimedParamsT
+        net_before_higher net_after_higher ev_higher ->
+      @timed_step_star CadenceTimedParamsT
+        net_after_higher net post ->
+      In ev_sched tr ->
+      In ev_higher tr ->
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputConductor (AcsCOutputScheduleOpen lower deadline))
+        ev_sched ->
+      cadence_open_slot_timer_event v higher ev_higher ->
+      te_time ev_sched < te_time ev_higher ->
+      slot_number lower < slot_number higher ->
+      exists ev_lower,
+        In ev_lower pre /\
+        cadence_open_slot_timer_event v lower ev_lower.
+    Proof.
+      intros Hexec Henv Hhonest Htr Hhigher_step Hsuffix
+        Hin_sched Hin_higher Hschedule_output Hhigher_timer
+        Hsched_before_higher Hlower_lt_higher.
+      destruct
+        (@cadence_public_schedule_output_lower_timer_fired_before_higher
+           tr net v lower higher deadline ev_sched ev_higher
+           Hexec Henv Hhonest Hin_sched Hin_higher
+           Hschedule_output Hhigher_timer Hsched_before_higher
+           Hlower_lt_higher)
+        as [ev_lower [Hin_lower [Hlower_timer Htime_lower]]].
+      exists ev_lower.
+      split.
+      {
+        eapply cadence_open_slot_timer_before_higher_in_prefix; eauto.
+      }
+      {
+        exact Hlower_timer.
+      }
+    Qed.
+
     Lemma cadence_timed_step_star_snoc
         (net1 net2 net3 : CadenceNetworkT)
         (tr : list CadenceEventT) (ev : CadenceEventT) :
