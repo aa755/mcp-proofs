@@ -3593,6 +3593,69 @@ Section McpCadenceSafetyProofs.
          scheduled_prefix_reaches_slot slot_no rest)
     end.
 
+  Lemma acs_conductor_range_from_reaches_between
+      (first count low high : nat) :
+    In high (acs_conductor_range_from first count) ->
+    first <= low ->
+    low <= high ->
+    scheduled_prefix_reaches_slot
+      low (acs_conductor_range_from first count).
+  Proof.
+    revert first low high.
+    induction count as [| count IH]; intros first low high Hin Hfirst Hle.
+    {
+      simpl in Hin.
+      contradiction.
+    }
+    {
+      simpl in Hin |- *.
+      destruct (decide (low = first)) as [Heq | Hneq].
+      {
+        left.
+        symmetry.
+        exact Heq.
+      }
+      {
+        right.
+        split.
+        {
+          lia.
+        }
+        {
+          destruct Hin as [Hhigh | Hin_rest].
+          {
+            subst high.
+            lia.
+          }
+          {
+            eapply IH.
+            {
+              exact Hin_rest.
+            }
+            {
+              lia.
+            }
+            {
+              exact Hle.
+            }
+          }
+        }
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_window_slots_reaches_between
+      (first low high : nat) :
+    In high (acs_conductor_window_slots conductor_config first) ->
+    first <= low ->
+    low <= high ->
+    scheduled_prefix_reaches_slot
+      low (acs_conductor_window_slots conductor_config first).
+  Proof.
+    unfold acs_conductor_window_slots.
+    eapply acs_conductor_range_from_reaches_between.
+  Qed.
+
   Lemma cadence_open_scheduled_prefix_opens_reached_slot
       (me : Validator) (target_slot_no slot_no : nat)
       (scheduled_slots : list nat)
@@ -3771,6 +3834,76 @@ Section McpCadenceSafetyProofs.
         apply Hle_bool.
         lia.
       }
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_window_opens_between_slot
+      (me : Validator) (target_slot_no first low high : nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_conductor_window_slots conductor_config first) ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) ->
+    In high (acs_conductor_window_slots conductor_config first) ->
+    first <= low ->
+    low <= high ->
+    high <= target_slot_no ->
+    slot_number_opened low (mls_open_slots chorus) = false ->
+    slot_number_completed low (mls_completed_slots chorus) = false ->
+    slot_number_skipped low (mls_skipped_slots chorus) = false ->
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no
+      (acs_conductor_window_slots conductor_config first) chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened (acs_slot_at conductor_config low)) outputs.
+  Proof.
+    intros Hnumbers Hhigh Hfirst Hlow_high Hhigh_target
+      Hnot_opened Hnot_completed Hnot_skipped Hprefix.
+    eapply
+      (cadence_open_scheduled_prefix_opens_reached_slot
+         me
+         (acs_conductor_window_slots conductor_config first)
+         chorus
+         (target_slot_no:=target_slot_no)
+         (slot_no:=low)
+         (chorus':=chorus')
+         (outputs:=outputs)
+         (sent:=sent)
+         (timers:=timers)).
+    {
+      exact Hnumbers.
+    }
+    {
+      eapply acs_conductor_window_slots_reaches_between.
+      {
+        exact Hhigh.
+      }
+      {
+        exact Hfirst.
+      }
+      {
+        exact Hlow_high.
+      }
+    }
+    {
+      lia.
+    }
+    {
+      exact Hnot_opened.
+    }
+    {
+      exact Hnot_completed.
+    }
+    {
+      exact Hnot_skipped.
+    }
+    {
+      exact Hprefix.
     }
   Qed.
 
