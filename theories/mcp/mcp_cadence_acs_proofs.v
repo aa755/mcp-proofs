@@ -6113,17 +6113,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
@@ -6204,17 +6203,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
@@ -6295,17 +6293,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hkind Hdst Hbody Hin Hready_body.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post dropped Htime Hpackets
       | net0 event_time Htime ];
       try discriminate.
@@ -8511,15 +8508,15 @@ Section McpCadenceAcsProofs.
     unfold cadence_network_state_positive in Hpositive.
     destruct Hstep as
       [net0 event_time pre post p outputs d sent new_packets next_id'
-       Htime Hpackets Hhandler Htag
+       Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       destruct net0 as
@@ -9356,15 +9353,15 @@ Section McpCadenceAcsProofs.
     unfold cadence_network_acs_delivered_origins_nodup in Hnodup.
     destruct Hstep as
       [net0 event_time pre post p outputs d sent new_packets next_id'
-       Htime Hpackets Hhandler Htag
+       Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       destruct net0 as
@@ -9479,15 +9476,15 @@ Section McpCadenceAcsProofs.
     unfold cadence_network_acs_observations_nodup in Hnodup.
     destruct Hstep as
       [net0 event_time pre post p outputs d sent new_packets next_id'
-       Htime Hpackets Hhandler Htag
+       Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       destruct net0 as
@@ -9603,15 +9600,15 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate.
     destruct Hstep as
       [net0 event_time pre post p outputs d sent new_packets next_id'
-       Htime Hpackets Hhandler Htag
+       Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       destruct net0 as
@@ -9822,15 +9819,15 @@ Section McpCadenceAcsProofs.
     unfold cadence_network_acs_delivered_ready_quorums in Hquorums.
     destruct Hstep as
       [net0 event_time pre post p outputs d sent new_packets next_id'
-       Htime Hpackets Hhandler Htag
+       Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       destruct net0 as
@@ -10987,17 +10984,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
@@ -11221,17 +11217,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hnodup Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
@@ -11463,17 +11458,16 @@ Section McpCadenceAcsProofs.
     }
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
       try solve [
@@ -11574,17 +11568,16 @@ Section McpCadenceAcsProofs.
     }
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
       try solve [
@@ -11683,17 +11676,16 @@ Section McpCadenceAcsProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [net0 event_time pre post p step_outputs d step_sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hhandler Htimer_commands Htag
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d step_sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d step_sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ].
     {
@@ -11939,17 +11931,16 @@ Section McpCadenceAcsProofs.
     simpl in Hprefix_nodup.
     destruct Hstep as
       [net0 event_time step_pre step_post p step_outputs d sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d sent step_new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
       try solve [
@@ -12037,17 +12028,16 @@ Section McpCadenceAcsProofs.
       as [st_before Hstate_before].
     destruct Hstep as
       [net0 event_time step_pre step_post p step_outputs d sent
-       step_new_packets next_id' Htime Hpackets Hhandler
-       Htag
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp step_outputs d sent step_new_packets next_id'
-        Htime Hhandler Htimer_commands Htag
+        Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h inp step_outputs d sent step_timer_commands
-        step_new_packets next_id' Htime Hhandler Htimer_commands Htag
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h step_outputs d sent step_timer_commands
         step_new_packets next_id' Htime Hstarted Hhandler Htag
       | net0 event_time step_pre step_post scheduled step_outputs d sent
         step_timer_commands step_new_packets next_id'
-        Htime Htimers Hdeadline Hhandler Htag
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time step_pre step_post p Htime Hpackets
       | net0 event_time Htime ];
       try solve [

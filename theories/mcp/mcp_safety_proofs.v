@@ -2624,15 +2624,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -2785,15 +2785,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -2996,15 +2996,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -3202,15 +3202,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -3395,15 +3395,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hout Hlower Hupper Hnot_opened Hnot_completed.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -3584,15 +3584,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hout.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -3776,15 +3776,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hcompleted.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -4060,15 +4060,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hopened.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -4386,15 +4386,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hskipped.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -4690,15 +4690,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hcompleted.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -4913,15 +4913,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hopened.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -5136,15 +5136,15 @@ Section McpTimedStepSafetyProofs.
     intros Hstep Hstate Hpost slot_no Hskipped.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -5883,15 +5883,15 @@ Section McpTimedStepSafetyProofs.
     intros Hrecover Hstep Hstate Hwf.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -6164,15 +6164,15 @@ Section McpTimedStepSafetyProofs.
     intros Hrecover_slot Hfast_slot Hmvba_slot Hstep Hstate Huses.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -6457,15 +6457,15 @@ Section McpTimedStepSafetyProofs.
     intros Hfast_vector Hmvba_vector Hstep Hstate Hsatisfy.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -6743,15 +6743,15 @@ Section McpTimedStepSafetyProofs.
     intros Hrecover_slot Hstep Hstate Hresolution.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;

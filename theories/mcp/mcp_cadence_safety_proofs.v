@@ -17102,6 +17102,130 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma cadence_honest_timer_handler_schedule_output_member_from_outputs
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (slot_no : nat) (deadline : LocalTime) :
+    acs_conductor_config_wf conductor_config ->
+    (forall window pairs,
+      In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+      0 < acs_conductor_decision_first_slot conductor_config pairs) ->
+    cadence_local_state_positive conductor_config st ->
+    0 < slot_no ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock
+      valid_mvba_input
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    In
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no) deadline))
+      outputs ->
+    acs_conductor_member
+      slot_no (acs_scheduled_slots (cls_conductor st')) = true.
+  Proof.
+    intros Hcfg Houtputs_positive [Hpending Hacs] Hslot_positive
+      Hhandler Hin.
+    destruct tm as [chorus_timer | open_slot | window].
+    {
+      cbn [cadence_honest_timer_handler] in Hhandler.
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timers].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_schedule_output_member;
+        eauto.
+    }
+    {
+      cbn [cadence_honest_timer_handler] in Hhandler.
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me (slot_number open_slot)
+           (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[outputs0 st0] routed_sent] routed_timers] eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_schedule_output_member;
+        eauto.
+    }
+    {
+      cbn [cadence_honest_timer_handler] in Hhandler.
+      destruct
+        (@cadence_acs_handle_decide_timer
+           Validator validators window (cls_acs st))
+        as [acs_outputs acs'] eqn:_Hacs_timer.
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[outputs0 st0] timer_commands0] eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_acs_step_schedule_output_member.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hslot_positive.
+      }
+      {
+        intros decision_window pairs Hin_output.
+        eapply Houtputs_positive.
+        eapply cadence_finish_acs_step_preserves_acs_output.
+        {
+          exact Hin_output.
+        }
+        {
+          exact Hfinish.
+        }
+      }
+      {
+        exact Hfinish.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma cadence_finish_chorus_step_conductor_scheduled_member_preserved
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
@@ -18858,7 +18982,10 @@ Section McpCadenceSafetyProofs.
           (v : Validator) (st : CadenceLocalStateT)
           (slot_no : nat) (deadline : LocalTime) :
         acs_conductor_config_wf conductor_config ->
-        cadence_acs_median_preserves_positive validators conductor_config ->
+        (forall window pairs,
+          @event_outputs CadenceTimedParamsT
+            v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+          0 < acs_conductor_decision_first_slot conductor_config pairs) ->
         cadence_local_state_positive conductor_config st ->
         0 < slot_no ->
         @timed_step CadenceTimedParamsT net net' ev ->
@@ -18874,19 +19001,20 @@ Section McpCadenceSafetyProofs.
           acs_conductor_member
             slot_no (acs_scheduled_slots (cls_conductor st')) = true.
       Proof.
-        intros Hcfg Hmedian Hpositive Hslot_positive Hstep Hstate Hout.
+        intros Hcfg Houtputs_positive Hpositive Hslot_positive
+          Hstep Hstate Hout.
         destruct Hstep as
           [ net0 event_time pre_packets post_packets p outputs d sent
-            new_packets next_id' Htime Hpackets Hhandler Htag
+            new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-            new_packets next_id' Htime Hhandler Htimer_commands Htag
+            new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
           | net0 event_time h outputs d sent timer_commands
             new_packets next_id' Htime Hnot_started Hhandler Htag
           | net0 event_time pre_timers post_timers scheduled outputs d sent
             timer_commands new_packets next_id'
-            Htime Htimers Hdeadline_due Hhandler Htag
+            Htime Htimers Hstarted_owner Hdeadline_due Hhandler Htag
           | net0 event_time pre_packets post_packets p Htime Hpackets
           | net0 event_time Htime ];
           reduce_cadence_timed_handlers;
@@ -19132,12 +19260,22 @@ Section McpCadenceSafetyProofs.
             reflexivity.
           }
           {
-            eapply cadence_honest_timer_handler_schedule_output_member.
+            eapply
+              cadence_honest_timer_handler_schedule_output_member_from_outputs.
             {
               exact Hcfg.
             }
             {
-              exact Hmedian.
+              intros decision_window pairs Hin_output.
+              eapply Houtputs_positive.
+              simpl.
+              split.
+              {
+                reflexivity.
+              }
+              {
+                exact Hin_output.
+              }
             }
             {
               exact Hpositive.
@@ -19840,15 +19978,15 @@ Section McpCadenceSafetyProofs.
         intros Hstep Hstate Hscheduled.
         destruct Hstep as
           [ net0 event_time pre post p outputs d sent new_packets next_id'
-            Htime Hpackets Hhandler Htag
+            Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -20049,15 +20187,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -20331,15 +20469,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline_due Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline_due Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -20598,15 +20736,15 @@ Section McpCadenceSafetyProofs.
       intros Hcfg Hmedian Hpositive Hstep Hstate Hscheduled.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -20831,15 +20969,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -21050,15 +21188,15 @@ Section McpCadenceSafetyProofs.
       }
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -21137,15 +21275,15 @@ Section McpCadenceSafetyProofs.
         Hnot_opened Hnot_completed Hnot_skipped.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -21238,15 +21376,15 @@ Section McpCadenceSafetyProofs.
         Hnot_opened Hnot_completed Hnot_skipped.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -21514,15 +21652,15 @@ Section McpCadenceSafetyProofs.
       as [fired Htimer_event].
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_cadence_timed_handlers;
@@ -21746,15 +21884,15 @@ Section McpCadenceSafetyProofs.
       as [fired Htimer_event].
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_cadence_timed_handlers;
@@ -21828,15 +21966,15 @@ Section McpCadenceSafetyProofs.
       destruct Htimer_event as [fired Htimer_event].
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -22368,15 +22506,15 @@ Section McpCadenceSafetyProofs.
       intros Hcfg Houtputs_positive Hpositive Hstep Hstate Hscheduled.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -22730,15 +22868,15 @@ Section McpCadenceSafetyProofs.
       intros Henv Hin_ev Hhonest Hstep Hstate Hpositive.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -24323,15 +24461,15 @@ Section McpCadenceSafetyProofs.
       intros Henv Hin_ev Hhonest Hstep Hstate Hpositive Hscheduled.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -25385,166 +25523,6 @@ Section McpCadenceSafetyProofs.
       repeat split; assumption.
     Qed.
 
-    Lemma cadence_public_lower_open_timer_fired_before_higher
-        (tr : list CadenceEventT)
-        (v : Validator)
-        (lower higher : SlotT)
-        (deadline : LocalTime)
-        (ev_sched ev_higher : CadenceEventT) :
-      CadenceSafetyPublicEnvironment tr ->
-      @cadence_honest_node Validator node_is_honest v ->
-      In ev_sched tr ->
-      In ev_higher tr ->
-      @event_schedules_timer
-        CadenceTimedParamsT v deadline (CTimerOpenSlot lower) ev_sched ->
-      cadence_open_slot_timer_event v higher ev_higher ->
-      te_time ev_sched < te_time ev_higher ->
-      slot_number lower < slot_number higher ->
-      exists ev_lower,
-        In ev_lower tr /\
-        cadence_open_slot_timer_event v lower ev_lower /\
-        te_time ev_lower <= te_time ev_higher.
-    Proof.
-      intros Henv Hhonest Hin_sched Hin_higher Hscheduled Hhigher_timer
-        Hsched_before_higher Hlower_lt_higher.
-      assert
-        (Hhigher_event :
-          @event_timer CadenceTimedParamsT
-            v (CTimerOpenSlot higher) ev_higher).
-      {
-        unfold event_timer, cadence_open_slot_timer_event in *.
-        exact Hhigher_timer.
-      }
-      pose proof (cadence_public_safety_open_slot_timers_no_overtake Henv)
-        as Hno_overtake.
-      unfold cadence_open_slot_timers_no_overtake in Hno_overtake.
-      hnf in Hno_overtake.
-      first
-        [ destruct
-            (Hno_overtake
-               v (CTimerOpenSlot lower) (CTimerOpenSlot higher)
-               ev_sched ev_higher
-               Hhonest I I Hin_sched Hin_higher
-               (ex_intro _ deadline Hscheduled)
-               Hhigher_event Hsched_before_higher)
-            as [ev_lower [Hin_lower [Hlower_timer Htime]]];
-          [ simpl; exact Hlower_lt_higher ]
-        | destruct
-            (Hno_overtake
-               v lower higher ev_sched ev_higher
-               Hhonest Hin_sched Hin_higher
-               (ex_intro _ deadline Hscheduled)
-               Hhigher_event Hsched_before_higher Hlower_lt_higher)
-            as [ev_lower [Hin_lower [Hlower_timer Htime]]] ].
-      exists ev_lower.
-      split.
-      {
-        exact Hin_lower.
-      }
-      split.
-      {
-        unfold event_timer, cadence_open_slot_timer_event in *.
-        exact Hlower_timer.
-      }
-      {
-        exact Htime.
-      }
-    Qed.
-
-    Lemma cadence_public_schedule_output_lower_timer_fired_before_higher
-        (tr : list CadenceEventT) (net : CadenceNetworkT)
-        (v : Validator)
-        (lower higher : SlotT)
-        (deadline : LocalTime)
-        (ev_sched ev_higher : CadenceEventT) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyPublicEnvironment tr ->
-      @cadence_honest_node Validator node_is_honest v ->
-      In ev_sched tr ->
-      In ev_higher tr ->
-      @event_outputs
-        CadenceTimedParamsT v
-        (COutputConductor (AcsCOutputScheduleOpen lower deadline))
-        ev_sched ->
-      cadence_open_slot_timer_event v higher ev_higher ->
-      te_time ev_sched < te_time ev_higher ->
-      slot_number lower < slot_number higher ->
-      exists ev_lower,
-        In ev_lower tr /\
-        cadence_open_slot_timer_event v lower ev_lower /\
-        te_time ev_lower <= te_time ev_higher.
-    Proof.
-      intros Hexec Henv Hhonest Hin_sched Hin_higher Hschedule_output
-        Hhigher_timer Hsched_before_higher Hlower_lt_higher.
-      pose proof Hhonest as Hhonest_bool.
-      unfold cadence_honest_node in Hhonest_bool.
-      unfold initialized_timed_execution in Hexec.
-      destruct
-        (@timed_step_star_event_step
-           CadenceTimedParamsT
-           (@timed_init_network CadenceTimedParamsT) net tr ev_sched
-           Hexec Hin_sched)
-        as [pre [post [net_before [net_after
-          [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
-      assert
-        (Hinit_state :
-          tn_state (@timed_init_network CadenceTimedParamsT) v =
-          CadenceHonestNodeState cadence_initial_local_state).
-      {
-        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
-          with
-            (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
-               CadenceByzantineData
-               node_is_honest cadence_byzantine_init v)
-          by reflexivity.
-        unfold cadence_initial_node_state.
-        rewrite Hhonest_bool.
-        reflexivity.
-      }
-      destruct
-        (cadence_timed_step_star_preserves_honest_state_shape_for_node
-           (net:=@timed_init_network CadenceTimedParamsT)
-           (net':=net_before) (tr:=pre)
-           (st:=cadence_initial_local_state) v
-           Hprefix Hinit_state)
-        as [st_before Hstate_before].
-      eapply cadence_public_lower_open_timer_fired_before_higher.
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hin_sched.
-      }
-      {
-        exact Hin_higher.
-      }
-      {
-        eapply cadence_timed_step_honest_schedule_output_schedules_open_timer.
-        {
-          exact Hstep.
-        }
-        {
-          exact Hstate_before.
-        }
-        {
-          exact Hschedule_output.
-        }
-      }
-      {
-        exact Hhigher_timer.
-      }
-      {
-        exact Hsched_before_higher.
-      }
-      {
-        exact Hlower_lt_higher.
-      }
-    Qed.
-
     Lemma cadence_timed_step_honest_chorus_property_for_node
         (P : CadenceLocalStateT -> Prop)
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
@@ -25627,15 +25605,15 @@ Section McpCadenceSafetyProofs.
       intros Hnet Hinput Hstartup Htimer Hstep Hstate HP.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -26164,15 +26142,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hstate_after slot_no Hcompleted.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -26433,15 +26411,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hstate_after slot_no Hcompleted.
       destruct Hstep as
           [ net0 event_time pre post p outputs d sent new_packets next_id'
-            Htime Hpackets Hhandler Htag
+            Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-            new_packets next_id' Htime Hhandler Htimer_commands Htag
+            new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
           | net0 event_time h outputs d sent timer_commands
             new_packets next_id' Htime Hnot_started Hhandler Htag
           | net0 event_time pre post scheduled outputs d sent timer_commands
-            new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+            new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
           | net0 event_time pre post p Htime Hpackets
           | net0 event_time Htime ];
           reduce_cadence_timed_handlers;
@@ -26826,15 +26804,15 @@ Section McpCadenceSafetyProofs.
         Hstep Hstate Hstate_after slot_no Hmarked.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -27884,16 +27862,16 @@ Section McpCadenceSafetyProofs.
       intros Htr Hprefix Hinit_state Hstate_before Hstep Hout.
       destruct Hstep as
         [ net0 event_time pre_packets post_packets p outputs d sent
-          new_packets next_id' Htime Hpackets Hhandler Htag
+          new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre_timers post_timers scheduled outputs d sent
           timer_commands new_packets next_id'
-          Htime Htimers Hdeadline_due Hhandler Htag
+          Htime Htimers Hstarted_owner Hdeadline_due Hhandler Htag
         | net0 event_time pre_packets post_packets p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -29751,91 +29729,6 @@ Section McpCadenceSafetyProofs.
       reflexivity.
     Qed.
 
-    Lemma cadence_open_slot_timer_before_higher_in_prefix
-        (tr pre post : list CadenceEventT)
-        (net_before_higher net_after_higher net_final : CadenceNetworkT)
-        (v : Validator) (lower higher : SlotT)
-        (ev_lower ev_higher : CadenceEventT) :
-      tr = pre ++ ev_higher :: post ->
-      @timed_step CadenceTimedParamsT
-        net_before_higher net_after_higher ev_higher ->
-      @timed_step_star CadenceTimedParamsT
-        net_after_higher net_final post ->
-      In ev_lower tr ->
-      cadence_open_slot_timer_event v lower ev_lower ->
-      cadence_open_slot_timer_event v higher ev_higher ->
-      te_time ev_lower <= te_time ev_higher ->
-      slot_number lower < slot_number higher ->
-      In ev_lower pre.
-    Proof.
-      intros Htr Hhigher_step Hsuffix Hin_lower Hlower_timer
-        Hhigher_timer Htime Hslot_lt.
-      assert (Hbefore_or_same : In ev_lower pre \/ ev_lower = ev_higher).
-      {
-        eapply cadence_event_before_or_same_split_in_prefix; eauto.
-      }
-      destruct Hbefore_or_same as [Hin_prefix | Heq].
-      {
-        exact Hin_prefix.
-      }
-      {
-        subst ev_lower.
-        pose proof
-          (cadence_same_event_open_slot_timer_slot_eq
-             v lower higher ev_higher Hlower_timer Hhigher_timer)
-          as Hslots_eq.
-        subst higher.
-        lia.
-      }
-    Qed.
-
-    Lemma cadence_public_schedule_output_lower_timer_fired_in_prefix_before_higher
-        (tr pre post : list CadenceEventT)
-        (net net_before_higher net_after_higher : CadenceNetworkT)
-        (v : Validator) (lower higher : SlotT)
-        (deadline : LocalTime)
-        (ev_sched ev_higher : CadenceEventT) :
-      @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyPublicEnvironment tr ->
-      @cadence_honest_node Validator node_is_honest v ->
-      tr = pre ++ ev_higher :: post ->
-      @timed_step CadenceTimedParamsT
-        net_before_higher net_after_higher ev_higher ->
-      @timed_step_star CadenceTimedParamsT
-        net_after_higher net post ->
-      In ev_sched tr ->
-      In ev_higher tr ->
-      @event_outputs
-        CadenceTimedParamsT v
-        (COutputConductor (AcsCOutputScheduleOpen lower deadline))
-        ev_sched ->
-      cadence_open_slot_timer_event v higher ev_higher ->
-      te_time ev_sched < te_time ev_higher ->
-      slot_number lower < slot_number higher ->
-      exists ev_lower,
-        In ev_lower pre /\
-        cadence_open_slot_timer_event v lower ev_lower.
-    Proof.
-      intros Hexec Henv Hhonest Htr Hhigher_step Hsuffix
-        Hin_sched Hin_higher Hschedule_output Hhigher_timer
-        Hsched_before_higher Hlower_lt_higher.
-      destruct
-        (@cadence_public_schedule_output_lower_timer_fired_before_higher
-           tr net v lower higher deadline ev_sched ev_higher
-           Hexec Henv Hhonest Hin_sched Hin_higher
-           Hschedule_output Hhigher_timer Hsched_before_higher
-           Hlower_lt_higher)
-        as [ev_lower [Hin_lower [Hlower_timer Htime_lower]]].
-      exists ev_lower.
-      split.
-      {
-        eapply cadence_open_slot_timer_before_higher_in_prefix; eauto.
-      }
-      {
-        exact Hlower_timer.
-      }
-    Qed.
-
     Lemma cadence_timed_step_star_snoc
         (net1 net2 net3 : CadenceNetworkT)
         (tr : list CadenceEventT) (ev : CadenceEventT) :
@@ -29912,15 +29805,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -30184,15 +30077,15 @@ Section McpCadenceSafetyProofs.
       intros Hnet Hinput Hstartup Htimer Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -30484,15 +30377,15 @@ Section McpCadenceSafetyProofs.
       intros Hnet Hinput Hstartup Htimer Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -30702,15 +30595,15 @@ Section McpCadenceSafetyProofs.
       intros Hnet Hinput Hstartup Htimer Hstep Hstate Hout.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -31012,15 +30905,15 @@ Section McpCadenceSafetyProofs.
         Hlower Hupper Hnot_opened Hnot_completed.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         destruct net0 as
@@ -31396,6 +31289,25 @@ Section McpCadenceSafetyProofs.
         simpl; auto.
     Qed.
 
+    Lemma cadence_timed_step_event_outputs_started_after
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (out : CadenceOutputT) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      @event_outputs CadenceTimedParamsT v out ev ->
+      In v (tn_started net').
+    Proof.
+      intros Hstep Hout.
+      destruct Hstep;
+        autorewrite with timed_network_state in *;
+        simpl in *;
+        try contradiction;
+        try (destruct Hout as [Heq _Hin]; subst; auto).
+      destruct timer_commands as [| command commands];
+        simpl in Hout;
+        destruct Hout as [Heq _Hin];
+        subst; auto.
+    Qed.
+
     Lemma cadence_timed_step_star_started_preserved
         (net net' : CadenceNetworkT) (tr : list CadenceEventT)
         (v : Validator) :
@@ -31429,15 +31341,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstarted Hstate Hstate_after slot_no Hmember.
       destruct Hstep as
           [ net0 event_time pre post p outputs d sent new_packets next_id'
-            Htime Hpackets Hhandler Htag
+            Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-            new_packets next_id' Htime Hhandler Htimer_commands Htag
+            new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
           | net0 event_time h outputs d sent timer_commands
             new_packets next_id' Htime Hnot_started Hhandler Htag
           | net0 event_time pre post scheduled outputs d sent timer_commands
-            new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+            new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
           | net0 event_time pre post p Htime Hpackets
           | net0 event_time Htime ];
           reduce_cadence_timed_handlers;
@@ -31675,15 +31587,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstarted Hstate Hstate_after slot_no Hmember.
       destruct Hstep as
           [ net0 event_time pre post p outputs d sent new_packets next_id'
-            Htime Hpackets Hhandler Htag
+            Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-            new_packets next_id' Htime Hhandler Htimer_commands Htag
+            new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
           | net0 event_time h outputs d sent timer_commands
             new_packets next_id' Htime Hnot_started Hhandler Htag
           | net0 event_time pre post scheduled outputs d sent timer_commands
-            new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+            new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
           | net0 event_time pre post p Htime Hpackets
           | net0 event_time Htime ];
           reduce_cadence_timed_handlers;
@@ -31925,15 +31837,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstarted Hstate Hstate_after slot_no Hreaches.
       destruct Hstep as
           [ net0 event_time pre post p outputs d sent new_packets next_id'
-            Htime Hpackets Hhandler Htag
+            Htime Hpackets Hstarted_dst Hhandler Htag
           | net0 event_time h inp outputs d sent new_packets next_id'
-            Htime Hhandler Htimer_commands_empty Htag
+            Htime Hstarted_h Hhandler Htimer_commands_empty Htag
           | net0 event_time h inp outputs d sent timer_commands
-            new_packets next_id' Htime Hhandler Htimer_commands Htag
+            new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
           | net0 event_time h outputs d sent timer_commands
             new_packets next_id' Htime Hnot_started Hhandler Htag
           | net0 event_time pre post scheduled outputs d sent timer_commands
-            new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+            new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
           | net0 event_time pre post p Htime Hpackets
           | net0 event_time Htime ];
           reduce_cadence_timed_handlers;
@@ -32190,15 +32102,15 @@ Section McpCadenceSafetyProofs.
       intros Hstep Hstate Hpost.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
-          Htime Hpackets Hhandler Htag
+          Htime Hpackets Hstarted_dst Hhandler Htag
         | net0 event_time h inp outputs d sent new_packets next_id'
-          Htime Hhandler Htimer_commands_empty Htag
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
         | net0 event_time h inp outputs d sent timer_commands
-          new_packets next_id' Htime Hhandler Htimer_commands Htag
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
         | net0 event_time h outputs d sent timer_commands
           new_packets next_id' Htime Hnot_started Hhandler Htag
         | net0 event_time pre post scheduled outputs d sent timer_commands
-          new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
         | net0 event_time pre post p Htime Hpackets
         | net0 event_time Htime ];
         reduce_cadence_timed_handlers;
@@ -36459,6 +36371,179 @@ Section McpCadenceSafetyProofs.
       {
         apply cadence_acs_conductor_member_true_in_early.
         exact Hmember.
+      }
+    Qed.
+
+    Lemma cadence_public_schedule_output_member_before_event
+        (tr pre_event post_event : list CadenceEventT)
+        (net net_before_event net_after_event : CadenceNetworkT)
+        (v : Validator)
+        (ev_event ev_sched : CadenceEventT)
+        (slot_no : nat) (deadline : LocalTime) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      tr = pre_event ++ ev_event :: post_event ->
+      @timed_step_star CadenceTimedParamsT
+        (@timed_init_network CadenceTimedParamsT)
+        net_before_event pre_event ->
+      @timed_step CadenceTimedParamsT
+        net_before_event net_after_event ev_event ->
+      @timed_step_star CadenceTimedParamsT
+        net_after_event net post_event ->
+      In ev_sched pre_event ->
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config slot_no) deadline))
+        ev_sched ->
+      0 < slot_no ->
+      exists st_before_event : CadenceLocalStateT,
+        tn_state net_before_event v =
+          CadenceHonestNodeState st_before_event /\
+        acs_conductor_member
+          slot_no
+          (acs_scheduled_slots (cls_conductor st_before_event)) =
+        true.
+    Proof.
+      intros Hexec Henv Hhonest Htr Hprefix_event Hstep_event
+        Hsuffix_event Hin_sched Hschedule_output Hslot_positive.
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT)
+           net_before_event pre_event ev_sched
+           Hprefix_event Hin_sched)
+        as [pre_sched [post_sched [net_before_sched
+          [net_after_sched
+            [Hpre_event [Hprefix_sched
+              [Hstep_sched Hsuffix_sched]]]]]]].
+      assert
+        (Htr_sched :
+          tr =
+          pre_sched ++ ev_sched ::
+          (post_sched ++ ev_event :: post_event)).
+      {
+        rewrite Htr.
+        rewrite Hpre_event.
+        rewrite <- app_assoc.
+        reflexivity.
+      }
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest_bool.
+        reflexivity.
+      }
+      assert
+        (Hinitial_positive :
+          cadence_local_state_positive conductor_config
+            (@cadence_initial_local_state
+               Validator Payload Root Chunk MerkleProof Share Sig)).
+      {
+        unfold cadence_local_state_positive.
+        split.
+        {
+          apply acs_conductor_pending_decisions_empty_positive.
+          reflexivity.
+        }
+        {
+          intros window instance Hin_instance.
+          simpl in Hin_instance.
+          contradiction.
+        }
+      }
+      destruct
+        (cadence_timed_step_star_honest_node_state_positive_from_public_trace
+           (tr:=pre_sched) (full_tr:=tr)
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before_sched) (v:=v)
+           (st:=@cadence_initial_local_state
+                 Validator Payload Root Chunk MerkleProof Share Sig)
+           Henv
+           (fun ev Hin =>
+              eq_rect _ (fun tr0 => In ev tr0)
+                (cadence_prefix_events_in_full
+                   pre_sched (post_sched ++ ev_event :: post_event)
+                   ev_sched ev Hin)
+                _ (eq_sym Htr_sched))
+           Hhonest Hprefix_sched Hinit_state Hinitial_positive)
+        as [st_before_sched
+          [Hstate_before_sched Hpositive_before_sched]].
+      assert (Hin_sched_full : In ev_sched tr).
+      {
+        rewrite Htr_sched.
+        apply in_or_app.
+        right.
+        left.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_honest_schedule_output_member_after
+           (net:=net_before_sched) (net':=net_after_sched)
+           (ev:=ev_sched) (st:=st_before_sched)
+           (slot_no:=slot_no)
+           v deadline
+           (cadence_public_slot_schedule_config_wf
+              (cadence_public_safety_slot_schedule Henv))
+           (fun decision_window pairs Hdecision_output =>
+              cadence_public_safety_acs_decisions_positive
+                (tr:=tr) (v:=v) Henv
+                ev_sched decision_window pairs
+                Hhonest
+                Hin_sched_full
+                Hdecision_output)
+           Hpositive_before_sched Hslot_positive
+           Hstep_sched Hstate_before_sched Hschedule_output)
+        as [st_after_sched
+          [Hstate_after_sched Hmember_after_sched]].
+      assert (Hstarted_after_sched : In v (tn_started net_after_sched)).
+      {
+        eapply cadence_timed_step_event_outputs_started_after;
+          eauto.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=net_after_sched) (net':=net_before_event)
+           (tr:=post_sched) (st:=st_after_sched) v
+           Hsuffix_sched Hstate_after_sched)
+        as [st_before_event Hstate_before_event].
+      exists st_before_event.
+      split.
+      {
+        exact Hstate_before_event.
+      }
+      {
+        eapply
+          cadence_timed_step_star_conductor_scheduled_member_preserved_for_started_node.
+        {
+          exact Hsuffix_sched.
+        }
+        {
+          exact Hstarted_after_sched.
+        }
+        {
+          exact Hstate_after_sched.
+        }
+        {
+          exact Hstate_before_event.
+        }
+        {
+          exact Hmember_after_sched.
+        }
       }
     Qed.
 

@@ -15491,15 +15491,15 @@ Section McpTimedExactOpenedProofs.
     intros Hstep Hstate Hpost opened Hopened.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
@@ -15714,15 +15714,15 @@ Section McpTimedExactOpenedProofs.
     intros Hstep Hstate.
     destruct Hstep as
       [ net0 event_time pre post p outputs d sent new_packets next_id'
-        Htime Hpackets Hhandler Htag
+        Htime Hpackets Hstarted_dst Hhandler Htag
       | net0 event_time h inp outputs d sent new_packets next_id'
-        Htime Hhandler Htimer_commands_empty Htag
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
       | net0 event_time h inp outputs d sent timer_commands
-        new_packets next_id' Htime Hhandler Htimer_commands Htag
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
       | net0 event_time h outputs d sent timer_commands
         new_packets next_id' Htime Hnot_started Hhandler Htag
       | net0 event_time pre post scheduled outputs d sent timer_commands
-        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
       | net0 event_time pre post p Htime Hpackets
       | net0 event_time Htime ];
       reduce_mcp_timed_handlers;
