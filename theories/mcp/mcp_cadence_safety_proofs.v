@@ -4359,6 +4359,178 @@ Section McpCadenceSafetyProofs.
     }
   Qed.
 
+  Lemma cadence_local_enter_window_schedule_output_reaches_between
+      now window pairs st outputs st' low high not_before :
+    acs_conductor_config_wf conductor_config ->
+    0 < acs_conductor_decision_first_slot conductor_config pairs ->
+    0 < high ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no (acs_scheduled_slots st) ->
+      scheduled_slot_no < low) ->
+    acs_conductor_decision_first_slot conductor_config pairs <= low ->
+    low <= high ->
+    acs_conductor_enter_window conductor_config now window pairs st =
+      (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen
+         (acs_slot_at conductor_config high) not_before)
+      outputs ->
+    scheduled_prefix_reaches_slot low (acs_scheduled_slots st').
+  Proof.
+    intros Hcfg Hfirst_positive Hhigh_positive Hbelow Hfirst Hle
+      Henter Hin.
+    unfold acs_conductor_enter_window in Henter.
+    inversion Henter; subst outputs st'; clear Henter.
+    simpl.
+    eapply scheduled_prefix_reaches_slot_add_window.
+    {
+      exact Hbelow.
+    }
+    {
+      eapply acs_conductor_schedule_window_outputs_slot_number_in.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hfirst_positive.
+      }
+      {
+        exact Hhigh_positive.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      exact Hfirst.
+    }
+    {
+      exact Hle.
+    }
+  Qed.
+
+  Lemma cadence_local_maybe_enter_decided_window_schedule_output_reaches_between
+      now window pairs st outputs st' low high not_before :
+    acs_conductor_config_wf conductor_config ->
+    0 < acs_conductor_decision_first_slot conductor_config pairs ->
+    0 < high ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no (acs_scheduled_slots st) ->
+      scheduled_slot_no < low) ->
+    acs_conductor_decision_first_slot conductor_config pairs <= low ->
+    low <= high ->
+    acs_conductor_maybe_enter_decided_window
+      conductor_config now window pairs st = (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen
+         (acs_slot_at conductor_config high) not_before)
+      outputs ->
+    scheduled_prefix_reaches_slot low (acs_scheduled_slots st').
+  Proof.
+    intros Hcfg Hfirst_positive Hhigh_positive Hbelow Hfirst Hle
+      Henter Hin.
+    unfold acs_conductor_maybe_enter_decided_window in Henter.
+    destruct
+      (bool_decide (window = S (acs_current_window st)) &&
+       acs_conductor_ready conductor_config st) eqn:Hready.
+    {
+      eapply cadence_local_enter_window_schedule_output_reaches_between.
+      {
+        exact Hcfg.
+      }
+      {
+        exact Hfirst_positive.
+      }
+      {
+        exact Hhigh_positive.
+      }
+      {
+        exact Hbelow.
+      }
+      {
+        exact Hfirst.
+      }
+      {
+        exact Hle.
+      }
+      {
+        exact Henter.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      inversion Henter; subst outputs st'; clear Henter.
+      simpl in Hin.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_local_after_decision_schedule_output_reaches_between
+      now window pairs st outputs st' low high not_before :
+    acs_conductor_config_wf conductor_config ->
+    0 < acs_conductor_decision_first_slot conductor_config pairs ->
+    0 < high ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no (acs_scheduled_slots st) ->
+      scheduled_slot_no < low) ->
+    acs_conductor_decision_first_slot conductor_config pairs <= low ->
+    low <= high ->
+    acs_conductor_after_decision conductor_config window pairs now st =
+      (outputs, st') ->
+    In
+      (AcsCOutputScheduleOpen
+         (acs_slot_at conductor_config high) not_before)
+      outputs ->
+    scheduled_prefix_reaches_slot low (acs_scheduled_slots st').
+  Proof.
+    intros Hcfg Hfirst_positive Hhigh_positive Hbelow Hfirst Hle
+      Hafter Hin.
+    unfold acs_conductor_after_decision in Hafter.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots := acs_completed_slots st;
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions :=
+            (window, pairs) :: acs_pending_decisions st;
+        |})
+      in Hafter.
+    eapply
+      (@cadence_local_maybe_enter_decided_window_schedule_output_reaches_between
+         now window pairs recorded outputs st' low high not_before).
+    {
+      exact Hcfg.
+    }
+    {
+      exact Hfirst_positive.
+    }
+    {
+      exact Hhigh_positive.
+    }
+    {
+      subst recorded.
+      simpl.
+      exact Hbelow.
+    }
+    {
+      exact Hfirst.
+    }
+    {
+      exact Hle.
+    }
+    {
+      exact Hafter.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma cadence_open_scheduled_prefix_opens_reached_slot
       (me : Validator) (target_slot_no slot_no : nat)
       (scheduled_slots : list nat)
