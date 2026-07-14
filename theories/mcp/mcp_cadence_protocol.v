@@ -1038,7 +1038,7 @@ Section McpCadenceProtocol.
     | CMsgChorus chorus_msg =>
         let active_transfer :=
           match chorus_msg with
-          | MMsgFastCommitQC s _ _ | MMsgCommit s _ _ =>
+          | MMsgFastCommitQC s _ _ | MMsgFallbackCommitQC s _ _ =>
               active_participating s (cls_chorus st)
           | _ => true
           end in
@@ -1053,7 +1053,7 @@ Section McpCadenceProtocol.
             sign_commit_entries
             valid_chunk_message valid_vote_message valid_fast_metablock
             valid_commit_vote valid_fast_commit_certificate
-            valid_fallback_vote valid_mvba_input valid_mvba_certificate
+            valid_fallback_vote valid_mvba_input
             try_fast_metablock try_fast_commit_certificate
             try_fallback_metablock
             now me src chorus_msg (cls_chorus st) in
@@ -1104,7 +1104,7 @@ Section McpCadenceProtocol.
     | CInputProposal proposal =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators sign_fallback_entry sign_commit_entries
             valid_mvba_input valid_mvba_certificate
             me (MInputProposal proposal) (cls_chorus st) in
         (List.map COutputChorus mcp_outputs,
@@ -1118,7 +1118,7 @@ Section McpCadenceProtocol.
     | CInputMvbaDecision now s mb cert =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators sign_fallback_entry sign_commit_entries
             valid_mvba_input valid_mvba_certificate
             me (MInputMvbaDecision s mb cert) (cls_chorus st) in
         let '(outputs, st', routed_sent, routed_timers) :=
@@ -1138,7 +1138,7 @@ Section McpCadenceProtocol.
     | CInputProposal proposal =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators sign_fallback_entry sign_commit_entries
             valid_mvba_input valid_mvba_certificate
             me (MInputProposal proposal) (cls_chorus st) in
         (List.map COutputChorus mcp_outputs,
@@ -1151,7 +1151,7 @@ Section McpCadenceProtocol.
     | CInputMvbaDecision now s mb cert =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators sign_fallback_entry sign_commit_entries
             valid_mvba_input valid_mvba_certificate
             me (MInputMvbaDecision s mb cert) (cls_chorus st) in
         let '(outputs, st', routed_sent, _) :=
