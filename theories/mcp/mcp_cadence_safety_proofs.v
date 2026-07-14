@@ -37453,7 +37453,19 @@ Section McpCadenceSafetyProofs.
           acs_conductor_lookup_decision
             window (acs_pending_decisions conductor) = Some pairs ->
           cadence_public_acs_decision_seen tr window pairs;
+      cadence_public_history_current_last :
+        (acs_current_window conductor = 1 /\
+         acs_conductor_current_last conductor =
+           acs_conductor_window_size conductor_config) \/
+        exists pairs,
+          2 <= acs_current_window conductor /\
+          cadence_public_acs_decision_seen
+            tr (acs_current_window conductor) pairs /\
+          acs_conductor_current_last conductor =
+            acs_conductor_decision_first_slot conductor_config pairs +
+            acs_conductor_window_size conductor_config - 1;
       cadence_public_history_current_window_bounds :
+        cadence_acs_decisions_nonoverlap tr ->
         (acs_current_window conductor = 1 /\
          forall slot_no,
            acs_conductor_member
@@ -37470,6 +37482,7 @@ Section McpCadenceSafetyProofs.
               acs_conductor_decision_first_slot conductor_config pairs +
               acs_conductor_window_size conductor_config;
       cadence_public_history_scheduled_slots_reached :
+        cadence_acs_decisions_nonoverlap tr ->
         forall slot_no,
           acs_conductor_member
             slot_no (acs_scheduled_slots conductor) = true ->
@@ -37499,7 +37512,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT)
         (window1 window2 : nat)
         (pairs1 pairs2 : list (Validator * nat)) :
-      CadenceSafetyPublicEnvironment tr ->
+      cadence_acs_decisions_nonoverlap tr ->
       cadence_public_acs_decision_seen tr window1 pairs1 ->
       cadence_public_acs_decision_seen tr window2 pairs2 ->
       2 <= window1 ->
@@ -37508,11 +37521,11 @@ Section McpCadenceSafetyProofs.
       acs_conductor_window_size conductor_config <=
       acs_conductor_decision_first_slot conductor_config pairs2.
     Proof.
-      intros Henv Hseen1 Hseen2 Htwo Hnext.
+      intros Hnonoverlap Hseen1 Hseen2 Htwo Hnext.
       destruct Hseen1 as [v1 [ev1 [Hhonest1 [Hin1 Hout1]]]].
       destruct Hseen2 as [v2 [ev2 [Hhonest2 [Hin2 Hout2]]]].
       exact
-        ((cadence_public_safety_acs_decisions_nonoverlap Henv)
+        (Hnonoverlap
            v1 v2 ev1 ev2 window1 window2 pairs1 pairs2
            Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2 Htwo Hnext).
     Qed.
@@ -37534,7 +37547,7 @@ Section McpCadenceSafetyProofs.
       intros Henv Hhistory Hseen Hwindow Henter.
       destruct Hhistory as
         [Hcurrent Hinitial Hentered Hsourced Hpending
-         Hcurrent_bounds Hreached].
+         Hcurrent_last Hcurrent_bounds Hreached].
       assert
         (Hfirst_positive :
           0 < acs_conductor_decision_first_slot conductor_config pairs).
@@ -37649,6 +37662,28 @@ Section McpCadenceSafetyProofs.
           lia.
         }
         {
+          simpl.
+          unfold acs_conductor_current_last.
+          simpl.
+          case_bool_decide.
+          {
+            reflexivity.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+      {
+        intros Hnonoverlap.
+        right.
+        exists pairs.
+        repeat split; try assumption.
+        {
+          simpl.
+          lia.
+        }
+        {
           intros slot_no Hmember.
           simpl in Hmember.
           destruct
@@ -37662,7 +37697,7 @@ Section McpCadenceSafetyProofs.
                Hmember)
             as [Hold | Hnew].
           {
-            destruct Hcurrent_bounds as
+            destruct (Hcurrent_bounds Hnonoverlap) as
               [[Hcurrent_one Hold_bounds] |
                [old_pairs [Hcurrent_two [Hold_seen Hold_bounds]]]].
             {
@@ -37672,8 +37707,8 @@ Section McpCadenceSafetyProofs.
             {
               pose proof
                 (cadence_public_acs_decision_seen_nonoverlap
-                   Henv Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
-                as Hnonoverlap.
+                   Hnonoverlap Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
+                as Hwindow_nonoverlap.
               specialize (Hold_bounds slot_no Hold).
               lia.
             }
@@ -37692,6 +37727,7 @@ Section McpCadenceSafetyProofs.
         }
       }
       {
+        intros Hnonoverlap.
         intros slot_no Hmember.
         simpl in Hmember.
         destruct
@@ -37699,7 +37735,7 @@ Section McpCadenceSafetyProofs.
           eqn:Hold.
         {
           apply scheduled_prefix_reaches_slot_add_slots_existing.
-          exact (Hreached slot_no Hold).
+          exact (Hreached Hnonoverlap slot_no Hold).
         }
         {
           assert
@@ -37740,7 +37776,7 @@ Section McpCadenceSafetyProofs.
           {
             intros old_slot Hold_in.
             apply cadence_acs_conductor_member_in_true in Hold_in.
-            destruct Hcurrent_bounds as
+            destruct (Hcurrent_bounds Hnonoverlap) as
               [[Hcurrent_one Hold_bounds] |
                [old_pairs [Hcurrent_two [Hold_seen Hold_bounds]]]].
             {
@@ -37771,8 +37807,8 @@ Section McpCadenceSafetyProofs.
             {
               pose proof
                 (cadence_public_acs_decision_seen_nonoverlap
-                   Henv Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
-                as Hnonoverlap.
+                   Hnonoverlap Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
+                as Hwindow_nonoverlap.
               specialize (Hold_bounds old_slot Hold_in).
               lia.
             }
@@ -37969,7 +38005,7 @@ Section McpCadenceSafetyProofs.
       {
         destruct Hhistory as
           [Hcurrent Hinitial Hentered Hsourced Hpending
-           Hcurrent_bounds Hreached].
+           Hcurrent_last Hcurrent_bounds Hreached].
         subst recorded.
         constructor; simpl; try assumption.
         intros pending_window pending_pairs Hlookup.
@@ -38747,6 +38783,11 @@ Section McpCadenceSafetyProofs.
       }
       {
         left.
+        split; reflexivity.
+      }
+      {
+        intros _Hnonoverlap.
+        left.
         split.
         {
           reflexivity.
@@ -38765,6 +38806,7 @@ Section McpCadenceSafetyProofs.
         }
       }
       {
+        intros _Hnonoverlap.
         intros slot_no Hmember.
         simpl in Hmember.
         apply cadence_acs_conductor_member_true_in in Hmember.
@@ -39428,7 +39470,7 @@ Section McpCadenceSafetyProofs.
         as Hhistory.
       destruct Hhistory as
         [Hcurrent Hinitial Hentered Hsourced Hpending
-         Hcurrent_bounds Hreached].
+         Hcurrent_last Hcurrent_bounds Hreached].
       destruct (Hsourced slot_no Hmember_after) as [Hin | Hsource].
       {
         exists 1, 1.
@@ -39579,6 +39621,9 @@ Section McpCadenceSafetyProofs.
       revert pairs2.
       induction window2 as [window2 IH] using lt_wf_ind.
       intros pairs2 Hwindow_lt Hwindow_current Hseen1 Hseen2.
+      pose proof
+        (cadence_public_safety_acs_decisions_nonoverlap Henv)
+        as Hnonoverlap.
       destruct (decide (S window1 = window2)) as [Hnext | Hlater].
       {
         eapply cadence_public_acs_decision_seen_nonoverlap; eauto.
@@ -39601,7 +39646,7 @@ Section McpCadenceSafetyProofs.
           as Hfirst_pred.
         pose proof
           (cadence_public_acs_decision_seen_nonoverlap
-             Henv Hpred_seen Hseen2 Hpred_two)
+             Hnonoverlap Hpred_seen Hseen2 Hpred_two)
           as Hpred_next.
         assert (Hsucc_pred : S (Nat.pred window2) = window2) by lia.
         specialize (Hpred_next Hsucc_pred).
@@ -39626,6 +39671,9 @@ Section McpCadenceSafetyProofs.
     Proof.
       intros Henv Hlower_history Hhigher_history
         Hlower_member Hhigher_member Hlower_higher.
+      pose proof
+        (cadence_public_safety_acs_decisions_nonoverlap Henv)
+        as Hnonoverlap.
       pose proof
         (cadence_public_history_scheduled_slots_sourced
            Hlower_history lower_slot Hlower_member)
@@ -39659,7 +39707,8 @@ Section McpCadenceSafetyProofs.
         }
         {
           pose proof
-            (cadence_public_history_current_window_bounds Hhigher_history)
+            (cadence_public_history_current_window_bounds
+               Hhigher_history Hnonoverlap)
             as Hhigher_bounds.
           destruct Hhigher_bounds as
             [[Hhigher_window_one Hhigher_bound] |
@@ -39720,7 +39769,7 @@ Section McpCadenceSafetyProofs.
               as [next_pairs [Hnext_seen _Hnext_members]].
             pose proof
               (cadence_public_acs_decision_seen_nonoverlap
-                 Henv Hhigher_seen Hnext_seen Hhigher_two eq_refl)
+                 Hnonoverlap Hhigher_seen Hnext_seen Hhigher_two eq_refl)
               as Hhigher_next.
             assert
               (Hnext_first_le_lower :
@@ -40040,7 +40089,9 @@ Section McpCadenceSafetyProofs.
           as Hlower_member_higher.
         exact
           (cadence_public_history_scheduled_slots_reached
-             Hhigher_history (S slot_no') Hlower_member_higher).
+             Hhigher_history
+             (cadence_public_safety_acs_decisions_nonoverlap Henv)
+             (S slot_no') Hlower_member_higher).
       }
     Qed.
 
