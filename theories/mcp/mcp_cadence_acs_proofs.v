@@ -13273,19 +13273,39 @@ Section McpCadenceAcsProofs.
     }
   Qed.
 
-  Lemma cadence_acs_quorum_contains_honest_pair
+  Lemma cadence_median_halves_exceed_byzantine_bound n m :
+    (2 * n) / 3 + 1 <= m ->
+    n / 3 < S (m / 2) /\
+    n / 3 < m - m / 2.
+  Proof.
+    intros Hquorum.
+    pose proof (Nat.div_mod n 3) as Hn_div.
+    pose proof (Nat.div_mod m 2) as Hm_div.
+    assert (Hthree_nonzero : 3 <> 0) by lia.
+    assert (Htwo_nonzero : 2 <> 0) by lia.
+    specialize (Hn_div Hthree_nonzero).
+    specialize (Hm_div Htwo_nonzero).
+    pose proof (Nat.mod_upper_bound n 3 Hthree_nonzero) as Hn_mod.
+    pose proof (Nat.mod_upper_bound m 2 Htwo_nonzero) as Hm_mod.
+    pose proof (Nat.div_mod (2 * n) 3 Hthree_nonzero) as Htwon_div.
+    pose proof (Nat.mod_upper_bound (2 * n) 3 Hthree_nonzero)
+      as Htwon_mod.
+    lia.
+  Qed.
+
+  Lemma cadence_acs_more_than_f_pairs_contains_honest_pair
       (pairs : list (Validator * nat)) :
     (forall byz,
       List.NoDup byz ->
       (forall v, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3) ->
     List.NoDup (List.map fst pairs) ->
-    cadence_quorum_size validators <= length pairs ->
+    length validators / 3 < length pairs ->
     exists origin first_slot,
       In (origin, first_slot) pairs /\
       node_is_honest origin = true.
   Proof.
-    intros Hbyz_bound Hnodup Hquorum.
+    intros Hbyz_bound Hnodup Hlarge.
     destruct
       (existsb
          (fun pair => node_is_honest (fst pair)) pairs)
@@ -13344,21 +13364,262 @@ Section McpCadenceAcsProofs.
         (Hbyz_bound (List.map fst pairs) Hnodup Hall_byz)
         as Hsmall.
       rewrite length_map in Hsmall.
-      unfold cadence_quorum_size in Hquorum.
-      assert
-        (Hmono :
-          length validators / 3 <=
-          (2 * length validators) / 3).
-      {
-        apply Nat.div_le_mono.
-        {
-          lia.
-        }
-        {
-          lia.
-        }
-      }
       lia.
+    }
+  Qed.
+
+  Lemma cadence_acs_quorum_contains_honest_pair
+      (pairs : list (Validator * nat)) :
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    List.NoDup (List.map fst pairs) ->
+    cadence_quorum_size validators <= length pairs ->
+    exists origin first_slot,
+      In (origin, first_slot) pairs /\
+      node_is_honest origin = true.
+  Proof.
+    intros Hbyz_bound Hnodup Hquorum.
+    eapply cadence_acs_more_than_f_pairs_contains_honest_pair; eauto.
+    unfold cadence_quorum_size in Hquorum.
+    pose proof
+      (cadence_median_halves_exceed_byzantine_bound
+         (length validators) (m:=length pairs) Hquorum)
+      as [_ Hlarge].
+    lia.
+  Qed.
+
+  Lemma cadence_acs_valid_decision_median_positive
+      (tr : list CadenceEventT) cutoff window pairs :
+    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+    0 < acs_conductor_decision_first_slot conductor_config pairs.
+  Proof.
+    intros [Hnodup [Hquorum Hvalid]].
+    unfold acs_conductor_decision_first_slot.
+    apply acs_median_slot_number_positive.
+    {
+      destruct pairs as [| pair pairs].
+      {
+        unfold cadence_quorum_size in Hquorum.
+        simpl in Hquorum.
+        lia.
+      }
+      {
+        discriminate.
+      }
+    }
+    {
+      intros slot_no Hin.
+      apply in_map_iff in Hin.
+      destruct Hin as [[origin first_slot] [Hslot Hin]].
+      simpl in Hslot.
+      subst first_slot.
+      exact (proj1 (Hvalid origin slot_no Hin)).
+    }
+  Qed.
+
+  Lemma cadence_acs_sorted_prefix_origins_nodup
+      (pairs : list (Validator * nat)) (count : nat) :
+    List.NoDup (List.map fst pairs) ->
+    List.NoDup
+      (List.map fst
+         (firstn count (acs_conductor_sorted_pairs pairs))).
+  Proof.
+    intros Hnodup.
+    assert
+      (Hsorted_nodup :
+        List.NoDup
+          (List.map fst (acs_conductor_sorted_pairs pairs))).
+    {
+      eapply Permutation.Permutation_NoDup.
+      {
+        apply Permutation.Permutation_sym.
+        apply Permutation.Permutation_map.
+        apply acs_conductor_sorted_pairs_permutation.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    rewrite <- firstn_map.
+    rewrite <- (firstn_skipn count (List.map fst (acs_conductor_sorted_pairs pairs)))
+      in Hsorted_nodup.
+    eapply NoDup_app_remove_r.
+    exact Hsorted_nodup.
+  Qed.
+
+  Lemma cadence_acs_sorted_suffix_origins_nodup
+      (pairs : list (Validator * nat)) (count : nat) :
+    List.NoDup (List.map fst pairs) ->
+    List.NoDup
+      (List.map fst
+         (skipn count (acs_conductor_sorted_pairs pairs))).
+  Proof.
+    intros Hnodup.
+    assert
+      (Hsorted_nodup :
+        List.NoDup
+          (List.map fst (acs_conductor_sorted_pairs pairs))).
+    {
+      eapply Permutation.Permutation_NoDup.
+      {
+        apply Permutation.Permutation_sym.
+        apply Permutation.Permutation_map.
+        apply acs_conductor_sorted_pairs_permutation.
+      }
+      {
+        exact Hnodup.
+      }
+    }
+    rewrite <- skipn_map.
+    rewrite <- (firstn_skipn count (List.map fst (acs_conductor_sorted_pairs pairs)))
+      in Hsorted_nodup.
+    eapply NoDup_app_remove_l.
+    exact Hsorted_nodup.
+  Qed.
+
+  Lemma cadence_acs_valid_decision_median_range
+      (tr : list CadenceEventT) cutoff window pairs :
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+    acs_conductor_decision_range_valid
+      conductor_config
+      (@cadence_honest_node Validator node_is_honest)
+      pairs.
+  Proof.
+    intros Hbyz_bound [Hnodup [Hquorum Hvalid]].
+    pose proof
+      (cadence_median_halves_exceed_byzantine_bound
+         (length validators) (m:=length pairs)) as Hhalves.
+    unfold cadence_quorum_size in Hquorum.
+    specialize (Hhalves Hquorum).
+    destruct Hhalves as [Hprefix_large Hsuffix_large].
+    pose proof
+      (Permutation.Permutation_length
+         (acs_conductor_sorted_pairs_permutation pairs))
+      as Hsorted_length.
+    assert
+      (Hpairs_nonempty : pairs <> []).
+    {
+      destruct pairs as [| pair rest].
+      {
+        simpl in Hquorum.
+        lia.
+      }
+      {
+        discriminate.
+      }
+    }
+    assert
+      (Hprefix_length :
+        length
+          (firstn
+             (S (length pairs / 2))
+             (acs_conductor_sorted_pairs pairs)) =
+        S (length pairs / 2)).
+    {
+      rewrite length_firstn.
+      rewrite Hsorted_length.
+      pose proof (Nat.div_mod (length pairs) 2) as Hdiv.
+      assert (Htwo_nonzero : 2 <> 0) by lia.
+      specialize (Hdiv Htwo_nonzero).
+      pose proof
+        (Nat.mod_upper_bound (length pairs) 2 Htwo_nonzero) as Hmod.
+      lia.
+    }
+    assert
+      (Hsuffix_length :
+        length
+          (skipn
+             (length pairs / 2)
+             (acs_conductor_sorted_pairs pairs)) =
+        length pairs - length pairs / 2).
+    {
+      rewrite length_skipn.
+      rewrite Hsorted_length.
+      reflexivity.
+    }
+    destruct
+      (cadence_acs_more_than_f_pairs_contains_honest_pair
+         (firstn
+            (S (length pairs / 2))
+            (acs_conductor_sorted_pairs pairs))
+         Hbyz_bound
+         (cadence_acs_sorted_prefix_origins_nodup
+            pairs (S (length pairs / 2)) Hnodup))
+      as [low_validator [low_slot [Hlow_in Hlow_honest]]].
+    {
+      rewrite Hprefix_length.
+      exact Hprefix_large.
+    }
+    destruct
+      (cadence_acs_more_than_f_pairs_contains_honest_pair
+         (skipn
+            (length pairs / 2)
+            (acs_conductor_sorted_pairs pairs))
+         Hbyz_bound
+         (cadence_acs_sorted_suffix_origins_nodup
+            pairs (length pairs / 2) Hnodup))
+      as [high_validator [high_slot [Hhigh_in Hhigh_honest]]].
+    {
+      rewrite Hsuffix_length.
+      exact Hsuffix_large.
+    }
+    exists low_validator, low_slot, high_validator, high_slot.
+    repeat split.
+    {
+      eapply Permutation.Permutation_in.
+      {
+        apply acs_conductor_sorted_pairs_permutation.
+      }
+      {
+        rewrite <-
+          (firstn_skipn
+             (S (length pairs / 2))
+             (acs_conductor_sorted_pairs pairs)).
+        apply in_or_app.
+        left.
+        exact Hlow_in.
+      }
+    }
+    {
+      exact Hlow_honest.
+    }
+    {
+      eapply Permutation.Permutation_in.
+      {
+        apply acs_conductor_sorted_pairs_permutation.
+      }
+      {
+        rewrite <-
+          (firstn_skipn
+             (length pairs / 2)
+             (acs_conductor_sorted_pairs pairs)).
+        apply in_or_app.
+        right.
+        exact Hhigh_in.
+      }
+    }
+    {
+      exact Hhigh_honest.
+    }
+    {
+      unfold acs_conductor_decision_first_slot.
+      exact
+        (acs_conductor_sorted_pair_before_median
+           (pairs:=pairs) (low_validator, low_slot)
+           Hpairs_nonempty Hlow_in).
+    }
+    {
+      unfold acs_conductor_decision_first_slot.
+      exact
+        (acs_conductor_sorted_pair_after_median
+           (pairs:=pairs) (high_validator, high_slot)
+           Hpairs_nonempty Hhigh_in).
     }
   Qed.
 
