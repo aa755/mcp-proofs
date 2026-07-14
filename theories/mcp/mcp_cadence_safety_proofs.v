@@ -39559,6 +39559,491 @@ Section McpCadenceSafetyProofs.
       eapply cadence_public_schedule_output_slot_window_source; eauto.
     Qed.
 
+    Lemma cadence_public_history_decision_first_slots_ordered
+        (tr : list CadenceEventT)
+        (conductor : AcsConductorStateT)
+        (window1 window2 : nat)
+        (pairs1 pairs2 : list (Validator * nat)) :
+      CadenceSafetyPublicEnvironment tr ->
+      CadenceConductorPublicHistory tr conductor ->
+      2 <= window1 ->
+      window1 < window2 ->
+      window2 <= acs_current_window conductor ->
+      cadence_public_acs_decision_seen tr window1 pairs1 ->
+      cadence_public_acs_decision_seen tr window2 pairs2 ->
+      acs_conductor_decision_first_slot conductor_config pairs1 +
+      acs_conductor_window_size conductor_config <=
+      acs_conductor_decision_first_slot conductor_config pairs2.
+    Proof.
+      intros Henv Hhistory Hwindow1_two.
+      revert pairs2.
+      induction window2 as [window2 IH] using lt_wf_ind.
+      intros pairs2 Hwindow_lt Hwindow_current Hseen1 Hseen2.
+      destruct (decide (S window1 = window2)) as [Hnext | Hlater].
+      {
+        eapply cadence_public_acs_decision_seen_nonoverlap; eauto.
+      }
+      {
+        assert (Hpred_lt : window1 < Nat.pred window2) by lia.
+        assert
+          (Hpred_current :
+            Nat.pred window2 <= acs_current_window conductor) by lia.
+        assert (Hpred_two : 2 <= Nat.pred window2) by lia.
+        assert (Hpred_window : Nat.pred window2 < window2) by lia.
+        destruct
+          (cadence_public_history_entered_windows_scheduled
+             Hhistory (window:=Nat.pred window2)
+             Hpred_two Hpred_current)
+          as [pred_pairs [Hpred_seen _Hpred_members]].
+        pose proof
+          (IH (Nat.pred window2) Hpred_window pred_pairs
+             Hpred_lt Hpred_current Hseen1 Hpred_seen)
+          as Hfirst_pred.
+        pose proof
+          (cadence_public_acs_decision_seen_nonoverlap
+             Henv Hpred_seen Hseen2 Hpred_two)
+          as Hpred_next.
+        assert (Hsucc_pred : S (Nat.pred window2) = window2) by lia.
+        specialize (Hpred_next Hsucc_pred).
+        lia.
+      }
+    Qed.
+
+    Lemma cadence_public_histories_lower_member
+        (tr : list CadenceEventT)
+        (lower_conductor higher_conductor : AcsConductorStateT)
+        (lower_slot higher_slot : nat) :
+      CadenceSafetyPublicEnvironment tr ->
+      CadenceConductorPublicHistory tr lower_conductor ->
+      CadenceConductorPublicHistory tr higher_conductor ->
+      acs_conductor_member
+        lower_slot (acs_scheduled_slots lower_conductor) = true ->
+      acs_conductor_member
+        higher_slot (acs_scheduled_slots higher_conductor) = true ->
+      lower_slot < higher_slot ->
+      acs_conductor_member
+        lower_slot (acs_scheduled_slots higher_conductor) = true.
+    Proof.
+      intros Henv Hlower_history Hhigher_history
+        Hlower_member Hhigher_member Hlower_higher.
+      pose proof
+        (cadence_public_history_scheduled_slots_sourced
+           Hlower_history lower_slot Hlower_member)
+        as Hlower_source.
+      destruct Hlower_source as [Hlower_initial | Hlower_source].
+      {
+        exact
+          (cadence_public_history_initial_window_scheduled
+             Hhigher_history lower_slot Hlower_initial).
+      }
+      {
+        destruct Hlower_source as
+          [lower_window [lower_pairs
+            [Hlower_two [Hlower_current [Hlower_seen Hlower_in]]]]].
+        destruct
+          (decide
+             (lower_window <= acs_current_window higher_conductor))
+          as [Hsource_entered | Hsource_later].
+        {
+          destruct
+            (cadence_public_history_entered_windows_scheduled
+               Hhigher_history (window:=lower_window)
+               Hlower_two Hsource_entered)
+            as [higher_pairs [Hhigher_seen Hhigher_members]].
+          pose proof
+            (cadence_public_acs_decision_seen_agree
+               Henv Hlower_seen Hhigher_seen) as Hfirst_agree.
+          apply Hhigher_members.
+          rewrite <- Hfirst_agree.
+          exact Hlower_in.
+        }
+        {
+          pose proof
+            (cadence_public_history_current_window_bounds Hhigher_history)
+            as Hhigher_bounds.
+          destruct Hhigher_bounds as
+            [[Hhigher_window_one Hhigher_bound] |
+             [higher_pairs
+               [Hhigher_two [Hhigher_seen Hhigher_bound]]]].
+          {
+            assert (Hlower_positive : 0 < lower_slot).
+            {
+              destruct Hlower_seen as
+                [v [ev [Hhonest [Hin_ev Hout]]]].
+              pose proof
+                ((cadence_public_safety_acs_decisions_positive Henv)
+                   v ev lower_window lower_pairs Hhonest Hin_ev Hout)
+                as Hfirst_positive.
+              unfold acs_conductor_window_slots in Hlower_in.
+              pose proof
+                (acs_conductor_range_from_in_bounds
+                   (acs_conductor_decision_first_slot
+                      conductor_config lower_pairs)
+                   (acs_conductor_window_size conductor_config)
+                   lower_slot Hlower_in) as Hlower_bounds.
+              lia.
+            }
+            assert
+              (Hlower_initial :
+                In lower_slot
+                  (acs_conductor_initial_window_slots conductor_config)).
+            {
+              unfold acs_conductor_initial_window_slots.
+              unfold acs_conductor_window_slots.
+              apply acs_conductor_range_from_in_bounds_complete.
+              {
+                lia.
+              }
+              {
+                specialize (Hhigher_bound higher_slot Hhigher_member).
+                lia.
+              }
+            }
+            exact
+              (cadence_public_history_initial_window_scheduled
+                 Hhigher_history lower_slot Hlower_initial).
+          }
+          {
+            assert
+              (Hnext_le_lower :
+                S (acs_current_window higher_conductor) <= lower_window)
+              by lia.
+            assert
+              (Hnext_le_current :
+                S (acs_current_window higher_conductor) <=
+                acs_current_window lower_conductor) by lia.
+            destruct
+              (cadence_public_history_entered_windows_scheduled
+                 Hlower_history
+                 (window:=S (acs_current_window higher_conductor))
+                 (ltac:(lia)) Hnext_le_current)
+              as [next_pairs [Hnext_seen _Hnext_members]].
+            pose proof
+              (cadence_public_acs_decision_seen_nonoverlap
+                 Henv Hhigher_seen Hnext_seen Hhigher_two eq_refl)
+              as Hhigher_next.
+            assert
+              (Hnext_first_le_lower :
+                acs_conductor_decision_first_slot
+                  conductor_config next_pairs <= lower_slot).
+            {
+              destruct
+                (decide
+                   (S (acs_current_window higher_conductor) =
+                    lower_window)) as [Heq | Hneq].
+              {
+                subst lower_window.
+                pose proof
+                  (cadence_public_acs_decision_seen_agree
+                     Henv Hnext_seen Hlower_seen) as Hfirst_agree.
+                unfold acs_conductor_window_slots in Hlower_in.
+                pose proof
+                  (acs_conductor_range_from_in_bounds
+                     (acs_conductor_decision_first_slot
+                        conductor_config lower_pairs)
+                     (acs_conductor_window_size conductor_config)
+                     lower_slot Hlower_in) as Hlower_bounds.
+                lia.
+              }
+              {
+                pose proof
+                  (cadence_public_history_decision_first_slots_ordered
+                     (tr:=tr) (conductor:=lower_conductor)
+                     (window1:=S (acs_current_window higher_conductor))
+                     (window2:=lower_window)
+                     Henv Hlower_history (ltac:(lia)) (ltac:(lia))
+                     Hlower_current Hnext_seen Hlower_seen)
+                  as Hnext_lower.
+                unfold acs_conductor_window_slots in Hlower_in.
+                pose proof
+                  (acs_conductor_range_from_in_bounds
+                     (acs_conductor_decision_first_slot
+                        conductor_config lower_pairs)
+                     (acs_conductor_window_size conductor_config)
+                     lower_slot Hlower_in) as Hlower_bounds.
+                lia.
+              }
+            }
+            specialize (Hhigher_bound higher_slot Hhigher_member).
+            lia.
+          }
+        }
+      }
+    Qed.
+
+    Lemma cadence_timed_step_opened_output_started_before
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT) (opened : SlotT) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_outputs CadenceTimedParamsT v
+        (COutputChorus (MOutputOpened opened)) ev ->
+      In v (tn_started net).
+    Proof.
+      intros Hstep Hstate Hout.
+      destruct
+        (cadence_timed_step_honest_opened_output_is_open_timer
+           (net:=net) (net':=net') (ev:=ev) (st:=st)
+           v opened Hstep Hstate Hout)
+        as [fired Htimer].
+      destruct Hstep as
+        [ net0 event_time pre post p outputs d sent new_packets next_id'
+          Htime Hpackets Hstarted_dst Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+        | net0 event_time pre post p Htime Hpackets
+        | net0 event_time Htime ];
+        unfold cadence_open_slot_timer_event in Htimer;
+        simpl in Htimer.
+      all: try contradiction.
+      all: try (destruct timer_commands; simpl in Htimer; contradiction).
+      destruct Htimer as [Howner _Htimer].
+      subst v.
+      exact Hstarted_owner.
+    Qed.
+
+    Lemma cadence_public_opened_observation_history_member
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t v slot_no ->
+      exists conductor,
+        CadenceConductorPublicHistory tr conductor /\
+        acs_conductor_member
+          slot_no (acs_scheduled_slots conductor) = true.
+    Proof.
+      intros Hexec Henv Hhonest Hopened.
+      destruct Hopened as
+        [opened [Hslot [ev [Hin_ev [_Htime Hout]]]]].
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev
+           Hexec Hin_ev)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest_bool.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      destruct
+        (cadence_timed_step_honest_opened_output_scheduled_member_source
+           (net:=net_before) (net':=net_after) (ev:=ev)
+           (st:=st_before) v opened Hstep Hstate_before Hout)
+        as [source_slot [Hsource_in Hopened_source]].
+      pose proof
+        (cadence_acs_conductor_member_in_true
+           source_slot (acs_scheduled_slots (cls_conductor st_before))
+           Hsource_in) as Hsource_member.
+      assert (Hstarted : In v (tn_started net_before)).
+      {
+        eapply cadence_timed_step_opened_output_started_before; eauto.
+      }
+      assert
+        (Hnetwork_history : cadence_network_public_history tr net_before).
+      {
+        eapply cadence_timed_step_star_network_public_history.
+        {
+          exact Henv.
+        }
+        {
+          intros ev0 Hin0.
+          rewrite Htr.
+          eapply cadence_prefix_events_in_full.
+          exact Hin0.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+          simpl in Hstarted0.
+          contradiction.
+        }
+      }
+      pose proof
+        (Hnetwork_history v st_before Hhonest Hstarted Hstate_before)
+        as Hlocal_history.
+      destruct
+        (cadence_public_history_scheduled_slot_window_source
+           (tr:=tr) (conductor:=cls_conductor st_before)
+           source_slot Hlocal_history Hsource_member)
+        as [source_window [source_first
+          [_Hsource_window Hsource]]].
+      pose proof
+        (cadence_public_slot_window_source_positive Henv Hsource)
+        as Hsource_positive.
+      destruct
+        (cadence_public_slot_schedule_wf
+           (cadence_public_safety_slot_schedule Henv))
+        as [Hslot_numbers _Hschedule].
+      rewrite Hopened_source in Hslot.
+      rewrite Hslot_numbers in Hslot by exact Hsource_positive.
+      subst source_slot.
+      exists (cls_conductor st_before).
+      split; assumption.
+    Qed.
+
+    Theorem cadence_public_safety_target_holds :
+      forall (tr : list CadenceEventT) (net : CadenceNetworkT),
+        @initialized_timed_execution CadenceTimedParamsT tr net ->
+        CadenceSafetyPublicEnvironment tr ->
+        cadence_public_safety_property tr.
+    Proof.
+      intros tr net Hexec Henv.
+      eapply
+        cadence_public_safety_property_holds_from_public_environment_and_open_skip_residual;
+        eauto.
+      intros v_open v_skip t_open t_skip slot_no
+        Hopen_honest Hskip_honest _Hdifferent Hopened Hskipped.
+      destruct slot_no as [| slot_no'].
+      {
+        pose proof
+          (cadence_public_opened_slot_number_positive
+             (tr:=tr) (net:=net) (v:=v_open) (t:=t_open)
+             (slot_no:=0)
+             Hexec Henv Hopen_honest Hopened) as Hpositive.
+        lia.
+      }
+      {
+        destruct
+          (cadence_public_opened_observation_history_member
+             (tr:=tr) (net:=net) (v:=v_open) (t:=t_open)
+             (slot_no:=S slot_no')
+             Hexec Henv Hopen_honest Hopened)
+          as [lower_conductor [Hlower_history Hlower_member]].
+        eapply
+          (cadence_public_skipped_observation_reached_prefix_conflict
+             (tr:=tr) (net:=net) (v:=v_skip)
+             (t_skip:=t_skip) (slot_no:=S slot_no')).
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hskip_honest.
+        }
+        {
+          lia.
+        }
+        {
+          exact Hskipped.
+        }
+        intros pre_open post_open ev_opened opened
+          net_before_open net_after_open st_before_open st_after_open
+          Htr Hprefix_open Hopen_step _Hsuffix_open
+          Hstate_before_open _Hstate_after_open
+          _Hnot_skipped_before _Hskipped_after Hlt
+          _Hnot_opened _Hnot_completed Hout_opened.
+        assert
+          (Hnetwork_history :
+            cadence_network_public_history tr net_before_open).
+        {
+          eapply cadence_timed_step_star_network_public_history.
+          {
+            exact Henv.
+          }
+          {
+            intros ev0 Hin0.
+            rewrite Htr.
+            eapply cadence_prefix_events_in_full.
+            exact Hin0.
+          }
+          {
+            exact Hprefix_open.
+          }
+          {
+            intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+            simpl in Hstarted0.
+            contradiction.
+          }
+        }
+        assert (Hstarted : In v_skip (tn_started net_before_open)).
+        {
+          eapply cadence_timed_step_opened_output_started_before; eauto.
+        }
+        pose proof
+          (Hnetwork_history
+             v_skip st_before_open Hskip_honest Hstarted
+             Hstate_before_open) as Hhigher_history.
+        destruct
+          (cadence_timed_step_honest_opened_output_scheduled_member_source
+             (net:=net_before_open) (net':=net_after_open)
+             (ev:=ev_opened) (st:=st_before_open)
+             v_skip opened Hopen_step Hstate_before_open Hout_opened)
+          as [higher_slot [Hhigher_in Hopened_source]].
+        pose proof
+          (cadence_acs_conductor_member_in_true
+             higher_slot
+             (acs_scheduled_slots (cls_conductor st_before_open))
+             Hhigher_in) as Hhigher_member.
+        destruct
+          (cadence_public_history_scheduled_slot_window_source
+             (tr:=tr) (conductor:=cls_conductor st_before_open)
+             higher_slot Hhigher_history Hhigher_member)
+          as [higher_window [higher_first
+            [_Hhigher_window Hhigher_source]]].
+        pose proof
+          (cadence_public_slot_window_source_positive
+             Henv Hhigher_source) as Hhigher_positive.
+        destruct
+          (cadence_public_slot_schedule_wf
+             (cadence_public_safety_slot_schedule Henv))
+          as [Hslot_numbers _Hschedule].
+        assert (Hopened_slot_number : slot_number opened = higher_slot).
+        {
+          rewrite Hopened_source.
+          apply Hslot_numbers.
+          exact Hhigher_positive.
+        }
+        rewrite Hopened_slot_number in Hlt.
+        pose proof
+          (cadence_public_histories_lower_member
+             (tr:=tr)
+             (lower_conductor:=lower_conductor)
+             (higher_conductor:=cls_conductor st_before_open)
+             (lower_slot:=S slot_no') (higher_slot:=higher_slot)
+             Henv Hlower_history Hhigher_history
+             Hlower_member Hhigher_member Hlt)
+          as Hlower_member_higher.
+        exact
+          (cadence_public_history_scheduled_slots_reached
+             Hhigher_history (S slot_no') Hlower_member_higher).
+      }
+    Qed.
+
     Theorem cadence_internal_safety_adapter_holds :
       forall (tr : list CadenceEventT) (net : CadenceNetworkT),
         @initialized_timed_execution CadenceTimedParamsT tr net ->
