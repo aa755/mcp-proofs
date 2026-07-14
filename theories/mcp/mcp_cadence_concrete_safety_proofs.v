@@ -16,6 +16,7 @@ Require Import monad.proofs.consensus.mcp.core_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
@@ -179,3 +180,275 @@ Section CadenceQuorumIntersection.
     }
   Qed.
 End CadenceQuorumIntersection.
+
+Section CadenceParametricHandlerSafety.
+  Context {Validator Payload Root Chunk MerkleProof Share MvbaCert : Type}.
+
+  Let SigningPayloadT : Type :=
+    @McpSigningPayload Validator Root.
+  Let CadenceMessageT (Sig : Type) : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      (list (@CommitVoteRecord Validator Root Sig)) MvbaCert.
+  Let CadenceInputT (Sig : Type) : Type :=
+    @CadenceInput Validator Payload Root Sig MvbaCert.
+  Let CadenceOutputT (Sig : Type) : Type :=
+    @CadenceOutput Validator Payload Root Sig.
+  Let CadenceTimerT : Type := @CadenceTimer Validator.
+
+  Definition cadence_safe_key_relation
+      {PrivateKey : Type} (KeySafe : PrivateKey -> Prop)
+      (left right : PrivateKey) : Prop :=
+    left = right /\ KeySafe right.
+
+  Definition cadence_safe_signature_relation
+      {Sig : Type} (SignatureSafe : Sig -> Prop)
+      (left right : Sig) : Prop :=
+    left = right /\ SignatureSafe right.
+
+  Definition cadence_byzantine_state_safe
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (st : @CadenceByzantineData PrivateKey Sig) : Prop :=
+    @McpByzantineData_R
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      st st.
+
+  Definition cadence_message_signatures_safe
+      {Sig : Type} (SignatureSafe : Sig -> Prop)
+      (msg : CadenceMessageT Sig) : Prop :=
+    @CadenceMessage_R
+      Validator Root Chunk MerkleProof Share MvbaCert
+      Sig Sig (cadence_safe_signature_relation SignatureSafe) msg msg.
+
+  Definition cadence_input_signatures_safe
+      {Sig : Type} (SignatureSafe : Sig -> Prop)
+      (inp : CadenceInputT Sig) : Prop :=
+    @CadenceInput_R
+      Validator Payload Root MvbaCert
+      Sig Sig (cadence_safe_signature_relation SignatureSafe) inp inp.
+
+  Definition cadence_output_signatures_safe
+      {Sig : Type} (SignatureSafe : Sig -> Prop)
+      (out : CadenceOutputT Sig) : Prop :=
+    @CadenceOutput_R
+      Validator Payload Root
+      Sig Sig (cadence_safe_signature_relation SignatureSafe) out out.
+
+  Definition cadence_sent_message_signatures_safe
+      {Sig : Type} (SignatureSafe : Sig -> Prop)
+      (sent : Validator * CadenceMessageT Sig) : Prop :=
+    @CadenceSentMessage_R
+      Validator Root Chunk MerkleProof Share MvbaCert
+      Sig Sig (cadence_safe_signature_relation SignatureSafe) sent sent.
+
+  Lemma cadence_safe_keys_self_related
+      {PrivateKey : Type} (KeySafe : PrivateKey -> Prop)
+      (keys : list PrivateKey) :
+    Forall KeySafe keys ->
+    Forall2 (cadence_safe_key_relation KeySafe) keys keys.
+  Proof.
+    induction 1 as [|key keys Hkey _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        split; [reflexivity | exact Hkey].
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_safe_signing_operation_related
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (sign : PrivateKey -> SigningPayloadT -> Sig) :
+    (forall key payload,
+      KeySafe key -> SignatureSafe (sign key payload)) ->
+    @Sign_R Validator Root
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      sign sign.
+  Proof.
+    intros Hsign left right payload [-> Hright].
+    split.
+    {
+      reflexivity.
+    }
+    {
+      apply Hsign.
+      exact Hright.
+    }
+  Qed.
+
+  Lemma cadence_parametric_initial_state_safe
+      (handlers :
+        @CadenceByzantineHandlers
+          Validator Payload Root Chunk MerkleProof Share MvbaCert)
+      (parametricity : CadenceByzantineHandlerRelParametricity handlers)
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (keys : list PrivateKey) (me : Validator) :
+    Forall KeySafe keys ->
+    cadence_byzantine_state_safe KeySafe SignatureSafe
+      (@cadence_parametric_init
+         _ _ _ _ _ _ _ handlers PrivateKey Sig keys me).
+  Proof.
+    intros Hkeys.
+    unfold cadence_byzantine_state_safe.
+    eapply (cadence_parametric_init_R parametricity).
+    apply cadence_safe_keys_self_related.
+    exact Hkeys.
+  Qed.
+
+  Lemma cadence_parametric_net_handler_preserves_safe
+      (handlers :
+        @CadenceByzantineHandlers
+          Validator Payload Root Chunk MerkleProof Share MvbaCert)
+      (parametricity : CadenceByzantineHandlerRelParametricity handlers)
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (sign : PrivateKey -> SigningPayloadT -> Sig)
+      (now : LocalTime) (me src : Validator)
+      (msg : CadenceMessageT Sig)
+      (st : @CadenceByzantineData PrivateKey Sig) :
+    (forall key payload,
+      KeySafe key -> SignatureSafe (sign key payload)) ->
+    cadence_message_signatures_safe SignatureSafe msg ->
+    cadence_byzantine_state_safe KeySafe SignatureSafe st ->
+    @CadenceHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (@cadence_parametric_net_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign now me src msg st)
+      (@cadence_parametric_net_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign now me src msg st).
+  Proof.
+    intros Hsign Hmsg Hst.
+    eapply (cadence_parametric_net_handler_R parametricity).
+    {
+      apply cadence_safe_signing_operation_related.
+      exact Hsign.
+    }
+    {
+      exact Hmsg.
+    }
+    {
+      exact Hst.
+    }
+  Qed.
+
+  Lemma cadence_parametric_input_handler_preserves_safe
+      (handlers :
+        @CadenceByzantineHandlers
+          Validator Payload Root Chunk MerkleProof Share MvbaCert)
+      (parametricity : CadenceByzantineHandlerRelParametricity handlers)
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (sign : PrivateKey -> SigningPayloadT -> Sig)
+      (me : Validator) (inp : CadenceInputT Sig)
+      (st : @CadenceByzantineData PrivateKey Sig) :
+    (forall key payload,
+      KeySafe key -> SignatureSafe (sign key payload)) ->
+    cadence_input_signatures_safe SignatureSafe inp ->
+    cadence_byzantine_state_safe KeySafe SignatureSafe st ->
+    @CadenceHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (@cadence_parametric_input_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign me inp st)
+      (@cadence_parametric_input_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign me inp st).
+  Proof.
+    intros Hsign Hinp Hst.
+    eapply (cadence_parametric_input_handler_R parametricity).
+    {
+      apply cadence_safe_signing_operation_related.
+      exact Hsign.
+    }
+    {
+      exact Hinp.
+    }
+    {
+      exact Hst.
+    }
+  Qed.
+
+  Lemma cadence_parametric_startup_handler_preserves_safe
+      (handlers :
+        @CadenceByzantineHandlers
+          Validator Payload Root Chunk MerkleProof Share MvbaCert)
+      (parametricity : CadenceByzantineHandlerRelParametricity handlers)
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (sign : PrivateKey -> SigningPayloadT -> Sig)
+      (me : Validator)
+      (st : @CadenceByzantineData PrivateKey Sig) :
+    (forall key payload,
+      KeySafe key -> SignatureSafe (sign key payload)) ->
+    cadence_byzantine_state_safe KeySafe SignatureSafe st ->
+    @CadenceTimerHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (@cadence_parametric_startup_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign me st)
+      (@cadence_parametric_startup_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign me st).
+  Proof.
+    intros Hsign Hst.
+    eapply (cadence_parametric_startup_handler_R parametricity).
+    {
+      apply cadence_safe_signing_operation_related.
+      exact Hsign.
+    }
+    {
+      exact Hst.
+    }
+  Qed.
+
+  Lemma cadence_parametric_timer_handler_preserves_safe
+      (handlers :
+        @CadenceByzantineHandlers
+          Validator Payload Root Chunk MerkleProof Share MvbaCert)
+      (parametricity : CadenceByzantineHandlerRelParametricity handlers)
+      {PrivateKey Sig : Type}
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (sign : PrivateKey -> SigningPayloadT -> Sig)
+      (now : LocalTime) (me : Validator) (tm : CadenceTimerT)
+      (st : @CadenceByzantineData PrivateKey Sig) :
+    (forall key payload,
+      KeySafe key -> SignatureSafe (sign key payload)) ->
+    cadence_byzantine_state_safe KeySafe SignatureSafe st ->
+    @CadenceTimerHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (@cadence_parametric_timer_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign now me tm st)
+      (@cadence_parametric_timer_handler
+         _ _ _ _ _ _ _ handlers PrivateKey Sig sign now me tm st).
+  Proof.
+    intros Hsign Hst.
+    eapply (cadence_parametric_timer_handler_R parametricity).
+    {
+      apply cadence_safe_signing_operation_related.
+      exact Hsign.
+    }
+    {
+      exact Hst.
+    }
+  Qed.
+End CadenceParametricHandlerSafety.
