@@ -102,6 +102,48 @@ Section McpConductorAcsTheoremProofs.
     apply merge_sort_Permutation.
   Qed.
 
+  Lemma acs_median_slot_number_permutation
+      (slots slots' : list nat) :
+    Permutation slots slots' ->
+    acs_median_slot_number slots = acs_median_slot_number slots'.
+  Proof.
+    intros Hpermutation.
+    unfold acs_median_slot_number.
+    pose proof (Permutation_length Hpermutation) as Hlength.
+    assert
+      (Hsort :
+        merge_sort Nat.le slots = merge_sort Nat.le slots').
+    {
+      apply (Sorted_unique Nat.le).
+      {
+        apply Sorted_merge_sort.
+        exact Nat.le_total.
+      }
+      {
+        apply Sorted_merge_sort.
+        exact Nat.le_total.
+      }
+      {
+        transitivity slots.
+        {
+          apply merge_sort_Permutation.
+        }
+        {
+          transitivity slots'.
+          {
+            exact Hpermutation.
+          }
+          {
+            symmetry.
+            apply merge_sort_Permutation.
+          }
+        }
+      }
+    }
+    rewrite Hlength, Hsort.
+    reflexivity.
+  Qed.
+
   Lemma strongly_sorted_nat_nth_le values i j :
     StronglySorted Nat.le values ->
     i <= j ->

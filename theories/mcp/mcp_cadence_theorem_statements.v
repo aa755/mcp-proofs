@@ -595,6 +595,25 @@ Section McpCadenceTheoremStatements.
         tr (te_time ev) window pairs.
 
   (**
+    The standard ACS agreement contract at the Cadence boundary.  Honest
+    callbacks for one ACS instance contain the same set of validator estimates;
+    list order is irrelevant.  Unlike the median properties below, this is a
+    contract of the third-party ACS module itself.
+  *)
+  Definition cadence_acs_decision_sets_agree
+      (tr : list CadenceEventT) : Prop :=
+    forall v1 v2 ev1 ev2 window pairs1 pairs2,
+      cadence_honest_node v1 ->
+      cadence_honest_node v2 ->
+      In ev1 tr ->
+      In ev2 tr ->
+      cadence_event_outputs
+        v1 (COutputAcs (CAcsOutputDecided window pairs1)) ev1 ->
+      cadence_event_outputs
+        v2 (COutputAcs (CAcsOutputDecided window pairs2)) ev2 ->
+      Permutation pairs1 pairs2.
+
+  (**
     ACS decision outputs select positive slot numbers.  This is a safety
     property of the ACS/median boundary for decisions that actually occur; it
     does not require ACS to make progress or produce any decision.
@@ -814,12 +833,8 @@ Section McpCadenceTheoremStatements.
       CadencePublicSlotScheduleEnvironment;
     cadence_public_safety_acs_decisions_valid :
       cadence_acs_decisions_valid tr;
-    cadence_public_safety_acs_decisions_positive :
-      cadence_acs_decisions_positive tr;
-    cadence_public_safety_acs_decisions_range_valid :
-      cadence_acs_decisions_range_valid tr;
-    cadence_public_safety_acs_decisions_agree :
-      cadence_acs_decisions_agree tr;
+    cadence_public_safety_acs_decision_sets_agree :
+      cadence_acs_decision_sets_agree tr;
     cadence_public_safety_byzantine_bound :
       forall byz,
         List.NoDup byz ->

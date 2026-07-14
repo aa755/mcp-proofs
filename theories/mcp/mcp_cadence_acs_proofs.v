@@ -12744,16 +12744,9 @@ Section McpCadenceAcsProofs.
         conductor_config
         (AcsCInputAcsDecided window pairs now)
         (cls_conductor st_before) =
-        (conductor_outputs, cls_conductor st_after) /\
-      0 < acs_conductor_decision_first_slot conductor_config pairs /\
-      acs_conductor_decision_range_valid
-        conductor_config
-        (@cadence_honest_node Validator node_is_honest)
-        pairs.
+        (conductor_outputs, cls_conductor st_after).
   Proof.
-    intros Henv Hexec Hin Hhonest Hout.
-    pose proof Hhonest as Hhonest_prop.
-    unfold cadence_honest_node in Hhonest_prop.
+    intros _Henv Hexec Hin Hhonest Hout.
     destruct
       (cadence_initialized_event_acs_decision_feeds_conductor
          (tr:=tr) (net:=net) (v:=v)
@@ -12762,18 +12755,6 @@ Section McpCadenceAcsProofs.
         [now [outputs [st_after [sent [timers [conductor_outputs
           [Htr [Hprefix [Hstep [Hsuffix [Hstate [Hnow
             [Hhandler [Houtput Hconductor]]]]]]]]]]]]]]]]]]].
-    pose proof
-      (cadence_public_safety_acs_decisions_positive (tr:=tr) Henv)
-      as Hpositive_all.
-    pose proof
-      (cadence_public_safety_acs_decisions_range_valid (tr:=tr) Henv)
-      as Hrange_all.
-    pose proof
-      (Hpositive_all v ev window pairs Hhonest_prop Hin Hout)
-      as Hpositive.
-    pose proof
-      (Hrange_all v ev window pairs Hhonest_prop Hin Hout)
-      as Hrange.
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
     repeat split; assumption.
@@ -13621,6 +13602,53 @@ Section McpCadenceAcsProofs.
            (pairs:=pairs) (high_validator, high_slot)
            Hpairs_nonempty Hhigh_in).
     }
+  Qed.
+
+  Lemma cadence_public_safety_acs_decisions_positive
+      (tr : list CadenceEventT) :
+    CadenceSafetyPublicEnvironment tr ->
+    cadence_acs_decisions_positive tr.
+  Proof.
+    intros Henv v ev window pairs Hhonest Hin Hout.
+    eapply cadence_acs_valid_decision_median_positive.
+    exact
+      ((cadence_public_safety_acs_decisions_valid Henv)
+         v ev window pairs Hhonest Hin Hout).
+  Qed.
+
+  Lemma cadence_public_safety_acs_decisions_range_valid
+      (tr : list CadenceEventT) :
+    CadenceSafetyPublicEnvironment tr ->
+    cadence_acs_decisions_range_valid tr.
+  Proof.
+    intros Henv v ev window pairs Hhonest Hin Hout.
+    eapply cadence_acs_valid_decision_median_range.
+    {
+      exact (cadence_public_safety_byzantine_bound Henv).
+    }
+    {
+      exact
+        ((cadence_public_safety_acs_decisions_valid Henv)
+           v ev window pairs Hhonest Hin Hout).
+    }
+  Qed.
+
+  Lemma cadence_public_safety_acs_decisions_agree
+      (tr : list CadenceEventT) :
+    CadenceSafetyPublicEnvironment tr ->
+    cadence_acs_decisions_agree tr.
+  Proof.
+    intros Henv v1 v2 ev1 ev2 window pairs1 pairs2.
+    intros Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2.
+    pose proof
+      ((cadence_public_safety_acs_decision_sets_agree Henv)
+         v1 v2 ev1 ev2 window pairs1 pairs2
+         Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2)
+      as Hpermutation.
+    unfold acs_conductor_decision_first_slot.
+    apply acs_median_slot_number_permutation.
+    apply Permutation.Permutation_map.
+    exact Hpermutation.
   Qed.
 
   Lemma cadence_acs_quorum_senders_contains_honest
@@ -14691,8 +14719,17 @@ Section McpCadenceAcsProofs.
       as (pre & post & net_before & net_after & st_before
         & now & outputs & st_after & sent & timers & conductor_outputs
         & _Htr & _Hprefix & _Hstep & _Hsuffix & _Hstate
-        & Hnow & _Hhandler & _Hout & Hconductor
-        & Hpositive & Hrange).
+        & Hnow & _Hhandler & _Hout & Hconductor).
+    pose proof Hhonest as Hhonest_prop.
+    unfold cadence_honest_node in Hhonest_prop.
+    pose proof
+      ((cadence_public_safety_acs_decisions_positive Henv)
+         v ev window pairs Hhonest_prop Hin Hout)
+      as Hpositive.
+    pose proof
+      ((cadence_public_safety_acs_decisions_range_valid Henv)
+         v ev window pairs Hhonest_prop Hin Hout)
+      as Hrange.
     destruct
       (cadence_public_event_acs_decision_honest_origin_honest_ready_observation
          (tr:=tr) (net:=net) (v:=v)
