@@ -191,13 +191,38 @@ Section McpProtocol.
         mkEntry slot proposer None
     end.
 
+  Record FallbackPathVoteRecord : Type := mkFallbackPathVoteRecord {
+    (* Slot for which this validator entered the fallback path. *)
+    fallback_path_vote_slot : SlotT;
+    (* Validator that cast the mutually exclusive fallback-path vote. *)
+    fallback_path_vote_voter : Validator;
+    (* Signature over the fallback-path domain tag and slot. *)
+    fallback_path_vote_signature : Sig;
+  }.
+
+  #[global] Instance fallback_path_vote_record_eq_decision :
+    EqDecision FallbackPathVoteRecord.
+  Proof. mcp_decide_equality. Defined.
+
+  #[local] Instance entry_list_eq_decision : EqDecision (list Entry) :=
+    list_eq_dec_of_decision.
+
+  #[local] Instance fallback_path_vote_record_list_eq_decision :
+    EqDecision (list FallbackPathVoteRecord) :=
+    list_eq_dec_of_decision.
+
   Record MetaBlock : Type := mkMetaBlock {
     (* Slot decided by this meta-block. *)
     metablock_slot : SlotT;
     (* Certified evidence, intended to contain one item per proposer. *)
     metablock_evidence : list (Validator * Evidence);
-    (* Present only on the fallback path. *)
-    metablock_fallback_certificate : option Sig;
+    (*
+      A fallback meta-block carries the quorum of fallback-path votes from
+      which it was constructed.  Keeping the signer records explicit lets the
+      safety proof derive fast/fallback exclusion from [PathVote], instead of
+      assuming cross-path certificate agreement.
+    *)
+    metablock_fallback_certificate : option (list FallbackPathVoteRecord);
   }.
 
   #[global] Instance metablock_eq_decision : EqDecision MetaBlock.
@@ -222,6 +247,26 @@ Section McpProtocol.
 
   #[global] Instance commit_vote_record_eq_decision :
     EqDecision CommitVoteRecord.
+  Proof. mcp_decide_equality. Defined.
+
+  Record FallbackCommitVoteRecord : Type := mkFallbackCommitVoteRecord {
+    (* Slot of the MVBA decision being confirmed. *)
+    fallback_commit_vote_slot : SlotT;
+    (* Validator that confirmed the decision. *)
+    fallback_commit_vote_voter : Validator;
+    (* Exact entry vector decided by MVBA. *)
+    fallback_commit_vote_entries : list Entry;
+    (*
+      Domain-separated fallback signature.  The signed entry is the canonical
+      marker [mkEntry slot voter None], not a proposal entry.
+    *)
+    fallback_commit_vote_domain_signature : Sig;
+    (* Existing commit-domain signature binding the exact entry vector. *)
+    fallback_commit_vote_entries_signature : Sig;
+  }.
+
+  #[global] Instance fallback_commit_vote_record_eq_decision :
+    EqDecision FallbackCommitVoteRecord.
   Proof. mcp_decide_equality. Defined.
 
   Record FallbackVoteMessage : Type := mkFallbackVoteMessage {
@@ -270,6 +315,25 @@ Section McpProtocol.
   Variable sign_fallback_slot : Validator -> SlotT -> Sig.
   Variable sign_commit_entries : Validator -> SlotT -> list Entry -> Sig.
 
+  Definition fallback_commit_marker
+      (voter : Validator) (s : SlotT) : Entry :=
+    mkEntry s voter None.
+
+  Definition valid_fallback_commit_vote
+      (claimed_voter : Validator) (vote : FallbackCommitVoteRecord) : bool :=
+    bool_decide
+      (fallback_commit_vote_voter vote = claimed_voter /\
+       fallback_commit_vote_domain_signature vote =
+         sign_fallback_entry
+           claimed_voter
+           (fallback_commit_marker claimed_voter
+              (fallback_commit_vote_slot vote)) /\
+       fallback_commit_vote_entries_signature vote =
+         sign_commit_entries
+           claimed_voter
+           (fallback_commit_vote_slot vote)
+           (fallback_commit_vote_entries vote)).
+
   Variable valid_chunk_message : ChunkMessage -> bool.
   (* The validator parameter is the signer named by the message payload, not
      the immediate packet sender that forwarded the message. *)
@@ -301,6 +365,45 @@ Section McpProtocol.
   Definition mcp_fallback_qc_size : nat :=
     length validators / 3 + 1.
 
+  Definition fallback_commit_vote_matches
+      (s : SlotT) (entries : list Entry)
+      (vote : FallbackCommitVoteRecord) : bool :=
+    bool_decide (fallback_commit_vote_slot vote = s) &&
+    bool_decide (fallback_commit_vote_entries vote = entries) &&
+    valid_fallback_commit_vote (fallback_commit_vote_voter vote) vote.
+
+  Fixpoint fallback_commit_voters_unique
+      (cert : list FallbackCommitVoteRecord) : bool :=
+    match cert with
+    | [] => true
+    | vote :: rest =>
+        negb
+          (existsb
+             (fun other =>
+                bool_decide
+                  (fallback_commit_vote_voter vote =
+                   fallback_commit_vote_voter other))
+             rest) &&
+        fallback_commit_voters_unique rest
+    end.
+
+  Definition fallback_commit_certificate_valid
+      (s : SlotT) (entries : list Entry)
+      (cert : list FallbackCommitVoteRecord) : bool :=
+    bool_decide (mcp_quorum_size <= length cert) &&
+    fallback_commit_voters_unique cert &&
+    List.forallb (fallback_commit_vote_matches s entries) cert.
+
+  Definition try_fallback_commit_certificate
+      (s : SlotT) (entries : list Entry)
+      (votes : list FallbackCommitVoteRecord)
+      : option (list FallbackCommitVoteRecord) :=
+    let cert :=
+      List.filter (fallback_commit_vote_matches s entries) votes in
+    if fallback_commit_certificate_valid s entries cert
+    then Some cert
+    else None.
+
   Inductive McpMessage : Type :=
   | MMsgChunk
       (chunk_msg : ChunkMessage)
@@ -317,6 +420,12 @@ Section McpProtocol.
       (fast_commit_certificate : FastCommitCert)
   | MMsgFallbackVote
       (fallback_vote : FallbackVoteMessage)
+  | MMsgFallbackCommitVote
+      (fallback_commit_vote : FallbackCommitVoteRecord)
+  | MMsgFallbackCommitQC
+      (fallback_commit_slot : SlotT)
+      (fallback_commit_entries : list Entry)
+      (fallback_commit_certificate : list FallbackCommitVoteRecord)
   | MMsgCommit
       (commit_slot : SlotT)
       (commit_block : MetaBlock)
@@ -404,6 +513,8 @@ Section McpProtocol.
     mss_fallback_votes : list FallbackVoteMessage;
     (* Fast-path commit votes accepted locally. *)
     mss_commit_votes : list CommitVoteRecord;
+    (* Fallback commit votes accepted after an MVBA decision. *)
+    mss_fallback_commit_votes : list FallbackCommitVoteRecord;
     (* Whether this validator already used its second-phase vote. *)
     mss_path_vote : PathVote;
     (* Whether this validator already proposed a value to MVBA. *)
@@ -458,6 +569,7 @@ Section McpProtocol.
       mss_evidence := [];
       mss_fallback_votes := [];
       mss_commit_votes := [];
+      mss_fallback_commit_votes := [];
       mss_path_vote := PathVoteNone;
       mss_mvba_invoked := false;
       mss_finalized := false;
@@ -789,6 +901,7 @@ Section McpProtocol.
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
+      mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := mss_path_vote slot_state;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
       mss_finalized := true;
@@ -844,10 +957,32 @@ Section McpProtocol.
               mss_mvba_invoked slot_state = true /\
               slot_finalized s st = false)
         then
-          let '(outs, st') := emit_commit_outputs s mb st in
-          (outs,
-           update_slot_state s mark_slot_finalized st',
-           broadcast (MMsgCommit s mb cert))
+          let entries := metablock_entries mb in
+          let vote :=
+            mkFallbackCommitVoteRecord
+              s me entries
+              (sign_fallback_entry me (fallback_commit_marker me s))
+              (sign_commit_entries me s entries) in
+          let slot_state' :=
+            {|
+              mss_slot := mss_slot slot_state;
+              mss_chunks := mss_chunks slot_state;
+              mss_vote_chunks := mss_vote_chunks slot_state;
+              mss_votes := mss_votes slot_state;
+              mss_own_vote_sent := mss_own_vote_sent slot_state;
+              mss_fast_block_sent := mss_fast_block_sent slot_state;
+              mss_evidence := mss_evidence slot_state;
+              mss_fallback_votes := mss_fallback_votes slot_state;
+              mss_commit_votes := mss_commit_votes slot_state;
+              mss_fallback_commit_votes :=
+                vote :: mss_fallback_commit_votes slot_state;
+              mss_path_vote := mss_path_vote slot_state;
+              mss_mvba_invoked := mss_mvba_invoked slot_state;
+              mss_finalized := mss_finalized slot_state;
+            |} in
+          ([],
+           put_slot_state s slot_state' st,
+           broadcast (MMsgFallbackCommitVote vote))
         else ([], st, [])
     end.
 
@@ -1153,6 +1288,20 @@ Section McpProtocol.
         end
     end.
 
+  Definition fallback_path_vote_record_of_message
+      (vote : FallbackVoteMessage) : FallbackPathVoteRecord :=
+    mkFallbackPathVoteRecord
+      (fallback_vote_slot vote)
+      (fallback_vote_voter vote)
+      (fallback_vote_signature vote).
+
+  Definition evidence_item_is_fast
+      (item : Validator * Evidence) : bool :=
+    match snd item with
+    | EvidenceFastQC _ _ => true
+    | _ => false
+    end.
+
   (**
     Concrete fallback meta-block built from collected fallback votes.  The
     current paper's fallback votes carry, per proposer, only a [FastQC] or the
@@ -1164,11 +1313,17 @@ Section McpProtocol.
   Definition fallback_metablock_from_votes
       (s : SlotT) (votes : list FallbackVoteMessage) : MetaBlock :=
     let harvested := fallback_harvested_evidence_from_votes s votes [] in
+    let evidence :=
+      fallback_evidence_from_votes_for_proposers
+        s votes harvested (slot_proposers s) in
+    let fallback_certificate :=
+      if List.forallb evidence_item_is_fast evidence
+      then None
+      else Some (List.map fallback_path_vote_record_of_message votes) in
     mkMetaBlock
       s
-      (fallback_evidence_from_votes_for_proposers
-         s votes harvested (slot_proposers s))
-      None.
+      evidence
+      fallback_certificate.
 
   Definition evidence_fast_qc_for_slot_proposer
       (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
@@ -1361,6 +1516,17 @@ Section McpProtocol.
             commit_vote_voter old = commit_vote_voter vote))
       votes.
 
+  Definition fallback_commit_vote_seen
+      (vote : FallbackCommitVoteRecord)
+      (votes : list FallbackCommitVoteRecord) : bool :=
+    existsb
+      (fun old =>
+         bool_decide
+           (fallback_commit_vote_slot old = fallback_commit_vote_slot vote /\
+            fallback_commit_vote_voter old =
+              fallback_commit_vote_voter vote))
+      votes.
+
   Definition fallback_vote_seen
       (vote : FallbackVoteMessage) (votes : list FallbackVoteMessage) : bool :=
     existsb
@@ -1390,6 +1556,7 @@ Section McpProtocol.
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
+          mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
           mss_finalized := mss_finalized slot_state;
@@ -1422,6 +1589,7 @@ Section McpProtocol.
               (mss_evidence slot_state);
           mss_fallback_votes := fallback_vote :: mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
+          mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := PathVoteFallback;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
           mss_finalized := mss_finalized slot_state;
@@ -1449,6 +1617,7 @@ Section McpProtocol.
            mss_evidence := mss_evidence slot_state;
            mss_fallback_votes := mss_fallback_votes slot_state;
            mss_commit_votes := mss_commit_votes slot_state;
+           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
            mss_path_vote := mss_path_vote slot_state;
            mss_mvba_invoked := true;
            mss_finalized := mss_finalized slot_state;
@@ -1553,6 +1722,7 @@ Section McpProtocol.
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
@@ -1574,6 +1744,7 @@ Section McpProtocol.
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
@@ -1595,6 +1766,7 @@ Section McpProtocol.
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := vote :: mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
@@ -1620,6 +1792,30 @@ Section McpProtocol.
             (mss_evidence slot_state);
         mss_fallback_votes := vote :: mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
+
+  Definition record_fallback_commit_vote
+      (vote : FallbackCommitVoteRecord)
+      (slot_state : McpSlotState) : McpSlotState :=
+    if fallback_commit_vote_seen vote (mss_fallback_commit_votes slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
+        mss_evidence := mss_evidence slot_state;
+        mss_fallback_votes := mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes :=
+          vote :: mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
@@ -1637,6 +1833,7 @@ Section McpProtocol.
       mss_evidence := mss_evidence slot_state;
       mss_fallback_votes := mss_fallback_votes slot_state;
       mss_commit_votes := mss_commit_votes slot_state;
+      mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := PathVoteFast;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
       mss_finalized := mss_finalized slot_state;
@@ -1658,6 +1855,7 @@ Section McpProtocol.
           merge_evidence s (metablock_evidence mb) (mss_evidence slot_state);
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
         mss_finalized := mss_finalized slot_state;
@@ -1675,6 +1873,7 @@ Section McpProtocol.
           mss_evidence := mss_evidence slot_state;
           mss_fallback_votes := mss_fallback_votes slot_state;
           mss_commit_votes := mss_commit_votes slot_state;
+          mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
           mss_finalized := mss_finalized slot_state;
@@ -1846,19 +2045,65 @@ Section McpProtocol.
           let st' := put_slot_state s slot_state st in
           slot_phase_step me now s st'
         else ([], st, [])
-    | MMsgCommit s mb cert =>
+    | MMsgFallbackCommitVote vote =>
+        let s := fallback_commit_vote_slot vote in
+        let entries := fallback_commit_vote_entries vote in
+        let slot_state0 := get_slot_state s st in
         if bool_decide
-             (valid_mvba_input mb = true /\
-              valid_mvba_certificate mb cert = true /\
-              metablock_slot mb = s /\
+             (validator_member (fallback_commit_vote_voter vote) = true /\
+              valid_fallback_commit_vote
+                (fallback_commit_vote_voter vote) vote = true /\
+              active_participating s st = true /\
+              fallback_commit_vote_seen
+                vote (mss_fallback_commit_votes slot_state0) = false)
+        then
+          let slot_state :=
+            record_fallback_commit_vote vote slot_state0 in
+          let st' := put_slot_state s slot_state st in
+          match
+            try_fallback_commit_certificate
+              s entries (mss_fallback_commit_votes slot_state)
+          with
+          | Some cert =>
+              if fallback_commit_certificate_valid s entries cert
+              then
+                let mb :=
+                  mkMetaBlock
+                    s
+                    (List.map
+                       (fun entry =>
+                          (entry_proposer entry,
+                           EvidenceFallbackQC entry []))
+                       entries)
+                    (Some []) in
+                let '(outs, st'') := emit_commit_outputs s mb st' in
+                (outs,
+                 update_slot_state s mark_slot_finalized st'',
+                 broadcast (MMsgFallbackCommitQC s entries cert))
+              else ([], st', [])
+          | None => ([], st', [])
+          end
+        else ([], st, [])
+    | MMsgFallbackCommitQC s entries cert =>
+        if bool_decide
+             (fallback_commit_certificate_valid s entries cert = true /\
               slot_finalized s st = false /\
               slot_skipped s st = false)
         then
+          let mb :=
+            mkMetaBlock
+              s
+              (List.map
+                 (fun entry =>
+                    (entry_proposer entry, EvidenceFallbackQC entry []))
+                 entries)
+              (Some []) in
           let '(outs, st') := emit_commit_outputs s mb st in
           (outs,
            update_slot_state s mark_slot_finalized st',
-           broadcast (MMsgCommit s mb cert))
+           broadcast (MMsgFallbackCommitQC s entries cert))
         else ([], st, [])
+    | MMsgCommit _ _ _ => ([], st, [])
     end.
 
   Definition honest_startup_handler
