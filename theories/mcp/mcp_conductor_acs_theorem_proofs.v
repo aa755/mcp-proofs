@@ -14,7 +14,7 @@
 *)
 
 From Stdlib Require Import Arith Bool List Lia.
-From stdpp Require Import base decidable numbers.
+From stdpp Require Import base decidable numbers sorting.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
@@ -34,6 +34,382 @@ Section McpConductorAcsTheoremProofs.
   Let InputT : Type := @AcsConductorInput Validator.
   Let OutputT : Type := @AcsConductorOutput Validator.
   Let StateT : Type := @AcsConductorState Validator.
+
+  #[local] Instance acs_pair_slot_le_decision
+      (left right : Validator * nat) : Decision (snd left <= snd right) :=
+    _.
+
+  #[local] Instance acs_pair_slot_le_transitive :
+      Transitive
+        (fun left right : Validator * nat => snd left <= snd right).
+  Proof.
+    intros left middle right Hleft Hright.
+    lia.
+  Qed.
+
+  #[local] Instance acs_pair_slot_le_total :
+      Total (fun left right : Validator * nat => snd left <= snd right).
+  Proof.
+    intros left right.
+    lia.
+  Qed.
+
+  Definition acs_conductor_sorted_pairs
+      (pairs : list (Validator * nat)) : list (Validator * nat) :=
+    merge_sort (fun left right => snd left <= snd right) pairs.
+
+  Lemma acs_conductor_sorted_pair_slots pairs :
+    List.map snd (acs_conductor_sorted_pairs pairs) =
+      merge_sort Nat.le (List.map snd pairs).
+  Proof.
+    apply (Sorted_unique Nat.le).
+    {
+      eapply
+        (Sorted_fmap
+           snd
+           (fun left right : Validator * nat => snd left <= snd right)
+           Nat.le).
+      {
+        intros left right Hle.
+        exact Hle.
+      }
+      {
+        unfold acs_conductor_sorted_pairs.
+        apply Sorted_merge_sort.
+        exact acs_pair_slot_le_total.
+      }
+    }
+    {
+      apply Sorted_merge_sort.
+      exact Nat.le_total.
+    }
+    {
+      transitivity (List.map snd pairs).
+      {
+        apply Permutation_map.
+        apply merge_sort_Permutation.
+      }
+      {
+        symmetry.
+        apply merge_sort_Permutation.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_sorted_pairs_permutation pairs :
+    Permutation (acs_conductor_sorted_pairs pairs) pairs.
+  Proof.
+    apply merge_sort_Permutation.
+  Qed.
+
+  Lemma strongly_sorted_nat_nth_le values i j :
+    StronglySorted Nat.le values ->
+    i <= j ->
+    j < length values ->
+    nth i values 0 <= nth j values 0.
+  Proof.
+    intros Hsorted.
+    revert i j.
+    induction Hsorted as [| value values Hsorted IH Hall];
+      intros i j Hij Hj.
+    {
+      simpl in Hj.
+      lia.
+    }
+    {
+      destruct i as [| i], j as [| j].
+      {
+        reflexivity.
+      }
+      {
+        simpl.
+        rewrite Forall_forall in Hall.
+        apply Hall.
+        apply elem_of_list_In.
+        apply nth_In.
+        simpl in Hj.
+        lia.
+      }
+      {
+        lia.
+      }
+      {
+        simpl.
+        apply IH.
+        {
+          lia.
+        }
+        {
+          simpl in Hj.
+          lia.
+        }
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_sorted_pair_before_median
+      pairs pair :
+    pairs <> [] ->
+    In pair
+      (firstn
+         (S (length pairs / 2))
+         (acs_conductor_sorted_pairs pairs)) ->
+    snd pair <= acs_median_slot_number (List.map snd pairs).
+  Proof.
+    intros Hnonempty Hin.
+    pose proof
+      (StronglySorted_merge_sort
+         (fun left right : Validator * nat => snd left <= snd right)
+         pairs) as Hsorted_pairs.
+    pose proof
+      (StronglySorted_fmap
+         snd
+         (fun left right : Validator * nat => snd left <= snd right)
+         Nat.le
+         (acs_conductor_sorted_pairs pairs)
+         (fun left right Hle => Hle)
+         Hsorted_pairs) as Hsorted_slots.
+    apply In_nth with (d := pair) in Hin.
+    destruct Hin as [i [Hi Hnth]].
+    pose proof
+      (Permutation_length (acs_conductor_sorted_pairs_permutation pairs))
+      as Hlength.
+    assert (Hi_prefix : i < S (length pairs / 2)).
+    {
+      rewrite firstn_length in Hi.
+      lia.
+    }
+    assert
+      (Hnth_sorted :
+        nth i (acs_conductor_sorted_pairs pairs) pair = pair).
+    {
+      rewrite nth_firstn in Hnth.
+      destruct (i <? S (length pairs / 2)) eqn:Hlt.
+      {
+        exact Hnth.
+      }
+      {
+        apply Nat.ltb_ge in Hlt.
+        lia.
+      }
+    }
+    assert
+      (Hi_sorted : i < length (acs_conductor_sorted_pairs pairs)).
+    {
+      rewrite firstn_length in Hi.
+      lia.
+    }
+    assert
+      (Hmedian_index :
+        length pairs / 2 < length (acs_conductor_sorted_pairs pairs)).
+    {
+      rewrite Hlength.
+      apply Nat.div_lt.
+      {
+        destruct pairs as [| first rest].
+        {
+          exfalso.
+          apply Hnonempty.
+          reflexivity.
+        }
+        {
+          simpl.
+          lia.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    pose proof
+      (strongly_sorted_nat_nth_le
+         (values:=List.map snd (acs_conductor_sorted_pairs pairs))
+         (i:=i) (j:=length pairs / 2)
+         Hsorted_slots) as Hle.
+    assert (Hi_median : i <= length pairs / 2) by lia.
+    specialize (Hle Hi_median).
+    assert
+      (Hmedian_map_index :
+        length pairs / 2 <
+          length (List.map snd (acs_conductor_sorted_pairs pairs))).
+    {
+      rewrite length_map.
+      exact Hmedian_index.
+    }
+    specialize (Hle Hmedian_map_index).
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=i) 0 (snd pair)) in Hle.
+    2: {
+      rewrite length_map.
+      exact Hi_sorted.
+    }
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=length pairs / 2) 0 (snd pair)) in Hle.
+    2: {
+      exact Hmedian_map_index.
+    }
+    rewrite !map_nth in Hle.
+    rewrite Hnth_sorted in Hle.
+    unfold acs_median_slot_number.
+    rewrite <- acs_conductor_sorted_pair_slots.
+    rewrite length_map.
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=length pairs / 2) 0 (snd pair)).
+    2: {
+      exact Hmedian_map_index.
+    }
+    rewrite map_nth.
+    exact Hle.
+  Qed.
+
+  Lemma acs_conductor_sorted_pair_after_median
+      pairs pair :
+    pairs <> [] ->
+    In pair
+      (skipn
+         (length pairs / 2)
+         (acs_conductor_sorted_pairs pairs)) ->
+    acs_median_slot_number (List.map snd pairs) <= snd pair.
+  Proof.
+    intros Hnonempty Hin.
+    apply In_nth with (d := pair) in Hin.
+    destruct Hin as [offset [Hoffset Hnth]].
+    pose proof
+      (StronglySorted_merge_sort
+         (fun left right : Validator * nat => snd left <= snd right)
+         pairs) as Hsorted_pairs.
+    pose proof
+      (StronglySorted_fmap
+         snd
+         (fun left right : Validator * nat => snd left <= snd right)
+         Nat.le
+         (acs_conductor_sorted_pairs pairs)
+         (fun left right Hle => Hle)
+         Hsorted_pairs) as Hsorted_slots.
+    pose proof
+      (Permutation_length (acs_conductor_sorted_pairs_permutation pairs))
+      as Hlength.
+    rewrite nth_skipn in Hnth.
+    assert
+      (Hmedian_index :
+        length pairs / 2 < length (acs_conductor_sorted_pairs pairs)).
+    {
+      rewrite Hlength.
+      apply Nat.div_lt.
+      {
+        destruct pairs as [| first rest].
+        {
+          exfalso.
+          apply Hnonempty.
+          reflexivity.
+        }
+        {
+          simpl.
+          lia.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    assert
+      (Hpair_index :
+        length pairs / 2 + offset <
+          length (acs_conductor_sorted_pairs pairs)).
+    {
+      rewrite skipn_length in Hoffset.
+      lia.
+    }
+    pose proof
+      (strongly_sorted_nat_nth_le
+         (values:=List.map snd (acs_conductor_sorted_pairs pairs))
+         (i:=length pairs / 2)
+         (j:=length pairs / 2 + offset)
+         Hsorted_slots) as Hle.
+    specialize (Hle (Nat.le_add_r _ _)).
+    assert
+      (Hpair_map_index :
+        length pairs / 2 + offset <
+          length (List.map snd (acs_conductor_sorted_pairs pairs))).
+    {
+      rewrite length_map.
+      exact Hpair_index.
+    }
+    specialize (Hle Hpair_map_index).
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=length pairs / 2) 0 (snd pair)) in Hle.
+    2: {
+      rewrite length_map.
+      exact Hmedian_index.
+    }
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=length pairs / 2 + offset) 0 (snd pair)) in Hle.
+    2: {
+      exact Hpair_map_index.
+    }
+    rewrite !map_nth in Hle.
+    rewrite Hnth in Hle.
+    unfold acs_median_slot_number.
+    rewrite <- acs_conductor_sorted_pair_slots.
+    rewrite length_map.
+    rewrite
+      (nth_indep
+         (List.map snd (acs_conductor_sorted_pairs pairs))
+         (n:=length pairs / 2) 0 (snd pair)).
+    2: {
+      rewrite length_map.
+      exact Hmedian_index.
+    }
+    rewrite map_nth.
+    exact Hle.
+  Qed.
+
+  Lemma acs_median_slot_number_positive slots :
+    slots <> [] ->
+    (forall slot_no, In slot_no slots -> 0 < slot_no) ->
+    0 < acs_median_slot_number slots.
+  Proof.
+    intros Hnonempty Hpositive.
+    unfold acs_median_slot_number.
+    apply Hpositive.
+    eapply
+      (Permutation_in
+         (nth (length slots / 2) (merge_sort Nat.le slots) 0)
+         (merge_sort_Permutation Nat.le slots)).
+    {
+      apply nth_In.
+      pose proof
+        (Permutation_length (merge_sort_Permutation Nat.le slots))
+        as Hlength.
+      rewrite Hlength.
+      apply Nat.div_lt.
+      {
+        destruct slots as [| first rest].
+        {
+          exfalso.
+          apply Hnonempty.
+          reflexivity.
+        }
+        {
+          simpl.
+          lia.
+        }
+      }
+      {
+        lia.
+      }
+    }
+  Qed.
 
   Lemma acs_conductor_execution_from_event_consistent
       (cfg : @AcsConductorConfig Validator)
