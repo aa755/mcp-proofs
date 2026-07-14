@@ -16758,3 +16758,415 @@ Section McpTimedExactOpenedProofs.
     }
   Qed.
 End McpTimedExactOpenedProofs.
+
+(** ** Concrete certificate facts *)
+
+Section McpConcreteCertificateProofs.
+  Context {Validator Root Sig : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Sig}.
+
+  Let SlotT : Type := @Slot Validator.
+  Let EntryT : Type := @Entry Validator Root.
+  Let SignedEntryT : Type := @SignedEntry Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackPathVoteRecordT : Type :=
+    @FallbackPathVoteRecord Validator Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
+
+  Variable validators : list Validator.
+  Variable sign_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries :
+    Validator -> SlotT -> list EntryT -> Sig.
+
+  Lemma validator_member_true_iff (v : Validator) :
+    @validator_member Validator _ validators v = true <-> In v validators.
+  Proof.
+    unfold validator_member.
+    rewrite List.existsb_exists.
+    split.
+    {
+      intros [candidate [Hin Heq]].
+      apply bool_decide_eq_true_1 in Heq.
+      subst candidate.
+      exact Hin.
+    }
+    {
+      intros Hin.
+      exists v.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        apply bool_decide_eq_true_2.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma fast_commit_voters_unique_nodup
+      (cert : list CommitVoteRecordT) :
+    fast_commit_voters_unique cert = true ->
+    List.NoDup (List.map commit_vote_voter cert).
+  Proof.
+    induction cert as [|vote rest IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      intros Hunique.
+      apply andb_true_iff in Hunique as [Hhead Hrest].
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [other [Hvoter Hin]].
+        apply Bool.negb_true_iff in Hhead.
+        assert
+          (Hexists :
+            existsb
+              (fun other =>
+                 bool_decide
+                   (commit_vote_voter vote = commit_vote_voter other))
+              rest = true).
+        {
+          apply List.existsb_exists.
+          exists other.
+          split.
+          {
+            exact Hin.
+          }
+          {
+            apply bool_decide_eq_true_2.
+            symmetry.
+            exact Hvoter.
+          }
+        }
+        rewrite Hexists in Hhead.
+        discriminate.
+      }
+      {
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma fallback_path_voters_unique_nodup
+      (cert : list FallbackPathVoteRecordT) :
+    fallback_path_voters_unique cert = true ->
+    List.NoDup (List.map fallback_path_vote_voter cert).
+  Proof.
+    induction cert as [|vote rest IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      intros Hunique.
+      apply andb_true_iff in Hunique as [Hhead Hrest].
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [other [Hvoter Hin]].
+        apply Bool.negb_true_iff in Hhead.
+        assert
+          (Hexists :
+            existsb
+              (fun other =>
+                 bool_decide
+                   (fallback_path_vote_voter vote =
+                    fallback_path_vote_voter other))
+              rest = true).
+        {
+          apply List.existsb_exists.
+          exists other.
+          split.
+          {
+            exact Hin.
+          }
+          {
+            apply bool_decide_eq_true_2.
+            symmetry.
+            exact Hvoter.
+          }
+        }
+        rewrite Hexists in Hhead.
+        discriminate.
+      }
+      {
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma fallback_commit_voters_unique_nodup
+      (cert : list FallbackCommitVoteRecordT) :
+    fallback_commit_voters_unique cert = true ->
+    List.NoDup (List.map fallback_commit_vote_voter cert).
+  Proof.
+    induction cert as [|vote rest IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      intros Hunique.
+      apply andb_true_iff in Hunique as [Hhead Hrest].
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [other [Hvoter Hin]].
+        apply Bool.negb_true_iff in Hhead.
+        assert
+          (Hexists :
+            existsb
+              (fun other =>
+                 bool_decide
+                   (fallback_commit_vote_voter vote =
+                    fallback_commit_vote_voter other))
+              rest = true).
+        {
+          apply List.existsb_exists.
+          exists other.
+          split.
+          {
+            exact Hin.
+          }
+          {
+            apply bool_decide_eq_true_2.
+            symmetry.
+            exact Hvoter.
+          }
+        }
+        rewrite Hexists in Hhead.
+        discriminate.
+      }
+      {
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma signed_entry_voters_unique_nodup
+      (cert : list SignedEntryT) :
+    signed_entry_voters_unique cert = true ->
+    List.NoDup (List.map signed_entry_voter cert).
+  Proof.
+    induction cert as [|vote rest IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      intros Hunique.
+      apply andb_true_iff in Hunique as [Hhead Hrest].
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [other [Hvoter Hin]].
+        apply Bool.negb_true_iff in Hhead.
+        assert
+          (Hexists :
+            existsb
+              (fun other =>
+                 bool_decide
+                   (signed_entry_voter vote = signed_entry_voter other))
+              rest = true).
+        {
+          apply List.existsb_exists.
+          exists other.
+          split.
+          {
+            exact Hin.
+          }
+          {
+            apply bool_decide_eq_true_2.
+            symmetry.
+            exact Hvoter.
+          }
+        }
+        rewrite Hexists in Hhead.
+        discriminate.
+      }
+      {
+        apply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma fast_commit_certificate_valid_facts
+      (s : SlotT) (entries : list EntryT)
+      (cert : list CommitVoteRecordT) :
+    fast_commit_certificate_valid
+      validators sign_commit_entries s entries cert = true ->
+    mcp_quorum_size validators <= length cert /\
+    List.NoDup (List.map commit_vote_voter cert) /\
+    Forall
+      (fun vote =>
+        In (commit_vote_voter vote) validators /\
+        commit_vote_slot vote = s /\
+        commit_vote_entries vote = entries /\
+        commit_vote_signature vote =
+          sign_commit_entries
+            (commit_vote_voter vote) s entries)
+      cert.
+  Proof.
+    unfold fast_commit_certificate_valid.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hvalid Hall].
+    apply andb_true_iff in Hvalid as [Hquorum Hunique].
+    split.
+    {
+      exact (bool_decide_eq_true_1 _ Hquorum).
+    }
+    split.
+    {
+      apply fast_commit_voters_unique_nodup.
+      exact Hunique.
+    }
+    apply Forall_forall.
+    intros vote Hin.
+    apply List.forallb_forall with (x:=vote) in Hall; [|exact Hin].
+    apply andb_true_iff in Hall as [Hmember Hmatches].
+    unfold fast_commit_vote_matches in Hmatches.
+    apply andb_true_iff in Hmatches as [Hmatches Hvote].
+    apply andb_true_iff in Hmatches as [Hslot Hentries].
+    unfold concrete_valid_commit_vote in Hvote.
+    apply bool_decide_eq_true_1 in Hvote.
+    destruct Hvote as [_Hvoter Hsignature].
+    pose proof (bool_decide_eq_true_1 _ Hslot) as Hslot_eq.
+    pose proof (bool_decide_eq_true_1 _ Hentries) as Hentries_eq.
+    repeat split.
+    {
+      apply validator_member_true_iff.
+      exact Hmember.
+    }
+    {
+      exact Hslot_eq.
+    }
+    {
+      exact Hentries_eq.
+    }
+    {
+      rewrite <- Hslot_eq, <- Hentries_eq.
+      exact Hsignature.
+    }
+  Qed.
+
+  Lemma fallback_path_certificate_valid_facts
+      (s : SlotT) (cert : list FallbackPathVoteRecordT) :
+    fallback_path_certificate_valid
+      validators sign_fallback_slot s cert = true ->
+    mcp_quorum_size validators <= length cert /\
+    List.NoDup (List.map fallback_path_vote_voter cert) /\
+    Forall
+      (fun vote =>
+        In (fallback_path_vote_voter vote) validators /\
+        fallback_path_vote_slot vote = s /\
+        fallback_path_vote_signature vote =
+          sign_fallback_slot (fallback_path_vote_voter vote) s)
+      cert.
+  Proof.
+    unfold fallback_path_certificate_valid.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hvalid Hall].
+    apply andb_true_iff in Hvalid as [Hquorum Hunique].
+    split.
+    {
+      exact (bool_decide_eq_true_1 _ Hquorum).
+    }
+    split.
+    {
+      apply fallback_path_voters_unique_nodup.
+      exact Hunique.
+    }
+    apply Forall_forall.
+    intros vote Hin.
+    apply List.forallb_forall with (x:=vote) in Hall; [|exact Hin].
+    unfold fallback_path_vote_matches in Hall.
+    apply andb_true_iff in Hall as [Hall Hsignature].
+    apply andb_true_iff in Hall as [Hmember Hslot].
+    repeat split.
+    {
+      apply validator_member_true_iff.
+      exact Hmember.
+    }
+    {
+      exact (bool_decide_eq_true_1 _ Hslot).
+    }
+    {
+      exact (bool_decide_eq_true_1 _ Hsignature).
+    }
+  Qed.
+
+  Lemma fallback_commit_certificate_valid_facts
+      (s : SlotT) (entries : list EntryT)
+      (cert : list FallbackCommitVoteRecordT) :
+    fallback_commit_certificate_valid
+      validators sign_fallback_entry sign_commit_entries s entries cert = true ->
+    mcp_quorum_size validators <= length cert /\
+    List.NoDup (List.map fallback_commit_vote_voter cert) /\
+    Forall
+      (fun vote =>
+        fallback_commit_vote_slot vote = s /\
+        fallback_commit_vote_entries vote = entries /\
+        fallback_commit_vote_domain_signature vote =
+          sign_fallback_entry
+            (fallback_commit_vote_voter vote)
+            (fallback_commit_marker
+               (fallback_commit_vote_voter vote) s) /\
+        fallback_commit_vote_entries_signature vote =
+          sign_commit_entries
+            (fallback_commit_vote_voter vote) s entries)
+      cert.
+  Proof.
+    unfold fallback_commit_certificate_valid.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hvalid Hall].
+    apply andb_true_iff in Hvalid as [Hquorum Hunique].
+    split.
+    {
+      exact (bool_decide_eq_true_1 _ Hquorum).
+    }
+    split.
+    {
+      apply fallback_commit_voters_unique_nodup.
+      exact Hunique.
+    }
+    apply Forall_forall.
+    intros vote Hin.
+    apply List.forallb_forall with (x:=vote) in Hall; [|exact Hin].
+    unfold fallback_commit_vote_matches in Hall.
+    apply andb_true_iff in Hall as [Hall Hvote].
+    apply andb_true_iff in Hall as [Hslot Hentries].
+    unfold valid_fallback_commit_vote in Hvote.
+    apply bool_decide_eq_true_1 in Hvote.
+    destruct Hvote as [Hvoter [Hfallback Hcommit]].
+    pose proof (bool_decide_eq_true_1 _ Hslot) as Hslot_eq.
+    pose proof (bool_decide_eq_true_1 _ Hentries) as Hentries_eq.
+    repeat split.
+    {
+      exact Hslot_eq.
+    }
+    {
+      exact Hentries_eq.
+    }
+    {
+      rewrite <- Hslot_eq.
+      exact Hfallback.
+    }
+    {
+      rewrite <- Hslot_eq, <- Hentries_eq.
+      exact Hcommit.
+    }
+  Qed.
+End McpConcreteCertificateProofs.
