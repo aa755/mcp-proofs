@@ -811,4 +811,102 @@ Section CadenceConcreteSafety.
       exact Horigin.
     }
   Qed.
+
+  Definition cadence_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) : Prop :=
+    let R :=
+      cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t) in
+    Forall
+      (fun chunk =>
+        @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+          R chunk chunk)
+      (mss_chunks st) /\
+    Forall
+      (fun chunk =>
+        @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+          R chunk chunk)
+      (mss_vote_chunks st) /\
+    Forall
+      (fun vote =>
+        @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+          R vote vote)
+      (mss_votes st) /\
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig R item item)
+      (mss_evidence st) /\
+    Forall
+      (fun vote =>
+        @FallbackVoteMessage_R Validator Root Sig Sig R vote vote)
+      (mss_fallback_votes st) /\
+    Forall
+      (fun vote =>
+        @CommitVoteRecord_R Validator Root Sig Sig R vote vote)
+      (mss_commit_votes st) /\
+    Forall
+      (fun vote =>
+        @FallbackCommitVoteRecord_R Validator Root Sig Sig R vote vote)
+      (mss_fallback_commit_votes st).
+
+  Definition cadence_local_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+              Share Sig) : Prop :=
+    forall s,
+      cadence_slot_state_signatures_safe tr t (get_slot_state s st).
+
+  Definition cadence_node_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+              Share Sig CadenceByzantineDataT)
+      : Prop :=
+    match st with
+    | CadenceHonestNodeState honest_state =>
+        cadence_local_state_signatures_safe
+          tr t (cls_chorus honest_state)
+    | CadenceByzantineNodeState byzantine_state =>
+        cadence_byzantine_state_safe
+          (fun key => In key cadence_concrete_byzantine_initial_keys)
+          (cadence_concrete_signature_safe tr t)
+          byzantine_state
+    end.
+
+  Definition cadence_network_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net : CadenceConcreteNetworkT) : Prop :=
+    forall v,
+      cadence_node_state_signatures_safe tr t (tn_state net v).
+
+  Definition cadence_network_packets_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net : CadenceConcreteNetworkT) : Prop :=
+    forall packet,
+      In packet (tn_packets net) ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) (tp_body packet).
+
+  Definition cadence_event_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (ev : CadenceConcreteEventT) : Prop :=
+    forall packet,
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) (tp_body packet).
+
+  Definition cadence_event_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (ev : CadenceConcreteEventT) : Prop :=
+    forall v output,
+      @event_outputs CadenceConcreteTimedParamsT v output ev ->
+      cadence_output_signatures_safe
+        (cadence_concrete_signature_safe tr t) output.
+
+  Definition cadence_trace_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime) : Prop :=
+    (forall ev,
+      In ev tr -> cadence_event_sent_signatures_safe tr t ev) /\
+    forall ev,
+      In ev tr -> cadence_event_outputs_signatures_safe tr t ev.
 End CadenceConcreteSafety.
