@@ -1056,6 +1056,28 @@ Section CadenceConcreteSafety.
       [Hchunks [Hvote_chunks [Hvotes [Hevidence
         [Hfallback_votes [Hcommit_votes Hfallback_commit_votes]]]]]].
 
+  Lemma cadence_forall2_self_to_forall
+      {A : Type} (R : A -> A -> Prop) (xs : list A) :
+    Forall2 R xs xs -> Forall (fun x => R x x) xs.
+  Proof.
+    intros Hrelated.
+    induction xs as [|x xs IH].
+    {
+      constructor.
+    }
+    {
+      inversion Hrelated; subst.
+      constructor.
+      {
+        assumption.
+      }
+      {
+        apply IH.
+        assumption.
+      }
+    }
+  Qed.
+
   Lemma cadence_record_chunk_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (eligible : bool) (chunk : ChunkMessageT)
@@ -1209,5 +1231,207 @@ Section CadenceConcreteSafety.
     unfold mark_slot_finalized.
     simpl.
     repeat split; assumption.
+  Qed.
+
+  Lemma cadence_insert_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (item : Validator * @Evidence Validator Root Sig)
+      (evidence : list (Validator * @Evidence Validator Root Sig)) :
+    @EvidenceItem_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t))
+      item item ->
+    Forall
+      (fun stored =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          stored stored)
+      evidence ->
+    Forall
+      (fun stored =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          stored stored)
+      (insert_evidence s item evidence).
+  Proof.
+    intros Hitem Hevidence.
+    unfold insert_evidence.
+    destruct item as [proposer item_evidence].
+    destruct (evidence_for_slot_proposer s proposer item_evidence);
+      [|exact Hevidence].
+    destruct (lookup_evidence proposer evidence) as [old |];
+      [destruct (bool_decide (evidence_rank old < evidence_rank item_evidence))
+      |]; try exact Hevidence.
+    all: constructor; assumption.
+  Qed.
+
+  Lemma cadence_merge_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (items evidence : list (Validator * @Evidence Validator Root Sig)) :
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      items ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      evidence ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      (merge_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [|item items Hitem _ IH]; intros evidence Hevidence;
+      simpl.
+    {
+      exact Hevidence.
+    }
+    apply IH.
+    eapply cadence_insert_evidence_signatures_safe; eauto.
+  Qed.
+
+  Lemma cadence_insert_fallback_harvested_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (item : Validator * @Evidence Validator Root Sig)
+      (evidence : list (Validator * @Evidence Validator Root Sig)) :
+    @EvidenceItem_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t))
+      item item ->
+    Forall
+      (fun stored =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          stored stored)
+      evidence ->
+    Forall
+      (fun stored =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          stored stored)
+      (insert_fallback_harvested_evidence s item evidence).
+  Proof.
+    intros Hitem Hevidence.
+    unfold insert_fallback_harvested_evidence.
+    destruct (snd item); try exact Hevidence.
+    eapply cadence_insert_evidence_signatures_safe; eauto.
+  Qed.
+
+  Lemma cadence_merge_fallback_harvested_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (items evidence : list (Validator * @Evidence Validator Root Sig)) :
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      items ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      evidence ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      (merge_fallback_harvested_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [|item items Hitem _ IH]; intros evidence Hevidence;
+      simpl.
+    {
+      exact Hevidence.
+    }
+    apply IH.
+    eapply cadence_insert_fallback_harvested_evidence_signatures_safe; eauto.
+  Qed.
+
+  Lemma cadence_record_fallback_vote_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (vote : FallbackVoteMessageT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgFallbackVote vote)) : CadenceMessageT) ->
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (record_fallback_vote vote st).
+  Proof.
+    intros Hvote Hsafe.
+    assert
+      (Hvote_relation :
+        @FallbackVoteMessage_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote).
+    {
+      inversion Hvote; subst.
+      match goal with
+      | H : ConcreteMcpMessage_R _ _ _ |- _ =>
+          inversion H; subst; assumption
+      end.
+    }
+    destruct Hvote_relation as
+      [_Hslot _Hvoter Hvote_signature Hevidence_relation].
+    assert
+      (Hevidence_safe :
+        Forall
+          (fun item =>
+            @EvidenceItem_R Validator Root Sig Sig
+              (cadence_safe_signature_relation
+                 (cadence_concrete_signature_safe tr t))
+              item item)
+          (fallback_vote_evidence vote)).
+    {
+      eapply cadence_forall2_self_to_forall.
+      exact Hevidence_relation.
+    }
+    cadence_open_slot_signature_safety Hsafe.
+    unfold record_fallback_vote.
+    destruct (fallback_vote_seen vote (mss_fallback_votes st)); simpl.
+    {
+      repeat split; assumption.
+    }
+    {
+      repeat split; try assumption.
+      {
+        eapply cadence_merge_fallback_harvested_evidence_signatures_safe;
+          eauto.
+      }
+      {
+        constructor.
+        {
+          constructor; try reflexivity; assumption.
+        }
+        {
+          exact Hfallback_votes.
+        }
+      }
+    }
   Qed.
 End CadenceConcreteSafety.
