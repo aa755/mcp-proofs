@@ -40317,6 +40317,188 @@ Section McpCadenceSafetyProofs.
       }
     Qed.
 
+    Lemma cadence_timed_step_acs_proposal_output_started_before
+        (net net' : CadenceNetworkT) (ev : CadenceEventT)
+        (v : Validator) (st : CadenceLocalStateT)
+        (window first_slot : nat) :
+      @timed_step CadenceTimedParamsT net net' ev ->
+      tn_state net v = CadenceHonestNodeState st ->
+      @event_outputs CadenceTimedParamsT v
+        (COutputConductor
+           (AcsCOutputAcsPropose window first_slot)) ev ->
+      In v (tn_started net).
+    Proof.
+      intros Hstep Hstate Hout.
+      destruct Hstep as
+        [ net0 event_time pre_packets post_packets p outputs d sent
+          new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+        | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+        | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+        | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre_timers post_timers scheduled outputs d sent
+          timer_commands new_packets next_id'
+          Htime Htimers Hstarted_owner Hdeadline_due Hhandler Htag
+        | net0 event_time pre_packets post_packets p Htime Hpackets
+        | net0 event_time Htime ];
+        reduce_cadence_timed_handlers;
+        autorewrite with timed_network_state in *;
+        simpl in Hout.
+      {
+        match type of Hout with
+        | context[match ?computed_commands with [] => _ | _ :: _ => _ end] =>
+            destruct computed_commands as [| timer_command0 timer_commands0]
+        end;
+        simpl in Hout;
+        destruct Hout as [Hdst _Hin];
+        subst v;
+        exact Hstarted_dst.
+      }
+      {
+        destruct Hout as [Howner _Hin].
+        subst v.
+        exact Hstarted_h.
+      }
+      {
+        destruct Hout as [Howner _Hin].
+        subst v.
+        exact Hstarted_h.
+      }
+      {
+        destruct Hout as [Howner Hin].
+        subst h.
+        rewrite Hstate in Hhandler.
+        remember
+          (@cadence_route_conductor_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators conductor_config acs_decision_delay v 0
+             (List.map
+                (acs_conductor_schedule_open_output conductor_config 0)
+                (acs_conductor_initial_window_slots conductor_config))
+             {|
+               acs_current_window := 1;
+               acs_scheduled_slots :=
+                 acs_conductor_initial_window_slots conductor_config;
+               acs_completed_slots := [];
+               acs_last_slots :=
+                 [(1, acs_conductor_window_size conductor_config)];
+               acs_proposed_windows := [];
+               acs_pending_decisions := [];
+             |}
+             (cls_acs st)) as routed eqn:Hrouted.
+        destruct routed as
+          [routed_outputs routed_conductor routed_acs routed_sent
+           routed_timers].
+        cbn in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        exfalso.
+        eapply cadence_route_conductor_outputs_acs_propose_source in Hin.
+        apply in_map_iff in Hin.
+        destruct Hin as [slot_no [Hout _Hin_slot]].
+        discriminate Hout.
+      }
+      {
+        destruct Hout as [Howner _Hin].
+        subst v.
+        exact Hstarted_owner.
+      }
+      {
+        contradiction.
+      }
+      {
+        contradiction.
+      }
+    Qed.
+
+    Lemma cadence_public_honest_acs_proposal_follows_previous_window
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (ev : CadenceEventT)
+        (window first_slot : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      In ev tr ->
+      @event_outputs CadenceTimedParamsT v
+        (COutputConductor
+           (AcsCOutputAcsPropose window first_slot)) ev ->
+      3 <= window ->
+      exists previous_pairs,
+        cadence_public_acs_decision_seen
+          tr (Nat.pred window) previous_pairs /\
+        acs_conductor_decision_first_slot
+            conductor_config previous_pairs +
+          acs_conductor_window_size conductor_config <= first_slot.
+    Proof.
+      intros Hexec Henv Hhonest Hin_ev Hout Hwindow.
+      unfold initialized_timed_execution in Hexec.
+      destruct
+        (@timed_step_star_event_step
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT) net tr ev
+           Hexec Hin_ev)
+        as [pre [post [net_before [net_after
+          [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
+      pose proof Hhonest as Hhonest_bool.
+      unfold cadence_honest_node in Hhonest_bool.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest_bool.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) v
+           Hprefix Hinit_state)
+        as [st_before Hstate_before].
+      assert (Hstarted : In v (tn_started net_before)).
+      {
+        eapply cadence_timed_step_acs_proposal_output_started_before; eauto.
+      }
+      assert
+        (Hnetwork_history : cadence_network_public_history tr net_before).
+      {
+        eapply cadence_timed_step_star_network_public_history.
+        {
+          exact Henv.
+        }
+        {
+          intros ev0 Hin0.
+          rewrite Htr.
+          eapply cadence_prefix_events_in_full.
+          exact Hin0.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+          simpl in Hstarted0.
+          contradiction.
+        }
+      }
+      pose proof
+        (Hnetwork_history v st_before Hhonest Hstarted Hstate_before)
+        as Hlocal_history.
+      eapply cadence_timed_step_honest_acs_proposal_follows_previous_window;
+        eauto.
+    Qed.
+
     Definition cadence_public_slot_window_source
         (tr : list CadenceEventT)
         (slot_no window first_slot : nat) : Prop :=
