@@ -32,6 +32,7 @@ From stdpp Require Import base decidable numbers.
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
@@ -827,7 +828,7 @@ Section McpCadenceTheoremStatements.
     they do not assert that ACS decides, that Conductor opens slots, or that
     Chorus logs/finalizes anything.
   *)
-  Record CadenceSafetyPublicEnvironment
+  Record CadenceOpenSafetyEnvironment
       (tr : list CadenceEventT) : Prop := {
     cadence_public_safety_slot_schedule :
       CadencePublicSlotScheduleEnvironment;
@@ -953,17 +954,17 @@ Section McpCadenceTheoremStatements.
     cadence_finalization_consistency_property tr.
 
   (**
-    Desired final public safety target.
+    Open-model safety adapter retained for the generic proof infrastructure.
 
-    The environment below contains only third-party/environment contracts.
-    It does not assume Conductor agreement, Chorus certificate construction,
-    or Cadence log properties.  A proof of this target must derive those
-    protocol facts from the executable Cadence/Chorus/Conductor model.
+    This is not the public theorem: its environment still assumes abstract
+    fast-certificate agreement and fast/MVBA compatibility.  The concrete
+    public target below replaces those fields with executable certificate
+    verifiers and a key-parametric Byzantine handler package.
   *)
-  Definition cadence_public_safety_target : Prop :=
+  Definition cadence_open_safety_target : Prop :=
     forall (tr : list CadenceEventT) (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceSafetyPublicEnvironment tr ->
+      CadenceOpenSafetyEnvironment tr ->
       cadence_public_safety_property tr.
 
   (** * Liveness *)
@@ -1491,6 +1492,282 @@ Section McpCadenceTheoremStatements.
         GST ell conductor_open_lag mvba_latency
         watched_slots tr.
 
-  Definition cadence_public_correctness_target : Prop :=
-    cadence_public_safety_target /\ cadence_public_liveness_target.
+  Definition cadence_open_correctness_target : Prop :=
+    cadence_open_safety_target /\ cadence_public_liveness_target.
 End McpCadenceTheoremStatements.
+
+(** * Closed public safety statement *)
+
+Section McpCadencePublicSafetyStatement.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           MvbaCert PrivateKey : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision PrivateKey}.
+
+  Let SlotT : Type := @Slot Validator.
+  Let ProposalT : Type := @Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackVoteMessageT : Type := @FallbackVoteMessage Validator Root Sig.
+  Let FastCommitCertT : Type := list CommitVoteRecordT.
+  Let CadenceByzantineDataT : Type :=
+    @CadenceByzantineData PrivateKey Sig.
+  Let SigningPayloadT : Type := @McpSigningPayload Validator Root.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+
+  (** Third-party erasure-code reconstruction operation. *)
+  Variable recover_proposals :
+    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+
+  Variable validator_private_key : Validator -> PrivateKey.
+  Variable registered_signer : PrivateKey -> Validator.
+  (** The one domain-separated signing primitive available to protocol code. *)
+  Variable sign : PrivateKey -> SigningPayloadT -> Sig.
+
+  Definition cadence_validator_sign_proposal_root
+      (v : Validator) (s : SlotT) (root : Root) : Sig :=
+    @sign_proposal_root_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s root.
+
+  Definition cadence_validator_sign_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    @sign_entry_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) entry.
+
+  Definition cadence_validator_sign_fallback_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    @sign_fallback_entry_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) entry.
+
+  Definition cadence_validator_sign_fallback_slot
+      (v : Validator) (s : SlotT) : Sig :=
+    @sign_fallback_slot_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s.
+
+  Definition cadence_validator_sign_commit_entries
+      (v : Validator) (s : SlotT) (entries : list EntryT) : Sig :=
+    @sign_commit_entries_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s entries.
+
+  Variable valid_chunk_message : ChunkMessageT -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+  (** Third-party distributed MVBA certificate verifier. *)
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    SlotT -> list VoteMessageT -> option MetaBlockT.
+  Variable try_fallback_metablock :
+    SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+
+  Let cadence_valid_commit_vote :
+      Validator -> CommitVoteRecordT -> bool :=
+    concrete_valid_commit_vote cadence_validator_sign_commit_entries.
+
+  Let cadence_valid_fast_commit_certificate :
+      SlotT -> list EntryT -> FastCommitCertT -> bool :=
+    fast_commit_certificate_valid
+      validators cadence_validator_sign_commit_entries.
+
+  Let cadence_try_fast_commit_certificate :
+      SlotT -> list EntryT -> list CommitVoteRecordT ->
+      option FastCommitCertT :=
+    try_concrete_fast_commit_certificate
+      validators cadence_validator_sign_commit_entries.
+
+  Let cadence_valid_fast_metablock : MetaBlockT -> bool :=
+    concrete_valid_fast_metablock validators cadence_validator_sign_entry.
+
+  Let cadence_valid_mvba_input : MetaBlockT -> bool :=
+    concrete_valid_mvba_input
+      validators
+      cadence_validator_sign_proposal_root
+      cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot.
+
+  Variable conductor_config : @AcsConductorConfig Validator.
+  Variable acs_decision_delay : LocalTime.
+  Variable byzantine_handlers :
+    @CadenceByzantineHandlers
+      Validator Payload Root Chunk MerkleProof Share MvbaCert.
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Definition cadence_byzantine_initial_keys : list PrivateKey :=
+    List.map validator_private_key
+      (List.filter (fun v => negb (node_is_honest v)) validators).
+
+  Definition cadence_public_byzantine_init
+      (v : Validator) : CadenceByzantineDataT :=
+    @cadence_parametric_init
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig
+      cadence_byzantine_initial_keys v.
+
+  Definition cadence_public_byzantine_net_handler :=
+    @cadence_parametric_net_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Definition cadence_public_byzantine_input_handler :=
+    @cadence_parametric_input_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Definition cadence_public_byzantine_startup_handler :=
+    @cadence_parametric_startup_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Definition cadence_public_byzantine_timer_handler :=
+    @cadence_parametric_timer_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Let CadencePublicTimedParamsT : TimedParams :=
+    CadenceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input valid_mvba_certificate
+      try_fast_metablock cadence_try_fast_commit_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_public_byzantine_init cadence_public_byzantine_net_handler
+      cadence_public_byzantine_input_handler
+      cadence_public_byzantine_startup_handler
+      cadence_public_byzantine_timer_handler local_clock.
+
+  Let CadencePublicEventT : Type := @timed_event CadencePublicTimedParamsT.
+  Let CadencePublicNetworkT : Type := @timed_network CadencePublicTimedParamsT.
+
+  Definition cadence_public_honest_node (v : Validator) : Prop :=
+    node_is_honest v = true.
+
+  (**
+    Safety assumptions for the closed Cadence model.  Every field is a static
+    environment fact or a contract of a third-party primitive: signatures,
+    erasure-code recovery, ACS, or distributed MVBA.  No field assumes a
+    Chorus vote/certificate, a Conductor opening, a finalization, or agreement
+    of a construction defined by this development.
+  *)
+  Record CadenceSafetyEnvironment
+      (tr : list CadencePublicEventT) : Prop := {
+    cadence_public_schedule_config_wf :
+      acs_conductor_config_wf conductor_config;
+    cadence_public_schedule_network_delta_matches :
+      acs_conductor_network_delta conductor_config = network_delta;
+    cadence_public_schedule_clock_epsilon_matches :
+      acs_conductor_clock_epsilon conductor_config = clock_epsilon;
+    cadence_public_schedule_wf :
+      slot_schedule_wf (acs_slot_at conductor_config);
+    cadence_public_schedule_proposers_subset :
+      slot_schedule_proposers_subset
+        validators (acs_slot_at conductor_config);
+    cadence_public_acs_decisions_valid :
+      cadence_acs_decisions_valid tr;
+    cadence_public_acs_decision_sets_agree :
+      cadence_acs_decision_sets_agree tr;
+    cadence_public_byzantine_bound :
+      forall byz,
+        List.NoDup byz ->
+        (forall v, In v byz -> node_is_honest v = false) ->
+        length byz <= length validators / 3;
+    (** Every configured validator key verifies as that validator. *)
+    cadence_public_validator_keys_registered :
+      forall v,
+        registered_signer (validator_private_key v) = v;
+    (**
+      Symbolic cryptographic binding.  Equal signatures have the same
+      registered signer and domain-tagged payload.  Replaying a signature for
+      that same signer and payload remains allowed.
+    *)
+    cadence_public_signature_binding :
+      forall key payload key' payload',
+        sign key payload = sign key' payload' ->
+        registered_signer key = registered_signer key' /\
+        payload = payload';
+    cadence_public_byzantine_handler_parametricity :
+      @CadenceByzantineHandlerRelParametricity
+        Validator Payload Root Chunk MerkleProof Share MvbaCert
+        byzantine_handlers;
+    (** MVBA certificates only certify externally valid Chorus values. *)
+    cadence_public_mvba_external_validity :
+      forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        cadence_valid_mvba_input mb = true;
+    (** Distributed MVBA agreement for one slot instance. *)
+    cadence_public_mvba_agreement :
+      forall mb mb' cert cert',
+        valid_mvba_certificate mb cert = true ->
+        valid_mvba_certificate mb' cert' = true ->
+        metablock_slot mb = metablock_slot mb' ->
+        metablock_entries mb = metablock_entries mb';
+    (**
+      MVBA callbacks are certified decisions of values previously proposed to
+      the distributed MVBA instance.  The proposer may be Byzantine; its
+      output is still governed by handler parametricity.
+    *)
+    cadence_public_mvba_callback_origin :
+      forall v ev now s mb cert,
+        In ev tr ->
+        @event_input CadencePublicTimedParamsT
+          v (CInputMvbaDecision now s mb cert) ev ->
+        valid_mvba_certificate mb cert = true /\
+        exists proposer proposal_event,
+          In proposal_event tr /\
+          te_time proposal_event <= te_time ev /\
+          cadence_chorus_event_outputs
+            proposer (MOutputMvbaPropose s mb) proposal_event;
+    cadence_safety_recover_proposals_slot :
+      forall s entries,
+        pv_slot (recover_proposals s entries) = s;
+    cadence_safety_recover_proposals_wf :
+      forall s entries,
+        proposal_vector_wf (recover_proposals s entries)
+  }.
+
+  Definition cadence_public_safety_target : Prop :=
+    forall (tr : list CadencePublicEventT) (net : CadencePublicNetworkT),
+      @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr ->
+      cadence_public_safety_property tr.
+End McpCadencePublicSafetyStatement.
