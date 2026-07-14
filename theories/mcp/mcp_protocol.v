@@ -207,6 +207,10 @@ Section McpProtocol.
   #[local] Instance entry_list_eq_decision : EqDecision (list Entry) :=
     list_eq_dec_of_decision.
 
+  #[local] Instance validator_list_eq_decision :
+      EqDecision (list Validator) :=
+    list_eq_dec_of_decision.
+
   #[local] Instance fallback_path_vote_record_list_eq_decision :
     EqDecision (list FallbackPathVoteRecord) :=
     list_eq_dec_of_decision.
@@ -435,6 +439,147 @@ Section McpProtocol.
     if fast_commit_certificate_valid s entries cert
     then Some cert
     else None.
+
+  Fixpoint signed_entry_voters_unique
+      (votes : list SignedEntry) : bool :=
+    match votes with
+    | [] => true
+    | vote :: rest =>
+        negb
+          (existsb
+             (fun other =>
+                bool_decide
+                  (signed_entry_voter vote = signed_entry_voter other))
+             rest) &&
+        signed_entry_voters_unique rest
+    end.
+
+  Definition signed_entry_matches
+      (sign : Validator -> Entry -> Sig)
+      (entry : Entry) (vote : SignedEntry) : bool :=
+    validator_member (signed_entry_voter vote) &&
+    bool_decide (signed_entry_entry vote = entry) &&
+    bool_decide
+      (signed_entry_signature vote =
+       sign (signed_entry_voter vote) entry).
+
+  Definition fast_qc_valid
+      (entry : Entry) (votes : list SignedEntry) : bool :=
+    bool_decide (mcp_quorum_size <= length votes) &&
+    signed_entry_voters_unique votes &&
+    List.forallb (signed_entry_matches sign_entry entry) votes.
+
+  Definition fallback_qc_valid
+      (entry : Entry) (votes : list SignedEntry) : bool :=
+    bool_decide (mcp_fallback_qc_size <= length votes) &&
+    signed_entry_voters_unique votes &&
+    List.forallb (signed_entry_matches sign_fallback_entry entry) votes.
+
+  Definition fast_evidence_valid
+      (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
+    match ev with
+    | EvidenceFastQC entry votes =>
+        bool_decide
+          (entry_slot entry = s /\ entry_proposer entry = proposer) &&
+        fast_qc_valid entry votes
+    | _ => false
+    end.
+
+  Definition fallback_evidence_valid
+      (s : SlotT) (proposer : Validator) (ev : Evidence) : bool :=
+    match ev with
+    | EvidenceFastQC entry votes =>
+        bool_decide
+          (entry_slot entry = s /\ entry_proposer entry = proposer) &&
+        fast_qc_valid entry votes
+    | EvidenceFallbackSigned _ _ _ _ => false
+    | EvidenceFallbackQC entry votes =>
+        bool_decide
+          (entry_slot entry = s /\ entry_proposer entry = proposer) &&
+        fallback_qc_valid entry votes
+    | EvidenceEquivCert slot proposer' root1 sig1 root2 sig2 =>
+        bool_decide
+          (slot = s /\ proposer' = proposer /\ root1 <> root2 /\
+           sig1 = sign_proposal_root proposer s root1 /\
+           sig2 = sign_proposal_root proposer s root2)
+    end.
+
+  Definition evidence_covers_slot_proposers
+      (s : SlotT) (evidence : list (Validator * Evidence)) : bool :=
+    bool_decide (List.map fst evidence = slot_proposers s).
+
+  Definition all_fast_evidence_valid
+      (s : SlotT) (evidence : list (Validator * Evidence)) : bool :=
+    evidence_covers_slot_proposers s evidence &&
+    List.forallb
+      (fun item => fast_evidence_valid s (fst item) (snd item))
+      evidence.
+
+  Definition all_fallback_evidence_valid
+      (s : SlotT) (evidence : list (Validator * Evidence)) : bool :=
+    evidence_covers_slot_proposers s evidence &&
+    List.forallb
+      (fun item => fallback_evidence_valid s (fst item) (snd item))
+      evidence.
+
+  Definition fallback_path_vote_matches
+      (s : SlotT) (vote : FallbackPathVoteRecord) : bool :=
+    validator_member (fallback_path_vote_voter vote) &&
+    bool_decide (fallback_path_vote_slot vote = s) &&
+    bool_decide
+      (fallback_path_vote_signature vote =
+       sign_fallback_slot (fallback_path_vote_voter vote) s).
+
+  Fixpoint fallback_path_voters_unique
+      (cert : list FallbackPathVoteRecord) : bool :=
+    match cert with
+    | [] => true
+    | vote :: rest =>
+        negb
+          (existsb
+             (fun other =>
+                bool_decide
+                  (fallback_path_vote_voter vote =
+                   fallback_path_vote_voter other))
+             rest) &&
+        fallback_path_voters_unique rest
+    end.
+
+  Definition fallback_path_certificate_valid
+      (s : SlotT) (cert : list FallbackPathVoteRecord) : bool :=
+    bool_decide (mcp_quorum_size <= length cert) &&
+    fallback_path_voters_unique cert &&
+    List.forallb (fallback_path_vote_matches s) cert.
+
+  (**
+    Concrete verification for a fast meta-block.  There is one fast QC for
+    each proposer in the slot, in the public proposer order, and a fast value
+    carries no fallback-path certificate.
+  *)
+  Definition concrete_valid_fast_metablock (mb : MetaBlock) : bool :=
+    match metablock_fallback_certificate mb with
+    | Some _ => false
+    | None =>
+        all_fast_evidence_valid
+          (metablock_slot mb) (metablock_evidence mb)
+    end.
+
+  (**
+    External validity for MVBA inputs.  An all-fast value is justified by its
+    per-proposer fast QCs.  Any value using fallback evidence additionally
+    carries a quorum of mutually exclusive fallback-path votes.  Bare fallback
+    signed entries are never externally valid: the concrete builder must first
+    turn them into a [FallbackQC] or [EquivCert].
+  *)
+  Definition concrete_valid_mvba_input (mb : MetaBlock) : bool :=
+    let s := metablock_slot mb in
+    let evidence := metablock_evidence mb in
+    match metablock_fallback_certificate mb with
+    | None => all_fast_evidence_valid s evidence
+    | Some cert =>
+        all_fallback_evidence_valid s evidence &&
+        fallback_path_certificate_valid s cert
+    end.
 
   Definition fallback_commit_vote_matches
       (s : SlotT) (entries : list Entry)
