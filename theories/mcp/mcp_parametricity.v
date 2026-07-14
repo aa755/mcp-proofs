@@ -61,6 +61,10 @@ Section McpParametricity.
     @MetaBlock Validator Root Sig.
   Let CommitVoteRecordT (Sig : Type) : Type :=
     @CommitVoteRecord Validator Root Sig.
+  Let FallbackPathVoteRecordT (Sig : Type) : Type :=
+    @FallbackPathVoteRecord Validator Sig.
+  Let FallbackCommitVoteRecordT (Sig : Type) : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
   Let FallbackVoteMessageT (Sig : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let McpMessageT (Sig : Type) : Type :=
@@ -156,6 +160,15 @@ Section McpParametricity.
     | _, _ => False
     end.
 
+  Definition option_list_R
+      {A B : Type} (R : A -> B -> Prop)
+      (xs : option (list A)) (ys : option (list B)) : Prop :=
+    match xs, ys with
+    | Some xs', Some ys' => Forall2 R xs' ys'
+    | None, None => True
+    | _, _ => False
+    end.
+
   Inductive Evidence_R
       {SigA SigB : Type}
       (Sig_R : SigA -> SigB -> Prop)
@@ -196,6 +209,21 @@ Section McpParametricity.
     fst itemA = fst itemB /\
     @Evidence_R SigA SigB Sig_R (snd itemA) (snd itemB).
 
+  Record FallbackPathVoteRecord_R
+      {SigA SigB : Type}
+      (Sig_R : SigA -> SigB -> Prop)
+      (voteA : FallbackPathVoteRecordT SigA)
+      (voteB : FallbackPathVoteRecordT SigB) : Prop := {
+    fallback_path_vote_slot_R :
+      fallback_path_vote_slot voteA = fallback_path_vote_slot voteB;
+    fallback_path_vote_voter_R :
+      fallback_path_vote_voter voteA = fallback_path_vote_voter voteB;
+    fallback_path_vote_signature_R :
+      Sig_R
+        (fallback_path_vote_signature voteA)
+        (fallback_path_vote_signature voteB);
+  }.
+
   Record MetaBlock_R
       {SigA SigB : Type}
       (Sig_R : SigA -> SigB -> Prop)
@@ -207,7 +235,7 @@ Section McpParametricity.
       Forall2 (@EvidenceItem_R SigA SigB Sig_R)
         (metablock_evidence mbA) (metablock_evidence mbB);
     metablock_fallback_certificate_R :
-      option_sig_R Sig_R
+      option_list_R (@FallbackPathVoteRecord_R SigA SigB Sig_R)
         (metablock_fallback_certificate mbA)
         (metablock_fallback_certificate mbB);
   }.
@@ -245,6 +273,28 @@ Section McpParametricity.
         (fallback_vote_evidence voteA) (fallback_vote_evidence voteB);
   }.
 
+  Record FallbackCommitVoteRecord_R
+      {SigA SigB : Type}
+      (Sig_R : SigA -> SigB -> Prop)
+      (voteA : FallbackCommitVoteRecordT SigA)
+      (voteB : FallbackCommitVoteRecordT SigB) : Prop := {
+    fallback_commit_vote_slot_R :
+      fallback_commit_vote_slot voteA = fallback_commit_vote_slot voteB;
+    fallback_commit_vote_voter_R :
+      fallback_commit_vote_voter voteA = fallback_commit_vote_voter voteB;
+    fallback_commit_vote_entries_R :
+      fallback_commit_vote_entries voteA =
+      fallback_commit_vote_entries voteB;
+    fallback_commit_vote_domain_signature_R :
+      Sig_R
+        (fallback_commit_vote_domain_signature voteA)
+        (fallback_commit_vote_domain_signature voteB);
+    fallback_commit_vote_entries_signature_R :
+      Sig_R
+        (fallback_commit_vote_entries_signature voteA)
+        (fallback_commit_vote_entries_signature voteB);
+  }.
+
   Inductive McpMessage_R
       {SigA SigB : Type}
       (Sig_R : SigA -> SigB -> Prop)
@@ -274,6 +324,20 @@ Section McpParametricity.
       forall voteA voteB,
         @FallbackVoteMessage_R SigA SigB Sig_R voteA voteB ->
         McpMessage_R (MMsgFallbackVote voteA) (MMsgFallbackVote voteB)
+  | MMsgFallbackCommitVote_R :
+      forall voteA voteB,
+        @FallbackCommitVoteRecord_R SigA SigB Sig_R voteA voteB ->
+        McpMessage_R
+          (MMsgFallbackCommitVote voteA)
+          (MMsgFallbackCommitVote voteB)
+  | MMsgFallbackCommitQC_R :
+      forall s entries certA certB,
+        Forall2
+          (@FallbackCommitVoteRecord_R SigA SigB Sig_R)
+          certA certB ->
+        McpMessage_R
+          (MMsgFallbackCommitQC s entries certA)
+          (MMsgFallbackCommitQC s entries certB)
   | MMsgCommit_R :
       forall s mbA mbB cert,
         @MetaBlock_R SigA SigB Sig_R mbA mbB ->
@@ -937,6 +1001,21 @@ Section McpParametricity.
         reflexivity.
       Qed.
 
+      Lemma option_list_R_eq_safe {A : Type} (R : A -> A -> Prop) :
+        (forall x y, R x y -> x = y) ->
+        forall xs ys,
+          option_list_R R xs ys ->
+          xs = ys.
+      Proof using Type.
+        intros Hrel_eq [xs |] [ys |] Hrel; simpl in Hrel;
+          try contradiction;
+          try reflexivity.
+        pose proof
+          (@forall2_eq_from_rel_eq A R Hrel_eq xs ys Hrel) as Heq.
+        subst ys.
+        reflexivity.
+      Qed.
+
       Lemma signed_entry_R_eq_safe :
         forall signedA signedB,
           @SignedEntry_R Sig Sig SignatureSafe_R signedA signedB ->
@@ -1186,6 +1265,19 @@ Section McpParametricity.
         reflexivity.
       Qed.
 
+      Lemma fallback_path_vote_record_R_eq_safe :
+        forall voteA voteB,
+          @FallbackPathVoteRecord_R Sig Sig SignatureSafe_R voteA voteB ->
+          voteA = voteB.
+      Proof.
+        intros [slotA voterA sigA] [slotB voterB sigB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hsig].
+        simpl in *.
+        destruct Hsig as [Hsig _].
+        subst.
+        reflexivity.
+      Qed.
+
       Lemma metablock_R_eq_safe :
         forall mbA mbB,
           @MetaBlock_R Sig Sig SignatureSafe_R mbA mbB ->
@@ -1200,7 +1292,12 @@ Section McpParametricity.
              (@EvidenceItem_R Sig Sig SignatureSafe_R)
              evidence_item_R_eq_safe evidenceA evidenceB Hevidence)
           as Hevidence_eq.
-        apply option_sig_R_eq_safe in Hcert.
+        pose proof
+          (@option_list_R_eq_safe
+             (@FallbackPathVoteRecord Validator Sig)
+             (@FallbackPathVoteRecord_R Sig Sig SignatureSafe_R)
+             fallback_path_vote_record_R_eq_safe certA certB Hcert)
+          as Hcert_eq.
         subst.
         reflexivity.
       Qed.
@@ -1235,6 +1332,22 @@ Section McpParametricity.
              (@EvidenceItem_R Sig Sig SignatureSafe_R)
              evidence_item_R_eq_safe evidenceA evidenceB Hevidence)
           as Hevidence_eq.
+        subst.
+        reflexivity.
+      Qed.
+
+      Lemma fallback_commit_vote_record_R_eq_safe :
+        forall voteA voteB,
+          @FallbackCommitVoteRecord_R Sig Sig SignatureSafe_R voteA voteB ->
+          voteA = voteB.
+      Proof.
+        intros [slotA voterA entriesA domain_sigA entries_sigA]
+          [slotB voterB entriesB domain_sigB entries_sigB] Hrel.
+        destruct Hrel as
+          [Hslot Hvoter Hentries Hdomain_sig Hentries_sig].
+        simpl in *.
+        destruct Hdomain_sig as [Hdomain_sig _].
+        destruct Hentries_sig as [Hentries_sig _].
         subst.
         reflexivity.
       Qed.
