@@ -365,6 +365,77 @@ Section McpProtocol.
   Definition mcp_fallback_qc_size : nat :=
     length validators / 3 + 1.
 
+  Definition validator_member (v : Validator) : bool :=
+    existsb (fun validator => bool_decide (validator = v)) validators.
+
+  (**
+    Concrete fast-path commit-vote verification.  A vote names its signer,
+    slot, and exact entry vector; the signature is checked in that domain.
+    This is the executable certificate representation used by the closed
+    safety instantiation, where a fast certificate is a list of these votes.
+  *)
+  Definition concrete_valid_commit_vote
+      (claimed_voter : Validator) (vote : CommitVoteRecord) : bool :=
+    bool_decide
+      (commit_vote_voter vote = claimed_voter /\
+       commit_vote_signature vote =
+         sign_commit_entries
+           claimed_voter
+           (commit_vote_slot vote)
+           (commit_vote_entries vote)).
+
+  Definition fast_commit_vote_matches
+      (s : SlotT) (entries : list Entry)
+      (vote : CommitVoteRecord) : bool :=
+    bool_decide (commit_vote_slot vote = s) &&
+    bool_decide (commit_vote_entries vote = entries) &&
+    concrete_valid_commit_vote (commit_vote_voter vote) vote.
+
+  Fixpoint fast_commit_voters_unique
+      (cert : list CommitVoteRecord) : bool :=
+    match cert with
+    | [] => true
+    | vote :: rest =>
+        negb
+          (existsb
+             (fun other =>
+                bool_decide
+                  (commit_vote_voter vote = commit_vote_voter other))
+             rest) &&
+        fast_commit_voters_unique rest
+    end.
+
+  (**
+    A concrete fast commit certificate contains a quorum of distinct
+    registered validators' votes for one slot and one exact entry vector.
+    Validator membership is checked here rather than inferred from packet
+    source addresses, since certificates are transferable and may be relayed.
+  *)
+  Definition fast_commit_certificate_valid
+      (s : SlotT) (entries : list Entry)
+      (cert : list CommitVoteRecord) : bool :=
+    bool_decide (mcp_quorum_size <= length cert) &&
+    fast_commit_voters_unique cert &&
+    List.forallb
+      (fun vote =>
+         validator_member (commit_vote_voter vote) &&
+         fast_commit_vote_matches s entries vote)
+      cert.
+
+  Definition try_concrete_fast_commit_certificate
+      (s : SlotT) (entries : list Entry)
+      (votes : list CommitVoteRecord)
+      : option (list CommitVoteRecord) :=
+    let cert :=
+      List.filter
+        (fun vote =>
+           validator_member (commit_vote_voter vote) &&
+           fast_commit_vote_matches s entries vote)
+        votes in
+    if fast_commit_certificate_valid s entries cert
+    then Some cert
+    else None.
+
   Definition fallback_commit_vote_matches
       (s : SlotT) (entries : list Entry)
       (vote : FallbackCommitVoteRecord) : bool :=
@@ -826,9 +897,6 @@ Section McpProtocol.
 
   Definition slot_proposer_member (me : Validator) (s : SlotT) : bool :=
     existsb (fun proposer => bool_decide (proposer = me)) (slot_proposers s).
-
-  Definition validator_member (v : Validator) : bool :=
-    existsb (fun validator => bool_decide (validator = v)) validators.
 
   Definition own_slot_proposal
       (me : Validator) (proposal : ProposalT) : bool :=
