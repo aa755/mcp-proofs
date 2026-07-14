@@ -2362,4 +2362,253 @@ Section CadenceConcreteSafety.
       inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler;
       eapply cadence_slot_phase_step_preserves_signatures_safe; eauto.
   Qed.
+
+  Lemma cadence_signed_entries_from_votes_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (votes : list VoteMessageT) :
+    Forall
+      (fun vote =>
+        @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      votes ->
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      (signed_entries_from_votes votes).
+  Proof.
+    intros Hvotes.
+    apply Forall_forall.
+    intros signed Hin.
+    unfold signed_entries_from_votes in Hin.
+    apply in_flat_map in Hin as [vote [Hvote_in Hsigned_in]].
+    rewrite Forall_forall in Hvotes.
+    specialize (Hvotes vote Hvote_in).
+    destruct Hvotes as [_ _ Hentries _ _].
+    pose proof (cadence_forall2_self_to_forall Hentries) as Hentries_safe.
+    rewrite Forall_forall in Hentries_safe.
+    exact (Hentries_safe signed Hsigned_in).
+  Qed.
+
+  Lemma cadence_deduplicate_signed_entries_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (entries : list SignedEntryT) :
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      entries ->
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      (deduplicate_signed_entries entries).
+  Proof.
+    induction 1 as [|entry entries Hentry _ IH]; simpl.
+    {
+      constructor.
+    }
+    destruct
+      (existsb
+         (signed_entry_has_voter (signed_entry_voter entry))
+         (deduplicate_signed_entries entries)).
+    {
+      exact IH.
+    }
+    {
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma cadence_signed_entries_matching_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (entry : EntryT) (entries : list SignedEntryT) :
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      entries ->
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      (signed_entries_matching entry entries).
+  Proof.
+    intros Hsafe.
+    unfold signed_entries_matching.
+    apply cadence_deduplicate_signed_entries_signatures_safe.
+    apply Forall_forall.
+    intros signed Hin.
+    apply List.filter_In in Hin as [Hin _].
+    rewrite Forall_forall in Hsafe.
+    exact (Hsafe signed Hin).
+  Qed.
+
+  Lemma cadence_first_fast_qc_from_entries_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (proposer : Validator)
+      (candidates all_entries : list SignedEntryT)
+      (evidence : @Evidence Validator Root Sig) :
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      candidates ->
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      all_entries ->
+    first_fast_qc_for_proposer
+      validators cadence_validator_sign_entry
+      s proposer candidates all_entries = Some evidence ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t))
+      evidence evidence.
+  Proof.
+    intros Hcandidates Hall.
+    induction Hcandidates as [|candidate candidates _ _ IH]; simpl.
+    {
+      discriminate.
+    }
+    destruct
+      (bool_decide
+         (entry_slot (signed_entry_entry candidate) = s /\
+          entry_proposer (signed_entry_entry candidate) = proposer) &&
+       fast_qc_valid validators cadence_validator_sign_entry
+         (signed_entry_entry candidate)
+         (signed_entries_matching
+            (signed_entry_entry candidate) all_entries)) eqn:Hvalid.
+    {
+      intros Heq.
+      inversion Heq; subst evidence.
+      constructor.
+      apply cadence_forall_to_forall2_self.
+      apply cadence_signed_entries_matching_signatures_safe.
+      exact Hall.
+    }
+    {
+      apply IH.
+    }
+  Qed.
+
+  Lemma cadence_fast_evidence_from_votes_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (all_entries : list SignedEntryT)
+      (proposers : list Validator)
+      (evidence : list (Validator * @Evidence Validator Root Sig)) :
+    Forall
+      (fun signed =>
+        @SignedEntry_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          signed signed)
+      all_entries ->
+    fast_evidence_from_votes_for_proposers
+      validators cadence_validator_sign_entry
+      s all_entries proposers = Some evidence ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          item item)
+      evidence.
+  Proof.
+    intros Hall.
+    revert evidence.
+    induction proposers as [|proposer proposers IH]; simpl; intros evidence.
+    {
+      intros Heq.
+      inversion Heq; constructor.
+    }
+    destruct
+      (first_fast_qc_for_proposer
+        validators cadence_validator_sign_entry
+        s proposer all_entries all_entries)
+      as [first|] eqn:Hfirst;
+      destruct
+        (fast_evidence_from_votes_for_proposers
+          validators cadence_validator_sign_entry
+          s all_entries proposers)
+        as [rest|] eqn:Hrest;
+      try discriminate.
+    intros Heq.
+    inversion Heq; subst evidence.
+    constructor.
+    {
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply cadence_first_fast_qc_from_entries_signatures_safe; eauto.
+      }
+    }
+    {
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma cadence_try_fast_metablock_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (votes : list VoteMessageT) (mb : MetaBlockT) :
+    Forall
+      (fun vote =>
+        @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      votes ->
+    cadence_try_fast_metablock s votes = Some mb ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t))
+      mb mb.
+  Proof.
+    intros Hvotes Htry.
+    unfold cadence_try_fast_metablock in Htry.
+    unfold try_concrete_fast_metablock in Htry.
+    destruct
+      (fast_evidence_from_votes_for_proposers
+        validators cadence_validator_sign_entry
+        s (signed_entries_from_votes votes) (slot_proposers s))
+      as [evidence|] eqn:Hevidence; try discriminate.
+    inversion Htry; subst mb.
+    constructor; simpl.
+    {
+      reflexivity.
+    }
+    {
+      apply cadence_forall_to_forall2_self.
+      eapply cadence_fast_evidence_from_votes_signatures_safe.
+      {
+        apply cadence_signed_entries_from_votes_signatures_safe.
+        exact Hvotes.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+    {
+      exact I.
+    }
+  Qed.
 End CadenceConcreteSafety.
