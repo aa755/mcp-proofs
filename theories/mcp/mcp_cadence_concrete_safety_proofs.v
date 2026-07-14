@@ -2073,4 +2073,293 @@ Section CadenceConcreteSafety.
       exact Hsent.
     }
   Qed.
+
+  Lemma cadence_set_pending_proposals_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (pending : list ProposalT)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t
+      (set_pending_proposals pending st).
+  Proof.
+    intros Hsafe.
+    eapply cadence_local_state_signatures_safe_of_slots_eq.
+    {
+      reflexivity.
+    }
+    {
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma cadence_add_pending_proposal_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (proposal : ProposalT)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t
+      (add_pending_proposal proposal st).
+  Proof.
+    intros Hsafe.
+    unfold add_pending_proposal.
+    destruct (pending_proposal_seen proposal (mls_pending_proposals st)).
+    {
+      exact Hsafe.
+    }
+    {
+      apply cadence_set_pending_proposals_preserves_signatures_safe.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma cadence_add_open_slot_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t (add_open_slot s st).
+  Proof.
+    intros Hsafe.
+    unfold add_open_slot.
+    destruct (slot_opened s st).
+    {
+      exact Hsafe.
+    }
+    {
+      simpl.
+      apply cadence_put_slot_state_signatures_safe.
+      {
+        exact Hsafe.
+      }
+      {
+        apply cadence_get_slot_state_signatures_safe.
+        exact Hsafe.
+      }
+    }
+  Qed.
+
+  Lemma cadence_mark_skipped_many_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (slot_numbers : list nat)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t
+      (mark_skipped_many slot_numbers st).
+  Proof.
+    intros Hsafe.
+    eapply cadence_local_state_signatures_safe_of_slots_eq.
+    {
+      reflexivity.
+    }
+    {
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma cadence_open_slot_and_skip_lower_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t
+      (open_slot_and_skip_lower s st).
+  Proof.
+    intros Hsafe.
+    unfold open_slot_and_skip_lower.
+    apply cadence_mark_skipped_many_preserves_signatures_safe.
+    apply cadence_add_open_slot_preserves_signatures_safe.
+    exact Hsafe.
+  Qed.
+
+  Lemma cadence_honest_input_handler_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator)
+      (inp : @McpInput Validator Payload Root Sig MvbaCert)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    honest_input_handler validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    cadence_local_state_signatures_safe tr t st ->
+    (forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT)) ->
+    cadence_local_state_signatures_safe tr t st'.
+  Proof.
+    intros Hhandler Hsafe Hsent.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s | s mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      {
+        apply cadence_add_pending_proposal_preserves_signatures_safe.
+        exact Hsafe.
+      }
+      {
+        exact Hsafe.
+      }
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      {
+        exact Hsafe.
+      }
+      {
+        apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
+        exact Hsafe.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        apply cadence_put_slot_state_signatures_safe.
+        {
+          exact Hsafe.
+        }
+        {
+          assert
+            (Hvote_safe :
+              cadence_message_signatures_safe
+                (cadence_concrete_signature_safe tr t)
+                ((CMsgChorus
+                   (MMsgFallbackCommitVote
+                     (mkFallbackCommitVoteRecord
+                       s me (metablock_entries mb)
+                       (cadence_validator_sign_fallback_entry
+                         me (fallback_commit_marker me s))
+                       (cadence_validator_sign_commit_entries
+                         me s (metablock_entries mb)))))
+                 : CadenceMessageT)).
+          {
+            apply (Hsent me).
+            unfold broadcast.
+            apply in_map_iff.
+            exists me.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              apply validators_all.
+            }
+          }
+          inversion Hvote_safe; subst.
+          match goal with
+          | H : ConcreteMcpMessage_R _ _ _ |- _ => inversion H; subst
+          end.
+          assert
+            (Hslot_safe :
+              cadence_slot_state_signatures_safe
+                tr t (get_slot_state s st)).
+          {
+            apply cadence_get_slot_state_signatures_safe.
+            exact Hsafe.
+          }
+          cadence_open_slot_signature_safety Hslot_safe.
+          simpl.
+          repeat split; try assumption.
+          constructor; assumption.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hsafe.
+      }
+    }
+  Qed.
+
+  Lemma cadence_slot_start_timer_step_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    slot_start_timer_step
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof cadence_validator_sign_proposal_root
+      me now s st = (outputs, st', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t st'.
+  Proof.
+    intros Hhandler Hsafe.
+    unfold slot_start_timer_step in Hhandler.
+    destruct
+      (partition_due_proposals
+        validators network_delta proposal_root proposal_chunk
+        proposal_merkle_proof cadence_validator_sign_proposal_root
+        me now st (mls_pending_proposals st))
+      as [remaining sent_proposals].
+    inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler.
+    apply cadence_set_pending_proposals_preserves_signatures_safe.
+    exact Hsafe.
+  Qed.
+
+  Lemma cadence_honest_timer_handler_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (tm : @McpTimer Validator)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t st ->
+    (forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT)) ->
+    cadence_local_state_signatures_safe tr t st'.
+  Proof.
+    intros Hhandler Hsafe Hsent.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s | s | s | s].
+    {
+      eapply cadence_slot_start_timer_step_preserves_signatures_safe; eauto.
+    }
+    all: destruct
+      (slot_phase_step validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root cadence_validator_sign_entry
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock me now s st)
+      as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler;
+      eapply cadence_slot_phase_step_preserves_signatures_safe; eauto.
+  Qed.
 End CadenceConcreteSafety.
