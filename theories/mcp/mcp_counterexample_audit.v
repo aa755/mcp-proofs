@@ -2137,7 +2137,6 @@ Section AcsDecisionReorderingAudit.
       acs_conductor_clock_epsilon := 0;
       acs_slot_at := audit_positive_slot_at;
       acs_first_slot_starting_at_or_after := fun _ => 3;
-      acs_median_slot_number := fun _ => 3;
     |}.
 
   Definition audit_acs_decision_pairs : list (bool * nat) :=
@@ -2258,7 +2257,6 @@ Section AcsSlotZeroAudit.
       acs_conductor_clock_epsilon := 0;
       acs_slot_at := audit_positive_slot_at;
       acs_first_slot_starting_at_or_after := fun _ => 3;
-      acs_median_slot_number := fun _ => 0;
     |}.
 
   Lemma audit_acs_zero_config_wf :
@@ -2393,12 +2391,6 @@ End AcsSlotZeroAudit.
 *)
 
 Section AcsOverlappingWindowAudit.
-  Definition audit_acs_overlap_median (slots : list nat) : nat :=
-    match slots with
-    | 3 :: _ => 3
-    | _ => 4
-    end.
-
   Definition audit_acs_overlap_cfg : @AcsConductorConfig bool :=
     {|
       acs_conductor_window_size := 2;
@@ -2407,7 +2399,6 @@ Section AcsOverlappingWindowAudit.
       acs_conductor_clock_epsilon := 0;
       acs_slot_at := audit_positive_slot_at;
       acs_first_slot_starting_at_or_after := fun _ => 3;
-      acs_median_slot_number := audit_acs_overlap_median;
     |}.
 
   Definition audit_acs_overlap_pairs_2 : list (bool * nat) :=

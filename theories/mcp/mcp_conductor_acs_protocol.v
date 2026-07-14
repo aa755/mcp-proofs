@@ -20,7 +20,7 @@
 *)
 
 From Stdlib Require Import Arith Bool List Lia.
-From stdpp Require Import base decidable numbers.
+From stdpp Require Import base decidable numbers sorting.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -58,9 +58,9 @@ Section McpConductorAcsProtocol.
     has not yet passed."  The theorem statement file records the intended
     correctness condition for this oracle.
 
-    [acs_median_slot_number] is the median extraction applied to the ACS output
-    set.  It is kept abstract here because the protocol only needs its result;
-    ACS validity/range assumptions belong in the theorem statement layer.
+    Median extraction is not a configuration hook.  It is the concrete upper
+    median defined by [acs_median_slot_number] below; this prevents an
+    otherwise well-formed configuration from selecting an arbitrary slot.
   *)
   Record AcsConductorConfig : Type := mkAcsConductorConfig {
     acs_conductor_window_size : nat;
@@ -69,7 +69,6 @@ Section McpConductorAcsProtocol.
     acs_conductor_clock_epsilon : GlobalTime;
     acs_slot_at : nat -> SlotT;
     acs_first_slot_starting_at_or_after : LocalTime -> nat;
-    acs_median_slot_number : list nat -> nat;
   }.
 
   Definition acs_conductor_config_wf
@@ -319,9 +318,18 @@ Section McpConductorAcsProtocol.
     else
       ([], st).
 
+  (**
+    Upper median of a list of slot estimates.  For the paper's odd-sized
+    [2f+1] ACS output this is the ordinary median.  The default [0] is reached
+    only for the empty list; ACS validity requires a quorum-sized decision.
+  *)
+  Definition acs_median_slot_number (slots : list nat) : nat :=
+    nth (length slots / 2) (merge_sort Nat.le slots) 0.
+
   Definition acs_conductor_decision_first_slot
-      (cfg : AcsConductorConfig) (pairs : list (Validator * nat)) : nat :=
-    acs_median_slot_number cfg (List.map snd pairs).
+      (_cfg : AcsConductorConfig)
+      (pairs : list (Validator * nat)) : nat :=
+    acs_median_slot_number (List.map snd pairs).
 
   Definition acs_conductor_enter_window
       (cfg : AcsConductorConfig)
