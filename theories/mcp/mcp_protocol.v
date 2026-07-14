@@ -564,6 +564,84 @@ Section McpProtocol.
           (metablock_slot mb) (metablock_evidence mb)
     end.
 
+  Definition signed_entry_has_voter
+      (voter : Validator) (signed : SignedEntry) : bool :=
+    bool_decide (signed_entry_voter signed = voter).
+
+  Fixpoint deduplicate_signed_entries
+      (votes : list SignedEntry) : list SignedEntry :=
+    match votes with
+    | [] => []
+    | vote :: rest =>
+        let deduplicated_rest := deduplicate_signed_entries rest in
+        if existsb
+             (signed_entry_has_voter (signed_entry_voter vote))
+             deduplicated_rest
+        then deduplicated_rest
+        else vote :: deduplicated_rest
+    end.
+
+  Definition signed_entries_from_votes
+      (votes : list VoteMessage) : list SignedEntry :=
+    List.flat_map vote_message_entries votes.
+
+  Definition signed_entries_matching
+      (entry : Entry) (votes : list SignedEntry) : list SignedEntry :=
+    deduplicate_signed_entries
+      (List.filter
+         (fun vote => bool_decide (signed_entry_entry vote = entry))
+         votes).
+
+  Fixpoint first_fast_qc_for_proposer
+      (s : SlotT) (proposer : Validator)
+      (candidates all_votes : list SignedEntry) : option Evidence :=
+    match candidates with
+    | [] => None
+    | candidate :: rest =>
+        let entry := signed_entry_entry candidate in
+        let certificate := signed_entries_matching entry all_votes in
+        if bool_decide
+             (entry_slot entry = s /\ entry_proposer entry = proposer) &&
+           fast_qc_valid entry certificate
+        then Some (EvidenceFastQC entry certificate)
+        else first_fast_qc_for_proposer s proposer rest all_votes
+    end.
+
+  Fixpoint fast_evidence_from_votes_for_proposers
+      (s : SlotT) (all_votes : list SignedEntry)
+      (proposers : list Validator)
+      : option (list (Validator * Evidence)) :=
+    match proposers with
+    | [] => Some []
+    | proposer :: rest =>
+        match
+          first_fast_qc_for_proposer s proposer all_votes all_votes,
+          fast_evidence_from_votes_for_proposers s all_votes rest
+        with
+        | Some evidence, Some rest_evidence =>
+            Some ((proposer, evidence) :: rest_evidence)
+        | _, _ => None
+        end
+    end.
+
+  (**
+    Executable fast-path aggregator.  It copies signed entries from the vote
+    messages supplied by the handler, removes repeat deliveries from the same
+    voter, and returns a meta-block only when every scheduled proposer has a
+    concrete fast quorum.  In particular, it has no operation that can create
+    a signature.
+  *)
+  Definition try_concrete_fast_metablock
+      (s : SlotT) (votes : list VoteMessage) : option MetaBlock :=
+    let all_votes := signed_entries_from_votes votes in
+    match
+      fast_evidence_from_votes_for_proposers
+        s all_votes (slot_proposers s)
+    with
+    | Some evidence => Some (mkMetaBlock s evidence None)
+    | None => None
+    end.
+
   (**
     External validity for MVBA inputs.  An all-fast value is justified by its
     per-proposer fast QCs.  Any value using fallback evidence additionally

@@ -1584,11 +1584,6 @@ Section McpCadencePublicSafetyStatement.
   (** Third-party distributed MVBA certificate verifier. *)
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
-  Variable try_fast_metablock :
-    SlotT -> list VoteMessageT -> option MetaBlockT.
-  Variable try_fallback_metablock :
-    SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
-
   Let cadence_valid_commit_vote :
       Validator -> CommitVoteRecordT -> bool :=
     concrete_valid_commit_vote cadence_validator_sign_commit_entries.
@@ -1614,6 +1609,15 @@ Section McpCadencePublicSafetyStatement.
       cadence_validator_sign_entry
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot.
+
+  Let cadence_try_fast_metablock :
+      SlotT -> list VoteMessageT -> option MetaBlockT :=
+    try_concrete_fast_metablock
+      validators cadence_validator_sign_entry.
+
+  Let cadence_try_fallback_metablock :
+      SlotT -> list FallbackVoteMessageT -> option MetaBlockT :=
+    fun s votes => Some (fallback_metablock_from_votes validators s votes).
 
   Variable conductor_config : @AcsConductorConfig Validator.
   Variable acs_decision_delay : LocalTime.
@@ -1668,8 +1672,8 @@ Section McpCadencePublicSafetyStatement.
       valid_chunk_message valid_vote_message cadence_valid_fast_metablock
       cadence_valid_commit_vote cadence_valid_fast_commit_certificate
       valid_fallback_vote cadence_valid_mvba_input valid_mvba_certificate
-      try_fast_metablock cadence_try_fast_commit_certificate
-      try_fallback_metablock
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_public_byzantine_init cadence_public_byzantine_net_handler
       cadence_public_byzantine_input_handler
@@ -1681,6 +1685,12 @@ Section McpCadencePublicSafetyStatement.
 
   Definition cadence_public_honest_node (v : Validator) : Prop :=
     node_is_honest v = true.
+
+  Definition cadence_public_event_before
+      (earlier later : CadencePublicEventT)
+      (tr : list CadencePublicEventT) : Prop :=
+    exists prefix middle suffix,
+      tr = prefix ++ earlier :: middle ++ later :: suffix.
 
   (**
     Safety assumptions for the closed Cadence model.  Every field is a static
@@ -1753,10 +1763,26 @@ Section McpCadencePublicSafetyStatement.
           v (CInputMvbaDecision now s mb cert) ev ->
         valid_mvba_certificate mb cert = true /\
         exists proposer proposal_event,
-          In proposal_event tr /\
+          cadence_public_event_before proposal_event ev tr /\
           te_time proposal_event <= te_time ev /\
           cadence_chorus_event_outputs
             proposer (MOutputMvbaPropose s mb) proposal_event;
+    (**
+      The DA decoder returns a proposer signature already carried by one of
+      its chunk inputs.  Erasure-code reconstruction may combine chunk data,
+      but it cannot synthesize a new cryptographic signature.
+    *)
+    cadence_public_fallback_decode_source :
+      forall me s proposer votes chunks root proposer_sig,
+        fallback_decoded_root me s proposer votes chunks =
+          Some (root, proposer_sig) ->
+        exists chunk,
+          In chunk
+            (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer /\
+          chunk_header_root (chunk_message_header chunk) = root /\
+          chunk_header_signature (chunk_message_header chunk) = proposer_sig;
     cadence_safety_recover_proposals_slot :
       forall s entries,
         pv_slot (recover_proposals s entries) = s;
