@@ -37382,6 +37382,32 @@ Section McpCadenceSafetyProofs.
         cadence_event_outputs
           v (COutputAcs (CAcsOutputDecided window pairs)) ev.
 
+    Lemma acs_conductor_range_from_in_bounds_complete
+        (first count slot_no : nat) :
+      first <= slot_no ->
+      slot_no < first + count ->
+      In slot_no (acs_conductor_range_from first count).
+    Proof.
+      revert first slot_no.
+      induction count as [| count IH]; intros first slot_no Hfirst Hlast.
+      {
+        lia.
+      }
+      {
+        simpl.
+        destruct (decide (slot_no = first)) as [Heq | Hneq].
+        {
+          left.
+          symmetry.
+          exact Heq.
+        }
+        {
+          right.
+          eapply IH; lia.
+        }
+      }
+    Qed.
+
     Record CadenceConductorPublicHistory
         (tr : list CadenceEventT)
         (conductor : AcsConductorStateT) : Prop := {
@@ -37426,7 +37452,29 @@ Section McpCadenceSafetyProofs.
         forall window pairs,
           acs_conductor_lookup_decision
             window (acs_pending_decisions conductor) = Some pairs ->
-          cadence_public_acs_decision_seen tr window pairs
+          cadence_public_acs_decision_seen tr window pairs;
+      cadence_public_history_current_window_bounds :
+        (acs_current_window conductor = 1 /\
+         forall slot_no,
+           acs_conductor_member
+             slot_no (acs_scheduled_slots conductor) = true ->
+           slot_no < 1 + acs_conductor_window_size conductor_config) \/
+        exists pairs,
+          2 <= acs_current_window conductor /\
+          cadence_public_acs_decision_seen
+            tr (acs_current_window conductor) pairs /\
+          forall slot_no,
+            acs_conductor_member
+              slot_no (acs_scheduled_slots conductor) = true ->
+            slot_no <
+              acs_conductor_decision_first_slot conductor_config pairs +
+              acs_conductor_window_size conductor_config;
+      cadence_public_history_scheduled_slots_reached :
+        forall slot_no,
+          acs_conductor_member
+            slot_no (acs_scheduled_slots conductor) = true ->
+          scheduled_prefix_reaches_slot
+            slot_no (acs_scheduled_slots conductor)
     }.
 
     Lemma cadence_public_acs_decision_seen_agree
@@ -37447,11 +37495,34 @@ Section McpCadenceSafetyProofs.
            Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2).
     Qed.
 
+    Lemma cadence_public_acs_decision_seen_nonoverlap
+        (tr : list CadenceEventT)
+        (window1 window2 : nat)
+        (pairs1 pairs2 : list (Validator * nat)) :
+      CadenceSafetyPublicEnvironment tr ->
+      cadence_public_acs_decision_seen tr window1 pairs1 ->
+      cadence_public_acs_decision_seen tr window2 pairs2 ->
+      2 <= window1 ->
+      S window1 = window2 ->
+      acs_conductor_decision_first_slot conductor_config pairs1 +
+      acs_conductor_window_size conductor_config <=
+      acs_conductor_decision_first_slot conductor_config pairs2.
+    Proof.
+      intros Henv Hseen1 Hseen2 Htwo Hnext.
+      destruct Hseen1 as [v1 [ev1 [Hhonest1 [Hin1 Hout1]]]].
+      destruct Hseen2 as [v2 [ev2 [Hhonest2 [Hin2 Hout2]]]].
+      exact
+        ((cadence_public_safety_acs_decisions_nonoverlap Henv)
+           v1 v2 ev1 ev2 window1 window2 pairs1 pairs2
+           Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2 Htwo Hnext).
+    Qed.
+
     Lemma acs_conductor_public_history_enter_window
         (tr : list CadenceEventT)
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       window = S (acs_current_window conductor) ->
@@ -37460,9 +37531,17 @@ Section McpCadenceSafetyProofs.
         (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hseen Hwindow Henter.
+      intros Henv Hhistory Hseen Hwindow Henter.
       destruct Hhistory as
-        [Hcurrent Hinitial Hentered Hsourced Hpending].
+        [Hcurrent Hinitial Hentered Hsourced Hpending
+         Hcurrent_bounds Hreached].
+      assert
+        (Hfirst_positive :
+          0 < acs_conductor_decision_first_slot conductor_config pairs).
+      {
+        destruct Hseen as [v [ev [Hhonest [Hin Hout]]]].
+        eapply (cadence_public_safety_acs_decisions_positive Henv); eauto.
+      }
       unfold acs_conductor_enter_window in Henter.
       inversion Henter; subst outputs conductor'; clear Henter.
       constructor.
@@ -37561,6 +37640,154 @@ Section McpCadenceSafetyProofs.
         simpl in Hlookup.
         exact (Hpending pending_window pending_pairs Hlookup).
       }
+      {
+        right.
+        exists pairs.
+        repeat split; try assumption.
+        {
+          simpl.
+          lia.
+        }
+        {
+          intros slot_no Hmember.
+          simpl in Hmember.
+          destruct
+            (acs_conductor_member_add_slots_inv
+               slot_no
+               (acs_conductor_window_slots
+                  conductor_config
+                  (acs_conductor_decision_first_slot
+                     conductor_config pairs))
+               (acs_scheduled_slots conductor)
+               Hmember)
+            as [Hold | Hnew].
+          {
+            destruct Hcurrent_bounds as
+              [[Hcurrent_one Hold_bounds] |
+               [old_pairs [Hcurrent_two [Hold_seen Hold_bounds]]]].
+            {
+              specialize (Hold_bounds slot_no Hold).
+              lia.
+            }
+            {
+              pose proof
+                (cadence_public_acs_decision_seen_nonoverlap
+                   Henv Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
+                as Hnonoverlap.
+              specialize (Hold_bounds slot_no Hold).
+              lia.
+            }
+          }
+          {
+            unfold acs_conductor_window_slots in Hnew.
+            pose proof
+              (acs_conductor_range_from_in_bounds
+                 (acs_conductor_decision_first_slot
+                    conductor_config pairs)
+                 (acs_conductor_window_size conductor_config)
+                 slot_no Hnew)
+              as Hnew_bounds.
+            lia.
+          }
+        }
+      }
+      {
+        intros slot_no Hmember.
+        simpl in Hmember.
+        destruct
+          (acs_conductor_member slot_no (acs_scheduled_slots conductor))
+          eqn:Hold.
+        {
+          apply scheduled_prefix_reaches_slot_add_slots_existing.
+          exact (Hreached slot_no Hold).
+        }
+        {
+          assert
+            (Hnew :
+              In slot_no
+                (acs_conductor_window_slots
+                   conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs))).
+          {
+            destruct
+              (acs_conductor_member_add_slots_inv
+                 slot_no
+                 (acs_conductor_window_slots
+                    conductor_config
+                    (acs_conductor_decision_first_slot
+                       conductor_config pairs))
+                 (acs_scheduled_slots conductor)
+                 Hmember)
+              as [Hold' | Hnew].
+            {
+              rewrite Hold in Hold'.
+              discriminate.
+            }
+            {
+              exact Hnew.
+            }
+          }
+          pose proof Hnew as Hnew_bounds_source.
+          unfold acs_conductor_window_slots in Hnew_bounds_source.
+          pose proof
+            (acs_conductor_range_from_in_bounds
+               (acs_conductor_decision_first_slot conductor_config pairs)
+               (acs_conductor_window_size conductor_config)
+               slot_no Hnew_bounds_source)
+            as Hnew_bounds.
+          eapply scheduled_prefix_reaches_slot_add_window.
+          {
+            intros old_slot Hold_in.
+            apply cadence_acs_conductor_member_in_true in Hold_in.
+            destruct Hcurrent_bounds as
+              [[Hcurrent_one Hold_bounds] |
+               [old_pairs [Hcurrent_two [Hold_seen Hold_bounds]]]].
+            {
+              specialize (Hold_bounds old_slot Hold_in).
+              destruct
+                (decide
+                   (slot_no <
+                    1 + acs_conductor_window_size conductor_config))
+                as [Hnew_initial | Hnew_later].
+              {
+                assert
+                  (Hnew_initial_member :
+                    In slot_no
+                      (acs_conductor_initial_window_slots conductor_config)).
+                {
+                  unfold acs_conductor_initial_window_slots.
+                  unfold acs_conductor_window_slots.
+                  apply acs_conductor_range_from_in_bounds_complete; lia.
+                }
+                specialize (Hinitial slot_no Hnew_initial_member).
+                rewrite Hold in Hinitial.
+                discriminate.
+              }
+              {
+                lia.
+              }
+            }
+            {
+              pose proof
+                (cadence_public_acs_decision_seen_nonoverlap
+                   Henv Hold_seen Hseen Hcurrent_two (eq_sym Hwindow))
+                as Hnonoverlap.
+              specialize (Hold_bounds old_slot Hold_in).
+              lia.
+            }
+          }
+          {
+            exact Hnew.
+          }
+          {
+            lia.
+          }
+          {
+            lia.
+          }
+        }
+      }
     Qed.
 
     Lemma acs_conductor_public_history_maybe_enter_decided_window
@@ -37568,6 +37795,7 @@ Section McpCadenceSafetyProofs.
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       acs_conductor_maybe_enter_decided_window
@@ -37575,7 +37803,7 @@ Section McpCadenceSafetyProofs.
         (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hseen Henter.
+      intros Henv Hhistory Hseen Henter.
       unfold acs_conductor_maybe_enter_decided_window in Henter.
       destruct
         (bool_decide (window = S (acs_current_window conductor)) &&
@@ -37597,12 +37825,13 @@ Section McpCadenceSafetyProofs.
         (now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_maybe_propose
         conductor_config now conductor = (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hpropose.
+      intros Henv Hhistory Hpropose.
       unfold acs_conductor_maybe_propose in Hpropose.
       destruct
         (acs_conductor_ready conductor_config conductor &&
@@ -37620,12 +37849,13 @@ Section McpCadenceSafetyProofs.
         (now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_maybe_enter_pending
         conductor_config now conductor = (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Henter.
+      intros Henv Hhistory Henter.
       unfold acs_conductor_maybe_enter_pending in Henter.
       destruct
         (acs_conductor_lookup_decision
@@ -37634,6 +37864,9 @@ Section McpCadenceSafetyProofs.
         as [pairs |] eqn:Hlookup.
       {
         eapply acs_conductor_public_history_maybe_enter_decided_window.
+        {
+          exact Henv.
+        }
         {
           exact Hhistory.
         }
@@ -37661,13 +37894,14 @@ Section McpCadenceSafetyProofs.
         (completed_slot now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_after_completion
         conductor_config completed_slot now conductor =
         (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hcompletion.
+      intros Henv Hhistory Hcompletion.
       unfold acs_conductor_after_completion in Hcompletion.
       set
         (marked :=
@@ -37710,6 +37944,7 @@ Section McpCadenceSafetyProofs.
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       acs_conductor_after_decision
@@ -37717,7 +37952,7 @@ Section McpCadenceSafetyProofs.
         (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hseen Hdecision.
+      intros Henv Hhistory Hseen Hdecision.
       unfold acs_conductor_after_decision in Hdecision.
       set
         (recorded :=
@@ -37733,7 +37968,8 @@ Section McpCadenceSafetyProofs.
       assert (Hrecorded : CadenceConductorPublicHistory tr recorded).
       {
         destruct Hhistory as
-          [Hcurrent Hinitial Hentered Hsourced Hpending].
+          [Hcurrent Hinitial Hentered Hsourced Hpending
+           Hcurrent_bounds Hreached].
         subst recorded.
         constructor; simpl; try assumption.
         intros pending_window pending_pairs Hlookup.
@@ -37754,6 +37990,7 @@ Section McpCadenceSafetyProofs.
         (inp : AcsConductorInputT)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs now,
         inp = AcsCInputAcsDecided window pairs now ->
@@ -37762,7 +37999,7 @@ Section McpCadenceSafetyProofs.
         (outputs, conductor') ->
       CadenceConductorPublicHistory tr conductor'.
     Proof.
-      intros Hhistory Hsource Hhandle.
+      intros Henv Hhistory Hsource Hhandle.
       destruct inp as [completed_slot now | window pairs now].
       {
         eapply acs_conductor_public_history_after_completion; eauto.
@@ -37779,6 +38016,7 @@ Section McpCadenceSafetyProofs.
         (conductor conductor' : AcsConductorStateT)
         (outputs : list CadenceOutputT)
         (timer_commands : list (timer_command CadenceTimerT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (CAcsOutputDecided window pairs) acs_outputs ->
@@ -37791,7 +38029,7 @@ Section McpCadenceSafetyProofs.
       revert conductor outputs conductor' timer_commands.
       induction acs_outputs as [| acs_output rest IH];
         intros conductor outputs conductor' timer_commands
-          Hhistory Hseen Hfeed.
+          Henv Hhistory Hseen Hfeed.
       {
         simpl in Hfeed.
         inversion Hfeed; subst.
@@ -37818,7 +38056,13 @@ Section McpCadenceSafetyProofs.
         inversion Hfeed; subst; clear Hfeed.
         eapply IH.
         {
+          exact Henv.
+        }
+        {
           eapply acs_conductor_public_history_after_decision.
+          {
+            exact Henv.
+          }
           {
             exact Hhistory.
           }
@@ -37849,6 +38093,7 @@ Section McpCadenceSafetyProofs.
         (conductor_outputs : list AcsConductorOutputT)
         (conductor : AcsConductorStateT)
         (acs : CadenceAcsStateT) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs))
@@ -37869,7 +38114,7 @@ Section McpCadenceSafetyProofs.
     Proof.
       revert conductor acs.
       induction conductor_outputs as [| conductor_output rest IH];
-        intros conductor acs Hhistory Hseen.
+        intros conductor acs Henv Hhistory Hseen.
       {
         exact Hhistory.
       }
@@ -37878,6 +38123,9 @@ Section McpCadenceSafetyProofs.
         {
           cbn [cadence_route_conductor_outputs cr_outputs cr_conductor] in *.
           eapply IH.
+          {
+            exact Henv.
+          }
           {
             exact Hhistory.
           }
@@ -37902,7 +38150,13 @@ Section McpCadenceSafetyProofs.
             eqn:Hdecisions.
           eapply IH.
           {
+            exact Henv.
+          }
+          {
             eapply cadence_feed_acs_decisions_public_history.
+            {
+              exact Henv.
+            }
             {
               exact Hhistory.
             }
@@ -37943,6 +38197,7 @@ Section McpCadenceSafetyProofs.
         (conductor : AcsConductorStateT)
         (acs : CadenceAcsStateT)
         (routed : CadenceRoutingState) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs))
@@ -37957,7 +38212,7 @@ Section McpCadenceSafetyProofs.
     Proof.
       revert conductor acs routed.
       induction mcp_outputs as [| mcp_output rest IH];
-        intros conductor acs routed Hhistory Hseen Hroute.
+        intros conductor acs routed Henv Hhistory Hseen Hroute.
       {
         simpl in Hroute.
         subst routed.
@@ -37999,9 +38254,18 @@ Section McpCadenceSafetyProofs.
         simpl.
         eapply IH.
         {
+          exact Henv.
+        }
+        {
           eapply cadence_route_conductor_outputs_public_history.
           {
+            exact Henv.
+          }
+          {
             eapply acs_conductor_public_history_after_completion.
+            {
+              exact Henv.
+            }
             {
               exact Hhistory.
             }
@@ -38041,6 +38305,7 @@ Section McpCadenceSafetyProofs.
         (st' : CadenceLocalStateT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38053,7 +38318,7 @@ Section McpCadenceSafetyProofs.
         (outputs, st', sent, timer_commands) ->
       CadenceConductorPublicHistory tr (cls_conductor st').
     Proof.
-      intros Hhistory Hseen Hfinish.
+      intros Henv Hhistory Hseen Hfinish.
       unfold cadence_finish_chorus_step in Hfinish.
       destruct
         (@cadence_feed_chorus_completions
@@ -38086,6 +38351,9 @@ Section McpCadenceSafetyProofs.
                 cr_timer_commands := timer_commands;
               |})).
       {
+        exact Henv.
+      }
+      {
         exact Hhistory.
       }
       {
@@ -38110,6 +38378,7 @@ Section McpCadenceSafetyProofs.
         (outputs : list CadenceOutputT)
         (st' : CadenceLocalStateT)
         (timer_commands : list (timer_command CadenceTimerT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38119,7 +38388,7 @@ Section McpCadenceSafetyProofs.
         (outputs, st', timer_commands) ->
       CadenceConductorPublicHistory tr (cls_conductor st').
     Proof.
-      intros Hhistory Hseen Hfinish.
+      intros Henv Hhistory Hseen Hfinish.
       unfold cadence_finish_acs_step in Hfinish.
       destruct
         (cadence_feed_acs_decisions
@@ -38128,6 +38397,9 @@ Section McpCadenceSafetyProofs.
       inversion Hfinish; subst; clear Hfinish.
       simpl.
       eapply cadence_feed_acs_decisions_public_history.
+      {
+        exact Henv.
+      }
       {
         exact Hhistory.
       }
@@ -38154,6 +38426,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38175,7 +38448,7 @@ Section McpCadenceSafetyProofs.
         now me src msg st = (outputs, st', sent) ->
       CadenceConductorPublicHistory tr (cls_conductor st').
     Proof.
-      intros Hhistory Hseen Hhandler.
+      intros Henv Hhistory Hseen Hhandler.
       destruct msg as [chorus_msg | acs_msg].
       {
         unfold cadence_honest_net_handler, cadence_honest_net_handler_full
@@ -38235,6 +38508,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38247,7 +38521,7 @@ Section McpCadenceSafetyProofs.
         me inp st = (outputs, st', sent) ->
       CadenceConductorPublicHistory tr (cls_conductor st').
     Proof.
-      intros Hhistory Hseen Hhandler.
+      intros Henv Hhistory Hseen Hhandler.
       destruct inp as [proposal | now s mb cert].
       {
         cbn [cadence_honest_input_handler] in Hhandler.
@@ -38288,6 +38562,7 @@ Section McpCadenceSafetyProofs.
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
+      CadenceSafetyPublicEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38305,7 +38580,7 @@ Section McpCadenceSafetyProofs.
         now me tm st = (outputs, st', sent, timer_commands) ->
       CadenceConductorPublicHistory tr (cls_conductor st').
     Proof.
-      intros Hhistory Hseen Hhandler.
+      intros Henv Hhistory Hseen Hhandler.
       destruct tm as [chorus_timer | open_slot | window].
       {
         cbn [cadence_honest_timer_handler] in Hhandler.
@@ -38470,6 +38745,46 @@ Section McpCadenceSafetyProofs.
         simpl in Hlookup.
         discriminate.
       }
+      {
+        left.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          intros slot_no Hmember.
+          simpl in Hmember.
+          apply cadence_acs_conductor_member_true_in in Hmember.
+          unfold acs_conductor_initial_window_slots in Hmember.
+          unfold acs_conductor_window_slots in Hmember.
+          pose proof
+            (acs_conductor_range_from_in_bounds
+               1 (acs_conductor_window_size conductor_config)
+               slot_no Hmember) as Hbounds.
+          lia.
+        }
+      }
+      {
+        intros slot_no Hmember.
+        simpl in Hmember.
+        apply cadence_acs_conductor_member_true_in in Hmember.
+        unfold acs_conductor_initial_window_slots in Hmember.
+        eapply acs_conductor_window_slots_reaches_between.
+        {
+          exact Hmember.
+        }
+        {
+          unfold acs_conductor_window_slots in Hmember.
+          pose proof
+            (acs_conductor_range_from_in_bounds
+               1 (acs_conductor_window_size conductor_config)
+               slot_no Hmember) as Hbounds.
+          lia.
+        }
+        {
+          lia.
+        }
+      }
     Qed.
 
     Definition cadence_network_public_history
@@ -38483,12 +38798,13 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_timed_step_network_public_history
         (tr : list CadenceEventT)
         (net net' : CadenceNetworkT) (ev : CadenceEventT) :
+      CadenceSafetyPublicEnvironment tr ->
       cadence_network_public_history tr net ->
       In ev tr ->
       @timed_step CadenceTimedParamsT net net' ev ->
       cadence_network_public_history tr net'.
     Proof.
-      intros Hhistory Hin_ev Hstep.
+      intros Henv Hhistory Hin_ev Hstep.
       destruct Hstep as
         [ net0 event_time pre post p outputs d sent new_packets next_id'
           Htime Hpackets Hstarted_dst Hhandler Htag
@@ -38541,6 +38857,9 @@ Section McpCadenceSafetyProofs.
               as [[outputs_h st_after] sent_h] eqn:Hhonest_handler.
             inversion Hhandler; subst; clear Hhandler.
             eapply cadence_honest_net_handler_public_history.
+            {
+              exact Henv.
+            }
             {
               eapply Hhistory; eauto.
             }
@@ -38605,6 +38924,9 @@ Section McpCadenceSafetyProofs.
             inversion Hhandler; subst; clear Hhandler.
             eapply cadence_honest_input_handler_public_history.
             {
+              exact Henv.
+            }
+            {
               eapply Hhistory; eauto.
             }
             {
@@ -38663,6 +38985,9 @@ Section McpCadenceSafetyProofs.
               as [[outputs_h st_after] sent_h] eqn:Hhonest_handler.
             inversion Hhandler; subst; clear Hhandler.
             eapply cadence_honest_input_handler_public_history.
+            {
+              exact Henv.
+            }
             {
               eapply Hhistory; eauto.
             }
@@ -38773,6 +39098,9 @@ Section McpCadenceSafetyProofs.
             inversion Hhandler; subst; clear Hhandler.
             eapply cadence_honest_timer_handler_public_history.
             {
+              exact Henv.
+            }
+            {
               eapply Hhistory; eauto.
             }
             {
@@ -38826,12 +39154,13 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_timed_step_star_network_public_history
         (step_tr full_tr : list CadenceEventT)
         (net net' : CadenceNetworkT) :
+      CadenceSafetyPublicEnvironment full_tr ->
       (forall ev, In ev step_tr -> In ev full_tr) ->
       @timed_step_star CadenceTimedParamsT net net' step_tr ->
       cadence_network_public_history full_tr net ->
       cadence_network_public_history full_tr net'.
     Proof.
-      intros Hsub Hstar.
+      intros Henv Hsub Hstar.
       revert Hsub.
       induction Hstar as
         [net0
@@ -38851,6 +39180,9 @@ Section McpCadenceSafetyProofs.
         {
           eapply cadence_timed_step_network_public_history.
           {
+            exact Henv.
+          }
+          {
             exact Hhistory.
           }
           {
@@ -38868,11 +39200,15 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_initialized_network_public_history
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
       cadence_network_public_history tr net.
     Proof.
-      intro Hexec.
+      intros Hexec Henv.
       unfold initialized_timed_execution in Hexec.
       eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Henv.
+      }
       {
         intros ev Hin.
         exact Hin.
@@ -39060,6 +39396,9 @@ Section McpCadenceSafetyProofs.
       {
         eapply cadence_timed_step_star_network_public_history.
         {
+          exact Henv.
+        }
+        {
           intros ev0 Hin0.
           rewrite Htr.
           eapply cadence_prefix_events_in_full.
@@ -39088,7 +39427,8 @@ Section McpCadenceSafetyProofs.
         (Hhistory_after v st_after Hhonest Hstarted_after Hstate_after)
         as Hhistory.
       destruct Hhistory as
-        [Hcurrent Hinitial Hentered Hsourced Hpending].
+        [Hcurrent Hinitial Hentered Hsourced Hpending
+         Hcurrent_bounds Hreached].
       destruct (Hsourced slot_no Hmember_after) as [Hin | Hsource].
       {
         exists 1, 1.
@@ -39181,6 +39521,42 @@ Section McpCadenceSafetyProofs.
         subst first1 first2.
         eapply cadence_public_acs_decision_seen_agree; eauto.
       }
+    Qed.
+
+    Lemma cadence_public_opened_observation_slot_window_source
+        (tr : list CadenceEventT) (net : CadenceNetworkT)
+        (v : Validator) (t : GlobalTime) (slot_no : nat) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      @cadence_honest_node Validator node_is_honest v ->
+      cadence_slot_number_opened_by_time tr t v slot_no ->
+      exists window first_slot,
+        cadence_public_slot_window_source
+          tr slot_no window first_slot.
+    Proof.
+      intros Hexec Henv Hhonest Hopened.
+      pose proof
+        (cadence_public_opened_slot_number_positive
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Henv Hhonest Hopened) as Hpositive.
+      destruct
+        (cadence_public_opened_observation_exact_schedule_source
+           (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+           Hexec Hhonest Hopened)
+        as [opened [ev_fire [deadline [ev_sched
+          [Hslot [_Hin_fire [_Htime_fire [_Hout_fire
+            [Hin_sched [Hschedule_output _Hsched_before]]]]]]]]]].
+      pose proof
+        (cadence_public_schedule_output_trace_source
+           (tr:=tr) (net:=net) (v:=v) ev_sched opened deadline
+           Hexec Hhonest Hin_sched Hschedule_output) as Htrace_source.
+      destruct
+        (cadence_schedule_trace_source_slot_number_window_source
+           (tr:=tr) (v:=v) (s:=opened) (slot_no:=slot_no)
+           Henv Hhonest Htrace_source Hslot)
+        as [source_first [Hin_source Hslot_opened]].
+      subst opened.
+      eapply cadence_public_schedule_output_slot_window_source; eauto.
     Qed.
 
     Theorem cadence_internal_safety_adapter_holds :
