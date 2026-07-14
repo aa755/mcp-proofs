@@ -854,8 +854,9 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
               Share Sig) : Prop :=
-    forall s,
-      cadence_slot_state_signatures_safe tr t (get_slot_state s st).
+    Forall
+      (fun item => cadence_slot_state_signatures_safe tr t (snd item))
+      (mls_slots st).
 
   Definition cadence_node_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
@@ -909,4 +910,304 @@ Section CadenceConcreteSafety.
       In ev tr -> cadence_event_sent_signatures_safe tr t ev) /\
     forall ev,
       In ev tr -> cadence_event_outputs_signatures_safe tr t ev.
+
+  Lemma cadence_initial_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime) (s : SlotT) :
+    cadence_slot_state_signatures_safe tr t (initial_slot_state s).
+  Proof.
+    unfold cadence_slot_state_signatures_safe, initial_slot_state.
+    simpl.
+    repeat split; constructor.
+  Qed.
+
+  Lemma cadence_lookup_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (states : list
+        (SlotT * @McpSlotState Validator Root Chunk MerkleProof Share Sig))
+      (s : SlotT) (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    Forall
+      (fun item => cadence_slot_state_signatures_safe tr t (snd item))
+      states ->
+    lookup_slot_state s states = Some slot_state ->
+    cadence_slot_state_signatures_safe tr t slot_state.
+  Proof.
+    intros Hsafe.
+    induction Hsafe as [|[s' st] rest Hst Hrest IH]; simpl.
+    {
+      discriminate.
+    }
+    case_bool_decide; simpl in *.
+    {
+      intros Heq.
+      inversion Heq; subst.
+      exact Hst.
+    }
+    {
+      apply IH.
+    }
+  Qed.
+
+  Lemma cadence_get_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (s : SlotT) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (get_slot_state s st).
+  Proof.
+    intros Hsafe.
+    unfold get_slot_state.
+    destruct (lookup_slot_state s (mls_slots st)) as [slot_state|] eqn:Hlookup.
+    {
+      eapply cadence_lookup_slot_state_signatures_safe; eauto.
+    }
+    {
+      apply cadence_initial_slot_state_signatures_safe.
+    }
+  Qed.
+
+  Lemma cadence_upsert_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (states : list
+        (SlotT * @McpSlotState Validator Root Chunk MerkleProof Share Sig))
+      (s : SlotT)
+      (slot_state : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    Forall
+      (fun item => cadence_slot_state_signatures_safe tr t (snd item))
+      states ->
+    Forall
+      (fun item => cadence_slot_state_signatures_safe tr t (snd item))
+      (upsert_slot_state s slot_state states).
+  Proof.
+    intros Hslot Hstates.
+    induction Hstates as [|[s' st] rest Hst Hrest IH]; simpl.
+    {
+      constructor.
+      {
+        simpl.
+        exact Hslot.
+      }
+      {
+        constructor.
+      }
+    }
+    case_bool_decide; simpl in *.
+    {
+      constructor; assumption.
+    }
+    {
+      constructor.
+      {
+        exact Hst.
+      }
+      {
+        apply IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_put_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (s : SlotT)
+      (slot_state : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    cadence_local_state_signatures_safe tr t
+      (put_slot_state s slot_state st).
+  Proof.
+    intros Hstate Hslot.
+    unfold cadence_local_state_signatures_safe, put_slot_state.
+    simpl.
+    apply cadence_upsert_slot_state_signatures_safe; assumption.
+  Qed.
+
+  Lemma cadence_update_slot_state_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (s : SlotT)
+      (f : @McpSlotState Validator Root Chunk MerkleProof Share Sig ->
+           @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_local_state_signatures_safe tr t st ->
+    (forall slot_state,
+      cadence_slot_state_signatures_safe tr t slot_state ->
+      cadence_slot_state_signatures_safe tr t (f slot_state)) ->
+    cadence_local_state_signatures_safe tr t
+      (update_slot_state s f st).
+  Proof.
+    intros Hstate Hf.
+    unfold update_slot_state.
+    apply cadence_put_slot_state_signatures_safe.
+    {
+      exact Hstate.
+    }
+    {
+      apply Hf.
+      apply cadence_get_slot_state_signatures_safe.
+      exact Hstate.
+    }
+  Qed.
+
+  Ltac cadence_open_slot_signature_safety Hsafe :=
+    unfold cadence_slot_state_signatures_safe in Hsafe |- *;
+    cbn zeta in Hsafe |- *;
+    destruct Hsafe as
+      [Hchunks [Hvote_chunks [Hvotes [Hevidence
+        [Hfallback_votes [Hcommit_votes Hfallback_commit_votes]]]]]].
+
+  Lemma cadence_record_chunk_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (eligible : bool) (chunk : ChunkMessageT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgChunk chunk)) : CadenceMessageT) ->
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (record_chunk eligible chunk st).
+  Proof.
+    intros Hchunk Hsafe.
+    inversion Hchunk; subst.
+    match goal with
+    | H : ConcreteMcpMessage_R _ _ _ |- _ =>
+        inversion H; subst
+    end.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold record_chunk.
+    destruct (chunk_seen chunk (mss_chunks st)); simpl.
+    {
+      repeat split; assumption.
+    }
+    {
+      destruct eligible; simpl.
+      {
+        destruct (chunk_seen chunk (mss_vote_chunks st)); simpl.
+        {
+          repeat split; try assumption.
+          constructor; assumption.
+        }
+        {
+          repeat split; try assumption;
+            constructor; assumption.
+        }
+      }
+      {
+        repeat split; try assumption.
+        constructor; assumption.
+      }
+    }
+  Qed.
+
+  Lemma cadence_record_vote_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (vote : VoteMessageT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgVote vote)) : CadenceMessageT) ->
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (record_vote vote st).
+  Proof.
+    intros Hvote Hsafe.
+    inversion Hvote; subst.
+    match goal with
+    | H : ConcreteMcpMessage_R _ _ _ |- _ =>
+        inversion H; subst
+    end.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes st)); simpl.
+    {
+      repeat split; assumption.
+    }
+    {
+      repeat split; try assumption.
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma cadence_record_commit_vote_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (vote : CommitVoteRecordT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgCommitVote vote)) : CadenceMessageT) ->
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (record_commit_vote vote st).
+  Proof.
+    intros Hvote Hsafe.
+    inversion Hvote; subst.
+    match goal with
+    | H : ConcreteMcpMessage_R _ _ _ |- _ =>
+        inversion H; subst
+    end.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes st)); simpl.
+    {
+      repeat split; assumption.
+    }
+    {
+      repeat split; try assumption.
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma cadence_record_fallback_commit_vote_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (vote : FallbackCommitVoteRecordT)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgFallbackCommitVote vote)) : CadenceMessageT) ->
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t
+      (record_fallback_commit_vote vote st).
+  Proof.
+    intros Hvote Hsafe.
+    inversion Hvote; subst.
+    match goal with
+    | H : ConcreteMcpMessage_R _ _ _ |- _ =>
+        inversion H; subst
+    end.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold record_fallback_commit_vote.
+    destruct
+      (fallback_commit_vote_seen vote (mss_fallback_commit_votes st));
+      simpl.
+    {
+      repeat split; assumption.
+    }
+    {
+      repeat split; try assumption.
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma cadence_set_path_vote_fast_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (set_path_vote_fast st).
+  Proof.
+    intros Hsafe.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold set_path_vote_fast.
+    simpl.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_mark_slot_finalized_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t st ->
+    cadence_slot_state_signatures_safe tr t (mark_slot_finalized st).
+  Proof.
+    intros Hsafe.
+    cadence_open_slot_signature_safety Hsafe.
+    unfold mark_slot_finalized.
+    simpl.
+    repeat split; assumption.
+  Qed.
 End CadenceConcreteSafety.
