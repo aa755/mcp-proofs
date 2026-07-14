@@ -40499,6 +40499,55 @@ Section McpCadenceSafetyProofs.
         eauto.
     Qed.
 
+    Lemma cadence_public_acs_decisions_nonoverlap_holds
+        (tr : list CadenceEventT) (net : CadenceNetworkT) :
+      @initialized_timed_execution CadenceTimedParamsT tr net ->
+      CadenceSafetyPublicEnvironment tr ->
+      cadence_acs_decisions_nonoverlap tr.
+    Proof.
+      intros Hexec Henv.
+      unfold cadence_acs_decisions_nonoverlap.
+      intros v1 v2 ev1 ev2 window1 window2 pairs1 pairs2
+        Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2 Hwindow1 Hnext.
+      pose proof
+        ((cadence_public_safety_acs_decisions_range_valid Henv)
+           v2 ev2 window2 pairs2 Hhonest2 Hin2 Hout2) as Hrange.
+      destruct Hrange as
+        [low_validator [low_slot [high_validator [high_slot
+          [Hlow_in [Hlow_honest
+            [Hhigh_in [Hhigh_honest [Hlow_le _Hhigh_le]]]]]]]]].
+      pose proof
+        ((cadence_public_safety_acs_decisions_valid Henv)
+           v2 ev2 window2 pairs2 Hhonest2 Hin2 Hout2) as Hvalid.
+      unfold cadence_acs_decision_valid_by_time in Hvalid.
+      destruct Hvalid as [_Hnodup [_Hquorum Hpair_proposed]].
+      destruct (Hpair_proposed low_validator low_slot Hlow_in)
+        as [_Hlow_positive Hproposed].
+      unfold cadence_acs_proposed_by_time in Hproposed.
+      destruct Hproposed as
+        [proposal_event
+          [Hin_proposal [_Hproposal_time Hproposal_output]]].
+      destruct
+        (cadence_public_honest_acs_proposal_follows_previous_window
+           (tr:=tr) (net:=net) (v:=low_validator) (window:=window2)
+           proposal_event low_slot
+           Hexec Henv Hlow_honest Hin_proposal Hproposal_output
+           (ltac:(lia)))
+        as [previous_pairs [Hprevious_seen Hprevious_before_low]].
+      assert
+        (Hseen1 : cadence_public_acs_decision_seen tr window1 pairs1).
+      {
+        exists v1, ev1.
+        repeat split; assumption.
+      }
+      assert (Hpred : Nat.pred window2 = window1) by lia.
+      rewrite Hpred in Hprevious_seen.
+      pose proof
+        (cadence_public_acs_decision_seen_agree
+           Henv Hseen1 Hprevious_seen) as Hfirst_agree.
+      lia.
+    Qed.
+
     Definition cadence_public_slot_window_source
         (tr : list CadenceEventT)
         (slot_no window first_slot : nat) : Prop :=
@@ -40839,8 +40888,9 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT)
         (conductor : AcsConductorStateT)
         (window1 window2 : nat)
-        (pairs1 pairs2 : list (Validator * nat)) :
+      (pairs1 pairs2 : list (Validator * nat)) :
       CadenceSafetyPublicEnvironment tr ->
+      cadence_acs_decisions_nonoverlap tr ->
       CadenceConductorPublicHistory tr conductor ->
       2 <= window1 ->
       window1 < window2 ->
@@ -40851,13 +40901,10 @@ Section McpCadenceSafetyProofs.
       acs_conductor_window_size conductor_config <=
       acs_conductor_decision_first_slot conductor_config pairs2.
     Proof.
-      intros Henv Hhistory Hwindow1_two.
+      intros Henv Hnonoverlap Hhistory Hwindow1_two.
       revert pairs2.
       induction window2 as [window2 IH] using lt_wf_ind.
       intros pairs2 Hwindow_lt Hwindow_current Hseen1 Hseen2.
-      pose proof
-        (cadence_public_safety_acs_decisions_nonoverlap Henv)
-        as Hnonoverlap.
       destruct (decide (S window1 = window2)) as [Hnext | Hlater].
       {
         eapply cadence_public_acs_decision_seen_nonoverlap; eauto.
@@ -40891,8 +40938,9 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_public_histories_lower_member
         (tr : list CadenceEventT)
         (lower_conductor higher_conductor : AcsConductorStateT)
-        (lower_slot higher_slot : nat) :
+      (lower_slot higher_slot : nat) :
       CadenceSafetyPublicEnvironment tr ->
+      cadence_acs_decisions_nonoverlap tr ->
       CadenceConductorPublicHistory tr lower_conductor ->
       CadenceConductorPublicHistory tr higher_conductor ->
       acs_conductor_member
@@ -40903,11 +40951,8 @@ Section McpCadenceSafetyProofs.
       acs_conductor_member
         lower_slot (acs_scheduled_slots higher_conductor) = true.
     Proof.
-      intros Henv Hlower_history Hhigher_history
+      intros Henv Hnonoverlap Hlower_history Hhigher_history
         Hlower_member Hhigher_member Hlower_higher.
-      pose proof
-        (cadence_public_safety_acs_decisions_nonoverlap Henv)
-        as Hnonoverlap.
       pose proof
         (cadence_public_history_scheduled_slots_sourced
            Hlower_history lower_slot Hlower_member)
@@ -41034,7 +41079,7 @@ Section McpCadenceSafetyProofs.
                      (tr:=tr) (conductor:=lower_conductor)
                      (window1:=S (acs_current_window higher_conductor))
                      (window2:=lower_window)
-                     Henv Hlower_history (ltac:(lia)) (ltac:(lia))
+                     Henv Hnonoverlap Hlower_history (ltac:(lia)) (ltac:(lia))
                      Hlower_current Hnext_seen Hlower_seen)
                   as Hnext_lower.
                 unfold acs_conductor_window_slots in Hlower_in.
@@ -41204,6 +41249,9 @@ Section McpCadenceSafetyProofs.
         cadence_public_safety_property tr.
     Proof.
       intros tr net Hexec Henv.
+      pose proof
+        (cadence_public_acs_decisions_nonoverlap_holds Hexec Henv)
+        as Hnonoverlap.
       eapply
         cadence_public_safety_property_holds_from_public_environment_and_open_skip_residual;
         eauto.
@@ -41318,13 +41366,13 @@ Section McpCadenceSafetyProofs.
              (lower_conductor:=lower_conductor)
              (higher_conductor:=cls_conductor st_before_open)
              (lower_slot:=S slot_no') (higher_slot:=higher_slot)
-             Henv Hlower_history Hhigher_history
+             Henv Hnonoverlap Hlower_history Hhigher_history
              Hlower_member Hhigher_member Hlt)
           as Hlower_member_higher.
         exact
           (cadence_public_history_scheduled_slots_reached
              Hhigher_history
-             (cadence_public_safety_acs_decisions_nonoverlap Henv)
+             Hnonoverlap
              (S slot_no') Hlower_member_higher).
       }
     Qed.

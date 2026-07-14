@@ -820,8 +820,6 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_range_valid tr;
     cadence_public_safety_acs_decisions_agree :
       cadence_acs_decisions_agree tr;
-    cadence_public_safety_acs_decisions_nonoverlap :
-      cadence_acs_decisions_nonoverlap tr;
     cadence_public_safety_byzantine_bound :
       forall byz,
         List.NoDup byz ->
