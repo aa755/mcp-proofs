@@ -1078,6 +1078,76 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_forall_to_forall2_self
+      {A : Type} (R : A -> A -> Prop) (xs : list A) :
+    Forall (fun x => R x x) xs -> Forall2 R xs xs.
+  Proof.
+    induction 1 as [|x xs Hx _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma cadence_signature_safe_from_honest_sent
+      (tr : list CadenceConcreteEventT) (t event_time : GlobalTime)
+      (ev : CadenceConcreteEventT)
+      (signer dst : Validator) (payload : SigningPayloadT)
+      (signature : Sig) (msg : CadenceMessageT)
+      (sent : list (Validator * CadenceMessageT))
+      (new_packets : list CadenceConcretePacketT)
+      (next next' : nat) :
+    node_is_honest signer = true ->
+    signature = sign (validator_private_key signer) payload ->
+    @cadence_direct_signed_payload signer payload signature msg ->
+    In (dst, msg) sent ->
+    @tag_packets_from CadenceConcreteTimedParamsT
+      event_time next signer sent = (new_packets, next') ->
+    @event_sent_packets CadenceConcreteTimedParamsT ev = new_packets ->
+    In ev tr ->
+    te_time ev <= t ->
+    cadence_concrete_signature_safe tr t signature.
+  Proof.
+    intros Hhonest Hsignature Hdirect Hin_sent Htag Hsent_packets Hin_ev Htime.
+    right.
+    exists signer, payload.
+    split.
+    {
+      exact Hsignature.
+    }
+    split.
+    {
+      exact Hhonest.
+    }
+    destruct
+      (@tag_packets_from_out CadenceConcreteTimedParamsT
+         event_time next signer sent new_packets next'
+         dst msg Htag Hin_sent)
+      as [packet [Hin_packet
+        [Hsender [Hdst [Hbody Hsent_at]]]]].
+    exists ev, packet.
+    repeat split.
+    {
+      exact Hin_ev.
+    }
+    {
+      exact Htime.
+    }
+    {
+      rewrite Hsent_packets.
+      exact Hin_packet.
+    }
+    {
+      eapply tag_packets_from_sender; eauto.
+    }
+    {
+      rewrite Hbody.
+      exact Hdirect.
+    }
+  Qed.
+
   Lemma cadence_record_chunk_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (eligible : bool) (chunk : ChunkMessageT)
