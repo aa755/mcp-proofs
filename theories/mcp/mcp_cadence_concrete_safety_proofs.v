@@ -1879,4 +1879,198 @@ Section CadenceConcreteSafety.
       exact Hsafe.
     }
   Qed.
+
+  Lemma cadence_local_state_signatures_safe_of_slots_eq
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig) :
+    mls_slots st' = mls_slots st ->
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t st'.
+  Proof.
+    intros Hslots Hsafe.
+    unfold cadence_local_state_signatures_safe in *.
+    rewrite Hslots.
+    exact Hsafe.
+  Qed.
+
+  Lemma cadence_emit_commit_outputs_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig)) :
+    emit_commit_outputs recover_proposals s mb st = (outputs, st') ->
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t st'.
+  Proof.
+    intros Hemit Hsafe.
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst st' outputs.
+    eapply cadence_local_state_signatures_safe_of_slots_eq.
+    {
+      reflexivity.
+    }
+    {
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    process_fast_metablock validators recover_proposals
+      cadence_validator_sign_commit_entries
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) mb mb ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    (forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT)) ->
+    cadence_slot_state_signatures_safe tr t slot_state'.
+  Proof.
+    intros Hprocess Hmb Hsafe Hsent.
+    destruct Hmb as [_ Hmb_evidence _].
+    cadence_open_slot_signature_safety Hsafe.
+    unfold process_fast_metablock in Hprocess.
+    cbn zeta in Hprocess.
+    case_bool_decide.
+    {
+      case_bool_decide.
+      {
+        inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+        assert
+          (Hcommit_message :
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe tr t)
+              ((CMsgChorus
+                 (MMsgCommitVote
+                   (mkCommitVoteRecord s me (metablock_entries mb)
+                     (cadence_validator_sign_commit_entries
+                       me s (metablock_entries mb))))) : CadenceMessageT)).
+        {
+          apply (Hsent me).
+          apply in_or_app.
+          right.
+          unfold broadcast.
+          apply in_map_iff.
+          exists me.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            apply validators_all.
+          }
+        }
+        apply cadence_set_path_vote_fast_signatures_safe.
+        apply cadence_record_commit_vote_signatures_safe.
+        {
+          exact Hcommit_message.
+        }
+        simpl.
+        repeat split; try assumption.
+        eapply cadence_merge_evidence_signatures_safe.
+        {
+          eapply cadence_forall2_self_to_forall.
+          exact Hmb_evidence.
+        }
+        {
+          exact Hevidence.
+        }
+      }
+      {
+        inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+        simpl.
+        repeat split; try assumption.
+        eapply cadence_merge_evidence_signatures_safe.
+        {
+          eapply cadence_forall2_self_to_forall.
+          exact Hmb_evidence.
+        }
+        {
+          exact Hevidence.
+        }
+      }
+    }
+    {
+      inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+      simpl.
+      repeat split; try assumption.
+      eapply cadence_merge_evidence_signatures_safe.
+      {
+        eapply cadence_forall2_self_to_forall.
+        exact Hmb_evidence.
+      }
+      {
+        exact Hevidence.
+      }
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_and_due_mvba_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) mb mb ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    (forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT)) ->
+    cadence_slot_state_signatures_safe tr t slot_state'.
+  Proof.
+    intros Hprocess Hmb Hsafe Hsent.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock validators recover_proposals
+        cadence_validator_sign_commit_entries me s mb slot_state)
+      as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        phase_gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s slot_state1)
+      as [slot_state2 outputs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+    eapply cadence_slot_mvba_phase_step_preserves_signatures_safe.
+    {
+      exact Hmvba.
+    }
+    eapply cadence_process_fast_metablock_preserves_signatures_safe.
+    {
+      exact Hfast.
+    }
+    {
+      exact Hmb.
+    }
+    {
+      exact Hsafe.
+    }
+    {
+      exact Hsent.
+    }
+  Qed.
 End CadenceConcreteSafety.
