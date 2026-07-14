@@ -16,8 +16,11 @@ Require Import monad.proofs.consensus.mcp.core_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -452,3 +455,360 @@ Section CadenceParametricHandlerSafety.
     }
   Qed.
 End CadenceParametricHandlerSafety.
+
+Section CadenceConcreteSafety.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           MvbaCert PrivateKey : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision PrivateKey}.
+
+  Let SlotT : Type := @Slot Validator.
+  Let ProposalT : Type := @Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let SignedEntryT : Type := @SignedEntry Validator Root Sig.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let FallbackVoteMessageT : Type :=
+    @FallbackVoteMessage Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
+  Let FastCommitCertT : Type := list CommitVoteRecordT.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let CadenceMessageT : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert.
+  Let CadenceInputT : Type :=
+    @CadenceInput Validator Payload Root Sig MvbaCert.
+  Let CadenceOutputT : Type :=
+    @CadenceOutput Validator Payload Root Sig.
+  Let CadenceByzantineDataT : Type :=
+    @CadenceByzantineData PrivateKey Sig.
+  Let SigningPayloadT : Type := @McpSigningPayload Validator Root.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+
+  Variable validator_private_key : Validator -> PrivateKey.
+  Variable registered_signer : PrivateKey -> Validator.
+  Variable sign : PrivateKey -> SigningPayloadT -> Sig.
+
+  Let cadence_validator_sign_proposal_root
+      (v : Validator) (s : SlotT) (root : Root) : Sig :=
+    @sign_proposal_root_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s root.
+
+  Let cadence_validator_sign_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    @sign_entry_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) entry.
+
+  Let cadence_validator_sign_fallback_entry
+      (v : Validator) (entry : EntryT) : Sig :=
+    @sign_fallback_entry_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) entry.
+
+  Let cadence_validator_sign_fallback_slot
+      (v : Validator) (s : SlotT) : Sig :=
+    @sign_fallback_slot_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s.
+
+  Let cadence_validator_sign_commit_entries
+      (v : Validator) (s : SlotT) (entries : list EntryT) : Sig :=
+    @sign_commit_entries_with Validator Root PrivateKey Sig
+      sign (validator_private_key v) s entries.
+
+  Variable valid_chunk_message : ChunkMessageT -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Let cadence_valid_commit_vote :
+      Validator -> CommitVoteRecordT -> bool :=
+    concrete_valid_commit_vote cadence_validator_sign_commit_entries.
+
+  Let cadence_valid_fast_commit_certificate :
+      SlotT -> list EntryT -> FastCommitCertT -> bool :=
+    fast_commit_certificate_valid
+      validators cadence_validator_sign_commit_entries.
+
+  Let cadence_try_fast_commit_certificate :
+      SlotT -> list EntryT -> list CommitVoteRecordT ->
+      option FastCommitCertT :=
+    try_concrete_fast_commit_certificate
+      validators cadence_validator_sign_commit_entries.
+
+  Let cadence_valid_fast_metablock : MetaBlockT -> bool :=
+    concrete_valid_fast_metablock validators cadence_validator_sign_entry.
+
+  Let cadence_valid_mvba_input : MetaBlockT -> bool :=
+    concrete_valid_mvba_input
+      validators
+      cadence_validator_sign_proposal_root
+      cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot.
+
+  Let cadence_try_fast_metablock :
+      SlotT -> list VoteMessageT -> option MetaBlockT :=
+    try_concrete_fast_metablock
+      validators cadence_validator_sign_entry.
+
+  Let cadence_try_fallback_metablock :
+      SlotT -> list FallbackVoteMessageT -> option MetaBlockT :=
+    fun s votes => Some (fallback_metablock_from_votes validators s votes).
+
+  Variable conductor_config : @AcsConductorConfig Validator.
+  Variable acs_decision_delay : LocalTime.
+  Variable byzantine_handlers :
+    @CadenceByzantineHandlers
+      Validator Payload Root Chunk MerkleProof Share MvbaCert.
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Definition cadence_concrete_byzantine_initial_keys : list PrivateKey :=
+    List.map validator_private_key
+      (List.filter (fun v => negb (node_is_honest v)) validators).
+
+  Let cadence_concrete_byzantine_init
+      (v : Validator) : CadenceByzantineDataT :=
+    @cadence_parametric_init
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig
+      cadence_concrete_byzantine_initial_keys v.
+
+  Let cadence_concrete_byzantine_net_handler :=
+    @cadence_parametric_net_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Let cadence_concrete_byzantine_input_handler :=
+    @cadence_parametric_input_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Let cadence_concrete_byzantine_startup_handler :=
+    @cadence_parametric_startup_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Let cadence_concrete_byzantine_timer_handler :=
+    @cadence_parametric_timer_handler
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      byzantine_handlers PrivateKey Sig sign.
+
+  Let CadenceConcreteTimedParamsT : TimedParams :=
+    CadenceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input valid_mvba_certificate
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_concrete_byzantine_init
+      cadence_concrete_byzantine_net_handler
+      cadence_concrete_byzantine_input_handler
+      cadence_concrete_byzantine_startup_handler
+      cadence_concrete_byzantine_timer_handler local_clock.
+
+  Let CadenceConcreteEventT : Type :=
+    @timed_event CadenceConcreteTimedParamsT.
+  Let CadenceConcretePacketT : Type :=
+    @timed_packet CadenceConcreteTimedParamsT.
+  Let CadenceConcreteNetworkT : Type :=
+    @timed_network CadenceConcreteTimedParamsT.
+
+  Inductive cadence_direct_signed_payload
+      (signer : Validator)
+      : SigningPayloadT -> Sig -> CadenceMessageT -> Prop :=
+  | CadenceDirectProposalRoot
+      (chunk : ChunkMessageT) :
+      chunk_header_proposer (chunk_message_header chunk) = signer ->
+      cadence_direct_signed_payload
+        (SignProposalRootPayload
+           (chunk_header_slot (chunk_message_header chunk))
+           (chunk_header_root (chunk_message_header chunk)))
+        (chunk_header_signature (chunk_message_header chunk))
+        (CMsgChorus (MMsgChunk chunk))
+  | CadenceDirectFirstRoundEntry
+      (vote : VoteMessageT) (signed : SignedEntryT) :
+      vote_message_voter vote = signer ->
+      In signed (vote_message_entries vote) ->
+      signed_entry_voter signed = signer ->
+      cadence_direct_signed_payload
+        (SignFirstRoundEntryPayload (signed_entry_entry signed))
+        (signed_entry_signature signed)
+        (CMsgChorus (MMsgVote vote))
+  | CadenceDirectFallbackEntry
+      (vote : FallbackVoteMessageT)
+      (proposer : Validator) (entry : EntryT)
+      (signature : Sig) (proposer_signature : option Sig) :
+      fallback_vote_voter vote = signer ->
+      In
+        (proposer,
+         EvidenceFallbackSigned
+           entry signer signature proposer_signature)
+        (fallback_vote_evidence vote) ->
+      cadence_direct_signed_payload
+        (SignFallbackEntryPayload entry) signature
+        (CMsgChorus (MMsgFallbackVote vote))
+  | CadenceDirectFallbackPath
+      (vote : FallbackVoteMessageT) :
+      fallback_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignFallbackSlotPayload (fallback_vote_slot vote))
+        (fallback_vote_signature vote)
+        (CMsgChorus (MMsgFallbackVote vote))
+  | CadenceDirectFastCommit
+      (vote : CommitVoteRecordT) :
+      commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignCommitEntriesPayload
+           (commit_vote_slot vote) (commit_vote_entries vote))
+        (commit_vote_signature vote)
+        (CMsgChorus (MMsgCommitVote vote))
+  | CadenceDirectFallbackCommitDomain
+      (vote : FallbackCommitVoteRecordT) :
+      fallback_commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignFallbackEntryPayload
+           (fallback_commit_marker signer
+              (fallback_commit_vote_slot vote)))
+        (fallback_commit_vote_domain_signature vote)
+        (CMsgChorus (MMsgFallbackCommitVote vote))
+  | CadenceDirectFallbackCommitEntries
+      (vote : FallbackCommitVoteRecordT) :
+      fallback_commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignCommitEntriesPayload
+           (fallback_commit_vote_slot vote)
+           (fallback_commit_vote_entries vote))
+        (fallback_commit_vote_entries_signature vote)
+        (CMsgChorus (MMsgFallbackCommitVote vote)).
+
+  Definition cadence_honest_signature_sent_by_time
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signer : Validator) (payload : SigningPayloadT)
+      (signature : Sig) : Prop :=
+    node_is_honest signer = true /\
+    exists ev packet,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      @cadence_direct_signed_payload
+        signer payload signature (tp_body packet).
+
+  Definition cadence_concrete_signature_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signature : Sig) : Prop :=
+    (exists key payload,
+      In key cadence_concrete_byzantine_initial_keys /\
+      signature = sign key payload) \/
+    exists signer payload,
+      signature = sign (validator_private_key signer) payload /\
+      cadence_honest_signature_sent_by_time
+        tr t signer payload signature.
+
+  Lemma cadence_byzantine_initial_key_has_byzantine_validator
+      (key : PrivateKey) :
+    In key cadence_concrete_byzantine_initial_keys ->
+    exists v,
+      In v validators /\
+      node_is_honest v = false /\
+      key = validator_private_key v.
+  Proof.
+    unfold cadence_concrete_byzantine_initial_keys.
+    intros Hkey.
+    apply List.in_map_iff in Hkey.
+    destruct Hkey as [v [<- Hv]].
+    apply List.filter_In in Hv as [Hvalidators Hbyzantine].
+    apply Bool.negb_true_iff in Hbyzantine.
+    exists v.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_safe_signature_as_honest_has_direct_origin
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signature : Sig) (signer : Validator)
+      (payload : SigningPayloadT) :
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload0 key' payload',
+      sign key payload0 = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload0 = payload') ->
+    node_is_honest signer = true ->
+    cadence_concrete_signature_safe tr t signature ->
+    signature = sign (validator_private_key signer) payload ->
+    cadence_honest_signature_sent_by_time
+      tr t signer payload signature.
+  Proof.
+    intros Hregistered Hbinding Hhonest Hsafe Hsignature.
+    destruct Hsafe as
+      [[key [payload0 [Hkey Hbyzantine_signature]]]
+      |[origin [payload0 [Horigin_signature Horigin]]]].
+    {
+      destruct (cadence_byzantine_initial_key_has_byzantine_validator key Hkey)
+        as [byzantine [_ [Hbyzantine Hkey_eq]]].
+      assert (Heq :
+        sign key payload0 =
+        sign (validator_private_key signer) payload) by congruence.
+      destruct
+        (Hbinding key payload0
+           (validator_private_key signer) payload Heq)
+        as [Howners _].
+      rewrite Hkey_eq, !Hregistered in Howners.
+      subst byzantine.
+      congruence.
+    }
+    {
+      assert (Heq :
+        sign (validator_private_key origin) payload0 =
+        sign (validator_private_key signer) payload) by congruence.
+      destruct
+        (Hbinding
+           (validator_private_key origin) payload0
+           (validator_private_key signer) payload Heq)
+        as [Howners Hpayload].
+      rewrite !Hregistered in Howners.
+      subst origin payload0.
+      exact Horigin.
+    }
+  Qed.
+End CadenceConcreteSafety.
