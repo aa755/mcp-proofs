@@ -4988,4 +4988,276 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_fallback_vote_and_messages_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (vote : @FallbackVoteMessage Validator Root Sig)
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me s slot_state = (vote, messages) ->
+    (forall proposer entry proposer_signature,
+      In
+        (proposer,
+         EvidenceFallbackSigned
+           entry me (cadence_validator_sign_fallback_entry me entry)
+           proposer_signature)
+        (fallback_vote_evidence vote) ->
+      cadence_concrete_signature_safe tr t
+        (cadence_validator_sign_fallback_entry me entry)) ->
+    cadence_concrete_signature_safe tr t
+      (cadence_validator_sign_fallback_slot me s) ->
+    @FallbackVoteMessage_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) vote vote /\
+    Forall
+      (fun sent =>
+        cadence_sent_message_signatures_safe
+          (cadence_concrete_signature_safe tr t)
+          (fst sent, (CMsgChorus (snd sent) : CadenceMessageT)))
+      messages.
+  Proof.
+    intros Hsource Hstate Hresult Hfresh_entry Hfresh_path.
+    unfold fallback_vote_and_messages_for in Hresult.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         cadence_validator_sign_fallback_entry
+         me s slot_state (slot_proposers s))
+      as [evidence redisseminated] eqn:Hevidence.
+    inversion Hresult; subst vote messages; clear Hresult.
+    destruct
+      (cadence_fallback_evidence_and_messages_signatures_safe
+         (tr:=tr) (t:=t) (me:=me) s
+         (slot_state:=slot_state) (slot_proposers s)
+         (evidence:=evidence) (messages:=redisseminated)
+         Hsource Hstate Hevidence)
+      as [Hevidence_safe Hmessages_safe].
+    {
+      intros proposer entry proposer_signature Hin.
+      eapply Hfresh_entry.
+      exact Hin.
+    }
+    split.
+    {
+      refine
+        {| fallback_vote_slot_R := eq_refl;
+           fallback_vote_voter_R := eq_refl;
+           fallback_vote_signature_R := _;
+           fallback_vote_evidence_R := _ |}.
+      {
+        split; [reflexivity | exact Hfresh_path].
+      }
+      {
+        apply cadence_forall_to_forall2_self.
+        exact Hevidence_safe.
+      }
+    }
+    {
+      exact Hmessages_safe.
+    }
+  Qed.
+
+  Lemma cadence_slot_fallback_phase_step_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me now s slot_state = (slot_state', sent) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hsource Hstep Hstate Hdirect dst msg Hin.
+    unfold slot_fallback_phase_step in Hstep.
+    case_bool_decide.
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      assert
+        (Hfallback_shape :
+          fallback_vote_slot fallback_vote = s /\
+          fallback_vote_voter fallback_vote = me /\
+          fallback_vote_signature fallback_vote =
+            cadence_validator_sign_fallback_slot me s).
+      {
+        pose proof Hfallback as Hshape.
+        unfold fallback_vote_and_messages_for in Hshape.
+        destruct
+          (fallback_evidence_and_messages_for_proposers
+             validators fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof fallback_decoded_root
+             cadence_validator_sign_fallback_entry
+             me s slot_state (slot_proposers s)).
+        inversion Hshape; subst.
+        repeat split; reflexivity.
+      }
+      destruct Hfallback_shape as
+        [Hfallback_slot [Hfallback_voter Hfallback_signature]].
+      assert
+        (Hfallback_safe :
+          @FallbackVoteMessage_R Validator Root Sig Sig
+            (cadence_safe_signature_relation
+               (cadence_concrete_signature_safe tr t))
+            fallback_vote fallback_vote /\
+          Forall
+            (fun sent0 =>
+              cadence_sent_message_signatures_safe
+                (cadence_concrete_signature_safe tr t)
+                (fst sent0,
+                 (CMsgChorus (snd sent0) : CadenceMessageT)))
+            sent_chunks).
+      {
+        eapply cadence_fallback_vote_and_messages_signatures_safe.
+        {
+          exact Hsource.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hfallback.
+        }
+        {
+          intros proposer entry proposer_signature Hevidence.
+          eapply Hdirect
+            with
+              (dst:=me)
+              (msg:=MMsgFallbackVote fallback_vote)
+              (payload:=SignFallbackEntryPayload entry).
+          {
+            apply in_or_app.
+            right.
+            unfold broadcast.
+            apply in_map_iff.
+            exists me.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              apply validators_all.
+            }
+          }
+          {
+            reflexivity.
+          }
+          {
+            refine
+              (CadenceDirectFallbackEntry
+                 (signer:=me) fallback_vote proposer entry
+                 (cadence_validator_sign_fallback_entry me entry)
+                 proposer_signature _ Hevidence).
+            exact Hfallback_voter.
+          }
+        }
+        {
+          rewrite <- Hfallback_signature.
+          eapply Hdirect
+            with
+              (dst:=me)
+              (msg:=MMsgFallbackVote fallback_vote)
+              (payload:=
+                 SignFallbackSlotPayload
+                   (fallback_vote_slot fallback_vote)).
+          {
+            apply in_or_app.
+            right.
+            unfold broadcast.
+            apply in_map_iff.
+            exists me.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              apply validators_all.
+            }
+          }
+          {
+            rewrite Hfallback_slot, Hfallback_signature.
+            reflexivity.
+          }
+          {
+            refine
+              (CadenceDirectFallbackPath
+                 (signer:=me) fallback_vote _).
+            exact Hfallback_voter.
+          }
+        }
+      }
+      destruct Hfallback_safe as [Hvote_safe Hchunks_safe].
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        rewrite Forall_forall in Hchunks_safe.
+        exact (proj2 (Hchunks_safe (dst, msg) Hin)).
+      }
+      {
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+        inversion Hmessage; subst recipient msg; clear Hmessage.
+        constructor.
+        constructor.
+        exact Hvote_safe.
+      }
+    }
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      contradiction.
+    }
+  Qed.
 End CadenceConcreteSafety.
