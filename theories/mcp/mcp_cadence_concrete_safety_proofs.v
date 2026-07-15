@@ -12179,4 +12179,171 @@ Section CadenceConcreteSafety.
       assumption.
     }
   Qed.
+
+  Let McpSlotStateT : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert.
+
+  Lemma cadence_slot_vote_phase_path_vote_preserved
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step
+      validators decrypt_share cadence_validator_sign_entry
+      me now s st = (st', sent) ->
+    mss_path_vote st' = mss_path_vote st.
+  Proof.
+    intros Hstep.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (bool_decide
+        (slot_deadline s <= now /\
+         mss_own_vote_sent st = false));
+      inversion Hstep;
+      reflexivity.
+  Qed.
+
+  Lemma cadence_slot_fallback_phase_path_vote_sticky
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me now s st = (st', sent) ->
+    mss_path_vote st <> PathVoteNone ->
+    mss_path_vote st' = mss_path_vote st.
+  Proof.
+    intros Hstep Hvoted.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (bool_decide
+        (slot_deadline s + phase_gap <= now /\
+         mss_path_vote st = PathVoteNone /\
+         vote_quorum_reached validators (mss_votes st) = true))
+      eqn:Hguard.
+    {
+      apply bool_decide_eq_true_1 in Hguard.
+      destruct Hguard as [_ [Hnone _]].
+      contradiction.
+    }
+    {
+      inversion Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_slot_mvba_phase_path_vote_preserved
+      (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT) (outputs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock now s st = (st', outputs) ->
+    mss_path_vote st' = mss_path_vote st.
+  Proof.
+    intros Hstep.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (bool_decide
+        (slot_deadline s + 2 * phase_gap <= now /\
+         mss_mvba_invoked st = false));
+      repeat match goal with
+      | |- context [cadence_try_fallback_metablock ?slot ?votes] =>
+          destruct (cadence_try_fallback_metablock slot votes)
+      | H : context [cadence_try_fallback_metablock ?slot ?votes] |- _ =>
+          destruct (cadence_try_fallback_metablock slot votes)
+      | |- context [bool_decide ?P] => destruct (bool_decide P)
+      | H : context [bool_decide ?P] |- _ => destruct (bool_decide P)
+      | |- context [fast_metablock_from_evidence ?slot ?evidence] =>
+          destruct (fast_metablock_from_evidence slot evidence)
+      | H : context [fast_metablock_from_evidence ?slot ?evidence] |- _ =>
+          destruct (fast_metablock_from_evidence slot evidence)
+      end;
+      inversion Hstep;
+      reflexivity.
+  Qed.
+
+  Lemma cadence_process_fast_metablock_path_vote_sticky
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals cadence_validator_sign_commit_entries
+      me s mb st = (st', outputs, sent) ->
+    mss_path_vote st <> PathVoteNone ->
+    mss_path_vote st' = mss_path_vote st.
+  Proof.
+    intros Hstep Hvoted.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct (bool_decide (mss_fast_block_sent st = false)) eqn:Hfresh;
+      cbn in Hstep.
+    {
+      destruct (bool_decide (mss_path_vote st = PathVoteNone)) eqn:Hpath;
+        cbn in Hstep.
+      {
+        apply bool_decide_eq_true_1 in Hpath.
+        contradiction.
+      }
+      {
+        inversion Hstep.
+        reflexivity.
+      }
+    }
+    {
+      inversion Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_and_due_mvba_path_vote_sticky
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb st = (st', outputs, sent) ->
+    mss_path_vote st <> PathVoteNone ->
+    mss_path_vote st' = mss_path_vote st.
+  Proof.
+    intros Hstep Hvoted.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+        validators recover_proposals cadence_validator_sign_commit_entries
+        me s mb st)
+      as [[st_after_fast outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        phase_gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_after_fast)
+      as [st_after_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent.
+    pose proof
+      (cadence_slot_mvba_phase_path_vote_preserved
+        now s st_after_fast
+        (st':=st_after_mvba) (outputs:=outputs_mvba) Hmvba)
+      as Hmvba_path.
+    rewrite Hmvba_path.
+    eapply cadence_process_fast_metablock_path_vote_sticky.
+    {
+      exact Hfast.
+    }
+    {
+      exact Hvoted.
+    }
+  Qed.
 End CadenceConcreteSafety.
