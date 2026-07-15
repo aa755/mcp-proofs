@@ -143,10 +143,16 @@
     traces.  Its liveness environment uses generic timed-network packet and
     timer assumptions plus the concrete Conductor/ACS schedule, and avoids
     replay assumptions that ACS decisions or MCP open-slot inputs are simply
-    supplied by the environment.  These are target statements: the current
-    closed Cadence proof is still the internal safety adapter, while the public
-    executable composition needs the remaining ACS/Conductor/timer composition
-    proof.
+    supplied by the environment.
+
+  - [monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs] proves
+    [cadence_public_safety_target_holds] directly over initialized executions
+    of the executable Cadence product.  It derives Chorus finalization
+    agreement, log well-formedness, append-only growth, and cross-validator log
+    consistency from the handlers.  The public assumptions are limited to the
+    static validator/schedule configuration and the stated cryptography, data
+    availability, ACS, and MVBA interfaces.  The executable Cadence liveness
+    target remains separate from this safety result.
 
   ** Adversary And Public Key-Parametric Statements
 
@@ -220,6 +226,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.

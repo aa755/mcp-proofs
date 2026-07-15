@@ -1140,7 +1140,9 @@ Section McpTheoremStatements.
         mcp_metablock_vote_provenance_by_time tr t s mb
     | MMsgChunk _
     | MMsgCommitVote _
-    | MMsgFastCommitQC _ _ _ => True
+    | MMsgFastCommitQC _ _ _
+    | MMsgFallbackCommitVote _
+    | MMsgFallbackCommitQC _ _ _ => True
     end.
 
   (**
