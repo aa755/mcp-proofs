@@ -4380,4 +4380,101 @@ Section CadenceConcreteSafety.
       exact Hsent.
     }
   Qed.
+
+  Lemma cadence_slot_vote_phase_step_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    slot_vote_phase_step
+      validators decrypt_share cadence_validator_sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hstep Hstate Hdirect dst msg Hin.
+    unfold slot_vote_phase_step in Hstep.
+    case_bool_decide.
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      unfold broadcast in Hin.
+      apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+      inversion Hmessage; subst recipient msg; clear Hmessage.
+      apply cadence_vote_message_for_signatures_safe.
+      {
+        exact Hstate.
+      }
+      {
+        intros proposer Hproposer.
+        eapply Hdirect.
+        {
+          unfold broadcast.
+          apply in_map_iff.
+          exists dst.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hrecipient.
+          }
+        }
+        {
+          reflexivity.
+        }
+        {
+          refine
+            (CadenceDirectFirstRoundEntry
+               (signer:=me)
+               (vote_message_for
+                  decrypt_share cadence_validator_sign_entry
+                  me s slot_state)
+               (mkSignedEntry
+                  (entry_for_proposer
+                     me s (mss_vote_chunks slot_state) proposer)
+                  me
+                  (cadence_validator_sign_entry me
+                     (entry_for_proposer
+                        me s (mss_vote_chunks slot_state) proposer)))
+               _ _ _).
+          {
+            reflexivity.
+          }
+          {
+            unfold vote_message_for, signed_entries_for_vote.
+            simpl.
+            apply in_map_iff.
+            exists proposer.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              exact Hproposer.
+            }
+          }
+          {
+            reflexivity.
+          }
+        }
+      }
+    }
+    {
+      inversion Hstep; subst slot_state' sent; clear Hstep.
+      contradiction.
+    }
+  Qed.
 End CadenceConcreteSafety.
