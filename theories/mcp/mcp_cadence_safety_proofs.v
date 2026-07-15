@@ -18891,6 +18891,81 @@ Section McpCadenceSafetyProofs.
       Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
       Let CadenceNetworkT : Type := @timed_network CadenceTimedParamsT.
 
+      (**
+        Facts about the static slot schedule and the third-party ACS boundary
+        used by the executable Conductor safety proof.  Certificate agreement
+        is intentionally absent: it belongs to the separate Chorus proof.
+      *)
+      Record CadenceConductorSafetyEnvironment
+          (tr : list CadenceEventT) : Prop := {
+        cadence_conductor_safety_schedule_config_wf :
+          acs_conductor_config_wf conductor_config;
+        cadence_conductor_safety_schedule_wf :
+          slot_schedule_wf (acs_slot_at conductor_config);
+        cadence_conductor_safety_acs_decisions_valid :
+          cadence_acs_decisions_valid tr;
+        cadence_conductor_safety_acs_decision_sets_agree :
+          cadence_acs_decision_sets_agree tr;
+        cadence_conductor_safety_byzantine_bound :
+          forall byz,
+            List.NoDup byz ->
+            (forall v, In v byz -> node_is_honest v = false) ->
+            length byz <= length validators / 3;
+        cadence_conductor_safety_recover_proposals_slot :
+          forall s entries,
+            pv_slot (recover_proposals s entries) = s;
+        cadence_conductor_safety_recover_proposals_wf :
+          forall s entries,
+            proposal_vector_wf (recover_proposals s entries)
+      }.
+
+      Lemma cadence_conductor_safety_acs_decisions_positive
+          (tr : list CadenceEventT) :
+        CadenceConductorSafetyEnvironment tr ->
+        cadence_acs_decisions_positive tr.
+      Proof.
+        intros Henv v ev window pairs Hhonest Hin Hout.
+        eapply cadence_acs_valid_decision_median_positive.
+        exact
+          ((cadence_conductor_safety_acs_decisions_valid Henv)
+             v ev window pairs Hhonest Hin Hout).
+      Qed.
+
+      Lemma cadence_conductor_safety_acs_decisions_range_valid
+          (tr : list CadenceEventT) :
+        CadenceConductorSafetyEnvironment tr ->
+        cadence_acs_decisions_range_valid tr.
+      Proof.
+        intros Henv v ev window pairs Hhonest Hin Hout.
+        eapply cadence_acs_valid_decision_median_range.
+        {
+          exact (cadence_conductor_safety_byzantine_bound Henv).
+        }
+        {
+          exact
+            ((cadence_conductor_safety_acs_decisions_valid Henv)
+               v ev window pairs Hhonest Hin Hout).
+        }
+      Qed.
+
+      Lemma cadence_conductor_safety_acs_decisions_agree
+          (tr : list CadenceEventT) :
+        CadenceConductorSafetyEnvironment tr ->
+        cadence_acs_decisions_agree tr.
+      Proof.
+        intros Henv v1 v2 ev1 ev2 window pairs1 pairs2.
+        intros Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2.
+        pose proof
+          ((cadence_conductor_safety_acs_decision_sets_agree Henv)
+             v1 v2 ev1 ev2 window pairs1 pairs2
+             Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2)
+          as Hpermutation.
+        unfold acs_conductor_decision_first_slot.
+        apply acs_median_slot_number_permutation.
+        apply Permutation.Permutation_map.
+        exact Hpermutation.
+      Qed.
+
       Ltac reduce_cadence_timed_handlers :=
         cbn
         [net_handlers input_handlers input_timer_commands startup_handler
@@ -19271,7 +19346,7 @@ Section McpCadenceSafetyProofs.
       Lemma cadence_schedule_trace_source_slot_number_window_source
           (tr : list CadenceEventT) (v : Validator)
           (s : SlotT) (slot_no : nat) :
-        CadenceOpenSafetyEnvironment tr ->
+        CadenceConductorSafetyEnvironment tr ->
         @cadence_honest_node Validator node_is_honest v ->
         @cadence_schedule_trace_source tr v s ->
         slot_number s = slot_no ->
@@ -19281,8 +19356,7 @@ Section McpCadenceSafetyProofs.
       Proof.
         intros Henv Hhonest Hsource Hslot_number.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _Hslot_schedule].
         destruct Hsource as
           [source_slot_no Hsource_in Hsource_eq
@@ -19322,7 +19396,7 @@ Section McpCadenceSafetyProofs.
               0 <
               acs_conductor_decision_first_slot conductor_config pairs).
           {
-            eapply (cadence_public_safety_acs_decisions_positive Henv).
+            eapply (cadence_conductor_safety_acs_decisions_positive Henv).
             {
               exact Hhonest.
             }
@@ -19359,7 +19433,7 @@ Section McpCadenceSafetyProofs.
       Lemma cadence_schedule_trace_source_lower_slot_in_same_window
           (tr : list CadenceEventT) (v : Validator)
           (s : SlotT) (slot_no low_slot_no : nat) :
-        CadenceOpenSafetyEnvironment tr ->
+        CadenceConductorSafetyEnvironment tr ->
         @cadence_honest_node Validator node_is_honest v ->
         @cadence_schedule_trace_source tr v s ->
         slot_number s = slot_no ->
@@ -19372,8 +19446,7 @@ Section McpCadenceSafetyProofs.
       Proof.
         intros Henv Hhonest Hsource Hslot_number Hlower_bound Hlow_le.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _Hslot_schedule].
         destruct Hsource as
           [source_slot_no Hsource_in Hsource_eq
@@ -19430,7 +19503,7 @@ Section McpCadenceSafetyProofs.
               0 <
               acs_conductor_decision_first_slot conductor_config pairs).
           {
-            eapply (cadence_public_safety_acs_decisions_positive Henv).
+            eapply (cadence_conductor_safety_acs_decisions_positive Henv).
             {
               exact Hhonest.
             }
@@ -22778,7 +22851,7 @@ Section McpCadenceSafetyProofs.
         (ev : CadenceEventT)
         (v : Validator)
         (st : CadenceLocalStateT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       In ev tr ->
       @cadence_honest_node Validator node_is_honest v ->
       @timed_step CadenceTimedParamsT net net' ev ->
@@ -23010,7 +23083,7 @@ Section McpCadenceSafetyProofs.
               cadence_honest_timer_handler_state_positive_from_public_outputs.
             {
               intros window pairs Hout.
-              eapply (cadence_public_safety_acs_decisions_positive Henv).
+              eapply (cadence_conductor_safety_acs_decisions_positive Henv).
               {
                 exact Hhonest.
               }
@@ -23076,7 +23149,7 @@ Section McpCadenceSafetyProofs.
         (net net' : CadenceNetworkT)
         (v : Validator)
         (st : CadenceLocalStateT) :
-      CadenceOpenSafetyEnvironment full_tr ->
+      CadenceConductorSafetyEnvironment full_tr ->
       (forall ev, In ev tr -> In ev full_tr) ->
       @cadence_honest_node Validator node_is_honest v ->
       @timed_step_star CadenceTimedParamsT net net' tr ->
@@ -24371,7 +24444,7 @@ Section McpCadenceSafetyProofs.
         (ev : CadenceEventT)
         (v : Validator)
         (st : CadenceLocalStateT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       In ev tr ->
       @cadence_honest_node Validator node_is_honest v ->
       @timed_step CadenceTimedParamsT net net' ev ->
@@ -24615,7 +24688,7 @@ Section McpCadenceSafetyProofs.
             }
             {
               intros window pairs Hout.
-              eapply (cadence_public_safety_acs_decisions_positive Henv).
+              eapply (cadence_conductor_safety_acs_decisions_positive Henv).
               {
                 exact Hhonest.
               }
@@ -24678,7 +24751,7 @@ Section McpCadenceSafetyProofs.
         (net net' : CadenceNetworkT)
         (v : Validator)
         (st : CadenceLocalStateT) :
-      CadenceOpenSafetyEnvironment full_tr ->
+      CadenceConductorSafetyEnvironment full_tr ->
       (forall ev, In ev tr -> In ev full_tr) ->
       @cadence_honest_node Validator node_is_honest v ->
       @timed_step_star CadenceTimedParamsT net net' tr ->
@@ -24762,7 +24835,7 @@ Section McpCadenceSafetyProofs.
         (ev_sched : CadenceEventT)
         (v : Validator) (opened : SlotT) (deadline : LocalTime) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       node_is_honest v = true ->
       In ev_sched tr ->
       @event_schedules_timer
@@ -24828,12 +24901,11 @@ Section McpCadenceSafetyProofs.
       eapply cadence_timed_step_honest_open_timer_schedule_canonical_public.
       {
         exact
-          (cadence_public_slot_schedule_config_wf
-             (cadence_public_safety_slot_schedule Henv)).
+          (cadence_conductor_safety_schedule_config_wf Henv).
       }
       {
         intros window pairs Hout.
-        eapply (cadence_public_safety_acs_decisions_positive Henv).
+        eapply (cadence_conductor_safety_acs_decisions_positive Henv).
         {
           exact Hhonest.
         }
@@ -24862,7 +24934,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       0 < slot_no.
@@ -24951,8 +25023,7 @@ Section McpCadenceSafetyProofs.
         eapply cadence_timed_step_honest_opened_output_in_schedule.
         {
           exact
-            (cadence_public_slot_schedule_config_wf
-               (cadence_public_safety_slot_schedule Henv)).
+            (cadence_conductor_safety_schedule_config_wf Henv).
         }
         {
           exact Hscheduled_before.
@@ -24977,7 +25048,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (opened : SlotT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_opened_by_time tr t v opened ->
       slot_in_schedule (acs_slot_at conductor_config) opened.
@@ -25061,8 +25132,7 @@ Section McpCadenceSafetyProofs.
       eapply cadence_timed_step_honest_opened_output_in_schedule.
       {
         exact
-          (cadence_public_slot_schedule_config_wf
-             (cadence_public_safety_slot_schedule Henv)).
+          (cadence_conductor_safety_schedule_config_wf Henv).
       }
       {
         exact Hscheduled_before.
@@ -25082,7 +25152,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists opened ev fired,
@@ -25184,8 +25254,7 @@ Section McpCadenceSafetyProofs.
           (Hscheduled_before scheduled_slot_no Hin_scheduled)
           as Hpositive.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _].
         exact (Hslot_numbers scheduled_slot_no Hpositive).
       }
@@ -25222,7 +25291,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_skipped_by_time tr t v slot_no ->
       exists higher ev fired,
@@ -25324,8 +25393,7 @@ Section McpCadenceSafetyProofs.
           (Hscheduled_before scheduled_slot_no Hin_scheduled)
           as Hpositive.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _].
         exact (Hslot_numbers scheduled_slot_no Hpositive).
       }
@@ -25361,7 +25429,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists opened ev_fire fired deadline ev_sched,
@@ -25406,7 +25474,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_skipped_by_time tr t v slot_no ->
       exists higher ev_fire fired deadline ev_sched,
@@ -28564,7 +28632,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists opened : SlotT,
@@ -28605,7 +28673,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_skipped_by_time tr t v slot_no ->
       exists higher fired : SlotT,
@@ -28693,7 +28761,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists (opened : SlotT) (first_slot : nat),
@@ -28729,7 +28797,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_skipped_by_time tr t v slot_no ->
       exists higher fired : SlotT,
@@ -28777,7 +28845,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_skipped_by_time tr t v slot_no ->
       exists (higher fired : SlotT) (first_slot : nat),
@@ -34245,7 +34313,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_completed_by_time tr t v slot_no ->
       exists opened ev fired,
@@ -36246,11 +36314,19 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_log_wf_property_holds_from_public_environment
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       cadence_log_wf_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled v t log Hhonest Hlog_output.
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled v t log Hhonest Hlog_output.
       destruct Hlog_output as [ev [Hin [_ Hout]]].
       unfold cadence_honest_node in Hhonest.
       unfold cadence_chorus_event_outputs, cadence_event_outputs in Hout.
@@ -36258,20 +36334,14 @@ Section McpCadenceSafetyProofs.
       {
         eapply cadence_timed_trace_chorus_log_outputs_wf;
           eauto.
-        exact (cadence_public_recover_proposals_wf Henv).
+        exact (cadence_conductor_safety_recover_proposals_wf Henv).
       }
       {
         unfold cadence_log_uses_scheduled_slots.
         eapply cadence_timed_trace_chorus_log_outputs_use_slots;
           eauto.
         {
-          exact (cadence_public_recover_proposals_slot Henv).
-        }
-        {
-          exact (cadence_public_fast_commit_certificate_scheduled Henv).
-        }
-        {
-          exact (cadence_public_mvba_certificate_scheduled Henv).
+          exact (cadence_conductor_safety_recover_proposals_slot Henv).
         }
       }
     Qed.
@@ -36279,11 +36349,19 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_finalization_wf_property_holds_from_public_environment
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       cadence_finalization_wf_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled v t pv Hhonest Hfinalized.
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled v t pv Hhonest Hfinalized.
       destruct Hfinalized as [ev [Hin [_ Hout]]].
       unfold cadence_honest_node in Hhonest.
       unfold cadence_chorus_event_outputs, cadence_event_outputs in Hout.
@@ -36291,28 +36369,30 @@ Section McpCadenceSafetyProofs.
       eapply cadence_timed_trace_chorus_finalized_outputs_wf;
         eauto.
       {
-        exact (cadence_public_recover_proposals_wf Henv).
+        exact (cadence_conductor_safety_recover_proposals_wf Henv).
       }
       {
-        exact (cadence_public_recover_proposals_slot Henv).
-      }
-      {
-        exact (cadence_public_fast_commit_certificate_scheduled Henv).
-      }
-      {
-        exact (cadence_public_mvba_certificate_scheduled Henv).
+        exact (cadence_conductor_safety_recover_proposals_slot Henv).
       }
     Qed.
 
     Theorem cadence_finalization_consistency_property_holds_from_public_environment
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       CadenceCertificateAgreement ->
       cadence_finalization_consistency_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled Hagreement v1 v2 t1 t2 pv1 pv2
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement v1 v2 t1 t2 pv1 pv2
         Hhonest1 Hhonest2 Hfinalized1 Hfinalized2 Hsame_number.
       destruct Hfinalized1 as [ev1 [Hin1 [_ Hout1]]].
       destruct Hfinalized2 as [ev2 [Hin2 [_ Hout2]]].
@@ -36322,22 +36402,22 @@ Section McpCadenceSafetyProofs.
         (@cadence_timed_trace_chorus_finalized_outputs_wf
            (slot_in_schedule (acs_slot_at conductor_config))
            tr net v1 ev1 pv1 Hexec Hhonest1
-           (cadence_public_recover_proposals_wf Henv)
-           (cadence_public_recover_proposals_slot Henv)
-           (cadence_public_fast_commit_certificate_scheduled Henv)
+           (cadence_conductor_safety_recover_proposals_wf Henv)
+           (cadence_conductor_safety_recover_proposals_slot Henv)
+           Hfast_scheduled
            Hfallback_scheduled
-           (cadence_public_mvba_certificate_scheduled Henv)
+           Hmvba_scheduled
            Hin1 Hout1)
         as [_ Hslot1].
       pose proof
         (@cadence_timed_trace_chorus_finalized_outputs_wf
            (slot_in_schedule (acs_slot_at conductor_config))
            tr net v2 ev2 pv2 Hexec Hhonest2
-           (cadence_public_recover_proposals_wf Henv)
-           (cadence_public_recover_proposals_slot Henv)
-           (cadence_public_fast_commit_certificate_scheduled Henv)
+           (cadence_conductor_safety_recover_proposals_wf Henv)
+           (cadence_conductor_safety_recover_proposals_slot Henv)
+           Hfast_scheduled
            Hfallback_scheduled
-           (cadence_public_mvba_certificate_scheduled Henv)
+           Hmvba_scheduled
            Hin2 Hout2)
         as [_ Hslot2].
       assert
@@ -36399,13 +36479,20 @@ Section McpCadenceSafetyProofs.
         reflexivity.
       }
       eapply cadence_recovered_vector_certified_same_slot_identical; eauto.
-      exact (cadence_public_recover_proposals_slot Henv).
+      exact (cadence_conductor_safety_recover_proposals_slot Henv).
     Qed.
 
     Theorem cadence_log_consistency_property_holds_from_public_environment_and_no_complete_skip_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       CadenceCertificateAgreement ->
       (forall v_complete v_skip t_complete t_skip slot_no,
@@ -36418,7 +36505,8 @@ Section McpCadenceSafetyProofs.
         False) ->
       cadence_log_consistency_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled Hagreement
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement
         Hcomplete_skip_conflict.
       pose proof (cadence_commit_certificate_agreement Hagreement)
         as Hfast_agree.
@@ -36426,7 +36514,7 @@ Section McpCadenceSafetyProofs.
         as Hmvba_agree.
       pose proof (cadence_commit_mvba_certificate_agreement Hagreement)
         as Hfast_mvba_agree.
-      pose proof (cadence_public_recover_proposals_slot Henv)
+      pose proof (cadence_conductor_safety_recover_proposals_slot Henv)
         as Hrecover_slot.
       unfold cadence_log_consistency_property.
       intros v1 v2 t1 t2 log1 log2
@@ -36447,7 +36535,8 @@ Section McpCadenceSafetyProofs.
             [Hcompleted_observed2 Hskipped_observed2]]]]]].
       pose proof
         (cadence_log_wf_property_holds_from_public_environment
-           (tr:=tr) (net:=net) Hexec Henv Hfallback_scheduled)
+           (tr:=tr) (net:=net) Hexec Henv
+           Hfast_scheduled Hmvba_scheduled Hfallback_scheduled)
         as Hwf_property.
       destruct
         (Hwf_property v1 t1 log1 Hhonest1 Hlog_by_time1)
@@ -36553,7 +36642,14 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_public_safety_property_holds_from_public_environment_and_no_complete_skip_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       CadenceCertificateAgreement ->
       (forall v_complete v_skip t_complete t_skip slot_no,
@@ -36566,7 +36662,8 @@ Section McpCadenceSafetyProofs.
         False) ->
       cadence_public_safety_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled Hagreement
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement
         Hcomplete_skip_conflict.
       unfold cadence_public_safety_property.
       split.
@@ -36604,7 +36701,14 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_public_safety_property_holds_from_public_environment_and_no_open_skip_conflict
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       CadenceCertificateAgreement ->
       (forall v_open v_skip t_open t_skip slot_no,
@@ -36615,13 +36719,20 @@ Section McpCadenceSafetyProofs.
         False) ->
       cadence_public_safety_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled Hagreement Hopen_skip_conflict.
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement Hopen_skip_conflict.
       eapply cadence_public_safety_property_holds_from_public_environment_and_no_complete_skip_conflict.
       {
         exact Hexec.
       }
       {
         exact Henv.
+      }
+      {
+        exact Hfast_scheduled.
+      }
+      {
+        exact Hmvba_scheduled.
       }
       {
         exact Hfallback_scheduled.
@@ -36683,7 +36794,7 @@ Section McpCadenceSafetyProofs.
         (ev_event ev_sched : CadenceEventT)
         (slot_no : nat) (deadline : LocalTime) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       tr = pre_event ++ ev_event :: post_event ->
       @timed_step_star CadenceTimedParamsT
@@ -36799,10 +36910,9 @@ Section McpCadenceSafetyProofs.
            (ev:=ev_sched) (st:=st_before_sched)
            (slot_no:=slot_no)
            v deadline
-           (cadence_public_slot_schedule_config_wf
-              (cadence_public_safety_slot_schedule Henv))
+           (cadence_conductor_safety_schedule_config_wf Henv)
            (fun decision_window pairs Hdecision_output =>
-              cadence_public_safety_acs_decisions_positive
+              cadence_conductor_safety_acs_decisions_positive
                 (tr:=tr) (v:=v) Henv
                 ev_sched decision_window pairs
                 Hhonest
@@ -36856,7 +36966,7 @@ Section McpCadenceSafetyProofs.
         (opened : SlotT)
         (st_before_open st_after_open : CadenceLocalStateT)
         (slot_no : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       1 <= slot_no ->
       tr = pre_open ++ ev_opened :: post_open ->
@@ -36981,8 +37091,7 @@ Section McpCadenceSafetyProofs.
         pose proof (Hscheduled_before scheduled_slot_no Hin_scheduled)
           as Hpositive.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _].
         exact (Hslot_numbers scheduled_slot_no Hpositive).
       }
@@ -37055,7 +37164,7 @@ Section McpCadenceSafetyProofs.
         (opened : SlotT)
         (st_before_open st_after_open : CadenceLocalStateT)
         (slot_no : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       1 <= slot_no ->
       tr = pre_open ++ ev_opened :: post_open ->
@@ -37108,7 +37217,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_skip slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       1 <= slot_no ->
       cadence_slot_skipped_by_time tr t_skip v slot_no ->
@@ -37175,7 +37284,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_skip slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       1 <= slot_no ->
       cadence_slot_skipped_by_time tr t_skip v slot_no ->
@@ -37254,7 +37363,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t_open t_skip slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t_open v slot_no ->
       cadence_slot_skipped_by_time tr t_skip v slot_no ->
@@ -37296,7 +37405,14 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_public_safety_property_holds_from_public_environment_and_open_skip_residual
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
+      (forall s entries cert,
+        valid_fast_commit_certificate s entries cert = true ->
+        @cadence_slot_in_schedule Validator conductor_config s) ->
+      (forall mb cert,
+        valid_mvba_certificate mb cert = true ->
+        @cadence_slot_in_schedule
+          Validator conductor_config (metablock_slot mb)) ->
       cadence_fallback_commit_certificates_scheduled ->
       CadenceCertificateAgreement ->
       (forall v_open v_skip t_open t_skip slot_no,
@@ -37308,13 +37424,20 @@ Section McpCadenceSafetyProofs.
         False) ->
       cadence_public_safety_property tr.
     Proof.
-      intros Hexec Henv Hfallback_scheduled Hagreement Hresidual_open_skip.
+      intros Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement Hresidual_open_skip.
       eapply cadence_public_safety_property_holds_from_public_environment_and_no_open_skip_conflict.
       {
         exact Hexec.
       }
       {
         exact Henv.
+      }
+      {
+        exact Hfast_scheduled.
+      }
+      {
+        exact Hmvba_scheduled.
       }
       {
         exact Hfallback_scheduled.
@@ -37630,7 +37753,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_public_acs_decision_seen_agree
         (tr : list CadenceEventT)
         (window : nat) (pairs1 pairs2 : list (Validator * nat)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_public_acs_decision_seen tr window pairs1 ->
       cadence_public_acs_decision_seen tr window pairs2 ->
       acs_conductor_decision_first_slot conductor_config pairs1 =
@@ -37640,7 +37763,7 @@ Section McpCadenceSafetyProofs.
       destruct Hseen1 as [v1 [ev1 [Hhonest1 [Hin1 Hout1]]]].
       destruct Hseen2 as [v2 [ev2 [Hhonest2 [Hin2 Hout2]]]].
       exact
-        (cadence_public_safety_acs_decisions_agree Henv
+        (cadence_conductor_safety_acs_decisions_agree Henv
            (v1:=v1) (v2:=v2) ev1 ev2 window pairs1 pairs2
            Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2).
     Qed.
@@ -37672,7 +37795,7 @@ Section McpCadenceSafetyProofs.
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       window = S (acs_current_window conductor) ->
@@ -37690,7 +37813,7 @@ Section McpCadenceSafetyProofs.
           0 < acs_conductor_decision_first_slot conductor_config pairs).
       {
         destruct Hseen as [v [ev [Hhonest [Hin Hout]]]].
-        eapply (cadence_public_safety_acs_decisions_positive Henv); eauto.
+        eapply (cadence_conductor_safety_acs_decisions_positive Henv); eauto.
       }
       unfold acs_conductor_enter_window in Henter.
       inversion Henter; subst outputs conductor'; clear Henter.
@@ -37968,7 +38091,7 @@ Section McpCadenceSafetyProofs.
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       acs_conductor_maybe_enter_decided_window
@@ -37998,7 +38121,7 @@ Section McpCadenceSafetyProofs.
         (now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_maybe_propose
         conductor_config now conductor = (outputs, conductor') ->
@@ -38022,7 +38145,7 @@ Section McpCadenceSafetyProofs.
         (now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_maybe_enter_pending
         conductor_config now conductor = (outputs, conductor') ->
@@ -38067,7 +38190,7 @@ Section McpCadenceSafetyProofs.
         (completed_slot now : nat)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_after_completion
         conductor_config completed_slot now conductor =
@@ -38117,7 +38240,7 @@ Section McpCadenceSafetyProofs.
         (now window : nat) (pairs : list (Validator * nat))
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       cadence_public_acs_decision_seen tr window pairs ->
       acs_conductor_after_decision
@@ -38163,7 +38286,7 @@ Section McpCadenceSafetyProofs.
         (inp : AcsConductorInputT)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs now,
         inp = AcsCInputAcsDecided window pairs now ->
@@ -38289,7 +38412,7 @@ Section McpCadenceSafetyProofs.
         (completed_slot : nat) (now : LocalTime)
         (conductor conductor' : AcsConductorStateT)
         (outputs : list AcsConductorOutputT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       acs_conductor_after_completion
         conductor_config completed_slot now conductor =
@@ -38338,7 +38461,7 @@ Section McpCadenceSafetyProofs.
           destruct Hprevious_seen as
             [v [ev [Hhonest [Hin_ev Hout]]]].
           pose proof
-            ((cadence_public_safety_acs_decisions_positive Henv)
+            ((cadence_conductor_safety_acs_decisions_positive Henv)
                v ev (acs_current_window conductor) previous_pairs
                Hhonest Hin_ev Hout) as Hfirst_positive.
           lia.
@@ -38388,7 +38511,7 @@ Section McpCadenceSafetyProofs.
         (conductor conductor' : AcsConductorStateT)
         (outputs : list CadenceOutputT)
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (CAcsOutputDecided window pairs) acs_outputs ->
@@ -38465,7 +38588,7 @@ Section McpCadenceSafetyProofs.
         (conductor_outputs : list AcsConductorOutputT)
         (conductor : AcsConductorStateT)
         (acs : CadenceAcsStateT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs))
@@ -38569,7 +38692,7 @@ Section McpCadenceSafetyProofs.
         (conductor : AcsConductorStateT)
         (acs : CadenceAcsStateT)
         (routed : CadenceRoutingState) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs))
@@ -38673,7 +38796,7 @@ Section McpCadenceSafetyProofs.
         (conductor : AcsConductorStateT)
         (acs : CadenceAcsStateT)
         (routed : CadenceRoutingState) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs))
@@ -38818,7 +38941,7 @@ Section McpCadenceSafetyProofs.
         (st' : CadenceLocalStateT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38892,7 +39015,7 @@ Section McpCadenceSafetyProofs.
         (st' : CadenceLocalStateT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -38972,7 +39095,7 @@ Section McpCadenceSafetyProofs.
         (outputs : list CadenceOutputT)
         (st' : CadenceLocalStateT)
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr conductor ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39048,7 +39171,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39130,7 +39253,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39216,7 +39339,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39269,7 +39392,7 @@ Section McpCadenceSafetyProofs.
         (st st' : CadenceLocalStateT)
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39327,7 +39450,7 @@ Section McpCadenceSafetyProofs.
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39412,7 +39535,7 @@ Section McpCadenceSafetyProofs.
         (outputs : list CadenceOutputT)
         (sent : list (Validator * CadenceMessageT))
         (timer_commands : list (timer_command CadenceTimerT)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
       (forall window pairs,
         In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
@@ -39717,7 +39840,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_timed_step_network_public_history
         (tr : list CadenceEventT)
         (net net' : CadenceNetworkT) (ev : CadenceEventT) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_network_public_history tr net ->
       In ev tr ->
       @timed_step CadenceTimedParamsT net net' ev ->
@@ -40073,7 +40196,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_timed_step_star_network_public_history
         (step_tr full_tr : list CadenceEventT)
         (net net' : CadenceNetworkT) :
-      CadenceOpenSafetyEnvironment full_tr ->
+      CadenceConductorSafetyEnvironment full_tr ->
       (forall ev, In ev step_tr -> In ev full_tr) ->
       @timed_step_star CadenceTimedParamsT net net' step_tr ->
       cadence_network_public_history full_tr net ->
@@ -40119,7 +40242,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_initialized_network_public_history
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_network_public_history tr net.
     Proof.
       intros Hexec Henv.
@@ -40147,7 +40270,7 @@ Section McpCadenceSafetyProofs.
         (net net' : CadenceNetworkT) (ev : CadenceEventT)
         (v : Validator) (st : CadenceLocalStateT)
         (window first_slot : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       In ev tr ->
       @cadence_honest_node Validator node_is_honest v ->
       CadenceConductorPublicHistory tr (cls_conductor st) ->
@@ -40555,7 +40678,7 @@ Section McpCadenceSafetyProofs.
         (v : Validator) (ev : CadenceEventT)
         (window first_slot : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       In ev tr ->
       @event_outputs CadenceTimedParamsT v
@@ -40639,7 +40762,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_public_acs_decisions_nonoverlap_holds
         (tr : list CadenceEventT) (net : CadenceNetworkT) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_acs_decisions_nonoverlap tr.
     Proof.
       intros Hexec Henv.
@@ -40647,14 +40770,14 @@ Section McpCadenceSafetyProofs.
       intros v1 v2 ev1 ev2 window1 window2 pairs1 pairs2
         Hhonest1 Hhonest2 Hin1 Hin2 Hout1 Hout2 Hwindow1 Hnext.
       pose proof
-        ((cadence_public_safety_acs_decisions_range_valid Henv)
+        ((cadence_conductor_safety_acs_decisions_range_valid Henv)
            v2 ev2 window2 pairs2 Hhonest2 Hin2 Hout2) as Hrange.
       destruct Hrange as
         [low_validator [low_slot [high_validator [high_slot
           [Hlow_in [Hlow_honest
             [Hhigh_in [Hhigh_honest [Hlow_le _Hhigh_le]]]]]]]]].
       pose proof
-        ((cadence_public_safety_acs_decisions_valid Henv)
+        ((cadence_conductor_safety_acs_decisions_valid Henv)
            v2 ev2 window2 pairs2 Hhonest2 Hin2 Hout2) as Hvalid.
       unfold cadence_acs_decision_valid_by_time in Hvalid.
       destruct Hvalid as [_Hnodup [_Hquorum Hpair_proposed]].
@@ -40730,7 +40853,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_public_slot_window_source_positive
         (tr : list CadenceEventT)
         (slot_no window first_slot : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_public_slot_window_source tr slot_no window first_slot ->
       0 < slot_no.
     Proof.
@@ -40754,7 +40877,7 @@ Section McpCadenceSafetyProofs.
           (Hpositive :
             0 < acs_conductor_decision_first_slot conductor_config pairs).
         {
-          eapply (cadence_public_safety_acs_decisions_positive Henv).
+          eapply (cadence_conductor_safety_acs_decisions_positive Henv).
           { exact Hhonest. }
           { exact Hin_ev. }
           { exact Hout. }
@@ -40768,7 +40891,7 @@ Section McpCadenceSafetyProofs.
         (v : Validator) (ev : CadenceEventT)
         (slot_no : nat) (deadline : LocalTime) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       0 < slot_no ->
       In ev tr ->
@@ -40844,10 +40967,9 @@ Section McpCadenceSafetyProofs.
            (net:=net_before) (net':=net_after) (ev:=ev)
            (st:=st_before) (slot_no:=slot_no)
            v deadline
-           (cadence_public_slot_schedule_config_wf
-              (cadence_public_safety_slot_schedule Henv))
+           (cadence_conductor_safety_schedule_config_wf Henv)
            (fun window pairs Hdecision =>
-              cadence_public_safety_acs_decisions_positive
+              cadence_conductor_safety_acs_decisions_positive
                 (tr:=tr) (v:=v) Henv ev window pairs
                 Hhonest Hin_ev Hdecision)
            Hpositive_before Hslot_positive Hstep Hstate_before Hout)
@@ -40954,7 +41076,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_public_slot_window_source_same_window
         (tr : list CadenceEventT)
         (slot1 slot2 window first1 first2 : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_public_slot_window_source tr slot1 window first1 ->
       cadence_public_slot_window_source tr slot2 window first2 ->
       first1 = first2.
@@ -40989,7 +41111,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists window first_slot,
@@ -41026,7 +41148,7 @@ Section McpCadenceSafetyProofs.
         (conductor : AcsConductorStateT)
         (window1 window2 : nat)
       (pairs1 pairs2 : list (Validator * nat)) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_acs_decisions_nonoverlap tr ->
       CadenceConductorPublicHistory tr conductor ->
       2 <= window1 ->
@@ -41076,7 +41198,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT)
         (lower_conductor higher_conductor : AcsConductorStateT)
       (lower_slot higher_slot : nat) :
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       cadence_acs_decisions_nonoverlap tr ->
       CadenceConductorPublicHistory tr lower_conductor ->
       CadenceConductorPublicHistory tr higher_conductor ->
@@ -41136,7 +41258,7 @@ Section McpCadenceSafetyProofs.
               destruct Hlower_seen as
                 [v [ev [Hhonest [Hin_ev Hout]]]].
               pose proof
-                ((cadence_public_safety_acs_decisions_positive Henv)
+                ((cadence_conductor_safety_acs_decisions_positive Henv)
                    v ev lower_window lower_pairs Hhonest Hin_ev Hout)
                 as Hfirst_positive.
               unfold acs_conductor_window_slots in Hlower_in.
@@ -41277,7 +41399,7 @@ Section McpCadenceSafetyProofs.
         (tr : list CadenceEventT) (net : CadenceNetworkT)
         (v : Validator) (t : GlobalTime) (slot_no : nat) :
       @initialized_timed_execution CadenceTimedParamsT tr net ->
-      CadenceOpenSafetyEnvironment tr ->
+      CadenceConductorSafetyEnvironment tr ->
       @cadence_honest_node Validator node_is_honest v ->
       cadence_slot_number_opened_by_time tr t v slot_no ->
       exists conductor,
@@ -41369,8 +41491,7 @@ Section McpCadenceSafetyProofs.
         (cadence_public_slot_window_source_positive Henv Hsource)
         as Hsource_positive.
       destruct
-        (cadence_public_slot_schedule_wf
-           (cadence_public_safety_slot_schedule Henv))
+        (cadence_conductor_safety_schedule_wf Henv)
         as [Hslot_numbers _Hschedule].
       rewrite Hopened_source in Hslot.
       rewrite Hslot_numbers in Hslot by exact Hsource_positive.
@@ -41382,12 +41503,20 @@ Section McpCadenceSafetyProofs.
     Theorem cadence_public_safety_from_certificate_agreement :
       forall (tr : list CadenceEventT) (net : CadenceNetworkT),
         @initialized_timed_execution CadenceTimedParamsT tr net ->
-        CadenceOpenSafetyEnvironment tr ->
+        CadenceConductorSafetyEnvironment tr ->
+        (forall s entries cert,
+          valid_fast_commit_certificate s entries cert = true ->
+          @cadence_slot_in_schedule Validator conductor_config s) ->
+        (forall mb cert,
+          valid_mvba_certificate mb cert = true ->
+          @cadence_slot_in_schedule
+            Validator conductor_config (metablock_slot mb)) ->
         cadence_fallback_commit_certificates_scheduled ->
         CadenceCertificateAgreement ->
         cadence_public_safety_property tr.
     Proof.
-      intros tr net Hexec Henv Hfallback_scheduled Hagreement.
+      intros tr net Hexec Henv Hfast_scheduled Hmvba_scheduled
+        Hfallback_scheduled Hagreement.
       pose proof
         (cadence_public_acs_decisions_nonoverlap_holds Hexec Henv)
         as Hnonoverlap.
@@ -41489,8 +41618,7 @@ Section McpCadenceSafetyProofs.
           (cadence_public_slot_window_source_positive
              Henv Hhigher_source) as Hhigher_positive.
         destruct
-          (cadence_public_slot_schedule_wf
-             (cadence_public_safety_slot_schedule Henv))
+          (cadence_conductor_safety_schedule_wf Henv)
           as [Hslot_numbers _Hschedule].
         assert (Hopened_slot_number : slot_number opened = higher_slot).
         {
