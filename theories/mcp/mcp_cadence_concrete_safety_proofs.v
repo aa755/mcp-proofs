@@ -22957,4 +22957,244 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_forall2_self_forall
+      {A : Type} (R : A -> A -> Prop) (xs : list A) :
+    Forall2 R xs xs ->
+    forall x, In x xs -> R x x.
+  Proof.
+    induction xs as [|head rest IH]; intros Hrelated x Hin.
+    {
+      contradiction.
+    }
+    {
+      inversion Hrelated; subst.
+      destruct Hin as [<- | Hin].
+      {
+        assumption.
+      }
+      {
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fast_qc_valid_facts
+      (entry : EntryT) (votes : list SignedEntryT) :
+    fast_qc_valid
+      validators cadence_validator_sign_entry entry votes = true ->
+    mcp_quorum_size validators <= length votes /\
+    List.NoDup (List.map signed_entry_voter votes) /\
+    Forall
+      (fun signed =>
+        In (signed_entry_voter signed) validators /\
+        signed_entry_entry signed = entry /\
+        signed_entry_signature signed =
+          cadence_validator_sign_entry
+            (signed_entry_voter signed) entry)
+      votes.
+  Proof.
+    unfold fast_qc_valid.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hvalid Hall].
+    apply andb_true_iff in Hvalid as [Hquorum Hunique].
+    split.
+    {
+      exact (bool_decide_eq_true_1 _ Hquorum).
+    }
+    split.
+    {
+      apply signed_entry_voters_unique_nodup.
+      exact Hunique.
+    }
+    apply Forall_forall.
+    intros signed Hin.
+    apply List.forallb_forall with (x:=signed) in Hall; [|exact Hin].
+    unfold signed_entry_matches in Hall.
+    apply andb_true_iff in Hall as [Hall Hsignature].
+    apply andb_true_iff in Hall as [Hmember Hentry].
+    repeat split.
+    {
+      apply validator_member_true_iff.
+      exact Hmember.
+    }
+    {
+      exact (bool_decide_eq_true_1 _ Hentry).
+    }
+    {
+      exact (bool_decide_eq_true_1 _ Hsignature).
+    }
+  Qed.
+
+  Lemma cadence_signed_entry_relation_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signed : SignedEntryT) :
+    @SignedEntry_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t))
+      signed signed ->
+    cadence_concrete_signature_safe
+      tr t (signed_entry_signature signed).
+  Proof.
+    intros Hrelated.
+    destruct Hrelated as [_ _ Hsignature].
+    exact (proj2 Hsignature).
+  Qed.
+
+  Lemma cadence_safe_valid_fast_qcs_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t : GlobalTime) (s : SlotT) (proposer : Validator)
+      (entry1 entry2 : EntryT)
+      (votes1 votes2 : list SignedEntryT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    entry_slot entry1 = s ->
+    entry_proposer entry1 = proposer ->
+    entry_slot entry2 = s ->
+    entry_proposer entry2 = proposer ->
+    fast_qc_valid
+      validators cadence_validator_sign_entry entry1 votes1 = true ->
+    fast_qc_valid
+      validators cadence_validator_sign_entry entry2 votes2 = true ->
+    Forall2
+      (@SignedEntry_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      votes1 votes1 ->
+    Forall2
+      (@SignedEntry_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      votes2 votes2 ->
+    entry1 = entry2.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hslot1 Hproposer1 Hslot2 Hproposer2
+      Hvalid1 Hvalid2 Hsafe1 Hsafe2.
+    pose proof (cadence_fast_qc_valid_facts entry1 votes1 Hvalid1)
+      as [Hquorum1 [Hnodup1 Hfacts1]].
+    pose proof (cadence_fast_qc_valid_facts entry2 votes2 Hvalid2)
+      as [Hquorum2 [Hnodup2 Hfacts2]].
+    assert (Hmapped_quorum1 :
+      mcp_quorum_size validators <=
+      length (List.map signed_entry_voter votes1)).
+    {
+      rewrite List.length_map.
+      exact Hquorum1.
+    }
+    assert (Hmapped_quorum2 :
+      mcp_quorum_size validators <=
+      length (List.map signed_entry_voter votes2)).
+    {
+      rewrite List.length_map.
+      exact Hquorum2.
+    }
+    destruct
+      (cadence_quorum_intersection_contains_honest
+        (validators:=validators) node_is_honest
+        Hnodup1 Hnodup2
+        (fun v _ => validators_all v)
+        (fun v _ => validators_all v)
+        Hmapped_quorum1 Hmapped_quorum2
+        Hbyzantine_bound)
+      as [voter [Hin1 [Hin2 Hhonest]]].
+    apply List.in_map_iff in Hin1.
+    apply List.in_map_iff in Hin2.
+    destruct Hin1 as [signed1 [Hvoter1 Hin1]].
+    destruct Hin2 as [signed2 [Hvoter2 Hin2]].
+    apply Forall_forall with (x:=signed1) in Hfacts1; [|exact Hin1].
+    apply Forall_forall with (x:=signed2) in Hfacts2; [|exact Hin2].
+    destruct Hfacts1 as [_ [Hentry1 Hsignature1]].
+    destruct Hfacts2 as [_ [Hentry2 Hsignature2]].
+    pose proof
+      (cadence_forall2_self_forall Hsafe1 signed1 Hin1)
+      as Hsigned_safe1.
+    pose proof
+      (cadence_forall2_self_forall Hsafe2 signed2 Hin2)
+      as Hsigned_safe2.
+    pose proof
+      (cadence_signed_entry_relation_safe Hsigned_safe1)
+      as Hsignature_safe1.
+    pose proof
+      (cadence_signed_entry_relation_safe Hsigned_safe2)
+      as Hsignature_safe2.
+    assert (Horigin1 :
+      cadence_honest_signature_sent_by_time
+        tr t voter (SignFirstRoundEntryPayload entry1)
+        (signed_entry_signature signed1)).
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsignature_safe1.
+      }
+      {
+        unfold cadence_validator_sign_entry, sign_entry_with in Hsignature1.
+        rewrite Hvoter1 in Hsignature1.
+        exact Hsignature1.
+      }
+    }
+    assert (Horigin2 :
+      cadence_honest_signature_sent_by_time
+        tr t voter (SignFirstRoundEntryPayload entry2)
+        (signed_entry_signature signed2)).
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsignature_safe2.
+      }
+      {
+        unfold cadence_validator_sign_entry, sign_entry_with in Hsignature2.
+        rewrite Hvoter2 in Hsignature2.
+        exact Hsignature2.
+      }
+    }
+    eapply cadence_initialized_honest_first_round_entries_agree.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Horigin1.
+    }
+    {
+      exact Horigin2.
+    }
+    {
+      rewrite Hslot1, Hslot2.
+      reflexivity.
+    }
+    {
+      rewrite Hproposer1, Hproposer2.
+      reflexivity.
+    }
+  Qed.
 End CadenceConcreteSafety.
