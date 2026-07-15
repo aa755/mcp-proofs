@@ -30678,4 +30678,188 @@ Section CadenceConcreteSafety.
              v (te_time source) pv Hhonest Hfinalized)).
     }
   Qed.
+
+  Theorem cadence_initialized_log_consistency_property
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    cadence_log_wf_property tr ->
+    cadence_finalization_consistency_property tr ->
+    cadence_log_consistency_property tr.
+  Proof.
+    intros Hexec Hconductor Hlog_wf Hfinalization_consistency.
+    unfold cadence_log_consistency_property.
+    intros v1 v2 t1 t2 log1 log2
+      Hhonest1 Hhonest2 Hlog1 Hlog2.
+    destruct
+      (cadence_log_resolution_observed_by_time
+         (tr:=tr) (net:=net) (v:=v1) (t:=t1) (log:=log1)
+         Hexec
+         (cadence_conductor_safety_recover_proposals_slot Hconductor)
+         Hhonest1 Hlog1)
+      as [completed1 [skipped1 [finalized1
+        [Hresolved1 [_Hcompleted_finalized1
+          [Hcompleted1 Hskipped1]]]]]].
+    destruct
+      (cadence_log_resolution_observed_by_time
+         (tr:=tr) (net:=net) (v:=v2) (t:=t2) (log:=log2)
+         Hexec
+         (cadence_conductor_safety_recover_proposals_slot Hconductor)
+         Hhonest2 Hlog2)
+      as [completed2 [skipped2 [finalized2
+        [Hresolved2 [_Hcompleted_finalized2
+          [Hcompleted2 Hskipped2]]]]]].
+    pose proof
+      (proj1 (Hlog_wf v1 t1 log1 Hhonest1 Hlog1)) as Hwf1.
+    pose proof
+      (proj1 (Hlog_wf v2 t2 log2 Hhonest2 Hlog2)) as Hwf2.
+    destruct Hlog1 as [log_event1 [Hlog_event1 [_Hlog_time1 Hlog_output1]]].
+    destruct Hlog2 as [log_event2 [Hlog_event2 [_Hlog_time2 Hlog_output2]]].
+    assert (Hhonest_bool1 : node_is_honest v1 = true).
+    {
+      exact Hhonest1.
+    }
+    assert (Hhonest_bool2 : node_is_honest v2 = true).
+    {
+      exact Hhonest2.
+    }
+    assert
+      (Hraw_log_output1 :
+        @event_outputs CadenceConcreteTimedParamsT
+          v1 (COutputChorus (MOutputLog log1)) log_event1).
+    {
+      exact Hlog_output1.
+    }
+    assert
+      (Hraw_log_output2 :
+        @event_outputs CadenceConcreteTimedParamsT
+          v2 (COutputChorus (MOutputLog log2)) log_event2).
+    {
+      exact Hlog_output2.
+    }
+    assert
+      (Hno_complete_skip :
+        forall v_complete v_skip t_complete t_skip slot_no,
+          @cadence_honest_node Validator node_is_honest v_complete ->
+          @cadence_honest_node Validator node_is_honest v_skip ->
+          cadence_slot_completed_by_time
+            tr t_complete v_complete slot_no ->
+          cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+          False).
+    {
+      eapply cadence_completed_skip_conflict_from_open_skip_conflict.
+      {
+        exact Hexec.
+      }
+      {
+        eapply cadence_conductor_no_honest_open_skip_conflict.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hconductor.
+        }
+      }
+    }
+    eapply cadence_logs_consistent_from_resolved_identical.
+    {
+      exact Hresolved1.
+    }
+    {
+      exact Hresolved2.
+    }
+    {
+      exact Hwf1.
+    }
+    {
+      exact Hwf2.
+    }
+    {
+      intros pv1 pv2 Hpv1 Hpv2 Hsame_number.
+      destruct
+        (cadence_initialized_log_vector_finalization_source
+           (tr:=tr) (net:=net) (v:=v1) log_event1 log1 pv1
+           Hexec Hhonest_bool1 Hlog_event1 Hraw_log_output1 Hpv1)
+        as [source1 [Hsource1 Hsource_output1]].
+      destruct
+        (cadence_initialized_log_vector_finalization_source
+           (tr:=tr) (net:=net) (v:=v2) log_event2 log2 pv2
+           Hexec Hhonest_bool2 Hlog_event2 Hraw_log_output2 Hpv2)
+        as [source2 [Hsource2 Hsource_output2]].
+      eapply Hfinalization_consistency.
+      {
+        exact Hhonest1.
+      }
+      {
+        exact Hhonest2.
+      }
+      {
+        exists source1.
+        split.
+        {
+          exact Hsource1.
+        }
+        split.
+        {
+          apply Nat.le_refl.
+        }
+        {
+          exact Hsource_output1.
+        }
+      }
+      {
+        exists source2.
+        split.
+        {
+          exact Hsource2.
+        }
+        split.
+        {
+          apply Nat.le_refl.
+        }
+        {
+          exact Hsource_output2.
+        }
+      }
+      {
+        exact Hsame_number.
+      }
+    }
+    {
+      intros slot_no Hcompleted Hskipped.
+      eapply Hno_complete_skip.
+      {
+        exact Hhonest1.
+      }
+      {
+        exact Hhonest2.
+      }
+      {
+        apply Hcompleted1.
+        exact Hcompleted.
+      }
+      {
+        apply Hskipped2.
+        exact Hskipped.
+      }
+    }
+    {
+      intros slot_no Hcompleted Hskipped.
+      eapply Hno_complete_skip.
+      {
+        exact Hhonest2.
+      }
+      {
+        exact Hhonest1.
+      }
+      {
+        apply Hcompleted2.
+        exact Hcompleted.
+      }
+      {
+        apply Hskipped1.
+        exact Hskipped.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
