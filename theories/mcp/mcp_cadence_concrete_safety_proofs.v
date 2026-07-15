@@ -17111,4 +17111,179 @@ Section CadenceConcreteSafety.
     }
     all: cbn [event_sent_packets] in Hpacket; contradiction.
   Qed.
+
+  Lemma cadence_initialized_honest_commit_packet_final_fast_path
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (packet : CadenceConcretePacketT)
+      (vote : CommitVoteRecordT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender packet) = true ->
+    In ev tr ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
+    exists st,
+      tn_state net (tp_sender packet) = CadenceHonestNodeState st /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
+        PathVoteFast.
+  Proof.
+    intros Hexec Hhonest Hev Hpacket Hbody.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step CadenceConcreteTimedParamsT
+        (@timed_init_network CadenceConcreteTimedParamsT) net tr ev
+        Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    pose proof
+      (cadence_timed_step_star_preserves_network_state_shape_consistent
+        Hprefix cadence_initial_network_state_shape_consistent)
+      as Hshape.
+    specialize (Hshape (tp_sender packet)).
+    destruct (tn_state net_before (tp_sender packet))
+      as [st_before | byzantine_state] eqn:Hstate.
+    2: {
+      cbn [cadence_node_state_shape_consistent] in Hshape.
+      rewrite Hhonest in Hshape.
+      discriminate Hshape.
+    }
+    destruct
+      (cadence_timed_step_honest_commit_packet_sets_fast_path
+        (net:=net_before) (net':=net_after) (ev:=ev)
+        packet (vote:=vote) (st:=st_before) Hstep Hstate Hpacket Hbody)
+      as [st_after [Hstate_after Hpath_after]].
+    assert (Hvoted :
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st_after)) <>
+      PathVoteNone).
+    {
+      rewrite Hpath_after.
+      discriminate.
+    }
+    destruct
+      (cadence_timed_step_star_honest_path_vote_sticky
+        (net:=net_after) (net':=net) (tr:=post)
+        (tp_sender packet) (commit_vote_slot vote) (st:=st_after)
+        Hsuffix Hstate_after Hvoted)
+      as [st_final [Hstate_final Hpath_final]].
+    exists st_final.
+    split.
+    {
+      exact Hstate_final.
+    }
+    {
+      rewrite Hpath_final.
+      exact Hpath_after.
+    }
+  Qed.
+
+  Lemma cadence_initialized_honest_fallback_packet_final_fallback_path
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (packet : CadenceConcretePacketT)
+      (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender packet) = true ->
+    In ev tr ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgFallbackVote vote) ->
+    exists st,
+      tn_state net (tp_sender packet) = CadenceHonestNodeState st /\
+      mss_path_vote
+        (get_slot_state (fallback_vote_slot vote) (cls_chorus st)) =
+        PathVoteFallback /\
+      fallback_vote_voter vote = tp_sender packet.
+  Proof.
+    intros Hexec Hhonest Hev Hpacket Hbody.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step CadenceConcreteTimedParamsT
+        (@timed_init_network CadenceConcreteTimedParamsT) net tr ev
+        Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    pose proof
+      (cadence_timed_step_star_preserves_network_state_shape_consistent
+        Hprefix cadence_initial_network_state_shape_consistent)
+      as Hshape.
+    specialize (Hshape (tp_sender packet)).
+    destruct (tn_state net_before (tp_sender packet))
+      as [st_before | byzantine_state] eqn:Hstate.
+    2: {
+      cbn [cadence_node_state_shape_consistent] in Hshape.
+      rewrite Hhonest in Hshape.
+      discriminate Hshape.
+    }
+    destruct
+      (cadence_timed_step_honest_fallback_packet_sets_path
+        (net:=net_before) (net':=net_after) (ev:=ev)
+        packet (vote:=vote) (st:=st_before) Hstep Hstate Hpacket Hbody)
+      as [st_after [Hstate_after [Hpath_after Hvoter]]].
+    assert (Hvoted :
+      mss_path_vote
+        (get_slot_state (fallback_vote_slot vote) (cls_chorus st_after)) <>
+      PathVoteNone).
+    {
+      rewrite Hpath_after.
+      discriminate.
+    }
+    destruct
+      (cadence_timed_step_star_honest_path_vote_sticky
+        (net:=net_after) (net':=net) (tr:=post)
+        (tp_sender packet) (fallback_vote_slot vote) (st:=st_after)
+        Hsuffix Hstate_after Hvoted)
+      as [st_final [Hstate_final Hpath_final]].
+    exists st_final.
+    repeat split; try assumption.
+    rewrite Hpath_final.
+    exact Hpath_after.
+  Qed.
+
+  Lemma cadence_initialized_honest_fast_fallback_path_exclusive
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (fast_ev fallback_ev : CadenceConcreteEventT)
+      (fast_packet fallback_packet : CadenceConcretePacketT)
+      (fast_vote : CommitVoteRecordT) (fallback_vote : FallbackVoteMessageT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender fast_packet) = true ->
+    tp_sender fallback_packet = tp_sender fast_packet ->
+    commit_vote_slot fast_vote = fallback_vote_slot fallback_vote ->
+    In fast_ev tr ->
+    In fast_packet
+      (@event_sent_packets CadenceConcreteTimedParamsT fast_ev) ->
+    tp_body fast_packet = CMsgChorus (MMsgCommitVote fast_vote) ->
+    In fallback_ev tr ->
+    In fallback_packet
+      (@event_sent_packets CadenceConcreteTimedParamsT fallback_ev) ->
+    tp_body fallback_packet = CMsgChorus (MMsgFallbackVote fallback_vote) ->
+    False.
+  Proof.
+    intros Hexec Hhonest Hsender Hslot
+      Hfast_ev Hfast_packet Hfast_body
+      Hfallback_ev Hfallback_packet Hfallback_body.
+    destruct
+      (cadence_initialized_honest_commit_packet_final_fast_path
+        (tr:=tr) (net:=net) fast_ev fast_packet (vote:=fast_vote)
+        Hexec Hhonest
+        Hfast_ev Hfast_packet Hfast_body)
+      as [fast_state [Hfast_state Hfast_path]].
+    assert (Hfallback_honest :
+      node_is_honest (tp_sender fallback_packet) = true).
+    {
+      rewrite Hsender.
+      exact Hhonest.
+    }
+    destruct
+      (cadence_initialized_honest_fallback_packet_final_fallback_path
+        (tr:=tr) (net:=net) fallback_ev fallback_packet
+        (vote:=fallback_vote) Hexec
+        Hfallback_honest Hfallback_ev Hfallback_packet Hfallback_body)
+      as [fallback_state
+        [Hfallback_state [Hfallback_path Hfallback_voter]]].
+    rewrite Hsender in Hfallback_state.
+    rewrite Hfast_state in Hfallback_state.
+    inversion Hfallback_state; subst fallback_state.
+    rewrite Hslot in Hfast_path.
+    rewrite Hfast_path in Hfallback_path.
+    discriminate Hfallback_path.
+  Qed.
 End CadenceConcreteSafety.
