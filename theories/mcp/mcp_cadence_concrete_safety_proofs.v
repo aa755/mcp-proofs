@@ -28330,4 +28330,136 @@ Section CadenceConcreteSafety.
       reflexivity.
     }
   Qed.
+
+  Lemma cadence_concrete_net_handler_finalized_vectors_source
+      (now : LocalTime) (me src : Validator) (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (pv : @ProposalVector Validator Payload) :
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent) ->
+    In pv (mls_finalized_vectors (cls_chorus st')) ->
+    In pv (mls_finalized_vectors (cls_chorus st)) \/
+    In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_net_handler in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators network_delta
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+         cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+         valid_fallback_vote cadence_valid_mvba_input
+         cadence_try_fast_metablock cadence_try_fast_commit_certificate
+         cadence_try_fallback_metablock conductor_config acs_decision_delay
+         now me src msg st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_combined_honest_net_handler_finalized_vectors_source.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_concrete_input_handler_preserves_finalized_vectors
+      (me : Validator) (inp : CadenceInputT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent) ->
+    mls_finalized_vectors (cls_chorus st') =
+    mls_finalized_vectors (cls_chorus st).
+  Proof.
+    intros Hhandler.
+    cbn in Hhandler.
+    unfold cadence_input_handler in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_mvba_input valid_mvba_certificate
+         conductor_config acs_decision_delay me inp st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_combined_honest_input_handler_preserves_finalized_vectors.
+    exact Hhonest.
+  Qed.
+
+  Lemma cadence_concrete_startup_handler_preserves_finalized_vectors
+      (me : Validator) (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    @startup_handler CadenceConcreteTimedParamsT
+      me (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent, timers) ->
+    mls_finalized_vectors (cls_chorus st') =
+    mls_finalized_vectors (cls_chorus st).
+  Proof.
+    intros Hhandler.
+    destruct
+      (@cadence_honest_startup_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+      eqn:Hhonest.
+    cbn
+      [startup_handler timed_protocol_params
+       CadenceConcreteTimedParamsT CadenceTimedParams
+       CadenceTimedProtocolParams]
+      in Hhandler.
+    unfold cadence_startup_handler in Hhandler.
+    rewrite Hhonest in Hhandler.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_combined_honest_startup_handler_preserves_finalized_vectors.
+    exact Hhonest.
+  Qed.
+
+  Lemma cadence_concrete_timer_handler_preserves_finalized_vectors
+      (now : LocalTime) (me : Validator) (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent, timers) ->
+    mls_finalized_vectors (cls_chorus st') =
+    mls_finalized_vectors (cls_chorus st).
+  Proof.
+    intros Hhandler.
+    cbn in Hhandler.
+    unfold cadence_timer_handler in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         cadence_validator_sign_proposal_root cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_valid_fast_metablock cadence_valid_mvba_input
+         cadence_try_fallback_metablock conductor_config acs_decision_delay
+         now me tm st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+      eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply cadence_combined_honest_timer_handler_preserves_finalized_vectors.
+    exact Hhonest.
+  Qed.
 End CadenceConcreteSafety.
