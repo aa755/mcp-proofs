@@ -14167,7 +14167,8 @@ Section CadenceConcreteSafety.
     mss_path_vote st' = PathVoteFast /\
     commit_vote_slot vote = s /\
     commit_vote_voter vote = me /\
-    commit_vote_entries vote = metablock_entries mb.
+    commit_vote_entries vote = metablock_entries mb /\
+    In (dst, MMsgFastBlock s mb) sent.
   Proof.
     intros Hstep Hin.
     unfold process_fast_metablock in Hstep.
@@ -14199,9 +14200,15 @@ Section CadenceConcreteSafety.
     {
       unfold broadcast in Hin.
       apply List.in_map_iff in Hin.
-      destruct Hin as [receiver [Heq _]].
+      destruct Hin as [receiver [Heq Hreceiver]].
       inversion Heq; subst.
-      repeat split; try assumption; reflexivity.
+      repeat split; try assumption; try reflexivity.
+      apply List.in_or_app.
+      left.
+      unfold broadcast.
+      apply List.in_map_iff.
+      exists dst.
+      split; [reflexivity | exact Hreceiver].
     }
   Qed.
 
@@ -14274,7 +14281,8 @@ Section CadenceConcreteSafety.
     mss_path_vote st' = PathVoteFast /\
     commit_vote_slot vote = s /\
     commit_vote_voter vote = me /\
-    commit_vote_entries vote = metablock_entries mb.
+    commit_vote_entries vote = metablock_entries mb /\
+    In (dst, MMsgFastBlock s mb) sent.
   Proof.
     intros Hstep Hin.
     unfold process_fast_metablock_and_due_mvba in Hstep.
@@ -14294,7 +14302,7 @@ Section CadenceConcreteSafety.
         me dst s mb st
         (st':=st_after_fast) (outputs:=outputs_fast) (sent:=sent_fast)
         vote Hfast Hin)
-      as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+      as [Hbefore [Hafter [Hslot [Hvoter [Hentries Hfast_block]]]]].
     repeat split; try assumption.
     rewrite
       (cadence_slot_mvba_phase_path_vote_preserved
@@ -14970,6 +14978,9 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
+      In
+        (dst, MMsgFastBlock (commit_vote_slot vote) mb)
+        sent /\
       commit_vote_voter vote = me /\
       mss_path_vote (get_slot_state (commit_vote_slot vote) st) =
         PathVoteNone /\
@@ -15059,7 +15070,8 @@ Section CadenceConcreteSafety.
               slot_state (st':=slot_state')
               (outputs:=fast_outputs) (sent:=fast_sent) vote
               Hprocess Hin)
-            as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+            as [Hbefore
+              [Hafter [Hslot [Hvoter [Hentries Hfast_block]]]]].
           unfold metablock_for_slot in Hmb_slot.
           apply bool_decide_eq_true_1 in Hmb_slot.
           exists fast_mb.
@@ -15067,6 +15079,10 @@ Section CadenceConcreteSafety.
           {
             rewrite Hslot.
             exact Hmb_slot.
+          }
+          {
+            rewrite Hslot.
+            exact Hfast_block.
           }
           {
             rewrite Hslot.
@@ -15155,12 +15171,16 @@ Section CadenceConcreteSafety.
           gap me dst now fast_slot mb (get_slot_state fast_slot st)
           (st':=slot_state') (outputs:=fast_outputs) (sent:=fast_sent)
           vote Hprocess Hin)
-        as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+        as [Hbefore [Hafter [Hslot [Hvoter [Hentries Hfast_block]]]]].
       exists mb.
       repeat split; try assumption.
       {
         rewrite Hslot.
         exact Hmb_slot.
+      }
+      {
+        rewrite Hslot.
+        exact Hfast_block.
       }
       {
         rewrite Hslot.
@@ -15427,7 +15447,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_net_handler_sent_commit_facts
         gap now me src dst msg st (st':=st')
         (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
-      as [mb [_ [_ [_ [_ [_ Hpath]]]]]].
+      as [mb [_ [_ [_ [_ [_ [_ Hpath]]]]]]].
     exact Hpath.
   Qed.
 
@@ -16013,6 +16033,10 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
+      In
+        (dst,
+         CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb))
+        sent /\
       commit_vote_voter vote = me /\
       mss_path_vote
         (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
@@ -16071,9 +16095,15 @@ Section CadenceConcreteSafety.
             network_delta now me src dst chorus_msg (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             vote Hmcp Hmcp_sent)
-          as [mb [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]].
+          as [mb [Hvalid [Hslot [Hentries
+            [Hfast_block [Hvoter [Hbefore Hafter]]]]]]].
         exists mb.
         repeat split; try assumption.
+        {
+          apply List.in_or_app.
+          left.
+          exact (cadence_wrap_mcp_sent_in mcp_sent _ _ Hfast_block).
+        }
         rewrite
           (cadence_finish_chorus_step_chorus
             (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
@@ -16141,7 +16171,7 @@ Section CadenceConcreteSafety.
       (cadence_combined_honest_net_handler_sent_commit_facts
         now me src dst msg st (st':=st')
         (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
-      as [mb [_ [_ [_ [_ [_ Hpath]]]]]].
+      as [mb [_ [_ [_ [_ [_ [_ Hpath]]]]]]].
     exact Hpath.
   Qed.
 
@@ -16982,6 +17012,10 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
+      In
+        (dst,
+         CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb))
+        sent /\
       commit_vote_voter vote = me /\
       mss_path_vote
         (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
@@ -17014,7 +17048,8 @@ Section CadenceConcreteSafety.
         now me src dst msg st (st':=honest_state')
         (outputs:=honest_outputs) (sent:=honest_sent)
         vote Hhonest Hin)
-      as [mb [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]].
+      as [mb [Hvalid [Hslot [Hentries
+        [Hfast_block [Hvoter [Hbefore Hafter]]]]]]].
     exists honest_state', mb.
     repeat split; try assumption; reflexivity.
   Qed.
@@ -17039,7 +17074,8 @@ Section CadenceConcreteSafety.
       (cadence_concrete_honest_net_handler_sent_commit_facts
         now me src dst msg st (d:=d)
         (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
-      as [st' [mb [Hd [_ [_ [_ [_ [_ Hpath]]]]]]]].
+      as [st' [mb [Hd Hfacts]]].
+    destruct Hfacts as [_ [_ [_ [_ [_ [_ Hpath]]]]]].
     exists st'.
     split; assumption.
   Qed.
@@ -17224,11 +17260,15 @@ Section CadenceConcreteSafety.
     tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
     In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
     tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
-    exists st' mb,
+    exists st' mb fast_packet,
       tn_state net' (tp_sender packet) = CadenceHonestNodeState st' /\
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
+      In fast_packet
+        (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_body fast_packet =
+        CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb) /\
       commit_vote_voter vote = tp_sender packet /\
       mss_path_vote
         (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
@@ -17281,9 +17321,19 @@ Section CadenceConcreteSafety.
             (tp_dst delivered) (tp_src delivered) (tp_dst packet)
             (tp_body delivered) st (d:=d) (outputs:=outputs) (sent:=sent)
             vote Hhandler Hin)
-          as [st' [mb [Hd
-            [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]]]];
-        exists st', mb;
+          as [st' [mb [Hd [Hvalid [Hslot [Hentries
+            [Hfast_block [Hvoter [Hbefore Hafter]]]]]]]]];
+        destruct
+          (@tag_packets_from_out CadenceConcreteTimedParamsT
+            event_time (tn_next_id net0) (tp_dst delivered) sent
+            new_packets next_id' (tp_dst packet)
+            (CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb))
+            Htag Hfast_block)
+          as [fast_packet
+            [Hfast_packet [_Hfast_src [_Hfast_dst
+              [Hfast_body _Hfast_sent_at]]]]];
+        exists st', mb, fast_packet;
+        cbn [event_sent_packets];
         repeat split;
         try assumption;
         [ rewrite Hsender, update_node_state_eq, Hd; reflexivity
@@ -17393,7 +17443,8 @@ Section CadenceConcreteSafety.
       (cadence_timed_step_honest_commit_packet_facts
         (net:=net) (net':=net') (ev:=ev) packet (vote:=vote) (st:=st)
         Hstep Hstate Hpacket Hbody)
-      as [st' [mb [Hstate' [_ [_ [_ [_ [_ Hpath]]]]]]]].
+      as [st' [mb [fast_packet [Hstate' Hfacts]]]].
+    destruct Hfacts as [_ [_ [_ [_ [_ [_ [_ Hpath]]]]]]].
     exists st'.
     split; assumption.
   Qed.
@@ -17572,11 +17623,15 @@ Section CadenceConcreteSafety.
     In ev tr ->
     In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
     tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
-    exists mb,
+    exists mb fast_packet,
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
-      commit_vote_voter vote = tp_sender packet.
+      commit_vote_voter vote = tp_sender packet /\
+      In fast_packet
+        (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_body fast_packet =
+        CMsgChorus (MMsgFastBlock (commit_vote_slot vote) mb).
   Proof.
     intros Hexec Hhonest Hev Hpacket Hbody.
     unfold initialized_timed_execution in Hexec.
@@ -17602,9 +17657,10 @@ Section CadenceConcreteSafety.
       (cadence_timed_step_honest_commit_packet_facts
         (net:=net_before) (net':=net_after) (ev:=ev)
         packet (vote:=vote) (st:=st_before) Hstep Hstate Hpacket Hbody)
-      as [st_after [mb [Hstate_after
-        [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]]]].
-    exists mb.
+      as [st_after [mb [fast_packet [Hstate_after
+        [Hvalid [Hslot [Hentries [Hfast_packet [Hfast_body
+          [Hvoter [Hbefore Hafter]]]]]]]]]]].
+    exists mb, fast_packet.
     repeat split; assumption.
   Qed.
 
