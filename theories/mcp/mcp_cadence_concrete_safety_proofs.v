@@ -25636,4 +25636,206 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Theorem cadence_trace_safe_commit_quorums_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (entries1 entries2 : list EntryT)
+      (authentication1 authentication2 : list (Validator * Sig)) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      cadence_valid_mvba_input mb = true) ->
+    (forall mb mb' cert cert',
+      valid_mvba_certificate mb cert = true ->
+      valid_mvba_certificate mb' cert' = true ->
+      metablock_slot mb = metablock_slot mb' ->
+      metablock_entries mb = metablock_entries mb') ->
+    (forall v current now s0 mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s0 mb cert) current ->
+      valid_mvba_certificate mb cert = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s0 mb) proposal_event) ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    cadence_commit_authentication_quorum
+      tr (tn_time net) s entries1 authentication1 ->
+    cadence_commit_authentication_quorum
+      tr (tn_time net) s entries2 authentication2 ->
+    entries1 = entries2.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hexternal_validity Hmvba_agreement Hcallback Htrace
+      Hquorum1 Hquorum2.
+    destruct
+      (cadence_commit_authentication_quorum_honest_origin
+        (tr:=tr) (t:=tn_time net) (s:=s) (entries:=entries1)
+        (authentication:=authentication1)
+        Hregistered Hbinding Hbyzantine_bound Hquorum1)
+      as [voter1 [signature1 [_Hin1 [Hhonest1 Horigin1]]]].
+    pose proof
+      (cadence_honest_commit_value_has_source
+        (tr:=tr) (net:=net) (signer:=voter1)
+        (s:=s) (entries:=entries1) (signature:=signature1)
+        Hexec Htrace Hcallback Horigin1)
+      as Hsource1.
+    destruct Hsource1 as
+      [fast_ev1 fast_packet1 fast_vote1 fast_mb1
+        Hfast_ev1 Hfast_packet1 Hfast_sender1 Hfast_body1 Hfast_voter1
+        Hfast_slot1 Hfast_entries1 Hfast_valid1 Hfast_mb_slot1
+        Hfast_mb_entries1 Hfast_mb_safe1
+      |mvba_ev1 mvba_packet1 mvba_vote1 now1 source_mb1 source_cert1
+        Hmvba_ev1 Hmvba_packet1 Hmvba_sender1 Hmvba_body1 Hmvba_voter1
+        Hmvba_slot1 Hmvba_entries1 Hmvba_input1 Hsource_valid1
+        Hsource_slot1 Hsource_entries1 Hsource_safe1].
+    {
+      destruct
+        (cadence_commit_authentication_quorum_honest_origin
+          (tr:=tr) (t:=tn_time net) (s:=s) (entries:=entries2)
+          (authentication:=authentication2)
+          Hregistered Hbinding Hbyzantine_bound Hquorum2)
+        as [voter2 [signature2 [_Hin2 [Hhonest2 Horigin2]]]].
+      pose proof
+        (cadence_honest_commit_value_has_source
+          (tr:=tr) (net:=net) (signer:=voter2)
+          (s:=s) (entries:=entries2) (signature:=signature2)
+          Hexec Htrace Hcallback Horigin2)
+        as Hsource2.
+      destruct Hsource2 as
+        [fast_ev2 fast_packet2 fast_vote2 fast_mb2
+          Hfast_ev2 Hfast_packet2 Hfast_sender2 Hfast_body2 Hfast_voter2
+          Hfast_slot2 Hfast_entries2 Hfast_valid2 Hfast_mb_slot2
+          Hfast_mb_entries2 Hfast_mb_safe2
+        |mvba_ev2 mvba_packet2 mvba_vote2 now2 source_mb2 source_cert2
+          Hmvba_ev2 Hmvba_packet2 Hmvba_sender2 Hmvba_body2 Hmvba_voter2
+          Hmvba_slot2 Hmvba_entries2 Hmvba_input2 Hsource_valid2
+          Hsource_slot2 Hsource_entries2 Hsource_safe2].
+      {
+        rewrite <- Hfast_mb_entries1, <- Hfast_mb_entries2.
+        eapply cadence_safe_valid_fast_metablocks_agree.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hregistered.
+        }
+        {
+          exact Hbinding.
+        }
+        {
+          exact Hbyzantine_bound.
+        }
+        {
+          exact Hfast_valid1.
+        }
+        {
+          exact Hfast_valid2.
+        }
+        {
+          exact Hfast_mb_safe1.
+        }
+        {
+          exact Hfast_mb_safe2.
+        }
+        {
+          rewrite Hfast_mb_slot1, Hfast_mb_slot2.
+          reflexivity.
+        }
+      }
+      {
+        rewrite <- Hsource_entries2.
+        eapply cadence_commit_quorum_agrees_with_certified_mvba.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hregistered.
+        }
+        {
+          exact Hbinding.
+        }
+        {
+          exact Hbyzantine_bound.
+        }
+        {
+          exact Hexternal_validity.
+        }
+        {
+          exact Hmvba_agreement.
+        }
+        {
+          exact Hcallback.
+        }
+        {
+          exact Htrace.
+        }
+        {
+          exact Hquorum1.
+        }
+        {
+          exact Hsource_valid2.
+        }
+        {
+          exact Hsource_slot2.
+        }
+        {
+          exact Hsource_safe2.
+        }
+      }
+    }
+    {
+      symmetry.
+      rewrite <- Hsource_entries1.
+      eapply cadence_commit_quorum_agrees_with_certified_mvba.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hbyzantine_bound.
+      }
+      {
+        exact Hexternal_validity.
+      }
+      {
+        exact Hmvba_agreement.
+      }
+      {
+        exact Hcallback.
+      }
+      {
+        exact Htrace.
+      }
+      {
+        exact Hquorum2.
+      }
+      {
+        exact Hsource_valid1.
+      }
+      {
+        exact Hsource_slot1.
+      }
+      {
+        exact Hsource_safe1.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
