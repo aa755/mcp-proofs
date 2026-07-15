@@ -12010,4 +12010,125 @@ Section CadenceConcreteSafety.
     eapply cadence_concrete_fallback_commit_certificate_relation_safe.
     assumption.
   Qed.
+
+  Lemma cadence_fast_commit_certificates_common_honest_origins
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries entries' : list EntryT)
+      (cert cert' : list CommitVoteRecordT) :
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_valid_fast_commit_certificate s entries cert = true ->
+    cadence_valid_fast_commit_certificate s entries' cert' = true ->
+    cadence_fast_commit_certificate_safe tr t cert ->
+    cadence_fast_commit_certificate_safe tr t cert' ->
+    exists voter vote vote',
+      node_is_honest voter = true /\
+      In vote cert /\
+      In vote' cert' /\
+      commit_vote_voter vote = voter /\
+      commit_vote_voter vote' = voter /\
+      cadence_honest_signature_sent_by_time
+        tr t voter (SignCommitEntriesPayload s entries)
+        (commit_vote_signature vote) /\
+      cadence_honest_signature_sent_by_time
+        tr t voter (SignCommitEntriesPayload s entries')
+        (commit_vote_signature vote').
+  Proof.
+    intros Hregistered Hbinding Hbyzantine_bound
+      Hvalid Hvalid' Hsafe Hsafe'.
+    pose proof
+      (fast_commit_certificate_valid_facts
+        validators cadence_validator_sign_commit_entries
+        s entries cert Hvalid)
+      as [Hquorum [Hnodup Hvotes]].
+    pose proof
+      (fast_commit_certificate_valid_facts
+        validators cadence_validator_sign_commit_entries
+        s entries' cert' Hvalid')
+      as [Hquorum' [Hnodup' Hvotes']].
+    assert (Hquorum_map :
+      mcp_quorum_size validators <=
+      length (List.map commit_vote_voter cert)).
+    {
+      rewrite List.length_map.
+      exact Hquorum.
+    }
+    assert (Hquorum_map' :
+      mcp_quorum_size validators <=
+      length (List.map commit_vote_voter cert')).
+    {
+      rewrite List.length_map.
+      exact Hquorum'.
+    }
+    destruct
+      (cadence_quorum_intersection_contains_honest
+        (validators:=validators) node_is_honest
+        Hnodup Hnodup'
+        (fun v _ => validators_all v)
+        (fun v _ => validators_all v)
+        Hquorum_map Hquorum_map' Hbyzantine_bound)
+      as [voter [Hin [Hin' Hhonest]]].
+    apply List.in_map_iff in Hin.
+    apply List.in_map_iff in Hin'.
+    destruct Hin as [vote [Hvoter Hin]].
+    destruct Hin' as [vote' [Hvoter' Hin']].
+    apply Forall_forall with (x:=vote) in Hvotes; [|exact Hin].
+    apply Forall_forall with (x:=vote') in Hvotes'; [|exact Hin'].
+    apply Forall_forall with (x:=vote) in Hsafe; [|exact Hin].
+    apply Forall_forall with (x:=vote') in Hsafe'; [|exact Hin'].
+    destruct Hvotes as [_ [Hslot [Hentries Hsignature]]].
+    destruct Hvotes' as [_ [Hslot' [Hentries' Hsignature']]].
+    exists voter, vote, vote'.
+    repeat split; try assumption.
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsafe.
+      }
+      {
+        unfold cadence_validator_sign_commit_entries,
+          sign_commit_entries_with in Hsignature.
+        rewrite Hvoter in Hsignature.
+        exact Hsignature.
+      }
+    }
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact Hregistered.
+      }
+      {
+        exact Hbinding.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsafe'.
+      }
+      {
+        unfold cadence_validator_sign_commit_entries,
+          sign_commit_entries_with in Hsignature'.
+        rewrite Hvoter' in Hsignature'.
+        exact Hsignature'.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
