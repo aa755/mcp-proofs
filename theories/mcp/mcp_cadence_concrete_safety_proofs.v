@@ -18777,4 +18777,31 @@ Section CadenceConcreteSafety.
       exact Hfinalized.
     }
   Qed.
+
+  Lemma cadence_honest_first_round_signature_origin
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signer : Validator) (entry : EntryT) (signature : Sig) :
+    cadence_honest_signature_sent_by_time
+      tr t signer (SignFirstRoundEntryPayload entry) signature ->
+    exists ev packet vote signed,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      tp_body packet = CMsgChorus (MMsgVote vote) /\
+      vote_message_voter vote = signer /\
+      In signed (vote_message_entries vote) /\
+      signed_entry_voter signed = signer /\
+      signed_entry_entry signed = entry /\
+      signed_entry_signature signed = signature.
+  Proof.
+    intros Horigin.
+    destruct Horigin as [_ [ev [packet
+      [Hev [Htime [Hpacket [Hsender Hdirect]]]]]]].
+    inversion Hdirect; subst.
+    exists ev, packet, vote, signed.
+    repeat split; try assumption; try reflexivity.
+    symmetry.
+    assumption.
+  Qed.
 End CadenceConcreteSafety.
