@@ -21728,4 +21728,162 @@ Section CadenceConcreteSafety.
     }
     all: cbn [event_sent_packets] in Hpacket; contradiction.
   Qed.
+
+  Lemma cadence_initialized_honest_first_round_packet_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (packet : CadenceConcretePacketT)
+      (vote : VoteMessageT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender packet) = true ->
+    In ev tr ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgVote vote) ->
+    exists pre post net_before net_after st_before st_after slot_state,
+      tr = pre ++ ev :: post /\
+      @timed_step_star CadenceConcreteTimedParamsT
+        (@timed_init_network CadenceConcreteTimedParamsT) net_before pre /\
+      @timed_step CadenceConcreteTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceConcreteTimedParamsT net_after net post /\
+      tn_state net_before (tp_sender packet) =
+        CadenceHonestNodeState st_before /\
+      tn_state net_after (tp_sender packet) =
+        CadenceHonestNodeState st_after /\
+      vote = vote_message_for
+        decrypt_share cadence_validator_sign_entry (tp_sender packet)
+        (vote_message_slot vote) slot_state /\
+      vote_message_voter vote = tp_sender packet /\
+      mss_own_vote_sent
+        (get_slot_state (vote_message_slot vote) (cls_chorus st_before)) =
+        false /\
+      mss_own_vote_sent
+        (get_slot_state (vote_message_slot vote) (cls_chorus st_after)) =
+        true.
+  Proof.
+    intros Hexec Hhonest Hev Hpacket Hbody.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+        (tr:=tr) (net:=net) ev (tp_sender packet)
+        Hexec Hev Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix Hstate_before]]]]]]]]].
+    destruct
+      (cadence_timed_step_honest_first_round_packet_facts
+        (net:=net_before) (net':=net_after) (ev:=ev)
+        packet (vote:=vote) (st:=st_before)
+        Hstep Hstate_before Hpacket Hbody)
+      as [st_after [slot_state
+        [Hstate_after [Heq [Hvoter [Hbefore Hafter]]]]]].
+    exists pre, post, net_before, net_after, st_before, st_after, slot_state.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_distinct_honest_first_round_events_exclusive
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev1 ev2 : CadenceConcreteEventT)
+      (packet1 packet2 : CadenceConcretePacketT)
+      (vote1 vote2 : VoteMessageT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender packet1) = true ->
+    tp_sender packet2 = tp_sender packet1 ->
+    In ev1 tr ->
+    In packet1 (@event_sent_packets CadenceConcreteTimedParamsT ev1) ->
+    tp_body packet1 = CMsgChorus (MMsgVote vote1) ->
+    In ev2 tr ->
+    In packet2 (@event_sent_packets CadenceConcreteTimedParamsT ev2) ->
+    tp_body packet2 = CMsgChorus (MMsgVote vote2) ->
+    vote_message_slot vote2 = vote_message_slot vote1 ->
+    ev1 <> ev2 ->
+    False.
+  Proof.
+    intros Hexec Hhonest Hsender
+      Hev1 Hpacket1 Hbody1 Hev2 Hpacket2 Hbody2 Hslot Hneq.
+    destruct
+      (cadence_initialized_honest_first_round_packet_source
+        (tr:=tr) (net:=net) ev1 packet1 (vote:=vote1)
+        Hexec Hhonest Hev1 Hpacket1 Hbody1)
+      as (pre1 & post1 & net_before1 & net_after1 & st_before1 & st_after1
+        & slot_state1 & Htr & Hprefix1 & Hstep1 & Hsuffix1
+        & Hstate_before1 & Hstate_after1 & Hvote1 & Hvoter1
+        & Hbefore1 & Hafter1).
+    rewrite Htr in Hev2.
+    apply in_app_iff in Hev2.
+    destruct Hev2 as [Hev2_before | Hev2_at_or_after].
+    {
+      destruct
+        (@timed_step_star_event_step CadenceConcreteTimedParamsT
+          (@timed_init_network CadenceConcreteTimedParamsT)
+          net_before1 pre1 ev2 Hprefix1 Hev2_before)
+        as [pre2 [post2 [net_before2 [net_after2
+          [Hpre1 [Hprefix2 [Hstep2 Hsuffix2]]]]]]].
+      assert (Hhonest2 : node_is_honest (tp_sender packet2) = true).
+      {
+        rewrite Hsender.
+        exact Hhonest.
+      }
+      destruct
+        (@cadence_initial_honest_node_state_shape
+          Validator Payload Root Chunk MerkleProof Share Sig
+          CadenceByzantineDataT
+          node_is_honest cadence_concrete_byzantine_init
+          (tp_sender packet2) Hhonest2)
+        as [st_initial Hstate_initial].
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+          (net:=@timed_init_network CadenceConcreteTimedParamsT)
+          (net':=net_before2) (tr:=pre2) (st:=st_initial)
+          (tp_sender packet2) Hprefix2 Hstate_initial)
+        as [st_before2 Hstate_before2].
+      destruct
+        (cadence_timed_step_honest_first_round_packet_facts
+          (net:=net_before2) (net':=net_after2) (ev:=ev2)
+          packet2 (vote:=vote2) (st:=st_before2)
+          Hstep2 Hstate_before2 Hpacket2 Hbody2)
+        as [st_after2 [slot_state2
+          [Hstate_after2 [Hvote2 [Hvoter2 [Hbefore2 Hafter2]]]]]].
+      destruct
+        (cadence_timed_step_star_honest_own_vote_sticky
+          (net:=net_after2) (net':=net_before1) (tr:=post2)
+          (tp_sender packet2) (vote_message_slot vote2) (st:=st_after2)
+          Hsuffix2 Hstate_after2 Hafter2)
+        as [st_before1' [Hstate_before1' Hsent_before1']].
+      rewrite Hsender in Hstate_before1'.
+      rewrite Hstate_before1 in Hstate_before1'.
+      inversion Hstate_before1'; subst st_before1'.
+      rewrite Hslot in Hsent_before1'.
+      rewrite Hbefore1 in Hsent_before1'.
+      discriminate Hsent_before1'.
+    }
+    {
+      simpl in Hev2_at_or_after.
+      destruct Hev2_at_or_after as [Heq | Hev2_after].
+      {
+        apply Hneq.
+        exact Heq.
+      }
+      {
+        destruct
+          (@timed_step_star_event_step CadenceConcreteTimedParamsT
+            net_after1 net post1 ev2 Hsuffix1 Hev2_after)
+          as [pre2 [post2 [net_before2 [net_after2
+            [Hpost1 [Hprefix2 [Hstep2 Hsuffix2]]]]]]].
+        destruct
+          (cadence_timed_step_star_honest_own_vote_sticky
+            (net:=net_after1) (net':=net_before2) (tr:=pre2)
+            (tp_sender packet1) (vote_message_slot vote1) (st:=st_after1)
+            Hprefix2 Hstate_after1 Hafter1)
+          as [st_before2 [Hstate_before2 Hsent_before2]].
+        rewrite <- Hsender in Hstate_before2.
+        destruct
+          (cadence_timed_step_honest_first_round_packet_facts
+            (net:=net_before2) (net':=net_after2) (ev:=ev2)
+            packet2 (vote:=vote2) (st:=st_before2)
+            Hstep2 Hstate_before2 Hpacket2 Hbody2)
+          as [st_after2 [slot_state2
+            [Hstate_after2 [Hvote2 [Hvoter2 [Hbefore2 Hafter2]]]]]].
+        rewrite Hslot in Hbefore2.
+        rewrite Hsent_before2 in Hbefore2.
+        discriminate Hbefore2.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
