@@ -4327,4 +4327,57 @@ Section CadenceConcreteSafety.
     exists ev, packet.
     repeat split; assumption.
   Qed.
+
+  Lemma cadence_handler_result_related_outputs_and_sent_safe
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (outputs : list CadenceOutputT)
+      (state : CadenceByzantineDataT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @CadenceHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (outputs, state, sent) (outputs, state, sent) ->
+    Forall (cadence_output_signatures_safe SignatureSafe) outputs /\
+    Forall (cadence_sent_message_signatures_safe SignatureSafe) sent.
+  Proof.
+    intros [Houtputs [_ Hsent]].
+    split.
+    {
+      apply cadence_forall2_self_to_forall.
+      exact Houtputs.
+    }
+    {
+      apply cadence_forall2_self_to_forall.
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_timer_handler_result_related_outputs_and_sent_safe
+      (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
+      (outputs : list CadenceOutputT)
+      (state : CadenceByzantineDataT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator))) :
+    @CadenceTimerHandlerResult_R
+      Validator Payload Root Chunk MerkleProof Share MvbaCert
+      PrivateKey PrivateKey Sig Sig
+      (cadence_safe_key_relation KeySafe)
+      (cadence_safe_signature_relation SignatureSafe)
+      (outputs, state, sent, timers) (outputs, state, sent, timers) ->
+    Forall (cadence_output_signatures_safe SignatureSafe) outputs /\
+    Forall (cadence_sent_message_signatures_safe SignatureSafe) sent.
+  Proof.
+    intros [Houtputs [_ [Hsent _]]].
+    split.
+    {
+      apply cadence_forall2_self_to_forall.
+      exact Houtputs.
+    }
+    {
+      apply cadence_forall2_self_to_forall.
+      exact Hsent.
+    }
+  Qed.
 End CadenceConcreteSafety.
