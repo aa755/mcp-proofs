@@ -12190,6 +12190,10 @@ Section CadenceConcreteSafety.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCertT MvbaCert.
+  Let McpTimerT : Type := @McpTimer Validator.
+  Let CadenceLocalStateT : Type :=
+    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+  Let CadenceTimerT : Type := @CadenceTimer Validator.
 
   Lemma cadence_slot_vote_phase_path_vote_preserved
       (me : Validator) (now : LocalTime) (s : SlotT)
@@ -12794,5 +12798,235 @@ Section CadenceConcreteSafety.
           (st':=phase_state) (outputs:=phase_outputs) (sent:=phase_sent)
           Hneq Hphase);
       reflexivity.
+  Qed.
+
+  Lemma cadence_record_chunk_path_vote
+      (eligible : bool) (chunk : ChunkMessageT) (st : McpSlotStateT) :
+    mss_path_vote (record_chunk eligible chunk st) = mss_path_vote st.
+  Proof.
+    unfold record_chunk.
+    destruct (chunk_seen chunk (mss_chunks st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_vote_path_vote
+      (vote : VoteMessageT) (st : McpSlotStateT) :
+    mss_path_vote (record_vote vote st) = mss_path_vote st.
+  Proof.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_commit_vote_path_vote
+      (vote : CommitVoteRecordT) (st : McpSlotStateT) :
+    mss_path_vote (record_commit_vote vote st) = mss_path_vote st.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_fallback_vote_path_vote
+      (vote : FallbackVoteMessageT) (st : McpSlotStateT) :
+    mss_path_vote (record_fallback_vote vote st) = mss_path_vote st.
+  Proof.
+    unfold record_fallback_vote.
+    destruct (fallback_vote_seen vote (mss_fallback_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_fallback_commit_vote_path_vote
+      (vote : FallbackCommitVoteRecordT) (st : McpSlotStateT) :
+    mss_path_vote (record_fallback_commit_vote vote st) = mss_path_vote st.
+  Proof.
+    unfold record_fallback_commit_vote.
+    destruct
+      (fallback_commit_vote_seen vote (mss_fallback_commit_votes st));
+      reflexivity.
+  Qed.
+
+  Lemma cadence_mark_slot_finalized_path_vote (st : McpSlotStateT) :
+    mss_path_vote (mark_slot_finalized st) = mss_path_vote st.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_emit_commit_outputs_slot_state
+      (target s : SlotT) (mb : MetaBlockT) (st : McpLocalStateT) :
+    get_slot_state target (snd (emit_commit_outputs recover_proposals s mb st)) =
+    get_slot_state target st.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_update_slot_finalized_path_vote
+      (target s : SlotT) (st : McpLocalStateT) :
+    mss_path_vote
+      (get_slot_state target (update_slot_state s mark_slot_finalized st)) =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold update_slot_state.
+    destruct (decide (target = s)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite cadence_get_put_slot_state_eq.
+      apply cadence_mark_slot_finalized_path_vote.
+    }
+    {
+      rewrite cadence_get_put_slot_state_neq by exact Hneq.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_slot_phase_step_any_path_vote_sticky
+      (me : Validator) (now : LocalTime) (updated target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now updated st = (outputs, st', sent) ->
+    mss_path_vote (get_slot_state target st) <> PathVoteNone ->
+    mss_path_vote (get_slot_state target st') =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    intros Hstep Hvoted.
+    destruct (decide (target = updated)) as [Heq | Hneq].
+    {
+      subst target.
+      eapply cadence_slot_phase_step_path_vote_sticky; eauto.
+    }
+    {
+      rewrite
+        (cadence_slot_phase_step_other_slot_state
+          me now (updated:=updated) (target:=target) st
+          (st':=st') (outputs:=outputs) (sent:=sent) Hneq Hstep).
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_slot_state
+      (me : Validator) (opened target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (commands : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me opened st =
+      (outputs, st', sent, commands) ->
+    get_slot_state target st' = get_slot_state target st.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened opened st || slot_resolved opened st);
+      inversion Hopen; subst st' outputs sent commands; clear Hopen.
+    {
+      reflexivity.
+    }
+    {
+      apply cadence_get_slot_state_open_slot_and_skip_lower.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_slot_state
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (commands : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots st =
+      (outputs, st', sent, commands) ->
+    get_slot_state target st' = get_slot_state target st.
+  Proof.
+    revert st st' outputs sent commands.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros st st' outputs sent commands Hopen.
+    {
+      inversion Hopen; reflexivity.
+    }
+    {
+      simpl in Hopen.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+            network_delta phase_gap clock_epsilon me
+            (acs_slot_at conductor_config slot_no) st)
+          as [[[first_outputs first_state] first_sent] first_commands]
+          eqn:Hfirst.
+        destruct
+          (cadence_open_scheduled_prefix
+            network_delta phase_gap clock_epsilon conductor_config
+            me target_slot_no rest first_state)
+          as [[[rest_outputs rest_state] rest_sent] rest_commands]
+          eqn:Hrest;
+        inversion Hopen; subst st' outputs sent commands; clear Hopen.
+        rewrite (IH first_state rest_state rest_outputs rest_sent rest_commands
+          Hrest).
+        eapply cadence_open_chorus_slot_slot_state.
+        exact Hfirst.
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+            network_delta phase_gap clock_epsilon conductor_config
+            me target_slot_no rest st)
+          as [[[rest_outputs rest_state] rest_sent] rest_commands]
+          eqn:Hrest;
+        inversion Hopen; subst st' outputs sent commands; clear Hopen.
+        rewrite (IH st rest_state rest_outputs rest_sent rest_commands
+          Hrest).
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_chorus
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT) (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT) (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus conductor acs = (outputs, st', sent, commands) ->
+    cls_chorus st' = chorus.
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (cadence_feed_chorus_completions
+        validators conductor_config acs_decision_delay
+        me now mcp_outputs conductor acs) as routed eqn:Hrouted in Hfinish.
+    inversion Hfinish.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_finish_acs_step_chorus
+      (now : LocalTime) (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT) (st' : CadenceLocalStateT)
+      (commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_acs_step conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', commands) ->
+    cls_chorus st' = chorus.
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (cadence_feed_acs_decisions conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_commands].
+    inversion Hfinish.
+    reflexivity.
   Qed.
 End CadenceConcreteSafety.
