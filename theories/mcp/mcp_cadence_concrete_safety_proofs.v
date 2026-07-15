@@ -11543,4 +11543,331 @@ Section CadenceConcreteSafety.
       exact Hproposal_output.
     }
   Qed.
+
+  Lemma cadence_timed_step_star_signatures_safe_aux
+      (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+        fallback_decoded_root me0 s0 proposer0 votes chunks =
+          Some (root0, proposer_signature0) ->
+        exists chunk,
+          In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s0 /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+          chunk_header_root (chunk_message_header chunk) = root0 /\
+          chunk_header_signature (chunk_message_header chunk) =
+            proposer_signature0)
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr prefix suffix : list CadenceConcreteEventT)
+      (callback : forall v current now s mb cert,
+        In current tr ->
+        @event_input CadenceConcreteTimedParamsT
+          v (CInputMvbaDecision now s mb cert) current ->
+        valid_mvba_certificate mb cert = true /\
+        exists proposer proposal_event,
+          cadence_public_event_before proposal_event current tr /\
+          te_time proposal_event <= te_time current /\
+          mcp_cadence_trace_observations.cadence_chorus_event_outputs
+            proposer (MOutputMvbaPropose s mb) proposal_event)
+      (net net_final : CadenceConcreteNetworkT) :
+    @timed_step_star CadenceConcreteTimedParamsT net net_final suffix ->
+    tr = prefix ++ suffix ->
+    List.NoDup tr ->
+    cadence_network_state_shape_consistent net ->
+    cadence_network_state_signatures_safe tr (tn_time net_final) net ->
+    cadence_network_packets_signatures_safe tr (tn_time net_final) net ->
+    (forall ev,
+      In ev prefix ->
+      cadence_event_sent_signatures_safe tr (tn_time net_final) ev) ->
+    (forall ev,
+      In ev prefix ->
+      cadence_event_outputs_signatures_safe tr (tn_time net_final) ev) ->
+    cadence_network_state_shape_consistent net_final /\
+    cadence_network_state_signatures_safe tr (tn_time net_final) net_final /\
+    cadence_network_packets_signatures_safe tr (tn_time net_final) net_final /\
+    cadence_trace_signatures_safe tr (tn_time net_final).
+  Proof.
+    intro Hsteps.
+    revert prefix.
+    induction Hsteps as
+      [net0 | net1 net2 net3 ev rest Hstep Hsuffix IH];
+      intros prefix Htrace Hnodup Hshape Hstate Hpackets
+        Hsent_prefix Houtputs_prefix.
+    {
+      rewrite app_nil_r in Htrace.
+      subst tr.
+      repeat split; try assumption.
+    }
+    {
+      assert
+        (Hinput :
+          match te_kind ev with
+          | TimedEventInput _ inp _ _ _ =>
+              cadence_input_signatures_safe
+                (cadence_concrete_signature_safe
+                  tr (tn_time net3)) inp
+          | _ => True
+          end).
+      {
+        eapply cadence_current_input_signatures_safe.
+        {
+          exact Htrace.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hnodup.
+        }
+        {
+          exact Houtputs_prefix.
+        }
+        {
+          exact callback.
+        }
+      }
+      assert (Hev : In ev tr).
+      {
+        rewrite Htrace.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      assert (Hev_time : te_time ev <= tn_time net3).
+      {
+        destruct (timed_step_time Hstep) as [_ Hnet2_time].
+        pose proof (timed_step_star_time_monotone Hsuffix) as Hsuffix_time.
+        lia.
+      }
+      assert
+        (Hsent_ev :
+          cadence_event_sent_signatures_safe tr (tn_time net3) ev).
+      {
+        eapply cadence_timed_step_event_sent_signatures_safe.
+        {
+          exact source.
+        }
+        {
+          exact parametricity.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hshape.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact Hev.
+        }
+        {
+          exact Hev_time.
+        }
+      }
+      assert
+        (Houtputs_ev :
+          cadence_event_outputs_signatures_safe tr (tn_time net3) ev).
+      {
+        eapply cadence_timed_step_event_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact Hsent_ev.
+        }
+      }
+      assert
+        (Hshape2 : cadence_network_state_shape_consistent net2).
+      {
+        eapply cadence_timed_step_preserves_network_state_shape_consistent;
+          eauto.
+      }
+      assert
+        (Hstate2 :
+          cadence_network_state_signatures_safe tr (tn_time net3) net2).
+      {
+        eapply cadence_timed_step_preserves_network_state_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          exact Hpackets.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact Hsent_ev.
+        }
+      }
+      assert
+        (Hpackets2 :
+          cadence_network_packets_signatures_safe tr (tn_time net3) net2).
+      {
+        eapply cadence_timed_step_preserves_network_packets_signatures_safe;
+          eauto.
+      }
+      eapply (IH (prefix ++ [ev])).
+      {
+        rewrite Htrace.
+        exact (app_assoc prefix [ev] rest).
+      }
+      {
+        exact Hnodup.
+      }
+      {
+        exact Hshape2.
+      }
+      {
+        exact Hstate2.
+      }
+      {
+        exact Hpackets2.
+      }
+      {
+        intros prior Hin.
+        apply in_app_iff in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          eapply Hsent_prefix; eauto.
+        }
+        {
+          simpl in Hin.
+          destruct Hin as [<- | Hin].
+          {
+            exact Hsent_ev.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+      {
+        intros prior Hin.
+        apply in_app_iff in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          eapply Houtputs_prefix; eauto.
+        }
+        {
+          simpl in Hin.
+          destruct Hin as [<- | Hin].
+          {
+            exact Houtputs_ev.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+    }
+  Qed.
+
+  Theorem cadence_initialized_trace_signatures_safe
+      (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+        fallback_decoded_root me0 s0 proposer0 votes chunks =
+          Some (root0, proposer_signature0) ->
+        exists chunk,
+          In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s0 /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+          chunk_header_root (chunk_message_header chunk) = root0 /\
+          chunk_header_signature (chunk_message_header chunk) =
+            proposer_signature0)
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v current now s mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s mb cert) current ->
+      valid_mvba_certificate mb cert = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+    cadence_trace_signatures_safe tr (tn_time net).
+  Proof.
+    intros Hexec Hcallback.
+    assert
+      (Hstate :
+        cadence_network_state_signatures_safe
+          tr (tn_time net) (@timed_init_network CadenceConcreteTimedParamsT)).
+    {
+      intros v.
+      cbn [timed_init_network].
+      eapply cadence_initial_node_state_signatures_safe.
+      exact parametricity.
+    }
+    assert
+      (Hpackets :
+        cadence_network_packets_signatures_safe
+          tr (tn_time net) (@timed_init_network CadenceConcreteTimedParamsT)).
+    {
+      intros packet Hin.
+      cbn [timed_init_network] in Hin.
+      contradiction.
+    }
+    assert
+      (Hsent_empty :
+        forall ev,
+          In ev [] ->
+          cadence_event_sent_signatures_safe tr (tn_time net) ev).
+    {
+      intros ev Hin.
+      contradiction.
+    }
+    assert
+      (Houtputs_empty :
+        forall ev,
+          In ev [] ->
+          cadence_event_outputs_signatures_safe tr (tn_time net) ev).
+    {
+      intros ev Hin.
+      contradiction.
+    }
+    pose proof
+      (cadence_timed_step_star_signatures_safe_aux
+        source parametricity (tr:=tr) [] (suffix:=tr)
+        Hcallback (net:=@timed_init_network CadenceConcreteTimedParamsT)
+        (net_final:=net) Hexec eq_refl
+        (cadence_timed_step_star_trace_nodup Hexec)
+        cadence_initial_network_state_shape_consistent
+        Hstate Hpackets Hsent_empty Houtputs_empty)
+      as Hsafe.
+    destruct Hsafe as [_ [_ [_ Htrace]]].
+    exact Htrace.
+  Qed.
 End CadenceConcreteSafety.
