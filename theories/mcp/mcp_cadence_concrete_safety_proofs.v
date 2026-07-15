@@ -30604,4 +30604,78 @@ Section CadenceConcreteSafety.
     intros.
     eapply cadence_logs_consistent_from_resolved_identical_from; eauto.
   Qed.
+
+  Theorem cadence_initialized_log_wf_property
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    cadence_finalization_wf_property tr ->
+    cadence_log_wf_property tr.
+  Proof.
+    intros Hexec Hrecover_wf Hfinalization_wf.
+    unfold cadence_log_wf_property.
+    intros v t log Hhonest Hlog_by_time.
+    destruct Hlog_by_time as [ev [Hev [_Htime Hlog_output]]].
+    assert (Hhonest_bool : node_is_honest v = true).
+    {
+      exact Hhonest.
+    }
+    assert
+      (Hraw_log_output :
+        @event_outputs CadenceConcreteTimedParamsT
+          v (COutputChorus (MOutputLog log)) ev).
+    {
+      exact Hlog_output.
+    }
+    split.
+    {
+      eapply cadence_timed_trace_chorus_log_outputs_wf.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest_bool.
+      }
+      {
+        exact Hrecover_wf.
+      }
+      {
+        exact Hev.
+      }
+      {
+        exact Hraw_log_output.
+      }
+    }
+    {
+      unfold cadence_log_uses_scheduled_slots.
+      intros pv Hpv.
+      destruct
+        (cadence_initialized_log_vector_finalization_source
+           (tr:=tr) (net:=net) (v:=v) ev log pv
+           Hexec Hhonest_bool Hev Hraw_log_output Hpv)
+        as [source [Hsource Hsource_output]].
+      assert
+        (Hfinalized :
+          cadence_finalized_by_time tr (te_time source) v pv).
+      {
+        exists source.
+        split.
+        {
+          exact Hsource.
+        }
+        split.
+        {
+          apply Nat.le_refl.
+        }
+        {
+          exact Hsource_output.
+        }
+      }
+      exact
+        (proj2
+          (Hfinalization_wf
+             v (te_time source) pv Hhonest Hfinalized)).
+    }
+  Qed.
 End CadenceConcreteSafety.
