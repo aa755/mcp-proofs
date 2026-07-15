@@ -5260,4 +5260,120 @@ Section CadenceConcreteSafety.
       contradiction.
     }
   Qed.
+
+  Lemma cadence_process_fast_metablock_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    process_fast_metablock
+      validators recover_proposals cadence_validator_sign_commit_entries
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) mb mb ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hprocess Hmb Hdirect dst msg Hin.
+    unfold process_fast_metablock in Hprocess.
+    case_bool_decide.
+    {
+      case_bool_decide.
+      {
+        inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+        apply in_app_or in Hin as [Hin | Hin].
+        {
+          unfold broadcast in Hin.
+          apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+          inversion Hmessage; subst recipient msg; clear Hmessage.
+          constructor.
+          constructor.
+          exact Hmb.
+        }
+        {
+          unfold broadcast in Hin.
+          apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+          inversion Hmessage; subst recipient msg; clear Hmessage.
+          constructor.
+          constructor.
+          refine
+            {| commit_vote_slot_R := eq_refl;
+               commit_vote_voter_R := eq_refl;
+               commit_vote_entries_R := eq_refl;
+               commit_vote_signature_R := _ |}.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply Hdirect
+              with
+                (dst:=dst)
+                (msg:=
+                   MMsgCommitVote
+                     (mkCommitVoteRecord
+                        s me (metablock_entries mb)
+                        (cadence_validator_sign_commit_entries
+                           me s (metablock_entries mb))))
+                (payload:=
+                   SignCommitEntriesPayload s (metablock_entries mb)).
+            {
+              apply in_or_app.
+              right.
+              unfold broadcast.
+              apply in_map_iff.
+              exists dst.
+              split.
+              {
+                reflexivity.
+              }
+              {
+                exact Hrecipient.
+              }
+            }
+            {
+              reflexivity.
+            }
+            {
+              refine
+                (CadenceDirectFastCommit
+                   (signer:=me)
+                   (mkCommitVoteRecord
+                      s me (metablock_entries mb)
+                      (cadence_validator_sign_commit_entries
+                         me s (metablock_entries mb))) _).
+              reflexivity.
+            }
+          }
+        }
+      }
+      {
+        inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+        inversion Hmessage; subst recipient msg; clear Hmessage.
+        constructor.
+        constructor.
+        exact Hmb.
+      }
+    }
+    {
+      inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
+      contradiction.
+    }
+  Qed.
 End CadenceConcreteSafety.
