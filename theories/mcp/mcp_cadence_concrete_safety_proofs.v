@@ -14239,4 +14239,93 @@ Section CadenceConcreteSafety.
     inversion Hstep; subst st' sent.
     reflexivity.
   Qed.
+
+  Lemma cadence_slot_vote_phase_sends_no_fallback_vote
+      (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    slot_vote_phase_step
+      validators decrypt_share cadence_validator_sign_entry
+      me now s st = (st', sent) ->
+    ~ In (dst, MMsgFallbackVote vote) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (bool_decide
+        (slot_deadline s <= now /\ mss_own_vote_sent st = false));
+      cbn in Hstep.
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    inversion Hstep; subst st' sent.
+    unfold broadcast in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [receiver [Heq _]].
+    inversion Heq.
+  Qed.
+
+  Lemma cadence_slot_phase_sent_fallback_vote_sets_path
+      (gap : nat) (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    slot_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    In (dst, MMsgFallbackVote vote) sent ->
+    mss_path_vote (get_slot_state s st') = PathVoteFallback.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st).
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    destruct
+      (slot_vote_phase_step
+        validators decrypt_share cadence_validator_sign_entry
+        me now s (get_slot_state s st))
+      as [st_vote sent_vote] eqn:Hvote.
+    destruct
+      (slot_fallback_phase_step
+        validators gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        fallback_decoded_root
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        me now s st_vote)
+      as [st_fallback sent_fallback] eqn:Hfallback.
+    destruct
+      (slot_mvba_phase_step
+        gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_fallback)
+      as [st_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent; clear Hstep.
+    rewrite cadence_get_put_slot_state_eq.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      exfalso.
+      eapply cadence_slot_vote_phase_sends_no_fallback_vote; eauto.
+    }
+    {
+      rewrite
+        (cadence_slot_mvba_phase_path_vote_preserved
+          gap now s st_fallback
+          (st':=st_mvba) (outputs:=outputs_mvba) Hmvba).
+      eapply cadence_slot_fallback_phase_sent_vote_sets_fallback_path;
+        eauto.
+    }
+  Qed.
 End CadenceConcreteSafety.
