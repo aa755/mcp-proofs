@@ -23456,4 +23456,68 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Theorem cadence_safe_valid_fast_metablocks_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t : GlobalTime) (mb1 mb2 : MetaBlockT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_valid_fast_metablock mb1 = true ->
+    cadence_valid_fast_metablock mb2 = true ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) mb1 mb1 ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) mb2 mb2 ->
+    metablock_slot mb1 = metablock_slot mb2 ->
+    metablock_entries mb1 = metablock_entries mb2.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hvalid1 Hvalid2 Hsafe1 Hsafe2 Hslot.
+    unfold cadence_valid_fast_metablock,
+      concrete_valid_fast_metablock in Hvalid1, Hvalid2.
+    destruct (metablock_fallback_certificate mb1) as [cert1 |]
+      eqn:Hfallback1; try discriminate.
+    destruct (metablock_fallback_certificate mb2) as [cert2 |]
+      eqn:Hfallback2; try discriminate.
+    destruct Hsafe1 as [_ Hsafe_evidence1 _].
+    destruct Hsafe2 as [_ Hsafe_evidence2 _].
+    unfold metablock_entries.
+    eapply cadence_safe_valid_fast_evidence_lists_agree.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hregistered.
+    }
+    {
+      exact Hbinding.
+    }
+    {
+      exact Hbyzantine_bound.
+    }
+    {
+      exact Hvalid1.
+    }
+    {
+      rewrite Hslot.
+      exact Hvalid2.
+    }
+    {
+      exact Hsafe_evidence1.
+    }
+    {
+      exact Hsafe_evidence2.
+    }
+  Qed.
 End CadenceConcreteSafety.
