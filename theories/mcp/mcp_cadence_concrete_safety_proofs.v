@@ -14968,6 +14968,7 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_metablock mb = true /\
       metablock_slot mb = commit_vote_slot vote /\
       commit_vote_entries vote = metablock_entries mb /\
+      commit_vote_voter vote = me /\
       mss_path_vote (get_slot_state (commit_vote_slot vote) st) =
         PathVoteNone /\
       mss_path_vote (get_slot_state (commit_vote_slot vote) st') =
@@ -15424,7 +15425,7 @@ Section CadenceConcreteSafety.
       (cadence_honest_net_handler_sent_commit_facts
         gap now me src dst msg st (st':=st')
         (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
-      as [mb [_ [_ [_ [_ Hpath]]]]].
+      as [mb [_ [_ [_ [_ [_ Hpath]]]]]].
     exact Hpath.
   Qed.
 
@@ -15985,7 +15986,7 @@ Section CadenceConcreteSafety.
     exact Hin.
   Qed.
 
-  Lemma cadence_combined_honest_net_handler_sent_commit_sets_fast_path
+  Lemma cadence_combined_honest_net_handler_sent_commit_facts
       (now : LocalTime) (me src dst : Validator)
       (msg : CadenceMessageT)
       (st st' : CadenceLocalStateT)
@@ -16006,9 +16007,17 @@ Section CadenceConcreteSafety.
       cadence_try_fallback_metablock conductor_config acs_decision_delay
       now me src msg st = (outputs, st', sent) ->
     In (dst, CMsgChorus (MMsgCommitVote vote)) sent ->
-    mss_path_vote
-      (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
-    PathVoteFast.
+    exists mb,
+      cadence_valid_fast_metablock mb = true /\
+      metablock_slot mb = commit_vote_slot vote /\
+      commit_vote_entries vote = metablock_entries mb /\
+      commit_vote_voter vote = me /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
+        PathVoteNone /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+        PathVoteFast.
   Proof.
     intros Hhandler Hin.
     destruct msg as [chorus_msg | acs_msg].
@@ -16055,6 +16064,14 @@ Section CadenceConcreteSafety.
           (cadence_wrap_mcp_sent_chorus_inv
             mcp_sent dst (MMsgCommitVote vote) Hin)
           as Hmcp_sent.
+        destruct
+          (cadence_honest_net_handler_sent_commit_facts
+            network_delta now me src dst chorus_msg (cls_chorus st)
+            (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
+            vote Hmcp Hmcp_sent)
+          as [mb [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]].
+        exists mb.
+        repeat split; try assumption.
         rewrite
           (cadence_finish_chorus_step_chorus
             (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
@@ -16062,8 +16079,7 @@ Section CadenceConcreteSafety.
             (acs:=cls_acs st) (outputs:=finished_outputs)
             (st':=finished_state) (sent:=routed_sent)
             (commands:=routed_commands) Hfinish).
-        eapply cadence_honest_net_handler_sent_commit_sets_fast_path;
-          eauto.
+        exact Hafter.
       }
       {
         exfalso.
@@ -16091,6 +16107,40 @@ Section CadenceConcreteSafety.
       eapply cadence_wrap_acs_sent_no_chorus.
       exact Hin.
     }
+  Qed.
+
+  Lemma cadence_combined_honest_net_handler_sent_commit_sets_fast_path
+      (now : LocalTime) (me src dst : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : CommitVoteRecordT) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    In (dst, CMsgChorus (MMsgCommitVote vote)) sent ->
+    mss_path_vote
+      (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+      PathVoteFast.
+  Proof.
+    intros Hhandler Hin.
+    destruct
+      (cadence_combined_honest_net_handler_sent_commit_facts
+        now me src dst msg st (st':=st')
+        (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
+      as [mb [_ [_ [_ [_ [_ Hpath]]]]]].
+    exact Hpath.
   Qed.
 
   Lemma cadence_combined_honest_net_handler_sent_fallback_sets_path
@@ -16916,7 +16966,7 @@ Section CadenceConcreteSafety.
     exact Hin.
   Qed.
 
-  Lemma cadence_concrete_honest_net_handler_sent_commit_sets_fast_path
+  Lemma cadence_concrete_honest_net_handler_sent_commit_facts
       (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
       (st : CadenceLocalStateT) (d : CadenceNodeStateT)
       (outputs : list CadenceOutputT)
@@ -16925,8 +16975,15 @@ Section CadenceConcreteSafety.
     @net_handlers CadenceConcreteTimedParamsT
       now me src msg (CadenceHonestNodeState st) = (outputs, d, sent) ->
     In (dst, CMsgChorus (MMsgCommitVote vote)) sent ->
-    exists st',
+    exists st' mb,
       d = CadenceHonestNodeState st' /\
+      cadence_valid_fast_metablock mb = true /\
+      metablock_slot mb = commit_vote_slot vote /\
+      commit_vote_entries vote = metablock_entries mb /\
+      commit_vote_voter vote = me /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
+        PathVoteNone /\
       mss_path_vote
         (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
         PathVoteFast.
@@ -16950,15 +17007,39 @@ Section CadenceConcreteSafety.
         now me src msg st)
       as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
     inversion Hhandler; subst d outputs sent.
-    exists honest_state'.
-    split.
-    {
-      reflexivity.
-    }
-    {
-      eapply cadence_combined_honest_net_handler_sent_commit_sets_fast_path;
-        eauto.
-    }
+    destruct
+      (cadence_combined_honest_net_handler_sent_commit_facts
+        now me src dst msg st (st':=honest_state')
+        (outputs:=honest_outputs) (sent:=honest_sent)
+        vote Hhonest Hin)
+      as [mb [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]].
+    exists honest_state', mb.
+    repeat split; try assumption; reflexivity.
+  Qed.
+
+  Lemma cadence_concrete_honest_net_handler_sent_commit_sets_fast_path
+      (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : CommitVoteRecordT) :
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    In (dst, CMsgChorus (MMsgCommitVote vote)) sent ->
+    exists st',
+      d = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+        PathVoteFast.
+  Proof.
+    intros Hhandler Hin.
+    destruct
+      (cadence_concrete_honest_net_handler_sent_commit_facts
+        now me src dst msg st (d:=d)
+        (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
+      as [st' [mb [Hd [_ [_ [_ [_ [_ Hpath]]]]]]]].
+    exists st'.
+    split; assumption.
   Qed.
 
   Lemma cadence_concrete_honest_net_handler_sent_fallback_sets_path
@@ -17133,7 +17214,7 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
-  Lemma cadence_timed_step_honest_commit_packet_sets_fast_path
+  Lemma cadence_timed_step_honest_commit_packet_facts
       (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
       (packet : CadenceConcretePacketT) (vote : CommitVoteRecordT)
       (st : CadenceLocalStateT) :
@@ -17141,8 +17222,15 @@ Section CadenceConcreteSafety.
     tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
     In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
     tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
-    exists st',
+    exists st' mb,
       tn_state net' (tp_sender packet) = CadenceHonestNodeState st' /\
+      cadence_valid_fast_metablock mb = true /\
+      metablock_slot mb = commit_vote_slot vote /\
+      commit_vote_entries vote = metablock_entries mb /\
+      commit_vote_voter vote = tp_sender packet /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st)) =
+        PathVoteNone /\
       mss_path_vote
         (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
         PathVoteFast.
@@ -17186,16 +17274,18 @@ Section CadenceConcreteSafety.
         rewrite Hbody in Hpacket_body;
         subst body dst;
         destruct
-          (cadence_concrete_honest_net_handler_sent_commit_sets_fast_path
+          (cadence_concrete_honest_net_handler_sent_commit_facts
             (local_time (tp_dst delivered) event_time)
             (tp_dst delivered) (tp_src delivered) (tp_dst packet)
             (tp_body delivered) st (d:=d) (outputs:=outputs) (sent:=sent)
             vote Hhandler Hin)
-          as [st' [Hd Hpath]];
-        exists st';
-        split;
+          as [st' [mb [Hd
+            [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]]]];
+        exists st', mb;
+        repeat split;
+        try assumption;
         [ rewrite Hsender, update_node_state_eq, Hd; reflexivity
-        | exact Hpath ].
+        | rewrite Hsender; exact Hvoter ].
     }
     {
       cbn [event_sent_packets] in Hpacket.
@@ -17280,6 +17370,30 @@ Section CadenceConcreteSafety.
         eauto.
     }
     all: cbn [event_sent_packets] in Hpacket; contradiction.
+  Qed.
+
+  Lemma cadence_timed_step_honest_commit_packet_sets_fast_path
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
+      (packet : CadenceConcretePacketT) (vote : CommitVoteRecordT)
+      (st : CadenceLocalStateT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
+    exists st',
+      tn_state net' (tp_sender packet) = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+        PathVoteFast.
+  Proof.
+    intros Hstep Hstate Hpacket Hbody.
+    destruct
+      (cadence_timed_step_honest_commit_packet_facts
+        (net:=net) (net':=net') (ev:=ev) packet (vote:=vote) (st:=st)
+        Hstep Hstate Hpacket Hbody)
+      as [st' [mb [Hstate' [_ [_ [_ [_ [_ Hpath]]]]]]]].
+    exists st'.
+    split; assumption.
   Qed.
 
   Lemma cadence_timed_step_honest_fallback_packet_sets_path
@@ -17445,6 +17559,51 @@ Section CadenceConcreteSafety.
       }
     }
     all: cbn [event_sent_packets] in Hpacket; contradiction.
+  Qed.
+
+  Lemma cadence_initialized_honest_commit_packet_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (packet : CadenceConcretePacketT)
+      (vote : CommitVoteRecordT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest (tp_sender packet) = true ->
+    In ev tr ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
+    exists mb,
+      cadence_valid_fast_metablock mb = true /\
+      metablock_slot mb = commit_vote_slot vote /\
+      commit_vote_entries vote = metablock_entries mb /\
+      commit_vote_voter vote = tp_sender packet.
+  Proof.
+    intros Hexec Hhonest Hev Hpacket Hbody.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step CadenceConcreteTimedParamsT
+        (@timed_init_network CadenceConcreteTimedParamsT) net tr ev
+        Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    pose proof
+      (cadence_timed_step_star_preserves_network_state_shape_consistent
+        Hprefix cadence_initial_network_state_shape_consistent)
+      as Hshape.
+    specialize (Hshape (tp_sender packet)).
+    destruct (tn_state net_before (tp_sender packet))
+      as [st_before | byzantine_state] eqn:Hstate.
+    2: {
+      cbn [cadence_node_state_shape_consistent] in Hshape.
+      rewrite Hhonest in Hshape.
+      discriminate Hshape.
+    }
+    destruct
+      (cadence_timed_step_honest_commit_packet_facts
+        (net:=net_before) (net':=net_after) (ev:=ev)
+        packet (vote:=vote) (st:=st_before) Hstep Hstate Hpacket Hbody)
+      as [st_after [mb [Hstate_after
+        [Hvalid [Hslot [Hentries [Hvoter [Hbefore Hafter]]]]]]]].
+    exists mb.
+    repeat split; assumption.
   Qed.
 
   Lemma cadence_initialized_honest_commit_packet_final_fast_path
