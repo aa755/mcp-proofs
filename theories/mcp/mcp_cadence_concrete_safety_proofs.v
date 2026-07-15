@@ -18847,4 +18847,262 @@ Section CadenceConcreteSafety.
     cbn [vote_message_for].
     apply cadence_signed_entries_for_vote_same_proposer.
   Qed.
+
+  Lemma cadence_slot_vote_phase_own_vote_sticky
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step
+      validators decrypt_share cadence_validator_sign_entry
+      me now s st = (st', sent) ->
+    mss_own_vote_sent st = true ->
+    mss_own_vote_sent st' = true.
+  Proof.
+    intros Hstep Hsent.
+    unfold slot_vote_phase_step in Hstep.
+    case_bool_decide.
+    {
+      destruct_and!.
+      congruence.
+    }
+    {
+      inversion Hstep; subst.
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_slot_fallback_phase_own_vote_preserved
+      (gap : nat) (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me now s st = (st', sent) ->
+    mss_own_vote_sent st' = mss_own_vote_sent st.
+  Proof.
+    intros Hstep.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s + gap <= now /\
+          mss_path_vote st = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes st) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+          validators fallback_reencoded_chunk
+          fallback_reencoded_merkle_proof fallback_decoded_root
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot me s st).
+      inversion Hstep; reflexivity.
+    }
+    {
+      inversion Hstep; reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_slot_mvba_phase_own_vote_preserved
+      (gap : nat) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT) (outputs : list McpOutputT) :
+    slot_mvba_phase_step
+      gap cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock now s st = (st', outputs) ->
+    mss_own_vote_sent st' = mss_own_vote_sent st.
+  Proof.
+    intros Hstep.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s + 2 * gap <= now /\
+          mss_mvba_invoked st = false)).
+    {
+      destruct (fast_metablock_from_evidence s (mss_evidence st)) as [mb|].
+      {
+        case_bool_decide.
+        {
+          inversion Hstep; reflexivity.
+        }
+        {
+          destruct
+            (cadence_try_fallback_metablock s (mss_fallback_votes st))
+            as [fallback_mb|].
+          {
+            case_bool_decide; inversion Hstep; reflexivity.
+          }
+          {
+            inversion Hstep; reflexivity.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_try_fallback_metablock s (mss_fallback_votes st))
+          as [mb|].
+        {
+          case_bool_decide; inversion Hstep; reflexivity.
+        }
+        {
+          inversion Hstep; reflexivity.
+        }
+      }
+    }
+    {
+      inversion Hstep; reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_slot_phase_own_vote_sticky
+      (gap : nat) (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    mss_own_vote_sent (get_slot_state s st) = true ->
+    mss_own_vote_sent (get_slot_state s st') = true.
+  Proof.
+    intros Hstep Hsent.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st).
+    {
+      destruct
+        (slot_vote_phase_step
+          validators decrypt_share cadence_validator_sign_entry
+          me now s (get_slot_state s st))
+        as [st_vote sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+          validators gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          fallback_decoded_root cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot me now s st_vote)
+        as [st_fallback sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+          gap cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock now s st_fallback)
+        as [st_mvba outputs_mvba] eqn:Hmvba.
+      inversion Hstep; subst st' outputs sent; clear Hstep.
+      rewrite cadence_get_put_slot_state_eq.
+      rewrite
+        (cadence_slot_mvba_phase_own_vote_preserved
+          gap now s st_fallback
+          (st':=st_mvba) (outputs:=outputs_mvba) Hmvba).
+      rewrite
+        (cadence_slot_fallback_phase_own_vote_preserved
+          gap me now s st_vote
+          (st':=st_fallback) (sent:=sent_fallback) Hfallback).
+      eapply cadence_slot_vote_phase_own_vote_sticky; eauto.
+    }
+    {
+      inversion Hstep; subst.
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_slot_phase_any_own_vote_sticky
+      (gap : nat) (me : Validator) (now : LocalTime)
+      (updated target : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now updated st = (outputs, st', sent) ->
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent (get_slot_state target st') = true.
+  Proof.
+    intros Hstep Hsent.
+    destruct (decide (target = updated)) as [-> | Hneq].
+    {
+      eapply cadence_slot_phase_own_vote_sticky; eauto.
+    }
+    {
+      rewrite
+        (cadence_slot_phase_step_other_slot_state
+          gap me now (updated:=updated) (target:=target) st
+          (st':=st') (outputs:=outputs) (sent:=sent) Hneq Hstep).
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_put_slot_state_own_vote_sticky
+      (target updated : SlotT) (slot_state : McpSlotStateT)
+      (st : McpLocalStateT) :
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    (target = updated -> mss_own_vote_sent slot_state = true) ->
+    mss_own_vote_sent
+      (get_slot_state target (put_slot_state updated slot_state st)) = true.
+  Proof.
+    intros Hsent Hupdated.
+    destruct (decide (target = updated)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite cadence_get_put_slot_state_eq.
+      apply Hupdated.
+      reflexivity.
+    }
+    {
+      rewrite cadence_get_put_slot_state_neq by exact Hneq.
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_slot_phase_after_put_own_vote_sticky
+      (gap : nat) (me : Validator) (now : LocalTime)
+      (updated target : SlotT) (slot_state : McpSlotStateT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    (target = updated ->
+      mss_own_vote_sent slot_state =
+      mss_own_vote_sent (get_slot_state target st)) ->
+    slot_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now updated (put_slot_state updated slot_state st) =
+      (outputs, st', sent) ->
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent (get_slot_state target st') = true.
+  Proof.
+    intros Hslot Hphase Hsent.
+    assert
+      (Hput :
+        mss_own_vote_sent
+          (get_slot_state target (put_slot_state updated slot_state st)) =
+        true).
+    {
+      eapply cadence_put_slot_state_own_vote_sticky.
+      {
+        exact Hsent.
+      }
+      {
+        intros Heq.
+        rewrite Hslot by exact Heq.
+        exact Hsent.
+      }
+    }
+    eapply cadence_slot_phase_any_own_vote_sticky; eauto.
+  Qed.
 End CadenceConcreteSafety.
