@@ -11870,4 +11870,144 @@ Section CadenceConcreteSafety.
     destruct Hsafe as [_ [_ [_ Htrace]]].
     exact Htrace.
   Qed.
+
+  Definition cadence_fast_commit_certificate_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list CommitVoteRecordT) : Prop :=
+    Forall
+      (fun vote =>
+        cadence_concrete_signature_safe
+          tr t (commit_vote_signature vote))
+      cert.
+
+  Definition cadence_fallback_commit_certificate_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list FallbackCommitVoteRecordT) : Prop :=
+    Forall
+      (fun vote =>
+        cadence_concrete_signature_safe
+          tr t (fallback_commit_vote_entries_signature vote))
+      cert.
+
+  Definition cadence_fallback_path_certificate_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list (@FallbackPathVoteRecord Validator Sig)) : Prop :=
+    Forall
+      (fun vote =>
+        cadence_concrete_signature_safe
+          tr t (fallback_path_vote_signature vote))
+      cert.
+
+  Lemma cadence_concrete_fast_commit_certificate_relation_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list CommitVoteRecordT) :
+    Forall2
+      (@CommitVoteRecord_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      cert cert ->
+    cadence_fast_commit_certificate_safe tr t cert.
+  Proof.
+    intros Hcert.
+    induction Hcert as [|left right lefts rights Hvote _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        destruct Hvote as [_ _ _ Hsignature].
+        exact (proj2 Hsignature).
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_concrete_fallback_commit_certificate_relation_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list FallbackCommitVoteRecordT) :
+    Forall2
+      (@FallbackCommitVoteRecord_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      cert cert ->
+    cadence_fallback_commit_certificate_safe tr t cert.
+  Proof.
+    intros Hcert.
+    induction Hcert as [|left right lefts rights Hvote _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        destruct Hvote as [_ _ _ _ Hsignature].
+        exact (proj2 Hsignature).
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_concrete_fallback_path_certificate_relation_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (cert : list (@FallbackPathVoteRecord Validator Sig)) :
+    Forall2
+      (@FallbackPathVoteRecord_R Validator Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      cert cert ->
+    cadence_fallback_path_certificate_safe tr t cert.
+  Proof.
+    intros Hcert.
+    induction Hcert as [|left right lefts rights Hvote _ IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        destruct Hvote as [_ _ Hsignature].
+        exact (proj2 Hsignature).
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fast_commit_qc_message_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (cert : list CommitVoteRecordT) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgFastCommitQC s entries cert)) : CadenceMessageT) ->
+    cadence_fast_commit_certificate_safe tr t cert.
+  Proof.
+    intros Hsafe.
+    inversion Hsafe as [msgA msgB Hchorus |]; subst.
+    inversion Hchorus; subst.
+    eapply cadence_concrete_fast_commit_certificate_relation_safe.
+    assumption.
+  Qed.
+
+  Lemma cadence_fallback_commit_qc_message_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (cert : list FallbackCommitVoteRecordT) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgFallbackCommitQC s entries cert)) : CadenceMessageT) ->
+    cadence_fallback_commit_certificate_safe tr t cert.
+  Proof.
+    intros Hsafe.
+    inversion Hsafe as [msgA msgB Hchorus |]; subst.
+    inversion Hchorus; subst.
+    eapply cadence_concrete_fallback_commit_certificate_relation_safe.
+    assumption.
+  Qed.
 End CadenceConcreteSafety.
