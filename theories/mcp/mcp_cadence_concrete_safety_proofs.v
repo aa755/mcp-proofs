@@ -30880,6 +30880,11 @@ Section CadenceConcreteSafety.
     unfold cadence_public_safety_target.
     intros tr net Hexec Henv.
     assert
+      (Hschedule_wf : slot_schedule_wf (acs_slot_at conductor_config)).
+    {
+      exact (proj2 (proj2 (cadence_public_schedule_config_wf Henv))).
+    }
+    assert
       (Hconductor : CadenceConductorSafetyEnvironment tr).
     {
       constructor.
@@ -30887,7 +30892,7 @@ Section CadenceConcreteSafety.
         exact (cadence_public_schedule_config_wf Henv).
       }
       {
-        exact (cadence_public_schedule_wf Henv).
+        exact Hschedule_wf.
       }
       {
         exact (cadence_public_acs_decisions_valid Henv).
@@ -30945,7 +30950,7 @@ Section CadenceConcreteSafety.
         exact (cadence_public_acs_decisions_valid Henv).
       }
       {
-        exact (cadence_public_schedule_wf Henv).
+        exact Hschedule_wf.
       }
       {
         exact (cadence_safety_recover_proposals_slot Henv).
@@ -30987,7 +30992,7 @@ Section CadenceConcreteSafety.
         exact (cadence_public_acs_decisions_valid Henv).
       }
       {
-        exact (cadence_public_schedule_wf Henv).
+        exact Hschedule_wf.
       }
       {
         exact (cadence_safety_recover_proposals_slot Henv).
