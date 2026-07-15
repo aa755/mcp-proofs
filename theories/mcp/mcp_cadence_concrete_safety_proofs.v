@@ -18511,4 +18511,73 @@ Section CadenceConcreteSafety.
     eapply cadence_combined_honest_input_handler_no_finalized_output;
       eauto.
   Qed.
+
+  Lemma cadence_concrete_honest_startup_handler_no_finalized_output
+      (me : Validator) (st : CadenceLocalStateT)
+      (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (pv : @ProposalVector Validator Payload) :
+    @startup_handler CadenceConcreteTimedParamsT
+      me (CadenceHonestNodeState st) =
+      (outputs, d, sent, timer_commands) ->
+    ~ In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    intros Hhandler Hfinalized.
+    destruct
+      (@cadence_honest_startup_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+      eqn:Hhonest.
+    cbn
+      [startup_handler timed_protocol_params
+       CadenceConcreteTimedParamsT CadenceTimedParams
+       CadenceTimedProtocolParams]
+      in Hhandler.
+    unfold cadence_startup_handler in Hhandler.
+    rewrite Hhonest in Hhandler.
+    inversion Hhandler; subst d outputs sent timer_commands.
+    eapply cadence_honest_startup_handler_no_chorus_output;
+      eauto.
+  Qed.
+
+  Lemma cadence_concrete_honest_timer_handler_no_finalized_output
+      (now : LocalTime) (me : Validator) (tm : CadenceTimerT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (pv : @ProposalVector Validator Payload) :
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm (CadenceHonestNodeState st) =
+      (outputs, d, sent, timer_commands) ->
+    ~ In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    intros Hhandler Hfinalized.
+    cbn in Hhandler.
+    unfold cadence_timer_handler in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         cadence_validator_sign_proposal_root cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_valid_fast_metablock cadence_valid_mvba_input
+         cadence_try_fallback_metablock conductor_config acs_decision_delay
+         now me tm st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+      eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent timer_commands.
+    eapply
+      (cadence_honest_timer_handler_no_finalized_output
+         (FastCommitCert:=FastCommitCertT)
+         (CadenceByzantineData:=CadenceByzantineDataT));
+      eauto.
+  Qed.
 End CadenceConcreteSafety.
