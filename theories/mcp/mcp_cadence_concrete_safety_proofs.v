@@ -7320,7 +7320,12 @@ Section CadenceConcreteSafety.
     cadence_message_signatures_safe
       (cadence_concrete_signature_safe tr t) msg ->
     cadence_node_state_signatures_safe tr t st ->
-    (forall dst sent_msg payload signature,
+    (match st with
+     | CadenceHonestNodeState _ => node_is_honest me = true
+     | CadenceByzantineNodeState _ => node_is_honest me = false
+     end) ->
+    (node_is_honest me = true ->
+     forall dst sent_msg payload signature,
       In (dst, sent_msg) sent ->
       signature = sign (validator_private_key me) payload ->
       cadence_direct_signed_payload me payload signature sent_msg ->
@@ -7330,9 +7335,9 @@ Section CadenceConcreteSafety.
       cadence_message_signatures_safe
         (cadence_concrete_signature_safe tr t) sent_msg.
   Proof.
-    intros Hsource Hhandler Hmsg Hstate Hdirect dst sent_msg Hin.
+    intros Hsource Hhandler Hmsg Hstate Hshape Hdirect dst sent_msg Hin.
     cbn in Hhandler.
-    destruct st as [honest_state | byzantine_state];
+    destruct st as [honest_state | byzantine_state]; simpl in Hshape;
       cbn [cadence_net_handler] in Hhandler.
     {
       unfold cadence_honest_net_handler in Hhandler.
@@ -7355,6 +7360,7 @@ Section CadenceConcreteSafety.
         as [[[honest_outputs honest_state'] honest_sent] honest_timers]
         eqn:Hhonest.
       inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      specialize (Hdirect Hshape).
       eapply cadence_honest_net_handler_full_sent_signatures_safe; eauto.
     }
     {
@@ -7409,7 +7415,12 @@ Section CadenceConcreteSafety.
     cadence_input_signatures_safe
       (cadence_concrete_signature_safe tr t) inp ->
     cadence_node_state_signatures_safe tr t st ->
-    (forall dst sent_msg payload signature,
+    (match st with
+     | CadenceHonestNodeState _ => node_is_honest me = true
+     | CadenceByzantineNodeState _ => node_is_honest me = false
+     end) ->
+    (node_is_honest me = true ->
+     forall dst sent_msg payload signature,
       In (dst, sent_msg) sent ->
       signature = sign (validator_private_key me) payload ->
       cadence_direct_signed_payload me payload signature sent_msg ->
@@ -7419,11 +7430,12 @@ Section CadenceConcreteSafety.
       cadence_message_signatures_safe
         (cadence_concrete_signature_safe tr t) sent_msg.
   Proof.
-    intros Hhandler Hinp Hstate Hdirect dst sent_msg Hin.
+    intros Hhandler Hinp Hstate Hshape Hdirect dst sent_msg Hin.
     cbn in Hhandler.
-    destruct st as [honest_state | byzantine_state];
+    destruct st as [honest_state | byzantine_state]; simpl in Hshape;
       cbn [cadence_input_handler] in Hhandler.
     {
+      specialize (Hdirect Hshape).
       unfold cadence_honest_input_handler in Hhandler.
       destruct inp as [proposal | now s mb cert].
       {
@@ -7648,7 +7660,12 @@ Section CadenceConcreteSafety.
     @handle_timer CadenceConcreteTimedParamsT
       now me tm st = (outputs, st', sent, timer_commands) ->
     cadence_node_state_signatures_safe tr t st ->
-    (forall dst sent_msg payload signature,
+    (match st with
+     | CadenceHonestNodeState _ => node_is_honest me = true
+     | CadenceByzantineNodeState _ => node_is_honest me = false
+     end) ->
+    (node_is_honest me = true ->
+     forall dst sent_msg payload signature,
       In (dst, sent_msg) sent ->
       signature = sign (validator_private_key me) payload ->
       cadence_direct_signed_payload me payload signature sent_msg ->
@@ -7658,11 +7675,12 @@ Section CadenceConcreteSafety.
       cadence_message_signatures_safe
         (cadence_concrete_signature_safe tr t) sent_msg.
   Proof.
-    intros Hsource Hhandler Hstate Hdirect dst sent_msg Hin.
+    intros Hsource Hhandler Hstate Hshape Hdirect dst sent_msg Hin.
     cbn in Hhandler.
-    destruct st as [honest_state | byzantine_state];
+    destruct st as [honest_state | byzantine_state]; simpl in Hshape;
       cbn [cadence_timer_handler] in Hhandler.
     {
+      specialize (Hdirect Hshape).
       destruct
         (cadence_honest_timer_handler
            validators network_delta phase_gap clock_epsilon
@@ -10732,5 +10750,383 @@ Section CadenceConcreteSafety.
     {
       apply cadence_initial_network_state_shape_consistent.
     }
+  Qed.
+
+  Lemma cadence_tagged_packets_signatures_safe
+      (tr : list CadenceConcreteEventT) (t event_time : GlobalTime)
+      (sender : Validator)
+      (sent : list (Validator * CadenceMessageT))
+      (packets : list CadenceConcretePacketT)
+      (next next' : nat) :
+    @tag_packets_from CadenceConcreteTimedParamsT
+      event_time next sender sent = (packets, next') ->
+    (forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) msg) ->
+    forall packet,
+      In packet packets ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) (tp_body packet).
+  Proof.
+    intros Htag Hsent packet Hin.
+    destruct
+      (@tag_packets_from_in CadenceConcreteTimedParamsT
+        event_time next sender sent packets next' packet Htag Hin)
+      as [dst [body [Hbody_sent [_ [_ [Hbody _]]]]]].
+    rewrite Hbody.
+    eapply Hsent.
+    exact Hbody_sent.
+  Qed.
+
+  Lemma cadence_tagged_direct_signatures_safe
+      (tr : list CadenceConcreteEventT) (t event_time : GlobalTime)
+      (ev : CadenceConcreteEventT) (sender : Validator)
+      (sent : list (Validator * CadenceMessageT))
+      (packets : list CadenceConcretePacketT)
+      (next next' : nat) :
+    @tag_packets_from CadenceConcreteTimedParamsT
+      event_time next sender sent = (packets, next') ->
+    @event_sent_packets CadenceConcreteTimedParamsT ev = packets ->
+    In ev tr ->
+    te_time ev <= t ->
+    node_is_honest sender = true ->
+    forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key sender) payload ->
+      cadence_direct_signed_payload sender payload signature msg ->
+      cadence_concrete_signature_safe tr t signature.
+  Proof.
+    intros Htag Hevent_packets Hev Htime Hhonest
+      dst msg payload signature Hsent Hsignature Hdirect.
+    destruct
+      (@tag_packets_from_out CadenceConcreteTimedParamsT
+        event_time next sender sent packets next' dst msg Htag Hsent)
+      as [packet [Hpacket [_ [_ [Hbody _]]]]].
+    pose proof
+      (@tag_packets_from_sender CadenceConcreteTimedParamsT
+        event_time next sender sent packets next' packet Htag Hpacket)
+      as Hsender.
+    eapply cadence_direct_signature_safe_in_event
+      with (ev:=ev) (packet:=packet) (signer:=sender) (payload:=payload).
+    {
+      exact Hev.
+    }
+    {
+      exact Htime.
+    }
+    {
+      rewrite Hevent_packets.
+      exact Hpacket.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsignature.
+    }
+    {
+      rewrite Hbody.
+      exact Hdirect.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_event_sent_signatures_safe
+      (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+        fallback_decoded_root me0 s0 proposer0 votes chunks =
+          Some (root0, proposer_signature0) ->
+        exists chunk,
+          In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s0 /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+          chunk_header_root (chunk_message_header chunk) = root0 /\
+          chunk_header_signature (chunk_message_header chunk) =
+            proposer_signature0)
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    cadence_network_state_shape_consistent net ->
+    cadence_network_state_signatures_safe tr t net ->
+    cadence_network_packets_signatures_safe tr t net ->
+    (match te_kind ev with
+     | TimedEventInput _ inp _ _ _ =>
+         cadence_input_signatures_safe
+           (cadence_concrete_signature_safe tr t) inp
+     | _ => True
+     end) ->
+    In ev tr ->
+    te_time ev <= t ->
+    cadence_event_sent_signatures_safe tr t ev.
+  Proof.
+    intros Hstep Hshape Hstate Hpackets Hinput Hev Htime.
+    unfold cadence_event_sent_signatures_safe.
+    intros packet Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs new_state sent new_packets
+        next_id' Htime_step Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime_step Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime_step Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime_step Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime_step Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime_step Hqueue
+      | net0 event_time Htime_step ];
+      autorewrite with timed_network_state in *;
+      cbn [event_sent_packets] in Hinput.
+    {
+      assert
+        (Hdelivered_safe :
+          cadence_message_signatures_safe
+            (cadence_concrete_signature_safe tr t) (tp_body delivered)).
+      {
+        eapply Hpackets.
+        rewrite Hqueue.
+        apply in_or_app.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      assert
+        (Hdirect_safe :
+          node_is_honest (tp_dst delivered) = true ->
+          forall dst sent_msg payload signature,
+            In (dst, sent_msg) sent ->
+            signature =
+              sign (validator_private_key (tp_dst delivered)) payload ->
+            cadence_direct_signed_payload
+              (tp_dst delivered) payload signature sent_msg ->
+            cadence_concrete_signature_safe tr t signature).
+      {
+        intros Hhonest dst sent_msg payload signature Hsent Hsignature Hdirect.
+        eapply cadence_tagged_direct_signatures_safe with
+          (ev :=
+            {|
+              te_time := event_time;
+              te_kind :=
+                match timer_commands with
+                | [] =>
+                    TimedEventDeliver delivered outputs new_packets
+                | _ :: _ =>
+                    TimedEventDeliverTimers
+                      delivered outputs new_packets timer_commands
+                end;
+            |}).
+        {
+          exact Htag.
+        }
+        {
+          destruct timer_commands; reflexivity.
+        }
+        {
+          exact Hev.
+        }
+        {
+          exact Htime.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hsent.
+        }
+        {
+          exact Hsignature.
+        }
+        {
+          exact Hdirect.
+        }
+      }
+      assert
+        (Hsent_safe :
+          forall dst sent_msg,
+            In (dst, sent_msg) sent ->
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe tr t) sent_msg).
+      {
+        eapply cadence_concrete_net_handler_sent_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact source.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hdelivered_safe.
+        }
+        {
+          exact (Hstate (tp_dst delivered)).
+        }
+        {
+          exact (Hshape (tp_dst delivered)).
+        }
+        {
+          exact Hdirect_safe.
+        }
+      }
+      assert (Hin_new : In packet new_packets).
+      {
+        destruct timer_commands; exact Hin.
+      }
+      eapply cadence_tagged_packets_signatures_safe.
+      {
+        exact Htag.
+      }
+      {
+        exact Hsent_safe.
+      }
+      {
+        exact Hin_new.
+      }
+    }
+    {
+      cbn [event_sent_packets] in Hin.
+      eapply cadence_tagged_packets_signatures_safe;
+        [exact Htag | | exact Hin].
+      intros dst sent_msg Hsent.
+      eapply cadence_concrete_input_handler_sent_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact (Hstate node).
+      }
+      {
+        exact (Hshape node).
+      }
+      {
+        intros Hhonest dst0 sent_msg0 payload signature
+          Hsent0 Hsignature Hdirect.
+        eapply cadence_tagged_direct_signatures_safe with
+          (ev :=
+            {|
+              te_time := event_time;
+              te_kind :=
+                TimedEventInput node inp outputs new_packets [];
+            |});
+          [exact Htag | reflexivity | exact Hev | exact Htime
+          | exact Hhonest | exact Hsent0 | exact Hsignature | exact Hdirect].
+      }
+      {
+        exact Hsent.
+      }
+    }
+    {
+      cbn [event_sent_packets] in Hin.
+      eapply cadence_tagged_packets_signatures_safe;
+        [exact Htag | | exact Hin].
+      intros dst sent_msg Hsent.
+      eapply cadence_concrete_input_handler_sent_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact (Hstate node).
+      }
+      {
+        exact (Hshape node).
+      }
+      {
+        intros Hhonest dst0 sent_msg0 payload signature
+          Hsent0 Hsignature Hdirect.
+        eapply cadence_tagged_direct_signatures_safe with
+          (ev :=
+            {|
+              te_time := event_time;
+              te_kind :=
+                TimedEventInput
+                  node inp outputs new_packets timer_commands;
+            |});
+          [exact Htag | reflexivity | exact Hev | exact Htime
+          | exact Hhonest | exact Hsent0 | exact Hsignature | exact Hdirect].
+      }
+      {
+        exact Hsent.
+      }
+    }
+    {
+      cbn [event_sent_packets] in Hin.
+      eapply cadence_tagged_packets_signatures_safe;
+        [exact Htag | | exact Hin].
+      intros dst sent_msg Hsent.
+      eapply cadence_concrete_startup_handler_sent_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hstate node).
+      }
+      {
+        exact Hsent.
+      }
+    }
+    {
+      cbn [event_sent_packets] in Hin.
+      eapply cadence_tagged_packets_signatures_safe;
+        [exact Htag | | exact Hin].
+      intros dst sent_msg Hsent.
+      eapply cadence_concrete_timer_handler_sent_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact source.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hstate (st_owner scheduled)).
+      }
+      {
+        exact (Hshape (st_owner scheduled)).
+      }
+      {
+        intros Hhonest dst0 sent_msg0 payload signature
+          Hsent0 Hsignature Hdirect.
+        eapply cadence_tagged_direct_signatures_safe with
+          (ev :=
+            {|
+              te_time := event_time;
+              te_kind :=
+                TimedEventTimer
+                  (st_owner scheduled) (st_timer scheduled)
+                  outputs new_packets timer_commands;
+            |});
+          [exact Htag | reflexivity | exact Hev | exact Htime
+          | exact Hhonest | exact Hsent0 | exact Hsignature | exact Hdirect].
+      }
+      {
+        exact Hsent.
+      }
+    }
+    all: contradiction.
   Qed.
 End CadenceConcreteSafety.
