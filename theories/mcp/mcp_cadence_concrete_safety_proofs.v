@@ -14943,7 +14943,7 @@ Section CadenceConcreteSafety.
     exact (Hnot_commit vote eq_refl).
   Qed.
 
-  Lemma cadence_honest_net_handler_sent_commit_sets_fast_path
+  Lemma cadence_honest_net_handler_sent_commit_facts
       (gap : nat) (now : LocalTime) (me src dst : Validator)
       (msg : McpMessageT)
       (st st' : McpLocalStateT)
@@ -14964,8 +14964,14 @@ Section CadenceConcreteSafety.
       cadence_try_fallback_metablock
       now me src msg st = (outputs, st', sent) ->
     In (dst, MMsgCommitVote vote) sent ->
-    mss_path_vote (get_slot_state (commit_vote_slot vote) st') =
-    PathVoteFast.
+    exists mb,
+      cadence_valid_fast_metablock mb = true /\
+      metablock_slot mb = commit_vote_slot vote /\
+      commit_vote_entries vote = metablock_entries mb /\
+      mss_path_vote (get_slot_state (commit_vote_slot vote) st) =
+        PathVoteNone /\
+      mss_path_vote (get_slot_state (commit_vote_slot vote) st') =
+        PathVoteFast.
   Proof.
     intros Hhandler Hin.
     unfold honest_net_handler in Hhandler.
@@ -15029,6 +15035,12 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
+          match goal with
+          | Hguard :
+              metablock_for_slot _ fast_mb = true /\
+              cadence_valid_fast_metablock fast_mb = true |- _ =>
+              destruct Hguard as [Hmb_slot Hmb_valid]
+          end.
           destruct
             (process_fast_metablock_and_due_mvba
               validators gap recover_proposals
@@ -15039,15 +15051,41 @@ Section CadenceConcreteSafety.
             as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
           inversion Hhandler; subst st' outputs sent; clear Hhandler.
           destruct
-            (cadence_process_fast_metablock_and_due_mvba_sent_commit_sets_fast_path
+            (cadence_process_fast_metablock_and_due_mvba_sent_commit_facts
               gap me dst now (vote_message_slot incoming_vote) fast_mb
               slot_state (st':=slot_state')
               (outputs:=fast_outputs) (sent:=fast_sent) vote
               Hprocess Hin)
-            as [Hpath [Hslot _]].
-          rewrite Hslot.
-          rewrite cadence_get_put_slot_state_eq.
-          exact Hpath.
+            as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+          unfold metablock_for_slot in Hmb_slot.
+          apply bool_decide_eq_true_1 in Hmb_slot.
+          exists fast_mb.
+          repeat split; try assumption.
+          {
+            rewrite Hslot.
+            exact Hmb_slot.
+          }
+          {
+            rewrite Hslot.
+            unfold slot_state, slot_state0 in Hbefore.
+            destruct
+              (vote_seen incoming_vote
+                (mss_votes
+                  (get_slot_state (vote_message_slot incoming_vote) st)));
+              cbn in Hbefore.
+            {
+              exact Hbefore.
+            }
+            {
+              rewrite cadence_record_vote_path_vote in Hbefore.
+              exact Hbefore.
+            }
+          }
+          {
+            rewrite Hslot.
+            rewrite cadence_get_put_slot_state_eq.
+            exact Hafter.
+          }
         }
         {
           destruct
@@ -15093,6 +15131,13 @@ Section CadenceConcreteSafety.
         inversion Hhandler; subst.
         contradiction.
       }
+      match goal with
+      | Hguard :
+          cadence_valid_fast_metablock mb = true /\
+          metablock_slot mb = fast_slot /\
+          active_participating fast_slot st = true |- _ =>
+          destruct Hguard as [Hmb_valid [Hmb_slot _]]
+      end.
       destruct
         (process_fast_metablock_and_due_mvba
           validators gap recover_proposals
@@ -15103,14 +15148,26 @@ Section CadenceConcreteSafety.
         as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
       inversion Hhandler; subst st' outputs sent; clear Hhandler.
       destruct
-        (cadence_process_fast_metablock_and_due_mvba_sent_commit_sets_fast_path
+        (cadence_process_fast_metablock_and_due_mvba_sent_commit_facts
           gap me dst now fast_slot mb (get_slot_state fast_slot st)
           (st':=slot_state') (outputs:=fast_outputs) (sent:=fast_sent)
           vote Hprocess Hin)
-        as [Hpath [Hslot _]].
-      rewrite Hslot.
-      rewrite cadence_get_put_slot_state_eq.
-      exact Hpath.
+        as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+      exists mb.
+      repeat split; try assumption.
+      {
+        rewrite Hslot.
+        exact Hmb_slot.
+      }
+      {
+        rewrite Hslot.
+        exact Hbefore.
+      }
+      {
+        rewrite Hslot.
+        rewrite cadence_get_put_slot_state_eq.
+        exact Hafter.
+      }
     }
     {
       case_bool_decide.
@@ -15336,6 +15393,39 @@ Section CadenceConcreteSafety.
       inversion Hhandler; subst.
       contradiction.
     }
+  Qed.
+
+  Lemma cadence_honest_net_handler_sent_commit_sets_fast_path
+      (gap : nat) (now : LocalTime) (me src dst : Validator)
+      (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : CommitVoteRecordT) :
+    honest_net_handler
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (dst, MMsgCommitVote vote) sent ->
+    mss_path_vote (get_slot_state (commit_vote_slot vote) st') =
+      PathVoteFast.
+  Proof.
+    intros Hhandler Hin.
+    destruct
+      (cadence_honest_net_handler_sent_commit_facts
+        gap now me src dst msg st (st':=st')
+        (outputs:=outputs) (sent:=sent) vote Hhandler Hin)
+      as [mb [_ [_ [_ [_ Hpath]]]]].
+    exact Hpath.
   Qed.
 
   Lemma cadence_honest_net_handler_sent_fallback_sets_path
