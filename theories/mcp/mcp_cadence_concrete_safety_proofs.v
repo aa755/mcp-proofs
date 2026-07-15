@@ -5596,4 +5596,371 @@ Section CadenceConcreteSafety.
       exact Hin.
     }
   Qed.
+
+  Lemma cadence_dissemination_messages_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (proposal : ProposalT) :
+    proposal_proposer proposal = me ->
+    (forall dst msg payload signature,
+      In (dst, msg)
+        (dissemination_messages
+           validators proposal_root proposal_chunk proposal_merkle_proof
+           cadence_validator_sign_proposal_root proposal) ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg)
+        (dissemination_messages
+           validators proposal_root proposal_chunk proposal_merkle_proof
+           cadence_validator_sign_proposal_root proposal) ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hproposer Hdirect dst msg Hin.
+    unfold dissemination_messages in Hin.
+    apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+    inversion Hmessage; subst recipient msg; clear Hmessage.
+    constructor.
+    constructor.
+    refine
+      {| chunk_message_header_R :=
+           {| chunk_header_slot_R := eq_refl;
+              chunk_header_proposer_R := eq_refl;
+              chunk_header_root_R := eq_refl;
+              chunk_header_signature_R := _ |};
+         chunk_message_recipient_R := eq_refl;
+         chunk_message_chunk_R := eq_refl;
+         chunk_message_proof_R := eq_refl |}.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply Hdirect
+        with
+          (dst:=dst)
+          (msg:=
+             MMsgChunk
+               (mkChunkMessage
+                  (mkChunkHeader
+                     (proposal_slot proposal)
+                     (proposal_proposer proposal)
+                     (proposal_root proposal)
+                     (cadence_validator_sign_proposal_root
+                        (proposal_proposer proposal)
+                        (proposal_slot proposal)
+                        (proposal_root proposal)))
+                  dst (proposal_chunk proposal dst)
+                  (proposal_merkle_proof proposal dst)))
+          (payload:=
+             SignProposalRootPayload
+               (proposal_slot proposal) (proposal_root proposal)).
+      {
+        unfold dissemination_messages.
+        apply in_map_iff.
+        exists dst.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hrecipient.
+        }
+      }
+      {
+        subst me.
+        reflexivity.
+      }
+      {
+        refine
+          (CadenceDirectProposalRoot
+             (signer:=me)
+             (mkChunkMessage
+                (mkChunkHeader
+                   (proposal_slot proposal)
+                   (proposal_proposer proposal)
+                   (proposal_root proposal)
+                   (cadence_validator_sign_proposal_root
+                      (proposal_proposer proposal)
+                      (proposal_slot proposal)
+                      (proposal_root proposal)))
+                dst (proposal_chunk proposal dst)
+                (proposal_merkle_proof proposal dst)) _).
+        simpl.
+        exact Hproposer.
+      }
+    }
+  Qed.
+
+  Lemma cadence_partition_due_proposals_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    partition_due_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof cadence_validator_sign_proposal_root
+      me now st pending = (remaining, sent) ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    revert remaining sent.
+    induction pending as [|proposal pending IH];
+      intros remaining sent Hpartition Hdirect dst msg Hin; simpl in Hpartition.
+    {
+      inversion Hpartition; subst remaining sent.
+      contradiction.
+    }
+    destruct
+      (partition_due_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof cadence_validator_sign_proposal_root
+         me now st pending)
+      as [remaining0 sent0] eqn:Hrest.
+    case_bool_decide.
+    {
+      inversion Hpartition; subst remaining sent; clear Hpartition.
+      eapply IH.
+      {
+        reflexivity.
+      }
+      {
+        exact Hdirect.
+      }
+      {
+        exact Hin.
+      }
+    }
+    case_bool_decide.
+    {
+      inversion Hpartition; subst remaining sent; clear Hpartition.
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        eapply cadence_dissemination_messages_sent_signatures_safe.
+        {
+          destruct H0 as [Hown _].
+          unfold own_slot_proposal in Hown.
+          apply bool_decide_eq_true_1 in Hown as [Hproposer _].
+          exact Hproposer.
+        }
+        {
+          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+          eapply (Hdirect dst0 msg0 payload signature).
+          {
+            apply in_or_app.
+            left.
+            exact Hin0.
+          }
+          {
+            exact Hsignature.
+          }
+          {
+            exact Hdirect0.
+          }
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+          eapply (Hdirect dst0 msg0 payload signature).
+          {
+            apply in_or_app.
+            right.
+            exact Hin0.
+          }
+          {
+            exact Hsignature.
+          }
+          {
+            exact Hdirect0.
+          }
+        }
+        {
+          exact Hin.
+        }
+      }
+    }
+    {
+      inversion Hpartition; subst remaining sent; clear Hpartition.
+      eapply IH.
+      {
+        reflexivity.
+      }
+      {
+        exact Hdirect.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator)
+      (inp : @McpInput Validator Payload Root Sig MvbaCert)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    honest_input_handler validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hhandler Hdirect dst msg Hin.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s | s mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst outputs st' sent; contradiction.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst outputs st' sent; contradiction.
+    }
+    {
+      case_bool_decide.
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        unfold broadcast in Hin.
+        apply in_map_iff in Hin as [recipient [Hmessage Hrecipient]].
+        inversion Hmessage; subst recipient msg; clear Hmessage.
+        constructor.
+        constructor.
+        refine
+          {| fallback_commit_vote_slot_R := eq_refl;
+             fallback_commit_vote_voter_R := eq_refl;
+             fallback_commit_vote_entries_R := eq_refl;
+             fallback_commit_vote_domain_signature_R := _;
+             fallback_commit_vote_entries_signature_R := _ |}.
+        {
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply Hdirect
+              with
+                (dst:=dst)
+                (msg:=
+                   MMsgFallbackCommitVote
+                     (mkFallbackCommitVoteRecord
+                        s me (metablock_entries mb)
+                        (cadence_validator_sign_fallback_entry
+                           me (fallback_commit_marker me s))
+                        (cadence_validator_sign_commit_entries
+                           me s (metablock_entries mb))))
+                (payload:=
+                   SignFallbackEntryPayload
+                     (fallback_commit_marker me s)).
+            {
+              unfold broadcast.
+              apply in_map_iff.
+              exists dst.
+              split; [reflexivity | exact Hrecipient].
+            }
+            {
+              reflexivity.
+            }
+            {
+              refine
+                (CadenceDirectFallbackCommitDomain
+                   (signer:=me)
+                   (mkFallbackCommitVoteRecord
+                      s me (metablock_entries mb)
+                      (cadence_validator_sign_fallback_entry
+                         me (fallback_commit_marker me s))
+                      (cadence_validator_sign_commit_entries
+                         me s (metablock_entries mb))) _).
+              reflexivity.
+            }
+          }
+        }
+        {
+          split.
+          {
+            reflexivity.
+          }
+          {
+            eapply Hdirect
+              with
+                (dst:=dst)
+                (msg:=
+                   MMsgFallbackCommitVote
+                     (mkFallbackCommitVoteRecord
+                        s me (metablock_entries mb)
+                        (cadence_validator_sign_fallback_entry
+                           me (fallback_commit_marker me s))
+                        (cadence_validator_sign_commit_entries
+                           me s (metablock_entries mb))))
+                (payload:=
+                   SignCommitEntriesPayload s (metablock_entries mb)).
+            {
+              unfold broadcast.
+              apply in_map_iff.
+              exists dst.
+              split; [reflexivity | exact Hrecipient].
+            }
+            {
+              reflexivity.
+            }
+            {
+              refine
+                (CadenceDirectFallbackCommitEntries
+                   (signer:=me)
+                   (mkFallbackCommitVoteRecord
+                      s me (metablock_entries mb)
+                      (cadence_validator_sign_fallback_entry
+                         me (fallback_commit_marker me s))
+                      (cadence_validator_sign_commit_entries
+                         me s (metablock_entries mb))) _).
+              reflexivity.
+            }
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; contradiction.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
