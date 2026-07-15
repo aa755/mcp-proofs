@@ -19254,4 +19254,118 @@ Section CadenceConcreteSafety.
     apply cadence_put_slot_state_own_vote_preserved.
     reflexivity.
   Qed.
+
+  Lemma cadence_honest_input_handler_own_vote_sticky
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (target : SlotT) :
+    honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent (get_slot_state target st') = true.
+  Proof.
+    intros Hhandler Hsent.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | opened | decision_slot mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+      {
+        rewrite cadence_get_slot_state_add_pending_proposal.
+        exact Hsent.
+      }
+      {
+        exact Hsent.
+      }
+    }
+    {
+      destruct (slot_opened opened st || slot_resolved opened st);
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+      {
+        exact Hsent.
+      }
+      {
+        rewrite cadence_get_slot_state_open_slot_and_skip_lower.
+        exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        eapply cadence_put_slot_state_own_vote_sticky.
+        {
+          exact Hsent.
+        }
+        {
+          intros ->.
+          exact Hsent.
+        }
+      }
+      {
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        exact Hsent.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_own_vote_sticky
+      (now : LocalTime) (me : Validator)
+      (tm : @McpTimer Validator)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (commands : list (timer_command (@McpTimer Validator)))
+      (target : SlotT) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, commands) ->
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent (get_slot_state target st') = true.
+  Proof.
+    intros Hhandler Hsent.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [phase_slot | phase_slot | phase_slot | phase_slot].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (partition_due_proposals
+          validators network_delta proposal_root proposal_chunk
+          proposal_merkle_proof cadence_validator_sign_proposal_root
+          me now st (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      inversion Hhandler; subst st' outputs sent commands; clear Hhandler.
+      rewrite cadence_get_slot_state_set_pending_proposals.
+      exact Hsent.
+    }
+    all:
+      destruct
+        (slot_phase_step
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock
+          me now phase_slot st)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst st' outputs sent commands; clear Hhandler;
+      eapply cadence_slot_phase_any_own_vote_sticky; eauto.
+  Qed.
 End CadenceConcreteSafety.
