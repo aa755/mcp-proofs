@@ -17,7 +17,9 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
@@ -26678,6 +26680,178 @@ Section CadenceConcreteSafety.
       }
       {
         exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma cadence_exact_opened_observation_trace_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (v : Validator) (t : GlobalTime) (s : SlotT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest v = true ->
+    cadence_slot_opened_by_time tr t v s ->
+    cadence_schedule_trace_source tr v s.
+  Proof.
+    intros Hexec Hhonest Hopened.
+    destruct Hopened as [ev_fire [Hin_fire [_Htime_fire Hout_fire]]].
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceConcreteTimedParamsT
+         (@timed_init_network CadenceConcreteTimedParamsT) net tr ev_fire
+         Hexec Hin_fire)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadenceConcreteTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      replace
+        (tn_state (@timed_init_network CadenceConcreteTimedParamsT) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             CadenceByzantineDataT
+             node_is_honest cadence_concrete_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceConcreteTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    destruct
+      (cadence_timed_step_honest_opened_output_scheduled_member_source
+         (net:=net_before) (net':=net_after) (ev:=ev_fire)
+         (st:=st_before) v s Hstep Hstate_before Hout_fire)
+      as [slot_no [Hscheduled Hslot]].
+    pose proof
+      (cadence_acs_conductor_member_in_true
+         slot_no (acs_scheduled_slots (cls_conductor st_before))
+         Hscheduled) as Hscheduled_member.
+    destruct
+      (cadence_timed_step_star_conductor_scheduled_member_source_for_node
+         (net:=@timed_init_network CadenceConcreteTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) (st':=st_before)
+         v Hprefix Hinit_state Hstate_before slot_no Hscheduled_member)
+      as [Hinitial_scheduled
+         | [ev_sched [deadline [Hin_sched Hout_sched]]]].
+    {
+      simpl in Hinitial_scheduled.
+      discriminate.
+    }
+    {
+      subst s.
+      eapply cadence_public_schedule_output_trace_source.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        rewrite Htr.
+        eapply cadence_prefix_events_in_full.
+        exact Hin_sched.
+      }
+      {
+        exact Hout_sched.
+      }
+    }
+  Qed.
+
+  Lemma cadence_schedule_trace_source_in_schedule
+      (tr : list CadenceConcreteEventT) (v : Validator) (s : SlotT) :
+    (forall v0 ev window pairs,
+      node_is_honest v0 = true ->
+      In ev tr ->
+      @event_outputs CadenceConcreteTimedParamsT
+        v0 (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_acs_decision_valid_by_time tr (te_time ev) window pairs) ->
+    slot_schedule_wf (acs_slot_at conductor_config) ->
+    node_is_honest v = true ->
+    cadence_schedule_trace_source tr v s ->
+    slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Hacs_valid Hschedule Hhonest Hsource.
+    destruct Hschedule as [Hnumbers [_Hproposers _Hdeadlines]].
+    destruct Hsource as
+      [slot_no Hin_initial Hslot
+      |ev window pairs slot_no Hin_decision Hdecision_output
+         Hin_window Hslot].
+    {
+      subst s.
+      assert (Hpositive : 0 < slot_no).
+      {
+        eapply
+          (acs_conductor_window_slots_positive
+             conductor_config (first:=1)).
+        {
+          lia.
+        }
+        {
+          unfold acs_conductor_initial_window_slots in Hin_initial.
+          exact Hin_initial.
+        }
+      }
+      unfold slot_in_schedule.
+      rewrite Hnumbers by exact Hpositive.
+      split.
+      {
+        exact Hpositive.
+      }
+      {
+        reflexivity.
+      }
+    }
+    {
+      assert
+        (Hfirst_positive :
+          0 < acs_conductor_decision_first_slot conductor_config pairs).
+      {
+        eapply cadence_acs_valid_decision_median_positive.
+        eapply Hacs_valid.
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hin_decision.
+        }
+        {
+          exact Hdecision_output.
+        }
+      }
+      assert (Hpositive : 0 < slot_no).
+      {
+        eapply
+          (acs_conductor_window_slots_positive
+             conductor_config
+             (first:=
+                acs_conductor_decision_first_slot
+                  conductor_config pairs)).
+        {
+          exact Hfirst_positive.
+        }
+        {
+          exact Hin_window.
+        }
+      }
+      subst s.
+      unfold slot_in_schedule.
+      rewrite Hnumbers by exact Hpositive.
+      split.
+      {
+        exact Hpositive.
+      }
+      {
+        reflexivity.
       }
     }
   Qed.
