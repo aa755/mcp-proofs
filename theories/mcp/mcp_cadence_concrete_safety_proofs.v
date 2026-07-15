@@ -10419,4 +10419,318 @@ Section CadenceConcreteSafety.
       exact Houtputs.
     }
   Qed.
+
+  Definition cadence_node_state_shape_consistent
+      (v : Validator)
+      (st : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT) : Prop :=
+    match st with
+    | CadenceHonestNodeState _ => node_is_honest v = true
+    | CadenceByzantineNodeState _ => node_is_honest v = false
+    end.
+
+  Definition cadence_network_state_shape_consistent
+      (net : CadenceConcreteNetworkT) : Prop :=
+    forall v,
+      cadence_node_state_shape_consistent v (tn_state net v).
+
+  Lemma cadence_concrete_net_handler_preserves_state_shape
+      (now : GlobalTime) (me src : Validator) (msg : CadenceMessageT)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg st = (outputs, st', sent) ->
+    cadence_node_state_shape_consistent me st ->
+    cadence_node_state_shape_consistent me st'.
+  Proof.
+    intros Hhandler Hshape.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_net_handler] in Hhandler.
+    {
+      destruct
+        (cadence_honest_net_handler
+          validators network_delta
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_validator_sign_commit_entries
+          valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+          cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+          valid_fallback_vote cadence_valid_mvba_input
+          cadence_try_fast_metablock cadence_try_fast_commit_certificate
+          cadence_try_fallback_metablock conductor_config acs_decision_delay
+          now me src msg honest_state)
+        as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent.
+      exact Hshape.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_net_handler
+          now me src msg byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent]
+        eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent.
+      exact Hshape.
+    }
+  Qed.
+
+  Lemma cadence_concrete_input_handler_preserves_state_shape
+      (me : Validator) (inp : CadenceInputT)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp st = (outputs, st', sent) ->
+    cadence_node_state_shape_consistent me st ->
+    cadence_node_state_shape_consistent me st'.
+  Proof.
+    intros Hhandler Hshape.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_input_handler] in Hhandler.
+    {
+      destruct inp as [proposal | now s mb cert].
+      {
+        destruct
+          (cadence_honest_input_handler
+            (FastCommitCert:=FastCommitCertT)
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_mvba_input
+            valid_mvba_certificate conductor_config acs_decision_delay
+            me (CInputProposal proposal) honest_state)
+          as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+        inversion Hhandler; subst outputs st' sent.
+        exact Hshape.
+      }
+      {
+        destruct
+          (cadence_honest_input_handler
+            (FastCommitCert:=FastCommitCertT)
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries cadence_valid_mvba_input
+            valid_mvba_certificate conductor_config acs_decision_delay
+            me (CInputMvbaDecision now s mb cert) honest_state)
+          as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+        inversion Hhandler; subst outputs st' sent.
+        exact Hshape.
+      }
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_input_handler
+          me inp byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent]
+        eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent.
+      exact Hshape.
+    }
+  Qed.
+
+  Lemma cadence_concrete_startup_handler_preserves_state_shape
+      (me : Validator)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    @startup_handler CadenceConcreteTimedParamsT
+      me st = (outputs, st', sent, timer_commands) ->
+    cadence_node_state_shape_consistent me st ->
+    cadence_node_state_shape_consistent me st'.
+  Proof.
+    intros Hhandler Hshape.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_startup_handler] in Hhandler.
+    {
+      destruct
+        (cadence_honest_startup_handler
+          validators conductor_config acs_decision_delay me honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact Hshape.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_startup_handler me byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+          byzantine_timers] eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact Hshape.
+    }
+  Qed.
+
+  Lemma cadence_concrete_timer_handler_preserves_state_shape
+      (now : GlobalTime) (me : Validator) (tm : @CadenceTimer Validator)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_node_state_shape_consistent me st ->
+    cadence_node_state_shape_consistent me st'.
+  Proof.
+    intros Hhandler Hshape.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_timer_handler] in Hhandler.
+    {
+      destruct
+        (cadence_honest_timer_handler
+          validators network_delta phase_gap clock_epsilon
+          proposal_root proposal_chunk proposal_merkle_proof
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_proposal_root cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot cadence_valid_fast_metablock
+          cadence_valid_mvba_input cadence_try_fallback_metablock
+          conductor_config acs_decision_delay
+          now me tm honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact Hshape.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_timer_handler
+          now me tm byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+          byzantine_timers] eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact Hshape.
+    }
+  Qed.
+
+  Lemma cadence_initial_network_state_shape_consistent :
+    cadence_network_state_shape_consistent
+      (@timed_init_network CadenceConcreteTimedParamsT).
+  Proof.
+    intros v.
+    unfold cadence_node_state_shape_consistent.
+    simpl.
+    unfold cadence_initial_node_state.
+    destruct (node_is_honest v) eqn:Hhonest.
+    {
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_preserves_network_state_shape_consistent
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    cadence_network_state_shape_consistent net ->
+    cadence_network_state_shape_consistent net'.
+  Proof.
+    intros Hstep Hshape v.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs new_state sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst packet)) as [-> | Hneq].
+      {
+        rewrite update_node_state_eq.
+        eapply cadence_concrete_net_handler_preserves_state_shape.
+        {
+          exact Hhandler.
+        }
+        {
+          apply Hshape.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hshape.
+      }
+    }
+    all: try
+      (destruct (decide (v = node)) as [-> | Hneq];
+       [ rewrite update_node_state_eq
+       | rewrite update_node_state_neq by exact Hneq; apply Hshape ]).
+    {
+      eapply cadence_concrete_input_handler_preserves_state_shape;
+        [exact Hhandler | apply Hshape].
+    }
+    {
+      eapply cadence_concrete_input_handler_preserves_state_shape;
+        [exact Hhandler | apply Hshape].
+    }
+    {
+      eapply cadence_concrete_startup_handler_preserves_state_shape;
+        [exact Hhandler | apply Hshape].
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [-> | Hneq].
+      {
+        rewrite update_node_state_eq.
+        eapply cadence_concrete_timer_handler_preserves_state_shape;
+          [exact Hhandler | apply Hshape].
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        apply Hshape.
+      }
+    }
+    all: apply Hshape.
+  Qed.
+
+  Lemma cadence_timed_step_star_preserves_network_state_shape_consistent
+      (net net' : CadenceConcreteNetworkT) (tr : list CadenceConcreteEventT) :
+    @timed_step_star CadenceConcreteTimedParamsT net net' tr ->
+    cadence_network_state_shape_consistent net ->
+    cadence_network_state_shape_consistent net'.
+  Proof.
+    intros Hsteps.
+    induction Hsteps as [net0 | net1 net2 net3 ev tr0 Hstep _ IH].
+    {
+      exact id.
+    }
+    {
+      intro Hshape.
+      apply IH.
+      eapply cadence_timed_step_preserves_network_state_shape_consistent;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_initialized_network_state_shape_consistent
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_network_state_shape_consistent net.
+  Proof.
+    intro Hexec.
+    unfold initialized_timed_execution in Hexec.
+    eapply cadence_timed_step_star_preserves_network_state_shape_consistent.
+    {
+      exact Hexec.
+    }
+    {
+      apply cadence_initial_network_state_shape_consistent.
+    }
+  Qed.
 End CadenceConcreteSafety.
