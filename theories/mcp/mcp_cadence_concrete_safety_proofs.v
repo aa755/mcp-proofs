@@ -25387,4 +25387,253 @@ Section CadenceConcreteSafety.
     eapply cadence_concrete_fallback_path_certificate_relation_safe.
     exact Hcertificate_safe.
   Qed.
+
+  Theorem cadence_commit_quorum_agrees_with_certified_mvba
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (entries : list EntryT)
+      (authentication : list (Validator * Sig))
+      (mb : MetaBlockT) (cert : MvbaCert) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    (forall mb0 cert0,
+      valid_mvba_certificate mb0 cert0 = true ->
+      cadence_valid_mvba_input mb0 = true) ->
+    (forall mb0 mb1 cert0 cert1,
+      valid_mvba_certificate mb0 cert0 = true ->
+      valid_mvba_certificate mb1 cert1 = true ->
+      metablock_slot mb0 = metablock_slot mb1 ->
+      metablock_entries mb0 = metablock_entries mb1) ->
+    (forall v current now s0 mb0 cert0,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s0 mb0 cert0) current ->
+      valid_mvba_certificate mb0 cert0 = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s0 mb0) proposal_event) ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    cadence_commit_authentication_quorum
+      tr (tn_time net) s entries authentication ->
+    valid_mvba_certificate mb cert = true ->
+    metablock_slot mb = s ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr (tn_time net))) mb mb ->
+    entries = metablock_entries mb.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hexternal_validity Hmvba_agreement Hcallback Htrace
+      Hcommit_quorum Hvalid_cert Hslot Hmb_safe.
+    pose proof (Hexternal_validity mb cert Hvalid_cert) as Hvalid_input.
+    destruct (metablock_fallback_certificate mb) as [path_cert |]
+      eqn:Hfallback.
+    {
+      assert (Hpath_valid :
+        fallback_path_certificate_valid
+          validators cadence_validator_sign_fallback_slot s path_cert = true).
+      {
+        rewrite <- Hslot.
+        eapply cadence_valid_mvba_input_fallback_path_valid.
+        {
+          exact Hvalid_input.
+        }
+        {
+          exact Hfallback.
+        }
+      }
+      assert (Hpath_safe :
+        cadence_fallback_path_certificate_safe tr (tn_time net) path_cert).
+      {
+        eapply cadence_safe_metablock_fallback_path_certificate.
+        {
+          exact Hmb_safe.
+        }
+        {
+          exact Hfallback.
+        }
+      }
+      pose proof
+        (cadence_fallback_path_authentication_quorum_holds
+          (tr:=tr) (t:=tn_time net) (cert:=path_cert)
+          s Hpath_valid Hpath_safe)
+        as Hpath_quorum.
+      destruct
+        (cadence_commit_fallback_path_quorums_honest_origins
+          (tr:=tr) (t:=tn_time net) (s:=s) (entries:=entries)
+          (commit_authentication:=authentication)
+          (path_authentication:=cadence_fallback_path_authentication path_cert)
+          Hregistered Hbinding Hbyzantine_bound
+          Hcommit_quorum Hpath_quorum)
+        as [voter [commit_signature [path_signature
+          [_Hcommit_in [_Hpath_in [Hhonest
+            [Hcommit_origin Hpath_origin]]]]]]].
+      pose proof
+        (cadence_honest_commit_value_has_source
+          (tr:=tr) (net:=net) (signer:=voter) (s:=s) (entries:=entries)
+          (signature:=commit_signature)
+          Hexec Htrace Hcallback Hcommit_origin)
+        as Hsource.
+      destruct Hsource as
+        [fast_ev fast_packet fast_vote fast_mb
+          Hfast_ev Hfast_packet Hfast_sender Hfast_body Hfast_voter
+          Hfast_slot Hfast_entries Hfast_valid Hfast_mb_slot
+          Hfast_mb_entries Hfast_mb_safe
+        |mvba_ev mvba_packet mvba_vote now source_mb source_cert
+          Hmvba_ev Hmvba_packet Hmvba_sender Hmvba_body Hmvba_voter
+          Hmvba_slot Hmvba_entries Hmvba_input Hsource_valid
+          Hsource_slot Hsource_entries Hsource_safe].
+      {
+        destruct
+          (cadence_honest_fallback_path_signature_origin Hpath_origin)
+          as [fallback_ev [fallback_packet [fallback_vote
+            [Hfallback_ev [_Hfallback_time
+              [Hfallback_packet [Hfallback_sender
+                [Hfallback_body [Hfallback_voter
+                  [Hfallback_slot Hfallback_signature]]]]]]]]]].
+        exfalso.
+        eapply cadence_initialized_honest_fast_fallback_path_exclusive
+          with
+            (fast_ev:=fast_ev) (fallback_ev:=fallback_ev)
+            (fast_packet:=fast_packet) (fallback_packet:=fallback_packet)
+            (fast_vote:=fast_vote) (fallback_vote:=fallback_vote).
+        {
+          exact Hexec.
+        }
+        {
+          rewrite Hfast_sender.
+          exact Hhonest.
+        }
+        {
+          rewrite Hfallback_sender, Hfast_sender.
+          reflexivity.
+        }
+        {
+          rewrite Hfast_slot, Hfallback_slot.
+          reflexivity.
+        }
+        {
+          exact Hfast_ev.
+        }
+        {
+          exact Hfast_packet.
+        }
+        {
+          exact Hfast_body.
+        }
+        {
+          exact Hfallback_ev.
+        }
+        {
+          exact Hfallback_packet.
+        }
+        {
+          exact Hfallback_body.
+        }
+      }
+      {
+        rewrite <- Hsource_entries.
+        eapply Hmvba_agreement.
+        {
+          exact Hsource_valid.
+        }
+        {
+          exact Hvalid_cert.
+        }
+        {
+          rewrite Hsource_slot, Hslot.
+          reflexivity.
+        }
+      }
+    }
+    {
+      assert (Hfast_valid : cadence_valid_fast_metablock mb = true).
+      {
+        eapply cadence_valid_mvba_input_without_fallback_is_fast.
+        {
+          exact Hvalid_input.
+        }
+        {
+          exact Hfallback.
+        }
+      }
+      destruct
+        (cadence_commit_authentication_quorum_honest_origin
+          (tr:=tr) (t:=tn_time net) (s:=s) (entries:=entries)
+          (authentication:=authentication)
+          Hregistered Hbinding Hbyzantine_bound Hcommit_quorum)
+        as [voter [signature [_Hin [Hhonest Horigin]]]].
+      pose proof
+        (cadence_honest_commit_value_has_source
+          (tr:=tr) (net:=net) (signer:=voter) (s:=s) (entries:=entries)
+          (signature:=signature)
+          Hexec Htrace Hcallback Horigin)
+        as Hsource.
+      destruct Hsource as
+        [fast_ev fast_packet fast_vote fast_mb
+          Hfast_ev Hfast_packet Hfast_sender Hfast_body Hfast_voter
+          Hfast_slot Hfast_entries Hsource_fast_valid Hfast_mb_slot
+          Hfast_mb_entries Hfast_mb_safe
+        |mvba_ev mvba_packet mvba_vote now source_mb source_cert
+          Hmvba_ev Hmvba_packet Hmvba_sender Hmvba_body Hmvba_voter
+          Hmvba_slot Hmvba_entries Hmvba_input Hsource_valid
+          Hsource_slot Hsource_entries Hsource_safe].
+      {
+        rewrite <- Hfast_mb_entries.
+        eapply cadence_safe_valid_fast_metablocks_agree.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hregistered.
+        }
+        {
+          exact Hbinding.
+        }
+        {
+          exact Hbyzantine_bound.
+        }
+        {
+          exact Hsource_fast_valid.
+        }
+        {
+          exact Hfast_valid.
+        }
+        {
+          exact Hfast_mb_safe.
+        }
+        {
+          exact Hmb_safe.
+        }
+        {
+          rewrite Hfast_mb_slot, Hslot.
+          reflexivity.
+        }
+      }
+      {
+        rewrite <- Hsource_entries.
+        eapply Hmvba_agreement.
+        {
+          exact Hsource_valid.
+        }
+        {
+          exact Hvalid_cert.
+        }
+        {
+          rewrite Hsource_slot, Hslot.
+          reflexivity.
+        }
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
