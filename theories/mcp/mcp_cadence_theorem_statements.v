@@ -32,6 +32,7 @@ From stdpp Require Import base decidable numbers.
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
@@ -42,6 +43,15 @@ Import ListNotations.
 
 Set Implicit Arguments.
 Set Default Goal Selector "!".
+
+(**
+  Relation used by relational parametricity to say that a signature is
+  unchanged and satisfies the chosen availability predicate.
+*)
+Definition cadence_safe_signature_relation
+    {Sig : Type} (SignatureSafe : Sig -> Prop)
+    (left right : Sig) : Prop :=
+  left = right /\ SignatureSafe right.
 
 Section McpCadenceTheoremStatements.
   Context {Validator Payload Root Chunk MerkleProof Share Sig
@@ -534,10 +544,11 @@ Section McpCadenceTheoremStatements.
 
   (**
     Validity of an ACS decided set.  The set has no duplicate validators,
-    contains at least a quorum of estimates, every estimate is a positive slot
-    number, and every decided estimate was proposed by the claimed origin before
-    [proposal_cutoff].  Byzantine estimates may appear, but ACS cannot invent an
-    estimate for a validator that never proposed it.
+    contains at least a quorum of estimates, and every estimate is a positive
+    slot number.  An estimate attributed to an honest validator must have been
+    proposed by that validator before [proposal_cutoff].  Byzantine estimates
+    need no such Cadence-level provenance witness: validity of Byzantine ACS
+    inputs is governed by the abstract ACS implementation.
   *)
   Definition cadence_acs_decision_valid_by_time
       (tr : list CadenceEventT) (proposal_cutoff : GlobalTime)
@@ -547,8 +558,9 @@ Section McpCadenceTheoremStatements.
     forall origin first_slot,
       In (origin, first_slot) pairs ->
       0 < first_slot /\
-      cadence_acs_proposed_by_time
-        tr proposal_cutoff origin window first_slot.
+      (cadence_honest_node origin ->
+       cadence_acs_proposed_by_time
+         tr proposal_cutoff origin window first_slot).
 
   (**
     Distributed ACS termination and agreement for one Conductor window.  One
@@ -580,10 +592,10 @@ Section McpCadenceTheoremStatements.
 
     This is the trace-level version of the usual ACS validity contract:
     a decided estimate set is quorum-sized, has no duplicate origins, contains
-    only positive slot estimates, and each listed estimate was previously
-    proposed by the listed validator.  The cutoff is the decision event's own
-    timestamp, so this assumption does not say ACS makes progress; it only says
-    ACS decision callbacks cannot invent inputs after the fact.
+    only positive slot estimates, and every estimate attributed to an honest
+    validator was previously proposed by that validator.  The cutoff is the
+    decision event's own timestamp, so this assumption does not say ACS makes
+    progress; it constrains only the validity of callbacks that occur.
   *)
   Definition cadence_acs_decisions_valid
       (tr : list CadenceEventT) : Prop :=
@@ -1514,12 +1526,15 @@ Section McpCadencePublicSafetyStatement.
   Let SlotT : Type := @Slot Validator.
   Let ProposalT : Type := @Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
+  Let SignedEntryT : Type := @SignedEntry Validator Root Sig.
   Let VoteMessageT : Type :=
     @VoteMessage Validator Root Chunk MerkleProof Share Sig.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
   Let FallbackVoteMessageT : Type := @FallbackVoteMessage Validator Root Sig.
   Let FastCommitCertT : Type := list CommitVoteRecordT.
   Let CadenceByzantineDataT : Type :=
@@ -1681,16 +1696,120 @@ Section McpCadencePublicSafetyStatement.
       cadence_public_byzantine_timer_handler local_clock.
 
   Let CadencePublicEventT : Type := @timed_event CadencePublicTimedParamsT.
+  Let CadencePublicPacketT : Type := @timed_packet CadencePublicTimedParamsT.
   Let CadencePublicNetworkT : Type := @timed_network CadencePublicTimedParamsT.
 
   Definition cadence_public_honest_node (v : Validator) : Prop :=
     node_is_honest v = true.
 
-  Definition cadence_public_event_before
-      (earlier later : CadencePublicEventT)
-      (tr : list CadencePublicEventT) : Prop :=
-    exists prefix middle suffix,
-      tr = prefix ++ earlier :: middle ++ later :: suffix.
+  (**
+    The exact protocol payload directly authenticated by a signature carried in
+    a Cadence packet.  This relation distinguishes signatures created by an
+    honest handler from signatures merely copied inside a relayed certificate.
+  *)
+  Inductive cadence_direct_signed_payload
+      (signer : Validator)
+      : SigningPayloadT -> Sig ->
+        @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert -> Prop :=
+  | CadenceDirectProposalRoot
+      (chunk : ChunkMessageT) :
+      chunk_header_proposer (chunk_message_header chunk) = signer ->
+      cadence_direct_signed_payload
+        (SignProposalRootPayload
+           (chunk_header_slot (chunk_message_header chunk))
+           (chunk_header_root (chunk_message_header chunk)))
+        (chunk_header_signature (chunk_message_header chunk))
+        (CMsgChorus (MMsgChunk chunk))
+  | CadenceDirectFirstRoundEntry
+      (vote : VoteMessageT) (signed : SignedEntryT) :
+      vote_message_voter vote = signer ->
+      In signed (vote_message_entries vote) ->
+      signed_entry_voter signed = signer ->
+      cadence_direct_signed_payload
+        (SignFirstRoundEntryPayload (signed_entry_entry signed))
+        (signed_entry_signature signed)
+        (CMsgChorus (MMsgVote vote))
+  | CadenceDirectFallbackEntry
+      (vote : FallbackVoteMessageT)
+      (proposer : Validator) (entry : EntryT)
+      (signature : Sig) (proposer_signature : option Sig) :
+      fallback_vote_voter vote = signer ->
+      In
+        (proposer,
+         EvidenceFallbackSigned
+           entry signer signature proposer_signature)
+        (fallback_vote_evidence vote) ->
+      cadence_direct_signed_payload
+        (SignFallbackEntryPayload entry) signature
+        (CMsgChorus (MMsgFallbackVote vote))
+  | CadenceDirectFallbackPath
+      (vote : FallbackVoteMessageT) :
+      fallback_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignFallbackSlotPayload (fallback_vote_slot vote))
+        (fallback_vote_signature vote)
+        (CMsgChorus (MMsgFallbackVote vote))
+  | CadenceDirectFastCommit
+      (vote : CommitVoteRecordT) :
+      commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignCommitEntriesPayload
+           (commit_vote_slot vote) (commit_vote_entries vote))
+        (commit_vote_signature vote)
+        (CMsgChorus (MMsgCommitVote vote))
+  | CadenceDirectFallbackCommitDomain
+      (vote : FallbackCommitVoteRecordT) :
+      fallback_commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignFallbackEntryPayload
+           (fallback_commit_marker signer
+              (fallback_commit_vote_slot vote)))
+        (fallback_commit_vote_domain_signature vote)
+        (CMsgChorus (MMsgFallbackCommitVote vote))
+  | CadenceDirectFallbackCommitEntries
+      (vote : FallbackCommitVoteRecordT) :
+      fallback_commit_vote_voter vote = signer ->
+      cadence_direct_signed_payload
+        (SignCommitEntriesPayload
+           (fallback_commit_vote_slot vote)
+           (fallback_commit_vote_entries vote))
+        (fallback_commit_vote_entries_signature vote)
+        (CMsgChorus (MMsgFallbackCommitVote vote)).
+
+  (**
+    An honest signature is available by time [t] only if the corresponding
+    honest validator previously emitted that exact domain-separated payload.
+  *)
+  Definition cadence_honest_signature_sent_by_time
+      (tr : list CadencePublicEventT) (t : GlobalTime)
+      (signer : Validator) (payload : SigningPayloadT)
+      (signature : Sig) : Prop :=
+    node_is_honest signer = true /\
+    exists ev packet,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadencePublicTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      @cadence_direct_signed_payload
+        signer payload signature (tp_body packet).
+
+  (**
+    Symbolic signature availability.  Byzantine validators may create and
+    equivocate with any configured Byzantine key.  A signature under an honest
+    key must instead have an earlier honest-handler send event for its exact
+    payload.
+  *)
+  Definition cadence_concrete_signature_safe
+      (tr : list CadencePublicEventT) (t : GlobalTime)
+      (signature : Sig) : Prop :=
+    (exists key payload,
+      In key cadence_byzantine_initial_keys /\
+      signature = sign key payload) \/
+    exists signer payload,
+      signature = sign (validator_private_key signer) payload /\
+      cadence_honest_signature_sent_by_time
+        tr t signer payload signature.
 
   (**
     Safety assumptions for the closed Cadence model.  Every field is a static
@@ -1700,7 +1819,8 @@ Section McpCadencePublicSafetyStatement.
     of a construction defined by this development.
   *)
   Record CadenceSafetyEnvironment
-      (tr : list CadencePublicEventT) : Prop := {
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) : Prop := {
     cadence_public_schedule_config_wf :
       acs_conductor_config_wf conductor_config;
     cadence_public_acs_decisions_valid :
@@ -1735,29 +1855,43 @@ Section McpCadencePublicSafetyStatement.
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
         cadence_valid_mvba_input mb = true;
-    (** Distributed MVBA agreement for one slot instance. *)
+    (**
+      Distributed MVBA agreement, restricted to certified decisions delivered
+      to honest validators.  This is the paper's agreement interface; it does
+      not assert agreement of arbitrary values accepted by the certificate
+      verifier but never delivered as MVBA decisions.
+    *)
     cadence_public_mvba_agreement :
-      forall mb mb' cert cert',
+      forall v v' ev ev' now now' s mb mb' cert cert',
+        node_is_honest v = true ->
+        node_is_honest v' = true ->
+        In ev tr ->
+        In ev' tr ->
+        @event_input CadencePublicTimedParamsT
+          v (CInputMvbaDecision now s mb cert) ev ->
+        @event_input CadencePublicTimedParamsT
+          v' (CInputMvbaDecision now' s mb' cert') ev' ->
         valid_mvba_certificate mb cert = true ->
         valid_mvba_certificate mb' cert' = true ->
-        metablock_slot mb = metablock_slot mb' ->
-        metablock_entries mb = metablock_entries mb';
+        mb = mb';
     (**
-      MVBA callbacks are certified decisions of values previously proposed to
-      the distributed MVBA instance.  The proposer may be Byzantine; its
-      output is still governed by handler parametricity.
+      MVBA treats proposed values opaquely: a callback may select and relay a
+      value, but it cannot synthesize signatures inside that value.  Byzantine
+      signatures may be newly created with Byzantine keys; signatures under
+      honest keys must already have been emitted by an honest Cadence handler.
+
+      This is the data-parametricity contract of the abstract third-party MVBA
+      module.  Unlike the former callback-origin premise, it does not require
+      the entire decided meta-block to equal an earlier Cadence proposal.
     *)
-    cadence_public_mvba_callback_origin :
+    cadence_public_mvba_preserves_signatures :
       forall v ev now s mb cert,
         In ev tr ->
         @event_input CadencePublicTimedParamsT
           v (CInputMvbaDecision now s mb cert) ev ->
-        valid_mvba_certificate mb cert = true /\
-        exists proposer proposal_event,
-          cadence_public_event_before proposal_event ev tr /\
-          te_time proposal_event <= te_time ev /\
-          cadence_chorus_event_outputs
-            proposer (MOutputMvbaPropose s mb) proposal_event;
+        @MetaBlock_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+            (cadence_concrete_signature_safe tr (tn_time net))) mb mb;
     (**
       The DA decoder returns a proposer signature already carried by one of
       its chunk inputs.  Erasure-code reconstruction may combine chunk data,
@@ -1785,6 +1919,6 @@ Section McpCadencePublicSafetyStatement.
   Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadencePublicEventT) (net : CadencePublicNetworkT),
       @initialized_timed_execution CadencePublicTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr ->
+      CadenceSafetyEnvironment tr net ->
       cadence_public_safety_property tr.
 End McpCadencePublicSafetyStatement.

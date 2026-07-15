@@ -40782,7 +40782,8 @@ Section McpCadenceSafetyProofs.
       unfold cadence_acs_decision_valid_by_time in Hvalid.
       destruct Hvalid as [_Hnodup [_Hquorum Hpair_proposed]].
       destruct (Hpair_proposed low_validator low_slot Hlow_in)
-        as [_Hlow_positive Hproposed].
+        as [_Hlow_positive Hproposed_if_honest].
+      pose proof (Hproposed_if_honest Hlow_honest) as Hproposed.
       unfold cadence_acs_proposed_by_time in Hproposed.
       destruct Hproposed as
         [proposal_event

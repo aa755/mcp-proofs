@@ -207,11 +207,6 @@ Section CadenceParametricHandlerSafety.
       (left right : PrivateKey) : Prop :=
     left = right /\ KeySafe right.
 
-  Definition cadence_safe_signature_relation
-      {Sig : Type} (SignatureSafe : Sig -> Prop)
-      (left right : Sig) : Prop :=
-    left = right /\ SignatureSafe right.
-
   Definition cadence_byzantine_state_safe
       {PrivateKey Sig : Type}
       (KeySafe : PrivateKey -> Prop) (SignatureSafe : Sig -> Prop)
@@ -658,98 +653,6 @@ Section CadenceConcreteSafety.
   Let CadenceConcreteNetworkT : Type :=
     @timed_network CadenceConcreteTimedParamsT.
 
-  Inductive cadence_direct_signed_payload
-      (signer : Validator)
-      : SigningPayloadT -> Sig -> CadenceMessageT -> Prop :=
-  | CadenceDirectProposalRoot
-      (chunk : ChunkMessageT) :
-      chunk_header_proposer (chunk_message_header chunk) = signer ->
-      cadence_direct_signed_payload
-        (SignProposalRootPayload
-           (chunk_header_slot (chunk_message_header chunk))
-           (chunk_header_root (chunk_message_header chunk)))
-        (chunk_header_signature (chunk_message_header chunk))
-        (CMsgChorus (MMsgChunk chunk))
-  | CadenceDirectFirstRoundEntry
-      (vote : VoteMessageT) (signed : SignedEntryT) :
-      vote_message_voter vote = signer ->
-      In signed (vote_message_entries vote) ->
-      signed_entry_voter signed = signer ->
-      cadence_direct_signed_payload
-        (SignFirstRoundEntryPayload (signed_entry_entry signed))
-        (signed_entry_signature signed)
-        (CMsgChorus (MMsgVote vote))
-  | CadenceDirectFallbackEntry
-      (vote : FallbackVoteMessageT)
-      (proposer : Validator) (entry : EntryT)
-      (signature : Sig) (proposer_signature : option Sig) :
-      fallback_vote_voter vote = signer ->
-      In
-        (proposer,
-         EvidenceFallbackSigned
-           entry signer signature proposer_signature)
-        (fallback_vote_evidence vote) ->
-      cadence_direct_signed_payload
-        (SignFallbackEntryPayload entry) signature
-        (CMsgChorus (MMsgFallbackVote vote))
-  | CadenceDirectFallbackPath
-      (vote : FallbackVoteMessageT) :
-      fallback_vote_voter vote = signer ->
-      cadence_direct_signed_payload
-        (SignFallbackSlotPayload (fallback_vote_slot vote))
-        (fallback_vote_signature vote)
-        (CMsgChorus (MMsgFallbackVote vote))
-  | CadenceDirectFastCommit
-      (vote : CommitVoteRecordT) :
-      commit_vote_voter vote = signer ->
-      cadence_direct_signed_payload
-        (SignCommitEntriesPayload
-           (commit_vote_slot vote) (commit_vote_entries vote))
-        (commit_vote_signature vote)
-        (CMsgChorus (MMsgCommitVote vote))
-  | CadenceDirectFallbackCommitDomain
-      (vote : FallbackCommitVoteRecordT) :
-      fallback_commit_vote_voter vote = signer ->
-      cadence_direct_signed_payload
-        (SignFallbackEntryPayload
-           (fallback_commit_marker signer
-              (fallback_commit_vote_slot vote)))
-        (fallback_commit_vote_domain_signature vote)
-        (CMsgChorus (MMsgFallbackCommitVote vote))
-  | CadenceDirectFallbackCommitEntries
-      (vote : FallbackCommitVoteRecordT) :
-      fallback_commit_vote_voter vote = signer ->
-      cadence_direct_signed_payload
-        (SignCommitEntriesPayload
-           (fallback_commit_vote_slot vote)
-           (fallback_commit_vote_entries vote))
-        (fallback_commit_vote_entries_signature vote)
-        (CMsgChorus (MMsgFallbackCommitVote vote)).
-
-  Definition cadence_honest_signature_sent_by_time
-      (tr : list CadenceConcreteEventT) (t : GlobalTime)
-      (signer : Validator) (payload : SigningPayloadT)
-      (signature : Sig) : Prop :=
-    node_is_honest signer = true /\
-    exists ev packet,
-      In ev tr /\
-      te_time ev <= t /\
-      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
-      tp_sender packet = signer /\
-      @cadence_direct_signed_payload
-        signer payload signature (tp_body packet).
-
-  Definition cadence_concrete_signature_safe
-      (tr : list CadenceConcreteEventT) (t : GlobalTime)
-      (signature : Sig) : Prop :=
-    (exists key payload,
-      In key cadence_concrete_byzantine_initial_keys /\
-      signature = sign key payload) \/
-    exists signer payload,
-      signature = sign (validator_private_key signer) payload /\
-      cadence_honest_signature_sent_by_time
-        tr t signer payload signature.
-
   Lemma cadence_byzantine_initial_key_has_byzantine_validator
       (key : PrivateKey) :
     In key cadence_concrete_byzantine_initial_keys ->
@@ -1106,7 +1009,7 @@ Section CadenceConcreteSafety.
       (next next' : nat) :
     node_is_honest signer = true ->
     signature = sign (validator_private_key signer) payload ->
-    @cadence_direct_signed_payload signer payload signature msg ->
+    cadence_direct_signed_payload signer payload signature msg ->
     In (dst, msg) sent ->
     @tag_packets_from CadenceConcreteTimedParamsT
       event_time next signer sent = (new_packets, next') ->
@@ -1141,6 +1044,9 @@ Section CadenceConcreteSafety.
       exact Htime.
     }
     {
+      change
+        (In packet
+          (@event_sent_packets CadenceConcreteTimedParamsT ev)).
       rewrite Hsent_packets.
       exact Hin_packet.
     }
@@ -1148,6 +1054,9 @@ Section CadenceConcreteSafety.
       eapply tag_packets_from_sender; eauto.
     }
     {
+      change
+        (cadence_direct_signed_payload signer payload signature
+          (@tp_body CadenceConcreteTimedParamsT packet)).
       rewrite Hbody.
       exact Hdirect.
     }
@@ -11334,83 +11243,19 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
-  Lemma cadence_public_event_before_neq
-      (tr : list CadenceConcreteEventT)
-      (earlier later : CadenceConcreteEventT) :
-    List.NoDup tr ->
-    cadence_public_event_before earlier later tr ->
-    earlier <> later.
-  Proof.
-    intros Hnodup [prefix [middle [suffix Htrace]]] Heq.
-    subst later.
-    rewrite Htrace in Hnodup.
-    pose proof
-      (NoDup_remove_2
-        prefix (middle ++ earlier :: suffix) earlier Hnodup)
-      as Hnot_in.
-    apply Hnot_in.
-    apply in_app_iff.
-    right.
-    apply in_app_iff.
-    right.
-    simpl.
-    left.
-    reflexivity.
-  Qed.
-
-  Lemma cadence_event_at_or_before_current_in_prefix
-      (tr prefix suffix : list CadenceConcreteEventT)
-      (current earlier : CadenceConcreteEventT)
-      (net_before net_after net_final : CadenceConcreteNetworkT) :
-    tr = prefix ++ current :: suffix ->
-    @timed_step CadenceConcreteTimedParamsT
-      net_before net_after current ->
-    @timed_step_star CadenceConcreteTimedParamsT
-      net_after net_final suffix ->
-    In earlier tr ->
-    te_time earlier <= te_time current ->
-    earlier <> current ->
-    In earlier prefix.
-  Proof.
-    intros Htrace Hcurrent Hsuffix Hin Htime Hneq.
-    rewrite Htrace in Hin.
-    apply in_app_iff in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      exact Hin.
-    }
-    simpl in Hin.
-    destruct Hin as [Heq | Hin].
-    {
-      symmetry in Heq.
-      contradiction.
-    }
-    {
-      pose proof
-        (@event_time_in_timed_step_star_bounds
-          CadenceConcreteTimedParamsT
-          net_after net_final suffix earlier Hsuffix Hin)
-        as [Hafter _].
-      destruct (timed_step_time Hcurrent) as [_ Hcurrent_time].
-      lia.
-    }
-  Qed.
-
-  Lemma cadence_mvba_input_signatures_safe_from_proposal_output
+  Lemma cadence_mvba_input_signatures_safe_from_metablock
       (SignatureSafe : Sig -> Prop)
       (now : GlobalTime) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
-    @cadence_output_signatures_safe Validator Payload Root Sig SignatureSafe
-      (COutputChorus (MOutputMvbaPropose s mb)) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation SignatureSafe) mb mb ->
     @cadence_input_signatures_safe
       Validator Payload Root MvbaCert Sig SignatureSafe
       (CInputMvbaDecision now s mb cert).
   Proof.
-    unfold cadence_output_signatures_safe, cadence_input_signatures_safe.
-    intro Houtput.
-    inversion Houtput; subst.
-    inversion H1; subst.
+    unfold cadence_input_signatures_safe.
+    intro Hsafe.
     constructor.
-    assumption.
+    exact Hsafe.
   Qed.
 
   Lemma cadence_current_input_signatures_safe
@@ -11428,12 +11273,9 @@ Section CadenceConcreteSafety.
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s mb cert) current ->
-      valid_mvba_certificate mb cert = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net_final))) mb mb) ->
     match te_kind ev with
     | TimedEventInput _ inp _ _ _ =>
         cadence_input_signatures_safe
@@ -11475,7 +11317,8 @@ Section CadenceConcreteSafety.
         left.
         reflexivity.
       }
-      destruct
+      eapply cadence_mvba_input_signatures_safe_from_metablock.
+      eapply
         (Hcallback node
           {|
             te_time := event_time;
@@ -11484,68 +11327,11 @@ Section CadenceConcreteSafety.
                 node (CInputMvbaDecision now s mb cert)
                 outputs packets timer_commands;
           |}
-          now s mb cert Hev)
-        as [_ [proposer [proposal_event
-          [Hbefore [Hproposal_time Hproposal_output]]]]].
+          now s mb cert Hev).
       {
         cbn [event_input].
         split; reflexivity.
       }
-      assert
-        (Hproposal_neq :
-          proposal_event <>
-          {|
-            te_time := event_time;
-            te_kind :=
-              TimedEventInput
-                node (CInputMvbaDecision now s mb cert)
-                outputs packets timer_commands;
-          |}).
-      {
-        eapply cadence_public_event_before_neq; eauto.
-      }
-      assert (Hproposal_in : In proposal_event tr).
-      {
-        destruct Hbefore as
-          [before_prefix [before_middle [before_suffix Hbefore]]].
-        rewrite Hbefore.
-        apply in_app_iff.
-        right.
-        simpl.
-        left.
-        reflexivity.
-      }
-      assert (Hproposal_prefix : In proposal_event prefix).
-      {
-        eapply cadence_event_at_or_before_current_in_prefix.
-        {
-          exact Htrace.
-        }
-        {
-          exact Hstep.
-        }
-        {
-          exact Hsuffix.
-        }
-        {
-          exact Hproposal_in.
-        }
-        {
-          exact Hproposal_time.
-        }
-        {
-          exact Hproposal_neq.
-        }
-      }
-      eapply cadence_mvba_input_signatures_safe_from_proposal_output.
-      eapply Houtputs.
-      {
-        exact Hproposal_prefix.
-      }
-      unfold mcp_cadence_trace_observations.cadence_chorus_event_outputs,
-        mcp_cadence_trace_observations.cadence_event_outputs
-        in Hproposal_output.
-      exact Hproposal_output.
     }
   Qed.
 
@@ -11563,17 +11349,15 @@ Section CadenceConcreteSafety.
       (parametricity : CadenceByzantineHandlerRelParametricity
         byzantine_handlers)
       (tr prefix suffix : list CadenceConcreteEventT)
+      (net net_final : CadenceConcreteNetworkT)
       (callback : forall v current now s mb cert,
         In current tr ->
         @event_input CadenceConcreteTimedParamsT
           v (CInputMvbaDecision now s mb cert) current ->
-        valid_mvba_certificate mb cert = true /\
-        exists proposer proposal_event,
-          cadence_public_event_before proposal_event current tr /\
-          te_time proposal_event <= te_time current /\
-          mcp_cadence_trace_observations.cadence_chorus_event_outputs
-            proposer (MOutputMvbaPropose s mb) proposal_event)
-      (net net_final : CadenceConcreteNetworkT) :
+        @MetaBlock_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+            (cadence_concrete_signature_safe tr (tn_time net_final))) mb mb)
+      :
     @timed_step_star CadenceConcreteTimedParamsT net net_final suffix ->
     tr = prefix ++ suffix ->
     List.NoDup tr ->
@@ -11742,7 +11526,7 @@ Section CadenceConcreteSafety.
         eapply cadence_timed_step_preserves_network_packets_signatures_safe;
           eauto.
       }
-      eapply (IH (prefix ++ [ev])).
+      eapply (IH callback (prefix ++ [ev])).
       {
         rewrite Htrace.
         exact (app_assoc prefix [ev] rest).
@@ -11817,12 +11601,9 @@ Section CadenceConcreteSafety.
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s mb cert) current ->
-      valid_mvba_certificate mb cert = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
     cadence_trace_signatures_safe tr (tn_time net).
   Proof.
     intros Hexec Hcallback.
@@ -25011,19 +24792,16 @@ Section CadenceConcreteSafety.
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s0 mb cert) current ->
-      valid_mvba_certificate mb cert = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s0 mb) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
     cadence_honest_signature_sent_by_time
       tr (tn_time net) signer
       (SignCommitEntriesPayload s entries) signature ->
     @cadence_honest_commit_value_source tr net signer s entries.
   Proof.
     intros Hexec Htrace Hcallback Horigin.
-    destruct Htrace as [Hsent_safe Houtputs_safe].
+    destruct Htrace as [Hsent_safe _Houtputs_safe].
     destruct
       (cadence_honest_commit_signature_origin_cases Horigin)
       as
@@ -25098,37 +24876,14 @@ Section CadenceConcreteSafety.
       }
       subst source_slot.
       subst s.
-      destruct
-        (Hcallback (tp_sender packet) ev now (metablock_slot mb) mb cert
-          Hev Hinput)
-        as [_Hcallback_valid [proposer [proposal_event
-          [Hbefore [Hproposal_time Hproposal_output]]]]].
-      assert (Hproposal_in : In proposal_event tr).
-      {
-        destruct Hbefore as
-          [prefix [middle [suffix Htrace_order]]].
-        rewrite Htrace_order.
-        apply in_app_iff.
-        right.
-        simpl.
-        left.
-        reflexivity.
-      }
       assert (Hmb_safe :
         @MetaBlock_R Validator Root Sig Sig
           (cadence_safe_signature_relation
             (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
       {
-        eapply cadence_mvba_proposal_output_safe.
-        eapply Houtputs_safe.
-        {
-          exact Hproposal_in.
-        }
-        unfold
-          mcp_cadence_trace_observations.cadence_chorus_event_outputs,
-          mcp_cadence_trace_observations.cadence_event_outputs
-          in Hproposal_output.
-        exact Hproposal_output.
+        eapply
+          (Hcallback (tp_sender packet) ev now (metablock_slot mb) mb cert
+            Hev Hinput).
       }
       (* Preserve which protocol path produced the honest signature. *)
       refine
@@ -25419,6 +25174,8 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
       (s : SlotT) (entries : list EntryT)
       (authentication : list (Validator * Sig))
+      (target : Validator) (target_ev : CadenceConcreteEventT)
+      (target_now : GlobalTime)
       (mb : MetaBlockT) (cert : MvbaCert) :
     @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
     (forall v,
@@ -25434,21 +25191,25 @@ Section CadenceConcreteSafety.
     (forall mb0 cert0,
       valid_mvba_certificate mb0 cert0 = true ->
       cadence_valid_mvba_input mb0 = true) ->
-    (forall mb0 mb1 cert0 cert1,
+    (forall v0 v1 ev0 ev1 now0 now1 s0 mb0 mb1 cert0 cert1,
+      node_is_honest v0 = true ->
+      node_is_honest v1 = true ->
+      In ev0 tr ->
+      In ev1 tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v0 (CInputMvbaDecision now0 s0 mb0 cert0) ev0 ->
+      @event_input CadenceConcreteTimedParamsT
+        v1 (CInputMvbaDecision now1 s0 mb1 cert1) ev1 ->
       valid_mvba_certificate mb0 cert0 = true ->
       valid_mvba_certificate mb1 cert1 = true ->
-      metablock_slot mb0 = metablock_slot mb1 ->
-      metablock_entries mb0 = metablock_entries mb1) ->
+      mb0 = mb1) ->
     (forall v current now s0 mb0 cert0,
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s0 mb0 cert0) current ->
-      valid_mvba_certificate mb0 cert0 = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s0 mb0) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb0 mb0) ->
     cadence_trace_signatures_safe tr (tn_time net) ->
     cadence_commit_authentication_quorum
       tr (tn_time net) s entries authentication ->
@@ -25457,11 +25218,16 @@ Section CadenceConcreteSafety.
     @MetaBlock_R Validator Root Sig Sig
       (cadence_safe_signature_relation
         (cadence_concrete_signature_safe tr (tn_time net))) mb mb ->
+    node_is_honest target = true ->
+    In target_ev tr ->
+    @event_input CadenceConcreteTimedParamsT
+      target (CInputMvbaDecision target_now s mb cert) target_ev ->
     entries = metablock_entries mb.
   Proof.
     intros Hexec Hregistered Hbinding Hbyzantine_bound
       Hexternal_validity Hmvba_agreement Hcallback Htrace
-      Hcommit_quorum Hvalid_cert Hslot Hmb_safe.
+      Hcommit_quorum Hvalid_cert Hslot Hmb_safe
+      Htarget_honest Htarget_in Htarget_input.
     pose proof (Hexternal_validity mb cert Hvalid_cert) as Hvalid_input.
     destruct (metablock_fallback_certificate mb) as [path_cert |]
       eqn:Hfallback.
@@ -25570,17 +25336,15 @@ Section CadenceConcreteSafety.
       }
       {
         rewrite <- Hsource_entries.
-        eapply Hmvba_agreement.
-        {
-          exact Hsource_valid.
-        }
-        {
-          exact Hvalid_cert.
-        }
-        {
-          rewrite Hsource_slot, Hslot.
-          reflexivity.
-        }
+        pose proof
+          (Hmvba_agreement
+            voter target mvba_ev target_ev now target_now s
+            source_mb mb source_cert cert
+            Hhonest Htarget_honest Hmvba_ev Htarget_in
+            Hmvba_input Htarget_input Hsource_valid Hvalid_cert)
+          as Hsame.
+        subst mb.
+        reflexivity.
       }
     }
     {
@@ -25649,17 +25413,15 @@ Section CadenceConcreteSafety.
       }
       {
         rewrite <- Hsource_entries.
-        eapply Hmvba_agreement.
-        {
-          exact Hsource_valid.
-        }
-        {
-          exact Hvalid_cert.
-        }
-        {
-          rewrite Hsource_slot, Hslot.
-          reflexivity.
-        }
+        pose proof
+          (Hmvba_agreement
+            voter target mvba_ev target_ev now target_now s
+            source_mb mb source_cert cert
+            Hhonest Htarget_honest Hmvba_ev Htarget_in
+            Hmvba_input Htarget_input Hsource_valid Hvalid_cert)
+          as Hsame.
+        subst mb.
+        reflexivity.
       }
     }
   Qed.
@@ -25682,21 +25444,25 @@ Section CadenceConcreteSafety.
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       cadence_valid_mvba_input mb = true) ->
-    (forall mb mb' cert cert',
+    (forall v0 v1 ev0 ev1 now0 now1 s0 mb mb' cert cert',
+      node_is_honest v0 = true ->
+      node_is_honest v1 = true ->
+      In ev0 tr ->
+      In ev1 tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v0 (CInputMvbaDecision now0 s0 mb cert) ev0 ->
+      @event_input CadenceConcreteTimedParamsT
+        v1 (CInputMvbaDecision now1 s0 mb' cert') ev1 ->
       valid_mvba_certificate mb cert = true ->
       valid_mvba_certificate mb' cert' = true ->
-      metablock_slot mb = metablock_slot mb' ->
-      metablock_entries mb = metablock_entries mb') ->
+      mb = mb') ->
     (forall v current now s0 mb cert,
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s0 mb cert) current ->
-      valid_mvba_certificate mb cert = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s0 mb) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
     cadence_trace_signatures_safe tr (tn_time net) ->
     cadence_commit_authentication_quorum
       tr (tn_time net) s entries1 authentication1 ->
@@ -25784,7 +25550,10 @@ Section CadenceConcreteSafety.
       }
       {
         rewrite <- Hsource_entries2.
-        eapply cadence_commit_quorum_agrees_with_certified_mvba.
+        eapply
+          (cadence_commit_quorum_agrees_with_certified_mvba
+            (target:=voter2) mvba_ev2 now2
+            (mb:=source_mb2) (cert:=source_cert2)).
         {
           exact Hexec.
         }
@@ -25821,12 +25590,24 @@ Section CadenceConcreteSafety.
         {
           exact Hsource_safe2.
         }
+        {
+          exact Hhonest2.
+        }
+        {
+          exact Hmvba_ev2.
+        }
+        {
+          exact Hmvba_input2.
+        }
       }
     }
     {
       symmetry.
       rewrite <- Hsource_entries1.
-      eapply cadence_commit_quorum_agrees_with_certified_mvba.
+      eapply
+        (cadence_commit_quorum_agrees_with_certified_mvba
+          (target:=voter1) mvba_ev1 now1
+          (mb:=source_mb1) (cert:=source_cert1)).
       {
         exact Hexec.
       }
@@ -25862,6 +25643,15 @@ Section CadenceConcreteSafety.
       }
       {
         exact Hsource_safe1.
+      }
+      {
+        exact Hhonest1.
+      }
+      {
+        exact Hmvba_ev1.
+      }
+      {
+        exact Hmvba_input1.
       }
     }
   Qed.
@@ -27231,21 +27021,25 @@ Section CadenceConcreteSafety.
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       cadence_valid_mvba_input mb = true) ->
-    (forall mb mb' cert cert',
+    (forall v0 v1 ev0 ev1 now0 now1 s0 mb mb' cert cert',
+      node_is_honest v0 = true ->
+      node_is_honest v1 = true ->
+      In ev0 tr ->
+      In ev1 tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v0 (CInputMvbaDecision now0 s0 mb cert) ev0 ->
+      @event_input CadenceConcreteTimedParamsT
+        v1 (CInputMvbaDecision now1 s0 mb' cert') ev1 ->
       valid_mvba_certificate mb cert = true ->
       valid_mvba_certificate mb' cert' = true ->
-      metablock_slot mb = metablock_slot mb' ->
-      metablock_entries mb = metablock_entries mb') ->
+      mb = mb') ->
     (forall v current now s mb cert,
       In current tr ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s mb cert) current ->
-      valid_mvba_certificate mb cert = true /\
-      exists proposer proposal_event,
-        cadence_public_event_before proposal_event current tr /\
-        te_time proposal_event <= te_time current /\
-        mcp_cadence_trace_observations.cadence_chorus_event_outputs
-          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
     (forall v ev window pairs,
       node_is_honest v = true ->
       In ev tr ->
@@ -30924,7 +30718,7 @@ Section CadenceConcreteSafety.
         exact Hexec.
       }
       {
-        exact (cadence_public_mvba_callback_origin Henv).
+        exact (cadence_public_mvba_preserves_signatures Henv).
       }
     }
     assert
@@ -30986,7 +30780,7 @@ Section CadenceConcreteSafety.
         exact (cadence_public_mvba_agreement Henv).
       }
       {
-        exact (cadence_public_mvba_callback_origin Henv).
+        exact (cadence_public_mvba_preserves_signatures Henv).
       }
       {
         exact (cadence_public_acs_decisions_valid Henv).
