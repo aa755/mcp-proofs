@@ -23197,4 +23197,263 @@ Section CadenceConcreteSafety.
       reflexivity.
     }
   Qed.
+
+  Lemma cadence_fast_evidence_valid_facts
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT) :
+    fast_evidence_valid
+      validators cadence_validator_sign_entry s proposer ev = true ->
+    exists entry votes,
+      ev = EvidenceFastQC entry votes /\
+      entry_slot entry = s /\
+      entry_proposer entry = proposer /\
+      fast_qc_valid
+        validators cadence_validator_sign_entry entry votes = true.
+  Proof.
+    destruct ev as
+      [entry votes
+      |entry voter signature proposer_signature
+      |entry votes
+      |slot proposer' root1 signature1 root2 signature2];
+      simpl; try discriminate.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hshape Hqc].
+    apply bool_decide_eq_true_1 in Hshape.
+    destruct Hshape as [Hslot Hproposer].
+    exists entry, votes.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_safe_fast_evidence_relation_votes
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (entry : EntryT) (votes : list SignedEntryT) :
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t))
+      (EvidenceFastQC entry votes) (EvidenceFastQC entry votes) ->
+    Forall2
+      (@SignedEntry_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      votes votes.
+  Proof.
+    intros Hsafe.
+    inversion Hsafe; subst.
+    assumption.
+  Qed.
+
+  Lemma cadence_safe_valid_fast_evidence_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t : GlobalTime) (s : SlotT) (proposer : Validator)
+      (ev1 ev2 : EvidenceT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    fast_evidence_valid
+      validators cadence_validator_sign_entry s proposer ev1 = true ->
+    fast_evidence_valid
+      validators cadence_validator_sign_entry s proposer ev2 = true ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) ev1 ev1 ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) ev2 ev2 ->
+    evidence_entry ev1 = evidence_entry ev2.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hvalid1 Hvalid2 Hsafe1 Hsafe2.
+    destruct (cadence_fast_evidence_valid_facts s proposer ev1 Hvalid1)
+      as (entry1 & votes1 & -> & Hslot1 & Hproposer1 & Hqc1).
+    destruct (cadence_fast_evidence_valid_facts s proposer ev2 Hvalid2)
+      as (entry2 & votes2 & -> & Hslot2 & Hproposer2 & Hqc2).
+    simpl.
+    eapply cadence_safe_valid_fast_qcs_agree.
+    {
+      exact Hexec.
+    }
+    {
+      exact Hregistered.
+    }
+    {
+      exact Hbinding.
+    }
+    {
+      exact Hbyzantine_bound.
+    }
+    {
+      exact Hslot1.
+    }
+    {
+      exact Hproposer1.
+    }
+    {
+      exact Hslot2.
+    }
+    {
+      exact Hproposer2.
+    }
+    {
+      exact Hqc1.
+    }
+    {
+      exact Hqc2.
+    }
+    {
+      eapply cadence_safe_fast_evidence_relation_votes.
+      exact Hsafe1.
+    }
+    {
+      eapply cadence_safe_fast_evidence_relation_votes.
+      exact Hsafe2.
+    }
+  Qed.
+
+  Lemma cadence_all_fast_evidence_valid_facts
+      (s : SlotT) (evidence : list (Validator * EvidenceT)) :
+    all_fast_evidence_valid
+      validators cadence_validator_sign_entry s evidence = true ->
+    List.map fst evidence = slot_proposers s /\
+    Forall
+      (fun item =>
+        fast_evidence_valid
+          validators cadence_validator_sign_entry
+          s (fst item) (snd item) = true)
+      evidence.
+  Proof.
+    unfold all_fast_evidence_valid, evidence_covers_slot_proposers.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid as [Hcover Hall].
+    split.
+    {
+      exact (bool_decide_eq_true_1 _ Hcover).
+    }
+    {
+      apply Forall_forall.
+      intros item Hin.
+      apply List.forallb_forall with (x:=item) in Hall; assumption.
+    }
+  Qed.
+
+  Lemma cadence_safe_valid_fast_evidence_lists_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t : GlobalTime) (s : SlotT)
+      (evidence1 evidence2 : list (Validator * EvidenceT)) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    all_fast_evidence_valid
+      validators cadence_validator_sign_entry s evidence1 = true ->
+    all_fast_evidence_valid
+      validators cadence_validator_sign_entry s evidence2 = true ->
+    Forall2
+      (@EvidenceItem_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      evidence1 evidence1 ->
+    Forall2
+      (@EvidenceItem_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr t)))
+      evidence2 evidence2 ->
+    List.map (fun item => evidence_entry (snd item)) evidence1 =
+    List.map (fun item => evidence_entry (snd item)) evidence2.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hvalid1 Hvalid2 Hsafe1 Hsafe2.
+    destruct (cadence_all_fast_evidence_valid_facts s evidence1 Hvalid1)
+      as [Hcover1 Hall1].
+    destruct (cadence_all_fast_evidence_valid_facts s evidence2 Hvalid2)
+      as [Hcover2 Hall2].
+    assert (Hsame_proposers :
+      List.map fst evidence1 = List.map fst evidence2).
+    {
+      rewrite Hcover1, Hcover2.
+      reflexivity.
+    }
+    clear Hvalid1 Hvalid2.
+    clear Hcover1 Hcover2.
+    revert evidence2 Hsame_proposers Hall1 Hsafe1 Hall2 Hsafe2.
+    induction evidence1 as [|item1 rest1 IH];
+      intros evidence2 Hsame_proposers Hall1 Hsafe1 Hall2 Hsafe2.
+    {
+      destruct evidence2 as [|item2 rest2].
+      {
+        reflexivity.
+      }
+      {
+        discriminate Hsame_proposers.
+      }
+    }
+    {
+      destruct evidence2 as [|item2 rest2].
+      {
+        discriminate Hsame_proposers.
+      }
+      {
+        destruct item1 as [proposer1 ev1].
+        destruct item2 as [proposer2 ev2].
+        simpl in Hsame_proposers.
+        injection Hsame_proposers as Hproposer Hsame_rest.
+        subst proposer2.
+        inversion Hall1 as [|item1' rest1' Hvalid_head1 Hall_rest1];
+          subst item1' rest1'.
+        inversion Hall2 as [|item2' rest2' Hvalid_head2 Hall_rest2];
+          subst item2' rest2'.
+        inversion Hsafe1 as
+          [|item1_left item1_right rest1_left rest1_right
+             Hsafe_head1 Hsafe_rest1]; subst.
+        inversion Hsafe2 as
+          [|item2_left item2_right rest2_left rest2_right
+             Hsafe_head2 Hsafe_rest2]; subst.
+        simpl.
+        f_equal.
+        {
+          eapply cadence_safe_valid_fast_evidence_agree.
+          {
+            exact Hexec.
+          }
+          {
+            exact Hregistered.
+          }
+          {
+            exact Hbinding.
+          }
+          {
+            exact Hbyzantine_bound.
+          }
+          {
+            exact Hvalid_head1.
+          }
+          {
+            exact Hvalid_head2.
+          }
+          {
+            exact (proj2 Hsafe_head1).
+          }
+          {
+            exact (proj2 Hsafe_head2).
+          }
+        }
+        {
+          eapply IH; eauto.
+        }
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
