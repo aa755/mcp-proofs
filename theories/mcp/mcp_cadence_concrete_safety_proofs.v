@@ -24927,4 +24927,203 @@ Section CadenceConcreteSafety.
       exact Hbody.
     }
   Qed.
+
+  Inductive cadence_honest_commit_value_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (signer : Validator) (s : SlotT) (entries : list EntryT) : Prop :=
+  | CadenceHonestCommitValueFast
+      (ev : CadenceConcreteEventT)
+      (packet : CadenceConcretePacketT)
+      (vote : CommitVoteRecordT)
+      (mb : MetaBlockT) :
+      In ev tr ->
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+      tp_sender packet = signer ->
+      tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
+      commit_vote_voter vote = signer ->
+      commit_vote_slot vote = s ->
+      commit_vote_entries vote = entries ->
+      cadence_valid_fast_metablock mb = true ->
+      metablock_slot mb = s ->
+      metablock_entries mb = entries ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb ->
+      cadence_honest_commit_value_source
+  | CadenceHonestCommitValueMvba
+      (ev : CadenceConcreteEventT)
+      (packet : CadenceConcretePacketT)
+      (vote : FallbackCommitVoteRecordT)
+      (now : GlobalTime)
+      (mb : MetaBlockT)
+      (cert : MvbaCert) :
+      In ev tr ->
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+      tp_sender packet = signer ->
+      tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) ->
+      fallback_commit_vote_voter vote = signer ->
+      fallback_commit_vote_slot vote = s ->
+      fallback_commit_vote_entries vote = entries ->
+      @event_input CadenceConcreteTimedParamsT
+        signer (CInputMvbaDecision now s mb cert) ev ->
+      valid_mvba_certificate mb cert = true ->
+      metablock_slot mb = s ->
+      metablock_entries mb = entries ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb ->
+      cadence_honest_commit_value_source.
+
+  Lemma cadence_honest_commit_value_has_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (signer : Validator) (s : SlotT) (entries : list EntryT)
+      (signature : Sig) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    (forall v current now s0 mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s0 mb cert) current ->
+      valid_mvba_certificate mb cert = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s0 mb) proposal_event) ->
+    cadence_honest_signature_sent_by_time
+      tr (tn_time net) signer
+      (SignCommitEntriesPayload s entries) signature ->
+    @cadence_honest_commit_value_source tr net signer s entries.
+  Proof.
+    intros Hexec Htrace Hcallback Horigin.
+    destruct Htrace as [Hsent_safe Houtputs_safe].
+    destruct
+      (cadence_honest_commit_signature_origin_cases Horigin)
+      as
+        [[ev [packet [vote
+          [Hev [_Htime [Hpacket [Hsender [Hbody
+            [Hvoter [Hslot [Hentries Hsignature]]]]]]]]]]]
+        |[ev [packet [vote
+          [Hev [_Htime [Hpacket [Hsender [Hbody
+            [Hvoter [Hslot [Hentries Hsignature]]]]]]]]]]]].
+    {
+      assert (Hhonest : node_is_honest (tp_sender packet) = true).
+      {
+        rewrite Hsender.
+        exact (proj1 Horigin).
+      }
+      destruct
+        (cadence_initialized_honest_commit_packet_source
+          (tr:=tr) (net:=net) ev packet (vote:=vote)
+          Hexec Hhonest Hev Hpacket Hbody)
+        as [mb [fast_packet
+          [Hvalid [Hmb_slot [Hmb_entries
+            [Hvote_voter [Hfast_packet Hfast_body]]]]]]].
+      assert (Hmb_safe :
+        @MetaBlock_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+            (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
+      {
+        eapply cadence_fast_block_message_safe.
+        rewrite <- Hfast_body.
+        eapply Hsent_safe.
+        {
+          exact Hev.
+        }
+        {
+          exact Hfast_packet.
+        }
+      }
+      refine
+        (CadenceHonestCommitValueFast
+          (tr:=tr) (signer:=signer)
+          (s:=s) (entries:=entries)
+          (vote:=vote) (mb:=mb) net ev packet
+          Hev Hpacket Hsender Hbody Hvoter Hslot Hentries
+          Hvalid _ _ Hmb_safe).
+      {
+        rewrite Hmb_slot, Hslot.
+        reflexivity.
+      }
+      {
+        rewrite <- Hentries.
+        symmetry.
+        exact Hmb_entries.
+      }
+    }
+    {
+      assert (Hhonest : node_is_honest (tp_sender packet) = true).
+      {
+        rewrite Hsender.
+        exact (proj1 Horigin).
+      }
+      destruct
+        (cadence_initialized_honest_fallback_commit_packet_source
+          (tr:=tr) (net:=net) ev packet (vote:=vote)
+          Hexec Hhonest Hev Hpacket Hbody)
+        as [now [source_slot [mb [cert
+          [Hinput [Hvalid_input [Hvalid_cert
+            [Hmb_slot [Hvote_voter [Hvote_slot Hvote_entries]]]]]]]]]].
+      assert (Hsource_slot : source_slot = s).
+      {
+        rewrite <- Hvote_slot.
+        exact Hslot.
+      }
+      subst source_slot.
+      subst s.
+      destruct
+        (Hcallback (tp_sender packet) ev now (metablock_slot mb) mb cert
+          Hev Hinput)
+        as [_Hcallback_valid [proposer [proposal_event
+          [Hbefore [Hproposal_time Hproposal_output]]]]].
+      assert (Hproposal_in : In proposal_event tr).
+      {
+        destruct Hbefore as
+          [prefix [middle [suffix Htrace_order]]].
+        rewrite Htrace_order.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      assert (Hmb_safe :
+        @MetaBlock_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+            (cadence_concrete_signature_safe tr (tn_time net))) mb mb).
+      {
+        eapply cadence_mvba_proposal_output_safe.
+        eapply Houtputs_safe.
+        {
+          exact Hproposal_in.
+        }
+        unfold
+          mcp_cadence_trace_observations.cadence_chorus_event_outputs,
+          mcp_cadence_trace_observations.cadence_event_outputs
+          in Hproposal_output.
+        exact Hproposal_output.
+      }
+      (* Preserve which protocol path produced the honest signature. *)
+      refine
+        (CadenceHonestCommitValueMvba
+          (tr:=tr) (signer:=signer)
+          (s:=fallback_commit_vote_slot vote) (entries:=entries)
+          (vote:=vote) (mb:=mb) (cert:=cert) net ev packet now
+          Hev Hpacket Hsender Hbody Hvoter eq_refl Hentries
+          _ Hvalid_cert _ _ Hmb_safe).
+      {
+        rewrite Hvote_slot.
+        rewrite Hsender in Hinput.
+        exact Hinput.
+      }
+      {
+        exact Hsource_slot.
+      }
+      {
+        rewrite <- Hentries.
+        symmetry.
+        exact Hvote_entries.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
