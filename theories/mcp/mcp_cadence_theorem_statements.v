@@ -1703,15 +1703,8 @@ Section McpCadencePublicSafetyStatement.
       (tr : list CadencePublicEventT) : Prop := {
     cadence_public_schedule_config_wf :
       acs_conductor_config_wf conductor_config;
-    cadence_public_schedule_network_delta_matches :
-      acs_conductor_network_delta conductor_config = network_delta;
-    cadence_public_schedule_clock_epsilon_matches :
-      acs_conductor_clock_epsilon conductor_config = clock_epsilon;
     cadence_public_schedule_wf :
       slot_schedule_wf (acs_slot_at conductor_config);
-    cadence_public_schedule_proposers_subset :
-      slot_schedule_proposers_subset
-        validators (acs_slot_at conductor_config);
     cadence_public_acs_decisions_valid :
       cadence_acs_decisions_valid tr;
     cadence_public_acs_decision_sets_agree :
