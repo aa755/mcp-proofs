@@ -18580,4 +18580,171 @@ Section CadenceConcreteSafety.
          (CadenceByzantineData:=CadenceByzantineDataT));
       eauto.
   Qed.
+
+  Inductive cadence_honest_finalization_event_source
+      (v : Validator) (pv : @ProposalVector Validator Payload)
+      (ev : CadenceConcreteEventT) : Prop :=
+  | CadenceHonestFinalizationEventFast
+      (s : SlotT) (entries : list EntryT)
+      (cert : list CommitVoteRecordT) :
+      cadence_valid_fast_commit_certificate s entries cert = true ->
+      pv = recover_proposals s entries ->
+      (forall dst,
+        In dst validators ->
+        exists packet,
+          In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+          tp_src packet = v /\
+          tp_dst packet = dst /\
+          tp_body packet = CMsgChorus (MMsgFastCommitQC s entries cert)) ->
+      cadence_honest_finalization_event_source
+  | CadenceHonestFinalizationEventFallback
+      (s : SlotT) (entries : list EntryT)
+      (cert : list FallbackCommitVoteRecordT) :
+      fallback_commit_certificate_valid
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries s entries cert = true ->
+      pv = recover_proposals s entries ->
+      (forall dst,
+        In dst validators ->
+        exists packet,
+          In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+          tp_src packet = v /\
+          tp_dst packet = dst /\
+          tp_body packet =
+            CMsgChorus (MMsgFallbackCommitQC s entries cert)) ->
+      cadence_honest_finalization_event_source.
+
+  Lemma cadence_tagged_finalization_source
+      (event_time next next' : nat) (sender : Validator)
+      (pv : @ProposalVector Validator Payload)
+      (sent : list (Validator * CadenceMessageT))
+      (new_packets : list CadenceConcretePacketT)
+      (ev : CadenceConcreteEventT) :
+    @cadence_honest_combined_finalization_source pv sent ->
+    @tag_packets_from CadenceConcreteTimedParamsT
+      event_time next sender sent = (new_packets, next') ->
+    @event_sent_packets CadenceConcreteTimedParamsT ev = new_packets ->
+    @cadence_honest_finalization_event_source sender pv ev.
+  Proof.
+    intros Hsource Htag Hsent_packets.
+    destruct Hsource as [mcp_sent [Hsource Hwrap]].
+    destruct Hsource as
+      [s entries cert Hvalid Hpv Hbroadcast |
+       s entries cert Hvalid Hpv Hbroadcast].
+    {
+      eapply CadenceHonestFinalizationEventFast;
+        [ exact Hvalid | exact Hpv | ].
+      intros dst Hdst.
+      destruct
+        (@tag_packets_from_out CadenceConcreteTimedParamsT
+           event_time next sender sent new_packets next' dst
+           (CMsgChorus (MMsgFastCommitQC s entries cert))
+           Htag (Hwrap dst _ (Hbroadcast dst Hdst)))
+        as [packet [Hin [Hsrc [Hpacket_dst [Hbody _Hsent_at]]]]].
+      exists packet.
+      repeat split;
+        try assumption.
+      rewrite Hsent_packets.
+      exact Hin.
+    }
+    {
+      eapply CadenceHonestFinalizationEventFallback;
+        [ exact Hvalid | exact Hpv | ].
+      intros dst Hdst.
+      destruct
+        (@tag_packets_from_out CadenceConcreteTimedParamsT
+           event_time next sender sent new_packets next' dst
+           (CMsgChorus (MMsgFallbackCommitQC s entries cert))
+           Htag (Hwrap dst _ (Hbroadcast dst Hdst)))
+        as [packet [Hin [Hsrc [Hpacket_dst [Hbody _Hsent_at]]]]].
+      exists packet.
+      repeat split;
+        try assumption.
+      rewrite Hsent_packets.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_honest_finalization_source
+      (net net' : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (pv : @ProposalVector Validator Payload) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceConcreteTimedParamsT
+      v (COutputChorus (MOutputFinalized pv)) ev ->
+    @cadence_honest_finalization_event_source v pv ev.
+  Proof.
+    intros Hstep Hstate Houtput.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_commands_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimer_commands Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hpackets
+      | net0 event_time Htime ].
+    {
+      cbn [event_outputs] in Houtput.
+      match type of Houtput with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands
+      end.
+      all: cbn in Houtput.
+      all: destruct Houtput as [Hdst Hfinalized].
+      all: subst v.
+      all: rewrite Hstate in Hhandler.
+      all: assert
+        (Hsource :
+          @cadence_honest_combined_finalization_source pv sent) by
+        (eapply cadence_concrete_honest_net_handler_finalization_source;
+          eauto).
+      all: eapply cadence_tagged_finalization_source;
+        [ exact Hsource | exact Htag | reflexivity ].
+    }
+    {
+      cbn [event_outputs] in Houtput.
+      destruct Houtput as [Hnode Hfinalized].
+      subst v.
+      rewrite Hstate in Hhandler.
+      exfalso.
+      eapply cadence_concrete_honest_input_handler_no_finalized_output;
+        eauto.
+    }
+    {
+      cbn [event_outputs] in Houtput.
+      destruct Houtput as [Hnode Hfinalized].
+      subst v.
+      rewrite Hstate in Hhandler.
+      exfalso.
+      eapply cadence_concrete_honest_input_handler_no_finalized_output;
+        eauto.
+    }
+    {
+      cbn [event_outputs] in Houtput.
+      destruct Houtput as [Hnode Hfinalized].
+      subst v.
+      rewrite Hstate in Hhandler.
+      exfalso.
+      eapply cadence_concrete_honest_startup_handler_no_finalized_output;
+        eauto.
+    }
+    {
+      cbn [event_outputs] in Houtput.
+      destruct Houtput as [Hnode Hfinalized].
+      subst v.
+      rewrite Hstate in Hhandler.
+      exfalso.
+      eapply cadence_concrete_honest_timer_handler_no_finalized_output;
+        eauto.
+    }
+    all:
+      contradiction.
+  Qed.
 End CadenceConcreteSafety.
