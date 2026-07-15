@@ -12131,4 +12131,52 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_honest_commit_signature_origin_cases
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (signer : Validator) (s : SlotT) (entries : list EntryT)
+      (signature : Sig) :
+    cadence_honest_signature_sent_by_time
+      tr t signer (SignCommitEntriesPayload s entries) signature ->
+    (exists ev packet vote,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      tp_body packet = CMsgChorus (MMsgCommitVote vote) /\
+      commit_vote_voter vote = signer /\
+      commit_vote_slot vote = s /\
+      commit_vote_entries vote = entries /\
+      commit_vote_signature vote = signature) \/
+    (exists ev packet vote,
+      In ev tr /\
+      te_time ev <= t /\
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) /\
+      tp_sender packet = signer /\
+      tp_body packet = CMsgChorus (MMsgFallbackCommitVote vote) /\
+      fallback_commit_vote_voter vote = signer /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = entries /\
+      fallback_commit_vote_entries_signature vote = signature).
+  Proof.
+    intros Horigin.
+    destruct Horigin as [_ Horigin].
+    destruct Horigin as [ev [packet Horigin]].
+    destruct Horigin as [Hev [Htime [Hpacket [Hsender Hdirect]]]].
+    inversion Hdirect; subst.
+    {
+      left.
+      exists ev, packet, vote.
+      repeat split; try assumption; try reflexivity.
+      symmetry.
+      assumption.
+    }
+    {
+      right.
+      exists ev, packet, vote.
+      repeat split; try assumption; try reflexivity.
+      symmetry.
+      assumption.
+    }
+  Qed.
 End CadenceConcreteSafety.
