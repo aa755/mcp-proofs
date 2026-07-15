@@ -4477,4 +4477,63 @@ Section CadenceConcreteSafety.
       contradiction.
     }
   Qed.
+
+  Lemma cadence_fallback_decoded_signature_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT) (proposer : Validator)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (root : Root) (proposer_signature : Sig) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    fallback_decoded_root
+      me s proposer (mss_votes slot_state) (mss_chunks slot_state) =
+      Some (root, proposer_signature) ->
+    cadence_concrete_signature_safe tr t proposer_signature.
+  Proof.
+    intros Hsource Hstate Hdecoded.
+    destruct
+      (Hsource me s proposer (mss_votes slot_state) (mss_chunks slot_state)
+         root proposer_signature Hdecoded)
+      as [chunk [Hin [_ [_ [_ Hsignature]]]]].
+    cadence_open_slot_signature_safety Hstate.
+    assert
+      (Hchunk :
+        @ChunkMessage_R Validator Root Chunk MerkleProof Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          chunk chunk).
+    {
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        rewrite Forall_forall in Hchunks.
+        exact (Hchunks chunk Hin).
+      }
+      {
+        apply in_flat_map in Hin.
+        destruct Hin as [vote [Hvote_in Hchunk_in]].
+        rewrite Forall_forall in Hvotes.
+        specialize (Hvotes vote Hvote_in).
+        pose proof
+          (vote_message_chunks_R Hvotes) as Hchunks_in_vote.
+        apply cadence_forall2_self_to_forall in Hchunks_in_vote.
+        rewrite Forall_forall in Hchunks_in_vote.
+        exact (Hchunks_in_vote chunk Hchunk_in).
+      }
+    }
+    rewrite <- Hsignature.
+    exact
+      (proj2
+         (chunk_header_signature_R
+            (chunk_message_header_R Hchunk))).
+  Qed.
 End CadenceConcreteSafety.
