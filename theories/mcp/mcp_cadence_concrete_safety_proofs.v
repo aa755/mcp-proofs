@@ -16479,6 +16479,66 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_honest_input_handler_sent_fallback_commit_facts
+      (me dst : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackCommitVoteRecordT) :
+    honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    In (dst, MMsgFallbackCommitVote vote) sent ->
+    exists s mb cert,
+      inp = MInputMvbaDecision s mb cert /\
+      cadence_valid_mvba_input mb = true /\
+      valid_mvba_certificate mb cert = true /\
+      metablock_slot mb = s /\
+      fallback_commit_vote_voter vote = me /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = metablock_entries mb.
+  Proof.
+    intros Hhandler Hin.
+    destruct inp as [proposal | s | s mb cert]; cbn in Hhandler.
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        inversion Hhandler; subst;
+        contradiction.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        inversion Hhandler; subst;
+        contradiction.
+    }
+    {
+      destruct
+        (bool_decide
+          (cadence_valid_mvba_input mb = true /\
+           valid_mvba_certificate mb cert = true /\
+           metablock_slot mb = s /\
+           active_participating s st = true /\
+           mss_mvba_invoked (get_slot_state s st) = true /\
+           slot_finalized s st = false)) eqn:Hguard.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      pose proof (bool_decide_eq_true_1 _ Hguard)
+        as [Hvalid_input [Hvalid_cert [Hslot _]]].
+      inversion Hhandler; subst st' outputs sent.
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq; subst vote.
+      exists s, mb, cert.
+      repeat split; try assumption; reflexivity.
+    }
+  Qed.
+
   Lemma cadence_combined_honest_input_handler_sent_is_fallback_commit
       (me dst : Validator) (inp : CadenceInputT)
       (st st' : CadenceLocalStateT)
@@ -16551,6 +16611,92 @@ Section CadenceConcreteSafety.
         {
           exact Hin.
         }
+      }
+    }
+  Qed.
+
+  Lemma cadence_combined_honest_input_handler_sent_fallback_commit_facts
+      (me dst : Validator) (inp : CadenceInputT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : FallbackCommitVoteRecordT) :
+    cadence_honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent ->
+    exists now s mb cert,
+      inp = CInputMvbaDecision now s mb cert /\
+      cadence_valid_mvba_input mb = true /\
+      valid_mvba_certificate mb cert = true /\
+      metablock_slot mb = s /\
+      fallback_commit_vote_voter vote = me /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = metablock_entries mb.
+  Proof.
+    intros Hhandler Hin.
+    destruct inp as [proposal | now s mb cert].
+    {
+      cbn [cadence_honest_input_handler] in Hhandler.
+      destruct
+        (honest_input_handler
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_mvba_input valid_mvba_certificate
+          me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      inversion Hhandler; subst st' outputs sent.
+      pose proof
+        (cadence_wrap_mcp_sent_chorus_inv
+          mcp_sent dst (MMsgFallbackCommitVote vote) Hin) as Hmcp_in.
+      destruct
+        (cadence_honest_input_handler_sent_fallback_commit_facts
+          me dst (MInputProposal proposal) (cls_chorus st)
+          (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
+          vote Hmcp Hmcp_in)
+        as [s [mb [cert [Heq _]]]].
+      discriminate Heq.
+    }
+    {
+      cbn [cadence_honest_input_handler] in Hhandler.
+      destruct
+        (honest_input_handler
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_mvba_input valid_mvba_certificate
+          me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      destruct
+        (cadence_finish_chorus_step
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[finished_outputs finished_state] routed_sent] routed_commands]
+        eqn:Hfinish.
+      inversion Hhandler; subst st' outputs sent.
+      apply List.in_app_or in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        pose proof
+          (cadence_wrap_mcp_sent_chorus_inv
+            mcp_sent dst (MMsgFallbackCommitVote vote) Hin) as Hmcp_in.
+        destruct
+          (cadence_honest_input_handler_sent_fallback_commit_facts
+            me dst (MInputMvbaDecision s mb cert) (cls_chorus st)
+            (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
+            vote Hmcp Hmcp_in)
+          as [s' [mb' [cert'
+            [Heq [Hvalid_input [Hvalid_cert
+              [Hslot [Hvoter [Hvote_slot Hentries]]]]]]]]].
+        inversion Heq; subst s' mb' cert'.
+        exists now, (metablock_slot mb), mb, cert.
+        repeat split; try assumption; reflexivity.
+      }
+      {
+        exfalso.
+        eapply cadence_finish_chorus_step_no_chorus_sent; eauto.
       }
     }
   Qed.
