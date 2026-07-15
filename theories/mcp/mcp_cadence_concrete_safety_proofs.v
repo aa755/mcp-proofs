@@ -16797,4 +16797,318 @@ Section CadenceConcreteSafety.
         eauto.
     }
   Qed.
+
+  Lemma cadence_timed_step_honest_commit_packet_sets_fast_path
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
+      (packet : CadenceConcretePacketT) (vote : CommitVoteRecordT)
+      (st : CadenceLocalStateT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgCommitVote vote) ->
+    exists st',
+      tn_state net' (tp_sender packet) = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+        PathVoteFast.
+  Proof.
+    intros Hstep Hstate Hpacket Hbody.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      cbn [event_sent_packets] in Hpacket.
+      destruct
+        (net_timer_commands
+          (local_time (tp_dst delivered) event_time)
+          (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+          (tn_state net0 (tp_dst delivered)));
+        cbn in Hpacket.
+      all:
+        pose proof
+          (@tag_packets_from_sender CadenceConcreteTimedParamsT
+            event_time (tn_next_id net0) (tp_dst delivered) sent
+            new_packets next_id' packet Htag Hpacket) as Hsender;
+        destruct
+          (@tag_packets_from_in CadenceConcreteTimedParamsT
+            event_time (tn_next_id net0) (tp_dst delivered) sent
+            new_packets next_id' packet Htag Hpacket)
+          as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]];
+        rewrite Hsender in Hstate;
+        rewrite Hstate in Hhandler;
+        rewrite Hbody in Hpacket_body;
+        subst body dst;
+        destruct
+          (cadence_concrete_honest_net_handler_sent_commit_sets_fast_path
+            (local_time (tp_dst delivered) event_time)
+            (tp_dst delivered) (tp_src delivered) (tp_dst packet)
+            (tp_body delivered) st (d:=d) (outputs:=outputs) (sent:=sent)
+            vote Hhandler Hin)
+          as [st' [Hd Hpath]];
+        exists st';
+        split;
+        [ rewrite Hsender, update_node_state_eq, Hd; reflexivity
+        | exact Hpath ].
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_concrete_honest_input_handler_sent_is_fallback_commit
+          node (tp_dst packet) inp st (d:=d) (outputs:=outputs) (sent:=sent)
+          (MMsgCommitVote vote) Hhandler Hin)
+        as [st' [fallback_vote [_ Heq]]].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_concrete_honest_input_handler_sent_is_fallback_commit
+          node (tp_dst packet) inp st (d:=d) (outputs:=outputs) (sent:=sent)
+          (MMsgCommitVote vote) Hhandler Hin)
+        as [st' [fallback_vote [_ Heq]]].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      exfalso.
+      eapply cadence_concrete_honest_startup_handler_sends_no_chorus;
+        eauto.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) (st_owner scheduled) sent
+          new_packets next_id' packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) (st_owner scheduled) sent
+          new_packets next_id' packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      exfalso.
+      eapply cadence_concrete_honest_timer_handler_sends_no_commit_vote;
+        eauto.
+    }
+    all: cbn [event_sent_packets] in Hpacket; contradiction.
+  Qed.
+
+  Lemma cadence_timed_step_honest_fallback_packet_sets_path
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
+      (packet : CadenceConcretePacketT) (vote : FallbackVoteMessageT)
+      (st : CadenceLocalStateT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgFallbackVote vote) ->
+    exists st',
+      tn_state net' (tp_sender packet) = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (fallback_vote_slot vote) (cls_chorus st')) =
+        PathVoteFallback /\
+      fallback_vote_voter vote = tp_sender packet.
+  Proof.
+    intros Hstep Hstate Hpacket Hbody.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      cbn [event_sent_packets] in Hpacket.
+      destruct
+        (net_timer_commands
+          (local_time (tp_dst delivered) event_time)
+          (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+          (tn_state net0 (tp_dst delivered)));
+        cbn in Hpacket.
+      all:
+        pose proof
+          (@tag_packets_from_sender CadenceConcreteTimedParamsT
+            event_time (tn_next_id net0) (tp_dst delivered) sent
+            new_packets next_id' packet Htag Hpacket) as Hsender;
+        destruct
+          (@tag_packets_from_in CadenceConcreteTimedParamsT
+            event_time (tn_next_id net0) (tp_dst delivered) sent
+            new_packets next_id' packet Htag Hpacket)
+          as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]];
+        rewrite Hsender in Hstate;
+        rewrite Hstate in Hhandler;
+        rewrite Hbody in Hpacket_body;
+        subst body dst;
+        destruct
+          (cadence_concrete_honest_net_handler_sent_fallback_sets_path
+            (local_time (tp_dst delivered) event_time)
+            (tp_dst delivered) (tp_src delivered) (tp_dst packet)
+            (tp_body delivered) st (d:=d) (outputs:=outputs) (sent:=sent)
+            vote Hhandler Hin)
+          as [st' [Hd [Hpath Hvoter]]];
+        exists st';
+        repeat split;
+        try assumption;
+        [ rewrite Hsender, update_node_state_eq, Hd; reflexivity
+        | rewrite Hsender; exact Hvoter ].
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_concrete_honest_input_handler_sent_is_fallback_commit
+          node (tp_dst packet) inp st (d:=d) (outputs:=outputs) (sent:=sent)
+          (MMsgFallbackVote vote) Hhandler Hin)
+        as [st' [fallback_vote [_ Heq]]].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_concrete_honest_input_handler_sent_is_fallback_commit
+          node (tp_dst packet) inp st (d:=d) (outputs:=outputs) (sent:=sent)
+          (MMsgFallbackVote vote) Hhandler Hin)
+        as [st' [fallback_vote [_ Heq]]].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) node sent new_packets next_id'
+          packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      exfalso.
+      eapply cadence_concrete_honest_startup_handler_sends_no_chorus;
+        eauto.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) (st_owner scheduled) sent
+          new_packets next_id' packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadenceConcreteTimedParamsT
+          event_time (tn_next_id net0) (st_owner scheduled) sent
+          new_packets next_id' packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_concrete_honest_timer_handler_sent_fallback_sets_path
+          (local_time (st_owner scheduled) event_time)
+          (st_owner scheduled) (tp_dst packet) (st_timer scheduled) st
+          (d:=d) (outputs:=outputs) (sent:=sent) (commands:=timer_commands)
+          vote Hhandler Hin)
+        as [st' [Hd [Hpath Hvoter]]].
+      exists st'.
+      repeat split; try assumption.
+      {
+        rewrite Hsender, update_node_state_eq, Hd.
+        reflexivity.
+      }
+      {
+        rewrite Hsender.
+        exact Hvoter.
+      }
+    }
+    all: cbn [event_sent_packets] in Hpacket; contradiction.
+  Qed.
 End CadenceConcreteSafety.
