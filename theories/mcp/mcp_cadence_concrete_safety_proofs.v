@@ -23796,4 +23796,45 @@ Section CadenceConcreteSafety.
       exact Hsignature.
     }
   Qed.
+
+  Lemma cadence_concrete_honest_input_handler_sent_fallback_commit_facts
+      (me dst : Validator) (inp : CadenceInputT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : FallbackCommitVoteRecordT) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    In (dst, CMsgChorus (MMsgFallbackCommitVote vote)) sent ->
+    exists st' now s mb cert,
+      d = CadenceHonestNodeState st' /\
+      inp = CInputMvbaDecision now s mb cert /\
+      cadence_valid_mvba_input mb = true /\
+      valid_mvba_certificate mb cert = true /\
+      metablock_slot mb = s /\
+      fallback_commit_vote_voter vote = me /\
+      fallback_commit_vote_slot vote = s /\
+      fallback_commit_vote_entries vote = metablock_entries mb.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_input_handler in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries
+        cadence_valid_mvba_input valid_mvba_certificate
+        conductor_config acs_decision_delay me inp st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    destruct
+      (cadence_combined_honest_input_handler_sent_fallback_commit_facts
+        me dst inp st (st':=honest_state') (outputs:=honest_outputs)
+        (sent:=honest_sent) vote Hhonest Hin)
+      as [now [s [mb [cert
+        [Hinput [Hvalid_input [Hvalid_cert
+          [Hslot [Hvoter [Hvote_slot Hentries]]]]]]]]]].
+    exists honest_state', now, s, mb, cert.
+    repeat split; try assumption; reflexivity.
+  Qed.
 End CadenceConcreteSafety.
