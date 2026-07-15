@@ -22783,4 +22783,178 @@ Section CadenceConcreteSafety.
     }
     all: cbn [event_sent_packets] in Hpacket1; contradiction.
   Qed.
+
+  Lemma cadence_vote_message_for_entry_slot
+      (me : Validator) (s : SlotT) (st : McpSlotStateT)
+      (signed : SignedEntryT) :
+    In signed
+      (vote_message_entries
+        (vote_message_for
+          decrypt_share cadence_validator_sign_entry me s st)) ->
+    entry_slot (signed_entry_entry signed) = s.
+  Proof.
+    cbn [vote_message_for signed_entries_for_vote].
+    intros Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [proposer [<- _Hin]].
+    reflexivity.
+  Qed.
+
+  Theorem cadence_initialized_honest_first_round_entries_agree
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (t1 t2 : GlobalTime) (signer : Validator)
+      (entry1 entry2 : EntryT) (signature1 signature2 : Sig) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest signer = true ->
+    cadence_honest_signature_sent_by_time
+      tr t1 signer (SignFirstRoundEntryPayload entry1) signature1 ->
+    cadence_honest_signature_sent_by_time
+      tr t2 signer (SignFirstRoundEntryPayload entry2) signature2 ->
+    entry_slot entry1 = entry_slot entry2 ->
+    entry_proposer entry1 = entry_proposer entry2 ->
+    entry1 = entry2.
+  Proof.
+    intros Hexec Hhonest Horigin1 Horigin2 Hentry_slot Hentry_proposer.
+    destruct
+      (cadence_honest_first_round_signature_origin
+        Horigin1)
+      as (ev1 & packet1 & vote1 & signed1
+        & Hev1 & Htime1 & Hpacket1 & Hsender1 & Hbody1 & Hvoter1
+        & Hsigned1 & Hsigned_voter1 & Hsigned_entry1 & Hsignature1).
+    destruct
+      (cadence_honest_first_round_signature_origin
+        Horigin2)
+      as (ev2 & packet2 & vote2 & signed2
+        & Hev2 & Htime2 & Hpacket2 & Hsender2 & Hbody2 & Hvoter2
+        & Hsigned2 & Hsigned_voter2 & Hsigned_entry2 & Hsignature2).
+    assert (Hhonest1 : node_is_honest (tp_sender packet1) = true).
+    {
+      rewrite Hsender1.
+      exact Hhonest.
+    }
+    assert (Hhonest2 : node_is_honest (tp_sender packet2) = true).
+    {
+      rewrite Hsender2.
+      exact Hhonest.
+    }
+    destruct
+      (cadence_initialized_honest_first_round_packet_source
+        (tr:=tr) (net:=net) ev1 packet1 (vote:=vote1)
+        Hexec Hhonest1 Hev1 Hpacket1 Hbody1)
+      as (pre1 & post1 & net_before1 & net_after1 & st_before1 & st_after1
+        & slot_state1 & Htr1 & Hprefix1 & Hstep1 & Hsuffix1
+        & Hstate_before1 & Hstate_after1 & Hvote_source1 & Hvote_voter1
+        & Hbefore1 & Hafter1).
+    destruct (decide (entry1 = entry2)) as [Hentries | Hentries].
+    {
+      exact Hentries.
+    }
+    assert (Hevents : ev1 <> ev2).
+    {
+      intros Hevents.
+      subst ev2.
+      assert (Hvotes : vote1 = vote2).
+      {
+        eapply cadence_timed_step_honest_first_round_packets_same_vote.
+        {
+          exact Hstep1.
+        }
+        {
+          exact Hstate_before1.
+        }
+        {
+          exact Hpacket1.
+        }
+        {
+          exact Hbody1.
+        }
+        {
+          exact Hpacket2.
+        }
+        {
+          exact Hbody2.
+        }
+      }
+      subst vote2.
+      apply Hentries.
+      rewrite Hvote_source1 in Hsigned1, Hsigned2.
+      rewrite <- Hsigned_entry1, <- Hsigned_entry2.
+      eapply cadence_vote_message_for_same_proposer; eauto.
+      rewrite Hsigned_entry1, Hsigned_entry2.
+      exact Hentry_proposer.
+    }
+    {
+      destruct
+        (cadence_initialized_honest_first_round_packet_source
+          (tr:=tr) (net:=net) ev2 packet2 (vote:=vote2)
+          Hexec Hhonest2 Hev2 Hpacket2 Hbody2)
+        as (pre2 & post2 & net_before2 & net_after2 & st_before2 & st_after2
+          & slot_state2 & Htr2 & Hprefix2 & Hstep2 & Hsuffix2
+          & Hstate_before2 & Hstate_after2 & Hvote_source2 & Hvote_voter2
+          & Hbefore2 & Hafter2).
+      assert (Hvote_slot1 :
+        entry_slot entry1 = vote_message_slot vote1).
+      {
+        rewrite <- Hsigned_entry1.
+        rewrite Hvote_source1 in Hsigned1.
+        eapply cadence_vote_message_for_entry_slot.
+        exact Hsigned1.
+      }
+      assert (Hvote_slot2 :
+        entry_slot entry2 = vote_message_slot vote2).
+      {
+        rewrite <- Hsigned_entry2.
+        rewrite Hvote_source2 in Hsigned2.
+        eapply cadence_vote_message_for_entry_slot.
+        exact Hsigned2.
+      }
+      assert (Hpacket_sender : tp_sender packet2 = tp_sender packet1).
+      {
+        rewrite Hsender1, Hsender2.
+        reflexivity.
+      }
+      assert (Hvote_slot :
+        vote_message_slot vote2 = vote_message_slot vote1).
+      {
+        rewrite <- Hvote_slot2, <- Hvote_slot1.
+        symmetry.
+        exact Hentry_slot.
+      }
+      exfalso.
+      eapply cadence_distinct_honest_first_round_events_exclusive.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest1.
+      }
+      {
+        exact Hpacket_sender.
+      }
+      {
+        exact Hev1.
+      }
+      {
+        exact Hpacket1.
+      }
+      {
+        exact Hbody1.
+      }
+      {
+        exact Hev2.
+      }
+      {
+        exact Hpacket2.
+      }
+      {
+        exact Hbody2.
+      }
+      {
+        exact Hvote_slot.
+      }
+      {
+        exact Hevents.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
