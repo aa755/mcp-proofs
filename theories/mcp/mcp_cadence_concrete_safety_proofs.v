@@ -30278,4 +30278,157 @@ Section CadenceConcreteSafety.
       contradiction.
     }
   Qed.
+
+  Lemma cadence_initialized_log_vector_finalization_source
+      (tr : list CadenceConcreteEventT)
+      (net : CadenceConcreteNetworkT)
+      (v : Validator) (ev : CadenceConcreteEventT)
+      (log : @McpLog Validator Payload)
+      (pv : @ProposalVector Validator Payload) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @event_outputs CadenceConcreteTimedParamsT
+      v (COutputChorus (MOutputLog log)) ev ->
+    In pv log ->
+    exists source,
+      In source tr /\
+      @event_outputs CadenceConcreteTimedParamsT
+        v (COutputChorus (MOutputFinalized pv)) source.
+  Proof.
+    intros Hexec Hhonest Hev Hlog_output Hpv.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceConcreteTimedParamsT
+         (@timed_init_network CadenceConcreteTimedParamsT)
+         net tr ev Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hstate0 :
+        tn_state (@timed_init_network CadenceConcreteTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineDataT
+           node_is_honest cadence_concrete_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceConcreteTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hprefix Hstate0)
+      as [st_before Hstate_before].
+    destruct
+      (cadence_timed_step_log_output_matches_post_state
+         (net:=net_before) (net':=net_after) (ev:=ev)
+         v (st:=st_before) log
+         Hstep Hstate_before Hlog_output)
+      as [st_after [Hstate_after [Hlog _Hextends]]].
+    assert
+      (Hfinalized_before :
+        cadence_log_vectors_finalized (cls_chorus st_before)).
+    {
+      eapply cadence_initialized_log_vectors_finalized.
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate_before.
+      }
+    }
+    assert
+      (Hfinalized_after :
+        cadence_log_vectors_finalized (cls_chorus st_after)).
+    {
+      eapply cadence_concrete_timed_step_log_vectors_finalized_for_node.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hstate_after.
+      }
+      {
+        exact Hfinalized_before.
+      }
+    }
+    assert
+      (Hpv_finalized :
+        In pv (mls_finalized_vectors (cls_chorus st_after))).
+    {
+      apply Hfinalized_after.
+      rewrite <- Hlog.
+      exact Hpv.
+    }
+    assert
+      (Hprefix_event :
+        @initialized_timed_execution CadenceConcreteTimedParamsT
+          (pre ++ [ev]) net_after).
+    {
+      unfold initialized_timed_execution.
+      eapply cadence_timed_step_star_app.
+      {
+        exact Hprefix.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep.
+        }
+        {
+          constructor.
+        }
+      }
+    }
+    destruct
+      (cadence_initialized_finalized_vector_event_source
+         (tr:=pre ++ [ev]) (net:=net_after)
+         (v:=v) (st:=st_after) pv
+         Hprefix_event Hhonest Hstate_after Hpv_finalized)
+      as [source [Hsource Hsource_output]].
+    exists source.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_or in Hsource.
+      destruct Hsource as [Hsource | Hsource].
+      {
+        apply in_or_app.
+        left.
+        exact Hsource.
+      }
+      {
+        simpl in Hsource.
+        destruct Hsource as [Hsource | Hsource].
+        {
+          subst source.
+          apply in_or_app.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          contradiction.
+        }
+      }
+    }
+    {
+      exact Hsource_output.
+    }
+  Qed.
 End CadenceConcreteSafety.
