@@ -9275,4 +9275,329 @@ Section CadenceConcreteSafety.
       constructor.
     }
   Qed.
+
+  Lemma cadence_wrap_mcp_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (outputs : list (@McpOutput Validator Payload Root Sig)) :
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      outputs ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t))
+      (List.map COutputChorus outputs).
+  Proof.
+    induction 1 as [|output outputs Houtput _ IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        constructor.
+        exact Houtput.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_schedule_outputs_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t))
+      (fst (cadence_route_conductor_schedule_outputs outputs)).
+  Proof.
+    induction outputs as [|output outputs IH]; simpl.
+    {
+      constructor.
+    }
+    destruct output;
+      destruct (cadence_route_conductor_schedule_outputs outputs)
+        as [rest_outputs rest_timers] eqn:Hrest;
+      simpl.
+    all: constructor; [constructor |].
+    all: simpl in IH; exact IH.
+  Qed.
+
+  Lemma cadence_feed_acs_decisions_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (conductor : @AcsConductorState Validator) :
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t))
+      (let '(outputs, _, _) :=
+         cadence_feed_acs_decisions conductor_config now
+           acs_outputs conductor in
+       outputs).
+  Proof.
+    revert conductor.
+    induction acs_outputs as [|acs_output acs_outputs IH];
+      intros conductor; simpl.
+    {
+      constructor.
+    }
+    destruct acs_output as [window pairs].
+    destruct
+      (acs_conductor_after_decision
+        conductor_config window pairs now conductor)
+      as [conductor_outputs conductor'] eqn:Hconductor.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+        Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs timer_commands] eqn:Hschedules.
+    destruct
+      (cadence_feed_acs_decisions
+        conductor_config now acs_outputs conductor')
+      as [[rest_outputs conductor''] rest_timer_commands] eqn:Hrest.
+    simpl.
+    constructor.
+    {
+      constructor.
+    }
+    apply Forall_app.
+    split.
+    {
+      pose proof
+        (cadence_route_conductor_schedule_outputs_outputs_signatures_safe
+           tr t conductor_outputs) as Hscheduled.
+      rewrite Hschedules in Hscheduled.
+      exact Hscheduled.
+    }
+    {
+      specialize (IH conductor').
+      rewrite Hrest in IH.
+      exact IH.
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t))
+      (@cr_outputs Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert
+        (cadence_route_conductor_outputs
+          validators conductor_config acs_decision_delay
+          me now outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction outputs as [|output outputs IH]; intros conductor acs.
+    {
+      cbn [cadence_route_conductor_outputs].
+      constructor.
+    }
+    destruct output as [s not_before | window first_slot].
+    {
+      change
+        (Forall
+          (@cadence_output_signatures_safe Validator Payload Root Sig
+            (cadence_concrete_signature_safe tr t))
+          (COutputConductor (AcsCOutputScheduleOpen s not_before) ::
+           @cr_outputs Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCertT MvbaCert
+             (cadence_route_conductor_outputs
+                validators conductor_config acs_decision_delay
+                me now outputs conductor acs))).
+      constructor.
+      {
+        constructor.
+      }
+      {
+        exact (IH conductor acs).
+      }
+    }
+    {
+      destruct
+        (cadence_acs_handle_input
+          validators me (CAcsInputPropose window first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+      destruct
+        (@cadence_feed_acs_decisions Validator Payload Root Sig
+          conductor_config now acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers]
+        eqn:Hdecisions.
+      remember
+        (@cadence_route_conductor_outputs
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert EqDecision0
+          validators conductor_config acs_decision_delay
+          me now outputs conductor' acs') as routed_rest.
+      assert
+        (Hroute_outputs :
+          @cr_outputs Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert
+            (cadence_route_conductor_outputs
+              validators conductor_config acs_decision_delay
+              me now (AcsCOutputAcsPropose window first_slot :: outputs)
+              conductor acs) =
+          COutputConductor (AcsCOutputAcsPropose window first_slot) ::
+          decision_outputs ++
+          @cr_outputs Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert routed_rest).
+      {
+        subst routed_rest.
+        cbn [cadence_route_conductor_outputs].
+        rewrite Hacs, Hdecisions.
+        reflexivity.
+      }
+      rewrite Hroute_outputs.
+      constructor.
+      {
+        constructor.
+      }
+      apply Forall_app.
+      split.
+      {
+        pose proof
+          (cadence_feed_acs_decisions_outputs_signatures_safe
+            tr t now acs_outputs conductor) as Hdecision_outputs.
+        rewrite Hdecisions in Hdecision_outputs.
+        exact Hdecision_outputs.
+      }
+      {
+        subst routed_rest.
+        exact (IH conductor' acs').
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator)
+      (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t))
+      (@cr_outputs Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert
+        (cadence_feed_chorus_completions
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output outputs IH];
+      intros conductor acs; simpl.
+    {
+      constructor.
+    }
+    destruct output; try exact (IH conductor acs).
+    destruct
+      (acs_conductor_after_completion conductor_config
+        completed_vector_slot now conductor)
+      as [conductor_outputs conductor'] eqn:Hconductor.
+    remember
+      (@cadence_route_conductor_outputs
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert EqDecision0
+        validators conductor_config acs_decision_delay
+        me now conductor_outputs conductor' acs) as routed_conductor.
+    remember
+      (@cadence_feed_chorus_completions
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert EqDecision0
+        validators conductor_config acs_decision_delay
+        me now outputs (cr_conductor routed_conductor)
+        (cr_acs routed_conductor)) as routed_rest.
+    simpl.
+    apply Forall_app.
+    split.
+    {
+      subst routed_conductor.
+      apply cadence_route_conductor_outputs_outputs_signatures_safe.
+    }
+    {
+      subst routed_rest.
+      exact (IH (cr_conductor routed_conductor) (cr_acs routed_conductor)).
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator)
+      (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
+      (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      mcp_outputs ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intros Hfinish Hmcp.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (cadence_feed_chorus_completions
+        validators conductor_config acs_decision_delay
+        me now mcp_outputs conductor acs) as routed.
+    inversion Hfinish; subst outputs.
+    apply Forall_app.
+    split.
+    {
+      apply cadence_wrap_mcp_outputs_signatures_safe.
+      exact Hmcp.
+    }
+    {
+      subst routed.
+      apply cadence_feed_chorus_completions_outputs_signatures_safe.
+    }
+  Qed.
+
+  Lemma cadence_finish_acs_step_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_finish_acs_step conductor_config now acs_outputs
+      chorus conductor acs = (outputs, st', timer_commands) ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intro Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (cadence_feed_acs_decisions conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] timers] eqn:Hdecisions.
+    inversion Hfinish; subst outputs.
+    pose proof
+      (cadence_feed_acs_decisions_outputs_signatures_safe
+        tr t now acs_outputs conductor) as Hsafe.
+    rewrite Hdecisions in Hsafe.
+    exact Hsafe.
+  Qed.
 End CadenceConcreteSafety.
