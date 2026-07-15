@@ -14254,6 +14254,53 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_process_fast_metablock_and_due_mvba_sent_commit_facts
+      (gap : nat) (me dst : Validator) (now : LocalTime)
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : CommitVoteRecordT) :
+    process_fast_metablock_and_due_mvba
+      validators gap recover_proposals
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb st = (st', outputs, sent) ->
+    In (dst, MMsgCommitVote vote) sent ->
+    mss_path_vote st = PathVoteNone /\
+    mss_path_vote st' = PathVoteFast /\
+    commit_vote_slot vote = s /\
+    commit_vote_voter vote = me /\
+    commit_vote_entries vote = metablock_entries mb.
+  Proof.
+    intros Hstep Hin.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+        validators recover_proposals cadence_validator_sign_commit_entries
+        me s mb st)
+      as [[st_after_fast outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_after_fast)
+      as [st_after_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent.
+    destruct
+      (cadence_process_fast_metablock_sent_commit_facts
+        me dst s mb st
+        (st':=st_after_fast) (outputs:=outputs_fast) (sent:=sent_fast)
+        vote Hfast Hin)
+      as [Hbefore [Hafter [Hslot [Hvoter Hentries]]]].
+    repeat split; try assumption.
+    rewrite
+      (cadence_slot_mvba_phase_path_vote_preserved
+        gap now s st_after_fast
+        (st':=st_after_mvba) (outputs:=outputs_mvba) Hmvba).
+    exact Hafter.
+  Qed.
+
   Lemma cadence_slot_fallback_phase_sent_vote_sets_fallback_path
       (gap : nat) (me dst : Validator) (now : LocalTime) (s : SlotT)
       (st st' : McpSlotStateT)
