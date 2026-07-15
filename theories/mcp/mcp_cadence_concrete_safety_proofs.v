@@ -16580,4 +16580,221 @@ Section CadenceConcreteSafety.
     eapply cadence_route_conductor_outputs_no_chorus_sent.
     exact Hin.
   Qed.
+
+  Lemma cadence_concrete_honest_net_handler_sent_commit_sets_fast_path
+      (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : CommitVoteRecordT) :
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    In (dst, CMsgChorus (MMsgCommitVote vote)) sent ->
+    exists st',
+      d = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (commit_vote_slot vote) (cls_chorus st')) =
+        PathVoteFast.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_net_handler in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+        validators network_delta
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_validator_sign_commit_entries
+        valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+        cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+        valid_fallback_vote cadence_valid_mvba_input
+        cadence_try_fast_metablock cadence_try_fast_commit_certificate
+        cadence_try_fallback_metablock conductor_config acs_decision_delay
+        now me src msg st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    exists honest_state'.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply cadence_combined_honest_net_handler_sent_commit_sets_fast_path;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_concrete_honest_net_handler_sent_fallback_sets_path
+      (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : FallbackVoteMessageT) :
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
+    exists st',
+      d = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (fallback_vote_slot vote) (cls_chorus st')) =
+        PathVoteFallback /\
+      fallback_vote_voter vote = me.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_net_handler in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+        validators network_delta
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_validator_sign_commit_entries
+        valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+        cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+        valid_fallback_vote cadence_valid_mvba_input
+        cadence_try_fast_metablock cadence_try_fast_commit_certificate
+        cadence_try_fallback_metablock conductor_config acs_decision_delay
+        now me src msg st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    exists honest_state'.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply cadence_combined_honest_net_handler_sent_fallback_sets_path;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_concrete_honest_input_handler_sent_is_fallback_commit
+      (me dst : Validator) (inp : CadenceInputT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) (msg : McpMessageT) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    In (dst, CMsgChorus msg) sent ->
+    exists st' vote,
+      d = CadenceHonestNodeState st' /\
+      msg = MMsgFallbackCommitVote vote.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_input_handler in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries
+        cadence_valid_mvba_input valid_mvba_certificate
+        conductor_config acs_decision_delay me inp st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    destruct
+      (cadence_combined_honest_input_handler_sent_is_fallback_commit
+        me dst inp st (st':=honest_state') (outputs:=honest_outputs)
+        (sent:=honest_sent) msg
+        Hhonest Hin) as [vote Heq].
+    exists honest_state', vote.
+    split; [reflexivity | exact Heq].
+  Qed.
+
+  Lemma cadence_concrete_honest_startup_handler_sends_no_chorus
+      (me dst : Validator) (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (commands : list (timer_command CadenceTimerT)) (msg : McpMessageT) :
+    @startup_handler CadenceConcreteTimedParamsT
+      me (CadenceHonestNodeState st) = (outputs, d, sent, commands) ->
+    ~ In (dst, CMsgChorus msg) sent.
+  Proof.
+    intros Hhandler Hin.
+    cbn [cadence_startup_handler cadence_honest_startup_handler] in Hhandler.
+    inversion Hhandler; subst d outputs sent commands.
+    eapply cadence_route_conductor_outputs_no_chorus_sent.
+    exact Hin.
+  Qed.
+
+  Lemma cadence_concrete_honest_timer_handler_sends_no_commit_vote
+      (now : LocalTime) (me dst : Validator) (tm : CadenceTimerT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (commands : list (timer_command CadenceTimerT))
+      (vote : CommitVoteRecordT) :
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm (CadenceHonestNodeState st) = (outputs, d, sent, commands) ->
+    ~ In (dst, CMsgChorus (MMsgCommitVote vote)) sent.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_timer_handler in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        cadence_validator_sign_proposal_root cadence_validator_sign_entry
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock conductor_config acs_decision_delay
+        now me tm st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+      eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent commands.
+    eapply cadence_combined_honest_timer_handler_sends_no_commit_vote; eauto.
+  Qed.
+
+  Lemma cadence_concrete_honest_timer_handler_sent_fallback_sets_path
+      (now : LocalTime) (me dst : Validator) (tm : CadenceTimerT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (commands : list (timer_command CadenceTimerT))
+      (vote : FallbackVoteMessageT) :
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm (CadenceHonestNodeState st) = (outputs, d, sent, commands) ->
+    In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
+    exists st',
+      d = CadenceHonestNodeState st' /\
+      mss_path_vote
+        (get_slot_state (fallback_vote_slot vote) (cls_chorus st')) =
+        PathVoteFallback /\
+      fallback_vote_voter vote = me.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_timer_handler in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        cadence_validator_sign_proposal_root cadence_validator_sign_entry
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock conductor_config acs_decision_delay
+        now me tm st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+      eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent commands.
+    exists honest_state'.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      eapply cadence_combined_honest_timer_handler_sent_fallback_sets_path;
+        eauto.
+    }
+  Qed.
 End CadenceConcreteSafety.
