@@ -27309,4 +27309,99 @@ Section CadenceConcreteSafety.
     rewrite Hpv1, Hpv2.
     apply proposal_vectors_identical_refl.
   Qed.
+
+  Lemma cadence_emit_commit_outputs_finalized_vectors_source
+      (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (pv : @ProposalVector Validator Payload) :
+    emit_commit_outputs recover_proposals s mb st = (outputs, st') ->
+    In pv (mls_finalized_vectors st') ->
+    In pv (mls_finalized_vectors st) \/
+    In (MOutputFinalized pv) outputs.
+  Proof.
+    unfold emit_commit_outputs.
+    intros Hemit Hin.
+    inversion Hemit; subst; clear Hemit.
+    simpl in Hin.
+    destruct Hin as [Heq | Hin].
+    {
+      right.
+      subst pv.
+      simpl.
+      left.
+      reflexivity.
+    }
+    {
+      left.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_add_pending_proposal_preserves_finalized_vectors
+      (proposal : ProposalT) (st : McpLocalStateT) :
+    mls_finalized_vectors (add_pending_proposal proposal st) =
+    mls_finalized_vectors st.
+  Proof.
+    unfold add_pending_proposal.
+    destruct
+      (pending_proposal_seen proposal (mls_pending_proposals st));
+      reflexivity.
+  Qed.
+
+  Lemma cadence_open_slot_and_skip_lower_preserves_finalized_vectors
+      (s : SlotT) (st : McpLocalStateT) :
+    mls_finalized_vectors (open_slot_and_skip_lower s st) =
+    mls_finalized_vectors st.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many, add_open_slot.
+    destruct (slot_opened s st);
+      reflexivity.
+  Qed.
+
+  Lemma cadence_honest_input_handler_preserves_finalized_vectors
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    mls_finalized_vectors st' = mls_finalized_vectors st.
+  Proof.
+    destruct inp as [proposal | s | s mb cert];
+      cbn [honest_input_handler].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        intros Hhandler;
+        inversion Hhandler;
+        subst;
+        try reflexivity.
+      apply cadence_add_pending_proposal_preserves_finalized_vectors.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        intros Hhandler;
+        inversion Hhandler;
+        subst;
+        try reflexivity.
+      apply cadence_open_slot_and_skip_lower_preserves_finalized_vectors.
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true /\
+            mss_mvba_invoked (get_slot_state s st) = true /\
+            slot_finalized s st = false));
+        intros Hhandler;
+        inversion Hhandler;
+        reflexivity.
+    }
+  Qed.
 End CadenceConcreteSafety.
