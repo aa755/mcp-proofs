@@ -8,7 +8,7 @@
   handlers.  The final theorem proves [cadence_public_safety_target].
 *)
 
-From Stdlib Require Import Lia List.
+From Stdlib Require Import Lia List Program.Equality.
 From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -8001,6 +8001,190 @@ Section CadenceConcreteSafety.
     }
     {
       eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma cadence_conflicting_fallback_positive_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (first : @Evidence Validator Root Sig)
+      (rest : list (@Evidence Validator Root Sig))
+      (equiv : @Evidence Validator Root Sig) :
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) first first ->
+    Forall
+      (fun ev =>
+        @Evidence_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) ev ev)
+      rest ->
+    conflicting_fallback_positive first rest = Some equiv ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) equiv equiv.
+  Proof.
+    intros Hfirst Hrest.
+    destruct first as
+      [fast_entry fast_votes
+      | first_entry first_voter first_signature first_proposer_signature
+      | fallback_entry fallback_votes
+      | equiv_slot equiv_proposer equiv_root1 equiv_signature1
+          equiv_root2 equiv_signature2].
+    {
+      intros Hequiv; destruct rest;
+        cbn [conflicting_fallback_positive] in Hequiv;
+        discriminate Hequiv.
+    }
+    {
+      destruct first_proposer_signature as [first_proposer_signature|].
+      {
+        destruct (entry_root first_entry) as [first_root|] eqn:Hfirst_root.
+        {
+          dependent destruction Hfirst.
+          match goal with
+          | H : option_sig_R _ (Some _) (Some _) |- _ => cbn in H
+          end.
+          induction Hrest as [|candidate rest Hcandidate _ IH];
+            intros Hequiv;
+            cbn [conflicting_fallback_positive] in Hequiv;
+            rewrite Hfirst_root in Hequiv; simpl in Hequiv.
+          {
+            discriminate.
+          }
+          destruct candidate as
+            [candidate_fast_entry candidate_fast_votes
+            | candidate_entry candidate_voter candidate_signature
+                candidate_proposer_signature
+            | candidate_fallback_entry candidate_fallback_votes
+            | candidate_equiv_slot candidate_equiv_proposer candidate_root1
+                candidate_signature1 candidate_root2 candidate_signature2].
+          {
+            eapply IH; eauto.
+          }
+          {
+            destruct candidate_proposer_signature
+              as [candidate_proposer_signature|].
+            {
+              destruct (entry_root candidate_entry) as [candidate_root|]
+                eqn:Hcandidate_root.
+              {
+                simpl in Hequiv.
+                dependent destruction Hcandidate.
+                match goal with
+                | H : option_sig_R _ (Some _) (Some _) |- _ => cbn in H
+                end.
+                case_bool_decide.
+                {
+                  inversion Hequiv; subst equiv.
+                  constructor; assumption.
+                }
+                {
+                  eapply IH; eauto.
+                }
+              }
+              {
+                simpl in Hequiv.
+                eapply IH; eauto.
+              }
+            }
+            {
+              eapply IH; eauto.
+            }
+          }
+          {
+            eapply IH; eauto.
+          }
+          {
+            eapply IH; eauto.
+          }
+        }
+        {
+          intro Hequiv.
+          destruct rest as [|candidate rest];
+            cbn [conflicting_fallback_positive] in Hequiv;
+            rewrite Hfirst_root in Hequiv;
+            discriminate Hequiv.
+        }
+      }
+      {
+        intros Hequiv; destruct rest;
+          cbn [conflicting_fallback_positive] in Hequiv;
+          discriminate Hequiv.
+      }
+    }
+    {
+      intros Hequiv; destruct rest;
+        cbn [conflicting_fallback_positive] in Hequiv;
+        discriminate Hequiv.
+    }
+    {
+      intros Hequiv; destruct rest;
+        cbn [conflicting_fallback_positive] in Hequiv;
+        discriminate Hequiv.
+    }
+  Qed.
+
+  Lemma cadence_first_equiv_cert_from_signed_entries_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (evidence : list (@Evidence Validator Root Sig))
+      (equiv : @Evidence Validator Root Sig) :
+    Forall
+      (fun ev =>
+        @Evidence_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) ev ev)
+      evidence ->
+    first_equiv_cert_from_signed_entries evidence = Some equiv ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) equiv equiv.
+  Proof.
+    intros Hevidence.
+    revert equiv.
+    induction Hevidence as [|ev evidence Hev Hevidence_tail IH];
+      intros equiv Hequiv; simpl in Hequiv.
+    {
+      discriminate.
+    }
+    destruct (conflicting_fallback_positive ev evidence)
+      as [candidate|] eqn:Hcandidate.
+    {
+      inversion Hequiv; subst equiv.
+      eapply cadence_conflicting_fallback_positive_signatures_safe; eauto.
+    }
+    {
+      eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma cadence_fallback_certified_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (evidence : list (@Evidence Validator Root Sig))
+      (certified : @Evidence Validator Root Sig) :
+    Forall
+      (fun ev =>
+        @Evidence_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) ev ev)
+      evidence ->
+    fallback_certified_evidence_from_signed_entries validators evidence =
+      Some certified ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) certified certified.
+  Proof.
+    intros Hevidence Hcertified.
+    unfold fallback_certified_evidence_from_signed_entries in Hcertified.
+    destruct (first_equiv_cert_from_signed_entries evidence)
+      as [equiv|] eqn:Hequiv.
+    {
+      inversion Hcertified; subst certified.
+      eapply cadence_first_equiv_cert_from_signed_entries_signatures_safe;
+        eauto.
+    }
+    {
+      eapply cadence_first_fallback_qc_from_signed_entries_signatures_safe;
+        eauto.
     }
   Qed.
 End CadenceConcreteSafety.
