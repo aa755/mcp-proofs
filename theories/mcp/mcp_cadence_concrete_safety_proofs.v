@@ -16012,4 +16012,200 @@ Section CadenceConcreteSafety.
       exact Hin.
     }
   Qed.
+
+  Lemma cadence_dissemination_message_is_chunk
+      (proposal : ProposalT) (dst : Validator) (msg : McpMessageT) :
+    In (dst, msg)
+      (dissemination_messages
+        validators proposal_root proposal_chunk proposal_merkle_proof
+        cadence_validator_sign_proposal_root proposal) ->
+    exists chunk, msg = MMsgChunk chunk.
+  Proof.
+    intros Hin.
+    unfold dissemination_messages in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [receiver [Heq _]].
+    inversion Heq; subst.
+    eexists.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_partition_due_proposals_messages_are_chunks
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator * McpMessageT)) :
+    partition_due_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof cadence_validator_sign_proposal_root
+      me now st pending = (remaining, sent) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      exists chunk, msg = MMsgChunk chunk.
+  Proof.
+    revert remaining sent.
+    induction pending as [|proposal rest IH];
+      intros remaining sent Hpartition dst msg Hin.
+    {
+      inversion Hpartition; subst.
+      contradiction.
+    }
+    {
+      cbn in Hpartition.
+      destruct
+        (partition_due_proposals
+          validators network_delta proposal_root proposal_chunk
+          proposal_merkle_proof cadence_validator_sign_proposal_root
+          me now st rest)
+        as [rest_remaining rest_sent] eqn:Hrest.
+      destruct
+        (bool_decide
+          (slot_resolved (proposal_slot proposal) st = true)).
+      {
+        inversion Hpartition; subst.
+        eapply IH; eauto.
+      }
+      destruct
+        (bool_decide
+          (own_slot_proposal me proposal = true /\
+           active_participating (proposal_slot proposal) st = true /\
+           slot_start network_delta (proposal_slot proposal) <= now)).
+      {
+        inversion Hpartition; subst.
+        apply List.in_app_or in Hin.
+        destruct Hin as [Hin | Hin].
+        {
+          eapply cadence_dissemination_message_is_chunk.
+          exact Hin.
+        }
+        {
+          eapply IH; eauto.
+        }
+      }
+      {
+        inversion Hpartition; subst.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_sends_no_commit_vote
+      (now : LocalTime) (me dst : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (commands : list (timer_command McpTimerT))
+      (vote : CommitVoteRecordT) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, commands) ->
+    ~ In (dst, MMsgCommitVote vote) sent.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s | s | s | s].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (partition_due_proposals
+          validators network_delta proposal_root proposal_chunk
+          proposal_merkle_proof cadence_validator_sign_proposal_root
+          me now st (mls_pending_proposals st))
+        as [remaining sent_proposals] eqn:Hpartition.
+      inversion Hhandler; subst st' outputs sent commands.
+      destruct
+        (cadence_partition_due_proposals_messages_are_chunks
+          me now st (mls_pending_proposals st)
+          (remaining:=remaining) (sent:=sent_proposals)
+          Hpartition dst (MMsgCommitVote vote) Hin)
+        as [chunk Heq].
+      discriminate Heq.
+    }
+    all:
+      destruct
+        (slot_phase_step
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock me now s st)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst st' outputs sent commands;
+      eapply cadence_slot_phase_sends_no_commit_vote; eauto.
+  Qed.
+
+  Lemma cadence_honest_timer_handler_sent_fallback_sets_path
+      (now : LocalTime) (me dst : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (commands : list (timer_command McpTimerT))
+      (vote : FallbackVoteMessageT) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, commands) ->
+    In (dst, MMsgFallbackVote vote) sent ->
+    mss_path_vote (get_slot_state (fallback_vote_slot vote) st') =
+      PathVoteFallback /\
+    fallback_vote_voter vote = me.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s | s | s | s].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (partition_due_proposals
+          validators network_delta proposal_root proposal_chunk
+          proposal_merkle_proof cadence_validator_sign_proposal_root
+          me now st (mls_pending_proposals st))
+        as [remaining sent_proposals] eqn:Hpartition.
+      inversion Hhandler; subst st' outputs sent commands.
+      destruct
+        (cadence_partition_due_proposals_messages_are_chunks
+          me now st (mls_pending_proposals st)
+          (remaining:=remaining) (sent:=sent_proposals)
+          Hpartition dst (MMsgFallbackVote vote) Hin)
+        as [chunk Heq].
+      discriminate Heq.
+    }
+    all:
+      destruct
+        (slot_phase_step
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock me now s st)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst st' outputs sent commands;
+      destruct
+        (cadence_slot_phase_sent_fallback_vote_facts
+          phase_gap me dst now s st
+          (st':=phase_state) (outputs:=phase_outputs) (sent:=phase_sent)
+          vote Hphase Hin)
+        as [Hpath [_ Hvoter]];
+      split; assumption.
+  Qed.
 End CadenceConcreteSafety.
