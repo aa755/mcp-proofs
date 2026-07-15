@@ -18378,4 +18378,137 @@ Section CadenceConcreteSafety.
     eapply cadence_combined_honest_net_handler_finalization_source;
       eauto.
   Qed.
+
+  Lemma cadence_mcp_honest_input_handler_no_finalized_output
+      (me : Validator) (inp : McpInputT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (pv : @ProposalVector Validator Payload) :
+    honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_mvba_input
+      valid_mvba_certificate me inp st = (outputs, st', sent) ->
+    ~ In (MOutputFinalized pv) outputs.
+  Proof.
+    destruct inp as [proposal | s | s mb cert];
+      cbn [honest_input_handler].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st));
+        intros Hhandler Hin;
+        inversion Hhandler; subst;
+        simpl in Hin;
+        contradiction.
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st);
+        intros Hhandler Hin;
+        inversion Hhandler; subst;
+        simpl in Hin.
+      {
+        contradiction.
+      }
+      destruct Hin as [Hin | [Hin | []]];
+        discriminate.
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true /\
+            mss_mvba_invoked (get_slot_state s st) = true /\
+            slot_finalized s st = false));
+        intros Hhandler Hin;
+        inversion Hhandler; subst;
+        simpl in Hin;
+        contradiction.
+    }
+  Qed.
+
+  Lemma cadence_combined_honest_input_handler_no_finalized_output
+      (me : Validator) (inp : CadenceInputT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (pv : @ProposalVector Validator Payload) :
+    cadence_honest_input_handler
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_mvba_input
+      valid_mvba_certificate conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    ~ In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    destruct inp as [proposal | now s mb cert];
+      cbn [cadence_honest_input_handler].
+    {
+      destruct
+        (honest_input_handler
+           validators cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries cadence_valid_mvba_input
+           valid_mvba_certificate me (MInputProposal proposal)
+           (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      intros Hhandler Hin.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [mcp_output [Heq Hin]].
+      inversion Heq; subst mcp_output.
+      eapply cadence_mcp_honest_input_handler_no_finalized_output;
+        eauto.
+    }
+    {
+      destruct
+        (honest_input_handler
+           validators cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries cadence_valid_mvba_input
+           valid_mvba_certificate me (MInputMvbaDecision s mb cert)
+           (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      destruct
+        (cadence_finish_chorus_step
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[finished_outputs finished_state] routed_sent] routed_commands]
+        eqn:Hfinish.
+      intros Hhandler Hin.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      pose proof
+        (cadence_finish_chorus_step_chorus_output_inv
+           (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+           (chorus:=chorus') (conductor:=cls_conductor st)
+           (acs:=cls_acs st) (MOutputFinalized pv)
+           Hfinish Hin) as Hmcp_finalized.
+      eapply cadence_mcp_honest_input_handler_no_finalized_output;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_concrete_honest_input_handler_no_finalized_output
+      (me : Validator) (inp : CadenceInputT)
+      (st : CadenceLocalStateT) (d : CadenceNodeStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (pv : @ProposalVector Validator Payload) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp (CadenceHonestNodeState st) = (outputs, d, sent) ->
+    ~ In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    intros Hhandler Hfinalized.
+    cbn in Hhandler.
+    unfold cadence_input_handler in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries cadence_valid_mvba_input
+         valid_mvba_certificate conductor_config acs_decision_delay
+         me inp st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    eapply cadence_combined_honest_input_handler_no_finalized_output;
+      eauto.
+  Qed.
 End CadenceConcreteSafety.
