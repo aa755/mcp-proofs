@@ -4011,4 +4011,291 @@ Section CadenceConcreteSafety.
       exact (proj1 (proj2 Hrelated)).
     }
   Qed.
+
+  Lemma cadence_update_node_state_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (state : Validator ->
+        @CadenceNodeState Validator Payload Root Chunk MerkleProof
+          Share Sig CadenceByzantineDataT)
+      (updated : Validator)
+      (new_state : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT) :
+    (forall v, cadence_node_state_signatures_safe tr t (state v)) ->
+    cadence_node_state_signatures_safe tr t new_state ->
+    forall v,
+      cadence_node_state_signatures_safe tr t
+        (@update_node_state CadenceConcreteTimedParamsT
+          state updated new_state v).
+  Proof.
+    intros Hstate Hnew v.
+    destruct (decide (v = updated)) as [-> | Hneq].
+    {
+      rewrite update_node_state_eq.
+      exact Hnew.
+    }
+    {
+      rewrite update_node_state_neq by exact Hneq.
+      apply Hstate.
+    }
+  Qed.
+
+  Lemma cadence_tagged_sent_messages_safe
+      (tr : list CadenceConcreteEventT) (t event_time : GlobalTime)
+      (sender : Validator)
+      (sent : list (Validator * CadenceMessageT))
+      (packets : list CadenceConcretePacketT)
+      (next next' : nat) :
+    @tag_packets_from CadenceConcreteTimedParamsT
+      event_time next sender sent = (packets, next') ->
+    (forall packet,
+      In packet packets ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) (tp_body packet)) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) msg.
+  Proof.
+    intros Htag Hpackets dst msg Hin.
+    destruct
+      (@tag_packets_from_out CadenceConcreteTimedParamsT
+        event_time next sender sent packets next' dst msg Htag Hin)
+      as [packet [Hpacket [_ [_ [Hbody _]]]]].
+    rewrite <- Hbody.
+    apply Hpackets.
+    exact Hpacket.
+  Qed.
+
+  Lemma cadence_timed_step_preserves_network_state_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net net' : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    cadence_network_state_signatures_safe tr t net ->
+    cadence_network_packets_signatures_safe tr t net ->
+    (match te_kind ev with
+     | TimedEventInput _ inp _ _ _ =>
+         cadence_input_signatures_safe
+           (cadence_concrete_signature_safe tr t) inp
+     | _ => True
+     end) ->
+    cadence_event_sent_signatures_safe tr t ev ->
+    cadence_network_state_signatures_safe tr t net'.
+  Proof.
+    intros Hstep Hstate Hpackets Hinput Hsent.
+    unfold cadence_network_state_signatures_safe in Hstate |- *.
+    unfold cadence_event_sent_signatures_safe in Hsent.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs new_state sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *;
+      cbn [event_sent_packets] in Hinput, Hsent.
+    {
+      assert
+        (Hsent_new :
+          forall packet0,
+            In packet0 new_packets ->
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe tr t) (tp_body packet0)).
+      {
+        destruct timer_commands; cbn [event_sent_packets] in Hsent;
+          exact Hsent.
+      }
+      eapply cadence_update_node_state_preserves_signatures_safe.
+      {
+        exact Hstate.
+      }
+      eapply cadence_concrete_net_handler_preserves_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        eapply Hpackets.
+        rewrite Hqueue.
+        apply in_or_app.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        exact (Hstate (tp_dst packet)).
+      }
+      {
+        eapply cadence_tagged_sent_messages_safe.
+        {
+          exact Htag.
+        }
+        {
+          exact Hsent_new.
+        }
+      }
+    }
+    {
+      eapply cadence_update_node_state_preserves_signatures_safe.
+      {
+        exact Hstate.
+      }
+      eapply cadence_concrete_input_handler_preserves_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact (Hstate node).
+      }
+      {
+        eapply cadence_tagged_sent_messages_safe; eauto.
+      }
+    }
+    {
+      eapply cadence_update_node_state_preserves_signatures_safe.
+      {
+        exact Hstate.
+      }
+      eapply cadence_concrete_input_handler_preserves_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hinput.
+      }
+      {
+        exact (Hstate node).
+      }
+      {
+        eapply cadence_tagged_sent_messages_safe; eauto.
+      }
+    }
+    {
+      eapply cadence_update_node_state_preserves_signatures_safe.
+      {
+        exact Hstate.
+      }
+      eapply cadence_concrete_startup_handler_preserves_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hstate node).
+      }
+    }
+    {
+      eapply cadence_update_node_state_preserves_signatures_safe.
+      {
+        exact Hstate.
+      }
+      eapply cadence_concrete_timer_handler_preserves_signatures_safe.
+      {
+        exact parametricity.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hstate (st_owner scheduled)).
+      }
+      {
+        eapply cadence_tagged_sent_messages_safe; eauto.
+      }
+    }
+    all: exact Hstate.
+  Qed.
+
+  Lemma cadence_timed_step_preserves_network_packets_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net net' : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    cadence_network_packets_signatures_safe tr t net ->
+    cadence_event_sent_signatures_safe tr t ev ->
+    cadence_network_packets_signatures_safe tr t net'.
+  Proof.
+    intros Hstep Hold Hnew.
+    unfold cadence_network_packets_signatures_safe in Hold |- *.
+    unfold cadence_event_sent_signatures_safe in Hnew.
+    intros packet Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs new_state sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin |- *.
+    {
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        apply Hnew.
+        destruct timer_commands; cbn [event_sent_packets]; exact Hin.
+      }
+      {
+        apply Hold.
+        rewrite Hqueue.
+        apply in_or_app.
+        apply in_app_or in Hin as [Hin | Hin].
+        {
+          left; exact Hin.
+        }
+        {
+          right; simpl; right; exact Hin.
+        }
+      }
+    }
+    all:
+      try
+        (apply in_app_or in Hin as [Hin | Hin];
+         [ apply Hnew; exact Hin
+         | apply Hold; exact Hin ]).
+    {
+      apply Hold.
+      rewrite Hqueue.
+      apply in_or_app.
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        left; exact Hin.
+      }
+      {
+        right; simpl; right; exact Hin.
+      }
+    }
+    {
+      apply Hold.
+      exact Hin.
+    }
+  Qed.
 End CadenceConcreteSafety.
