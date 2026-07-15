@@ -4736,4 +4736,236 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_fallback_evidence_and_messages_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (proposers : list Validator)
+      (evidence : list (Validator * @Evidence Validator Root Sig))
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      me s slot_state proposers = (evidence, messages) ->
+    (forall proposer entry,
+      In proposer proposers ->
+      cadence_concrete_signature_safe tr t
+        (cadence_validator_sign_fallback_entry me entry)) ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) item item)
+      evidence /\
+    Forall
+      (fun sent =>
+        cadence_sent_message_signatures_safe
+          (cadence_concrete_signature_safe tr t)
+          (fst sent, (CMsgChorus (snd sent) : CadenceMessageT)))
+      messages.
+  Proof.
+    intros Hsource Hstate Hresult Hfresh.
+    revert evidence messages Hresult Hfresh.
+    induction proposers as [|proposer rest IH];
+      intros evidence messages Hresult Hfresh.
+    {
+      inversion Hresult; subst evidence messages.
+      split; constructor.
+    }
+    {
+      simpl in Hresult.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           cadence_validator_sign_fallback_entry
+           me s slot_state rest)
+        as [rest_evidence rest_messages] eqn:Hrest.
+      assert
+        (Hrest_safe :
+          Forall
+            (fun item =>
+              @EvidenceItem_R Validator Root Sig Sig
+                (cadence_safe_signature_relation
+                   (cadence_concrete_signature_safe tr t)) item item)
+            rest_evidence /\
+          Forall
+            (fun sent =>
+              cadence_sent_message_signatures_safe
+                (cadence_concrete_signature_safe tr t)
+                (fst sent,
+                 (CMsgChorus (snd sent) : CadenceMessageT)))
+            rest_messages).
+      {
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          intros proposer0 entry Hproposer0.
+          eapply Hfresh.
+          right.
+          exact Hproposer0.
+        }
+      }
+      destruct Hrest_safe as [Hrest_evidence Hrest_messages].
+      pose proof Hstate as Hstate_components.
+      cadence_open_slot_signature_safety Hstate_components.
+      destruct
+        (lookup_evidence proposer (mss_evidence slot_state))
+        as [stored_evidence|] eqn:Hlookup.
+      {
+        destruct stored_evidence as
+          [entry votes
+          |entry voter signature proposer_signature
+          |entry votes
+          |slot proposer0 root1 signature1 root2 signature2].
+        {
+          inversion Hresult; subst evidence messages.
+          split.
+          {
+            constructor.
+            {
+              split.
+              {
+                reflexivity.
+              }
+              {
+                eapply
+                  (cadence_lookup_evidence_signatures_safe
+                     (tr:=tr) (t:=t) proposer
+                     (evidence:=mss_evidence slot_state)
+                     (ev:=EvidenceFastQC entry votes)).
+                {
+                  exact Hevidence.
+                }
+                {
+                  exact Hlookup.
+                }
+              }
+            }
+            {
+              exact Hrest_evidence.
+            }
+          }
+          {
+            exact Hrest_messages.
+          }
+        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               cadence_validator_sign_fallback_entry
+               me s slot_state proposer)
+            as [item item_messages] eqn:Hitem;
+          inversion Hresult; subst evidence messages;
+          assert
+            (Hitem_safe :
+              @EvidenceItem_R Validator Root Sig Sig
+                (cadence_safe_signature_relation
+                   (cadence_concrete_signature_safe tr t)) item item /\
+              Forall
+                (fun sent =>
+                  cadence_sent_message_signatures_safe
+                    (cadence_concrete_signature_safe tr t)
+                    (fst sent,
+                     (CMsgChorus (snd sent) : CadenceMessageT)))
+                item_messages);
+          [ eapply cadence_fallback_signed_evidence_and_messages_signatures_safe;
+            [ exact Hsource
+            | exact Hstate
+            | exact Hitem
+            | intros entry0 proposer_signature0 Hequality;
+              eapply Hfresh;
+              left;
+              reflexivity ]
+          | destruct Hitem_safe as [Hitem_evidence Hitem_messages_safe];
+            split;
+            [ constructor;
+              [ exact Hitem_evidence | exact Hrest_evidence ]
+            | apply Forall_app;
+              split;
+              [ exact Hitem_messages_safe | exact Hrest_messages ] ] ].
+      }
+      {
+        destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof fallback_decoded_root
+             cadence_validator_sign_fallback_entry
+             me s slot_state proposer)
+          as [item item_messages] eqn:Hitem.
+        inversion Hresult; subst evidence messages.
+        assert
+          (Hitem_safe :
+            @EvidenceItem_R Validator Root Sig Sig
+              (cadence_safe_signature_relation
+                 (cadence_concrete_signature_safe tr t)) item item /\
+            Forall
+              (fun sent =>
+                cadence_sent_message_signatures_safe
+                  (cadence_concrete_signature_safe tr t)
+                  (fst sent,
+                   (CMsgChorus (snd sent) : CadenceMessageT)))
+              item_messages).
+        {
+          eapply cadence_fallback_signed_evidence_and_messages_signatures_safe.
+          {
+            exact Hsource.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hitem.
+          }
+          {
+            intros entry proposer_signature Hequality.
+            eapply Hfresh.
+            left.
+            reflexivity.
+          }
+        }
+        destruct Hitem_safe as [Hitem_evidence Hitem_messages_safe].
+        split.
+        {
+          constructor.
+          {
+            exact Hitem_evidence.
+          }
+          {
+            exact Hrest_evidence.
+          }
+        }
+        {
+          apply Forall_app.
+          split.
+          {
+            exact Hitem_messages_safe.
+          }
+          {
+            exact Hrest_messages.
+          }
+        }
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
