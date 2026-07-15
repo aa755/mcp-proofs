@@ -4536,4 +4536,204 @@ Section CadenceConcreteSafety.
          (chunk_header_signature_R
             (chunk_message_header_R Hchunk))).
   Qed.
+
+  Lemma cadence_lookup_evidence_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (proposer : Validator)
+      (evidence : list (Validator *
+        @Evidence Validator Root Sig))
+      (ev : @Evidence Validator Root Sig) :
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) item item)
+      evidence ->
+    lookup_evidence proposer evidence = Some ev ->
+    @Evidence_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) ev ev.
+  Proof.
+    induction evidence as [|[candidate candidate_ev] rest IH];
+      intros Hsafe Hlookup; simpl in Hlookup.
+    {
+      discriminate.
+    }
+    {
+      inversion Hsafe as [|item items Hhead Htail]; subst item items.
+      case_bool_decide.
+      {
+        inversion Hlookup; subst candidate_ev.
+        exact (proj2 Hhead).
+      }
+      {
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fallback_redissemination_messages_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (proposer : Validator) (root : Root)
+      (proposer_signature : Sig) :
+    cadence_concrete_signature_safe tr t proposer_signature ->
+    Forall
+      (fun sent =>
+        cadence_sent_message_signatures_safe
+          (cadence_concrete_signature_safe tr t)
+          (fst sent, (CMsgChorus (snd sent) : CadenceMessageT)))
+      (fallback_redissemination_messages
+        validators fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof
+        s proposer root proposer_signature).
+  Proof.
+    intros Hsignature.
+    unfold fallback_redissemination_messages.
+    apply Forall_map.
+    apply Forall_forall.
+    intros dst Hdst.
+    unfold cadence_sent_message_signatures_safe.
+    constructor.
+    {
+      reflexivity.
+    }
+    {
+      constructor.
+      constructor.
+      refine
+        {| chunk_message_header_R := _;
+           chunk_message_recipient_R := eq_refl;
+           chunk_message_chunk_R := eq_refl;
+           chunk_message_proof_R := eq_refl |}.
+      refine
+        {| chunk_header_slot_R := eq_refl;
+           chunk_header_proposer_R := eq_refl;
+           chunk_header_root_R := eq_refl;
+           chunk_header_signature_R := _ |}.
+      split; [reflexivity | exact Hsignature].
+    }
+  Qed.
+
+  Lemma cadence_fallback_signed_evidence_and_messages_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (proposer : Validator)
+      (item : Validator * @Evidence Validator Root Sig)
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      me s slot_state proposer = (item, messages) ->
+    (forall entry proposer_signature,
+      item =
+        (proposer,
+         EvidenceFallbackSigned
+           entry me (cadence_validator_sign_fallback_entry me entry)
+           proposer_signature) ->
+      cadence_concrete_signature_safe tr t
+        (cadence_validator_sign_fallback_entry me entry)) ->
+    @EvidenceItem_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) item item /\
+    Forall
+      (fun sent =>
+        cadence_sent_message_signatures_safe
+          (cadence_concrete_signature_safe tr t)
+          (fst sent, (CMsgChorus (snd sent) : CadenceMessageT)))
+      messages.
+  Proof.
+    intros Hsource Hstate Hresult Hfresh.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hresult.
+    destruct
+      (fallback_decoded_root
+         me s proposer (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_signature]|] eqn:Hdecoded.
+    {
+      inversion Hresult; subst item messages; clear Hresult.
+      assert
+        (Hproposer_signature :
+          cadence_concrete_signature_safe tr t proposer_signature).
+      {
+        eapply cadence_fallback_decoded_signature_safe; eauto.
+      }
+      split.
+      {
+        split.
+        {
+          reflexivity.
+        }
+        {
+          constructor.
+          {
+            split.
+            {
+              reflexivity.
+            }
+            {
+              eapply Hfresh.
+              reflexivity.
+            }
+          }
+          {
+            split; [reflexivity | exact Hproposer_signature].
+          }
+        }
+      }
+      {
+        eapply cadence_fallback_redissemination_messages_signatures_safe.
+        exact Hproposer_signature.
+      }
+    }
+    {
+      inversion Hresult; subst item messages; clear Hresult.
+      unfold fallback_signed_evidence_for_proposer,
+        fallback_entry_and_proposer_signature.
+      rewrite Hdecoded.
+      split.
+      {
+        split.
+        {
+          reflexivity.
+        }
+        {
+          constructor.
+          {
+            split.
+            {
+              reflexivity.
+            }
+            {
+              eapply Hfresh.
+              unfold fallback_signed_evidence_for_proposer,
+                fallback_entry_and_proposer_signature.
+              rewrite Hdecoded.
+              reflexivity.
+            }
+          }
+          {
+            constructor.
+          }
+        }
+      }
+      {
+        constructor.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
