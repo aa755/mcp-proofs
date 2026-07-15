@@ -28029,4 +28029,133 @@ Section CadenceConcreteSafety.
       exact Hin.
     }
   Qed.
+
+  Lemma cadence_honest_timer_handler_preserves_finalized_vectors
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, timers) ->
+    mls_finalized_vectors st' = mls_finalized_vectors st.
+  Proof.
+    destruct tm as [s | s | s | s];
+      cbn [honest_timer_handler slot_phase_timer_step].
+    {
+      unfold slot_start_timer_step.
+      destruct
+        (partition_due_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof cadence_validator_sign_proposal_root
+           me now st (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      intros Hhandler.
+      inversion Hhandler; subst; clear Hhandler.
+      reflexivity.
+    }
+    all: destruct
+      (@slot_phase_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot cadence_valid_fast_metablock
+         cadence_valid_mvba_input cadence_try_fallback_metablock
+         me now s st)
+      as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      intros Hhandler;
+      inversion Hhandler; subst; clear Hhandler;
+      eapply cadence_slot_phase_step_preserves_finalized_vectors;
+      exact Hphase.
+  Qed.
+
+  Lemma cadence_open_chorus_slot_preserves_finalized_vectors
+      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon
+      me s st = (outputs, st', sent, timers) ->
+    mls_finalized_vectors st' = mls_finalized_vectors st.
+  Proof.
+    unfold cadence_open_chorus_slot.
+    destruct (slot_opened s st || slot_resolved s st).
+    {
+      intros Hopen.
+      inversion Hopen; subst; clear Hopen.
+      reflexivity.
+    }
+    {
+      intros Hopen.
+      inversion Hopen; subst; clear Hopen.
+      apply cadence_open_slot_and_skip_lower_preserves_finalized_vectors.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_preserves_finalized_vectors
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command McpTimerT)) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots st =
+      (outputs, st', sent, timers) ->
+    mls_finalized_vectors st' = mls_finalized_vectors st.
+  Proof.
+    revert st outputs st' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros st outputs st' sent timers Hprefix.
+    {
+      cbn in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      reflexivity.
+    }
+    {
+      cbn in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon
+             me (acs_slot_at conductor_config slot_no) st)
+          as [[[open_outputs open_state] open_sent] open_timers] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest open_state)
+          as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite
+          (IH open_state rest_outputs st' rest_sent rest_timers Hrest).
+        eapply cadence_open_chorus_slot_preserves_finalized_vectors.
+        exact Hopen.
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest st)
+          as [[[rest_outputs rest_state] rest_sent] rest_timers] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
