@@ -28631,4 +28631,127 @@ Section CadenceConcreteSafety.
       left;
       exact Hin.
   Qed.
+
+  Lemma cadence_concrete_timed_step_star_finalized_vectors_source_for_node
+      (net net' : CadenceConcreteNetworkT)
+      (tr : list CadenceConcreteEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step_star CadenceConcreteTimedParamsT net net' tr ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    forall pv,
+      In pv (mls_finalized_vectors (cls_chorus st')) ->
+      In pv (mls_finalized_vectors (cls_chorus st)) \/
+      exists ev,
+        In ev tr /\
+        @event_outputs CadenceConcreteTimedParamsT v
+          (COutputChorus (MOutputFinalized pv)) ev.
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstate0 Hstate3 pv Hin.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hin.
+    }
+    {
+      destruct
+        (cadence_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      destruct (IH st2 st3 Hstate2 Hstate3 pv Hin)
+        as [Hin_mid | [ev_source [Hev_source Hout_source]]].
+      {
+        destruct
+          (cadence_concrete_timed_step_finalized_vectors_source_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             v (st:=st0) (st':=st2)
+             Hstep Hstate0 Hstate2 pv Hin_mid)
+          as [Hin_initial | Hout_step].
+        {
+          left.
+          exact Hin_initial.
+        }
+        {
+          right.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hout_step.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_source.
+        split.
+        {
+          simpl.
+          right.
+          exact Hev_source.
+        }
+        {
+          exact Hout_source.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_initialized_finalized_vector_event_source
+      (tr : list CadenceConcreteEventT)
+      (net : CadenceConcreteNetworkT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (pv : @ProposalVector Validator Payload) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    In pv (mls_finalized_vectors (cls_chorus st)) ->
+    exists ev,
+      In ev tr /\
+      @event_outputs CadenceConcreteTimedParamsT v
+        (COutputChorus (MOutputFinalized pv)) ev.
+  Proof.
+    intros Hexec Hhonest Hstate Hin.
+    unfold initialized_timed_execution in Hexec.
+    assert
+      (Hstate0 :
+        tn_state (@timed_init_network CadenceConcreteTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineDataT
+           node_is_honest cadence_concrete_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_concrete_timed_step_star_finalized_vectors_source_for_node
+         (net:=@timed_init_network CadenceConcreteTimedParamsT)
+         (net':=net) (tr:=tr) v
+         (st:=cadence_initial_local_state) (st':=st)
+         Hexec Hstate0 Hstate pv Hin)
+      as [Hin_initial | Hsource].
+    {
+      cbn [cadence_initial_local_state initial_mcp_local_state] in Hin_initial.
+      contradiction.
+    }
+    {
+      exact Hsource.
+    }
+  Qed.
 End CadenceConcreteSafety.
