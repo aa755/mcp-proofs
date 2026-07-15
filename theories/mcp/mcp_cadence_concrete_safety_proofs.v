@@ -27016,4 +27016,64 @@ Section CadenceConcreteSafety.
       discriminate Hshape.
     }
   Qed.
+
+  Lemma cadence_initialized_finalization_authentication_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (v : Validator)
+      (pv : @ProposalVector Validator Payload) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    node_is_honest v = true ->
+    In ev tr ->
+    mcp_cadence_trace_observations.cadence_chorus_event_outputs
+      v (MOutputFinalized pv) ev ->
+    exists s entries authentication,
+      pv = recover_proposals s entries /\
+      cadence_commit_authentication_quorum
+        tr (tn_time net) s entries authentication.
+  Proof.
+    intros Hexec Htrace Hhonest Hev Hfinalized.
+    pose proof
+      (cadence_initialized_finalization_source
+        (tr:=tr) (net:=net) (v:=v) ev pv
+        Hexec Hhonest Hev Hfinalized) as Hsource.
+    destruct Htrace as [Hsent_safe _Houtputs_safe].
+    destruct Hsource as
+      [s entries cert Hvalid Hpv Hbroadcast
+      |s entries cert Hvalid Hpv Hbroadcast].
+    {
+      destruct (Hbroadcast v (validators_all v))
+        as [packet [Hpacket [_Hsrc [_Hdst Hbody]]]].
+      pose proof (Hsent_safe ev Hev packet Hpacket) as Hmessage_safe.
+      rewrite Hbody in Hmessage_safe.
+      pose proof
+        (cadence_fast_commit_qc_message_safe
+          Hmessage_safe) as Hcert_safe.
+      exists s, entries, (cadence_fast_commit_authentication cert).
+      split.
+      {
+        exact Hpv.
+      }
+      {
+        eapply cadence_fast_commit_authentication_quorum; eauto.
+      }
+    }
+    {
+      destruct (Hbroadcast v (validators_all v))
+        as [packet [Hpacket [_Hsrc [_Hdst Hbody]]]].
+      pose proof (Hsent_safe ev Hev packet Hpacket) as Hmessage_safe.
+      rewrite Hbody in Hmessage_safe.
+      pose proof
+        (cadence_fallback_commit_qc_message_safe
+          Hmessage_safe) as Hcert_safe.
+      exists s, entries, (cadence_fallback_commit_authentication cert).
+      split.
+      {
+        exact Hpv.
+      }
+      {
+        eapply cadence_fallback_commit_authentication_quorum; eauto.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
