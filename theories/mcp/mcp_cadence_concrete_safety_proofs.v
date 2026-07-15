@@ -19368,4 +19368,440 @@ Section CadenceConcreteSafety.
       inversion Hhandler; subst st' outputs sent commands; clear Hhandler;
       eapply cadence_slot_phase_any_own_vote_sticky; eauto.
   Qed.
+
+  Lemma cadence_honest_net_handler_own_vote_sticky
+      (gap : nat) (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (target : SlotT) :
+    honest_net_handler
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent (get_slot_state target st') = true.
+  Proof.
+    intros Hhandler Hsent.
+    unfold honest_net_handler in Hhandler.
+    destruct msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote |
+       s entries cert | s mb cert].
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        case_bool_decide.
+        {
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          eapply cadence_put_slot_state_own_vote_sticky.
+          {
+            exact Hsent.
+          }
+          {
+            intros ->.
+            rewrite cadence_record_chunk_own_vote_preserved.
+            exact Hsent.
+          }
+        }
+        {
+          inversion Hhandler; subst; exact Hsent.
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+        set (slot_state :=
+          if vote_seen vote (mss_votes slot_state0)
+          then slot_state0
+          else record_vote vote slot_state0).
+        fold slot_state0 in Hhandler.
+        fold slot_state in Hhandler.
+        assert (Hslot_own :
+          mss_own_vote_sent slot_state = mss_own_vote_sent slot_state0).
+        {
+          unfold slot_state.
+          destruct (vote_seen vote (mss_votes slot_state0));
+            [reflexivity | apply cadence_record_vote_own_vote_preserved].
+        }
+        destruct
+          (cadence_try_fast_metablock
+            (vote_message_slot vote) (mss_votes slot_state))
+          as [fast_mb |] eqn:Hfast.
+        {
+          case_bool_decide.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                validators gap recover_proposals
+                cadence_validator_sign_commit_entries
+                cadence_valid_fast_metablock cadence_valid_mvba_input
+                cadence_try_fallback_metablock
+                me now (vote_message_slot vote) fast_mb slot_state)
+              as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            eapply cadence_put_slot_state_own_vote_sticky.
+            {
+              exact Hsent.
+            }
+            {
+              intros ->.
+              rewrite
+                (cadence_process_fast_metablock_and_due_mvba_own_vote_preserved
+                  gap me now (vote_message_slot vote) fast_mb slot_state
+                  (st':=slot_state') (outputs:=fast_outputs)
+                  (sent:=fast_sent) Hprocess).
+              rewrite Hslot_own.
+              exact Hsent.
+            }
+          }
+          {
+            destruct
+              (slot_phase_step
+                validators gap
+                fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                decrypt_share fallback_decoded_root
+                cadence_validator_sign_entry
+                cadence_validator_sign_fallback_entry
+                cadence_validator_sign_fallback_slot
+                cadence_valid_fast_metablock cadence_valid_mvba_input
+                cadence_try_fallback_metablock
+                me now (vote_message_slot vote)
+                (put_slot_state (vote_message_slot vote) slot_state st))
+              as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            eapply (cadence_slot_phase_after_put_own_vote_sticky gap).
+            {
+              intros ->.
+              exact Hslot_own.
+            }
+            {
+              exact Hphase.
+            }
+            {
+              exact Hsent.
+            }
+          }
+        }
+        {
+          destruct
+            (slot_phase_step
+              validators gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share fallback_decoded_root
+              cadence_validator_sign_entry
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_fallback_slot
+              cadence_valid_fast_metablock cadence_valid_mvba_input
+              cadence_try_fallback_metablock
+              me now (vote_message_slot vote)
+              (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          eapply (cadence_slot_phase_after_put_own_vote_sticky gap).
+          {
+            intros ->.
+            exact Hslot_own.
+          }
+          {
+            exact Hphase.
+          }
+          {
+            exact Hsent.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+            validators gap recover_proposals
+            cadence_validator_sign_commit_entries
+            cadence_valid_fast_metablock cadence_valid_mvba_input
+            cadence_try_fallback_metablock
+            me now s mb (get_slot_state s st))
+          as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        eapply cadence_put_slot_state_own_vote_sticky.
+        {
+          exact Hsent.
+        }
+        {
+          intros ->.
+          eapply cadence_process_fast_metablock_and_due_mvba_own_vote_preserved
+            in Hprocess.
+          rewrite Hprocess.
+          exact Hsent.
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (slot_state0 := get_slot_state (commit_vote_slot vote) st).
+        set (slot_state := record_commit_vote vote slot_state0).
+        fold slot_state0 in Hhandler.
+        fold slot_state in Hhandler.
+        assert (Hslot_own :
+          mss_own_vote_sent slot_state = mss_own_vote_sent slot_state0).
+        {
+          apply cadence_record_commit_vote_own_vote_preserved.
+        }
+        destruct
+          (cadence_try_fast_commit_certificate
+            (commit_vote_slot vote) (commit_vote_entries vote)
+            (mss_commit_votes slot_state)) as [commit_cert |] eqn:Hcert.
+        {
+          case_bool_decide.
+          {
+            set (base := put_slot_state (commit_vote_slot vote) slot_state st).
+            set (commit_mb :=
+              mkMetaBlock (commit_vote_slot vote)
+                (List.map
+                  (fun entry =>
+                    (entry_proposer entry,
+                     EvidenceFastQC entry (@nil SignedEntryT)))
+                  (commit_vote_entries vote)) None).
+            destruct (emit_commit_outputs recover_proposals
+              (commit_vote_slot vote) commit_mb base)
+              as [commit_outputs commit_state] eqn:Hemit.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            rewrite cadence_update_slot_finalized_own_vote_preserved.
+            change
+              (mss_own_vote_sent (get_slot_state target base) = true).
+            subst base.
+            eapply cadence_put_slot_state_own_vote_sticky.
+            {
+              exact Hsent.
+            }
+            {
+              intros ->.
+              rewrite Hslot_own.
+              exact Hsent.
+            }
+          }
+          {
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            eapply cadence_put_slot_state_own_vote_sticky.
+            {
+              exact Hsent.
+            }
+            {
+              intros ->.
+              rewrite Hslot_own.
+              exact Hsent.
+            }
+          }
+        }
+        {
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          eapply cadence_put_slot_state_own_vote_sticky.
+          {
+            exact Hsent.
+          }
+          {
+            intros ->.
+            rewrite Hslot_own.
+            exact Hsent.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (commit_mb :=
+          mkMetaBlock s
+            (List.map
+              (fun entry =>
+                (entry_proposer entry,
+                 EvidenceFastQC entry (@nil SignedEntryT)))
+              entries) None).
+        destruct (emit_commit_outputs recover_proposals s commit_mb st)
+          as [commit_outputs commit_state] eqn:Hemit.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        rewrite cadence_update_slot_finalized_own_vote_preserved.
+        change (mss_own_vote_sent (get_slot_state target st) = true).
+        exact Hsent.
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (slot_state0 := get_slot_state (fallback_vote_slot vote) st).
+        set (slot_state := record_fallback_vote vote slot_state0).
+        fold slot_state0 in Hhandler.
+        fold slot_state in Hhandler.
+        assert (Hslot_own :
+          mss_own_vote_sent slot_state = mss_own_vote_sent slot_state0).
+        {
+          apply cadence_record_fallback_vote_own_vote_preserved.
+        }
+        destruct
+          (slot_phase_step
+            validators gap
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share fallback_decoded_root
+            cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+            cadence_validator_sign_fallback_slot
+            cadence_valid_fast_metablock cadence_valid_mvba_input
+            cadence_try_fallback_metablock
+            me now (fallback_vote_slot vote)
+            (put_slot_state (fallback_vote_slot vote) slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        eapply (cadence_slot_phase_after_put_own_vote_sticky gap).
+        {
+          intros ->.
+          exact Hslot_own.
+        }
+        {
+          exact Hphase.
+        }
+        {
+          exact Hsent.
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (slot_state0 := get_slot_state (fallback_commit_vote_slot vote) st).
+        set (slot_state := record_fallback_commit_vote vote slot_state0).
+        fold slot_state0 in Hhandler.
+        fold slot_state in Hhandler.
+        assert (Hslot_own :
+          mss_own_vote_sent slot_state = mss_own_vote_sent slot_state0).
+        {
+          apply cadence_record_fallback_commit_vote_own_vote_preserved.
+        }
+        destruct
+          (try_fallback_commit_certificate
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            (fallback_commit_vote_slot vote)
+            (fallback_commit_vote_entries vote)
+            (mss_fallback_commit_votes slot_state))
+          as [commit_cert |] eqn:Hcert.
+        {
+          destruct
+            (fallback_commit_certificate_valid
+              validators cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries
+              (fallback_commit_vote_slot vote)
+              (fallback_commit_vote_entries vote) commit_cert) eqn:Hvalid.
+          {
+            set (base :=
+              put_slot_state (fallback_commit_vote_slot vote) slot_state st).
+            set (commit_mb :=
+              mkMetaBlock (fallback_commit_vote_slot vote)
+                (List.map
+                  (fun entry =>
+                    (entry_proposer entry,
+                     EvidenceFallbackQC entry (@nil SignedEntryT)))
+                  (fallback_commit_vote_entries vote)) (Some [])).
+            destruct (emit_commit_outputs recover_proposals
+              (fallback_commit_vote_slot vote) commit_mb base)
+              as [commit_outputs commit_state] eqn:Hemit.
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            rewrite cadence_update_slot_finalized_own_vote_preserved.
+            change
+              (mss_own_vote_sent (get_slot_state target base) = true).
+            subst base.
+            eapply cadence_put_slot_state_own_vote_sticky.
+            {
+              exact Hsent.
+            }
+            {
+              intros ->.
+              rewrite Hslot_own.
+              exact Hsent.
+            }
+          }
+          {
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+            eapply cadence_put_slot_state_own_vote_sticky.
+            {
+              exact Hsent.
+            }
+            {
+              intros ->.
+              rewrite Hslot_own.
+              exact Hsent.
+            }
+          }
+        }
+        {
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          eapply cadence_put_slot_state_own_vote_sticky.
+          {
+            exact Hsent.
+          }
+          {
+            intros ->.
+            rewrite Hslot_own.
+            exact Hsent.
+          }
+        }
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        set (commit_mb :=
+          mkMetaBlock s
+            (List.map
+              (fun entry =>
+                (entry_proposer entry,
+                 EvidenceFallbackQC entry (@nil SignedEntryT))) entries)
+            (Some [])).
+        destruct (emit_commit_outputs recover_proposals s commit_mb st)
+          as [commit_outputs commit_state] eqn:Hemit.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        rewrite cadence_update_slot_finalized_own_vote_preserved.
+        change (mss_own_vote_sent (get_slot_state target st) = true).
+        exact Hsent.
+      }
+      {
+        inversion Hhandler; subst; exact Hsent.
+      }
+    }
+    {
+      inversion Hhandler; subst; exact Hsent.
+    }
+  Qed.
 End CadenceConcreteSafety.
