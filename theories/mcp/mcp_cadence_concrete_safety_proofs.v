@@ -23576,4 +23576,224 @@ Section CadenceConcreteSafety.
       exact Hsafe_evidence2.
     }
   Qed.
+
+  Lemma cadence_fast_block_message_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (mb : MetaBlockT) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (MMsgFastBlock s mb)) : CadenceMessageT) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) mb mb.
+  Proof.
+    intros Hsafe.
+    inversion Hsafe as [msgA msgB Hchorus |]; subst.
+    inversion Hchorus; subst.
+    assumption.
+  Qed.
+
+  Lemma cadence_mvba_proposal_output_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (mb : MetaBlockT) :
+    cadence_output_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((COutputChorus (MOutputMvbaPropose s mb)) : CadenceOutputT) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) mb mb.
+  Proof.
+    intros Hsafe.
+    inversion Hsafe as [outA outB Hchorus | |]; subst.
+    inversion Hchorus; subst.
+    assumption.
+  Qed.
+
+  Definition cadence_fast_commit_authentication
+      (cert : list CommitVoteRecordT) : list (Validator * Sig) :=
+    List.map
+      (fun vote =>
+        (commit_vote_voter vote, commit_vote_signature vote))
+      cert.
+
+  Definition cadence_fallback_commit_authentication
+      (cert : list FallbackCommitVoteRecordT) : list (Validator * Sig) :=
+    List.map
+      (fun vote =>
+        (fallback_commit_vote_voter vote,
+         fallback_commit_vote_entries_signature vote))
+      cert.
+
+  Definition cadence_commit_authentication_quorum
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (authentication : list (Validator * Sig)) : Prop :=
+    mcp_quorum_size validators <= length authentication /\
+    List.NoDup (List.map fst authentication) /\
+    Forall
+      (fun item =>
+        In (fst item) validators /\
+        snd item =
+          cadence_validator_sign_commit_entries (fst item) s entries /\
+        cadence_concrete_signature_safe tr t (snd item))
+      authentication.
+
+  Lemma cadence_fast_commit_authentication_quorum
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (cert : list CommitVoteRecordT) :
+    cadence_valid_fast_commit_certificate s entries cert = true ->
+    cadence_fast_commit_certificate_safe tr t cert ->
+    cadence_commit_authentication_quorum
+      tr t s entries (cadence_fast_commit_authentication cert).
+  Proof.
+    intros Hvalid Hsafe.
+    destruct
+      (fast_commit_certificate_valid_facts
+        validators cadence_validator_sign_commit_entries
+        s entries cert Hvalid)
+      as [Hquorum [Hnodup Hfacts]].
+    unfold cadence_commit_authentication_quorum,
+      cadence_fast_commit_authentication.
+    repeat split.
+    {
+      rewrite List.length_map.
+      exact Hquorum.
+    }
+    {
+      rewrite List.map_map.
+      exact Hnodup.
+    }
+    {
+      apply Forall_forall.
+      intros item Hitem.
+      apply List.in_map_iff in Hitem.
+      destruct Hitem as [vote [<- Hvote]].
+      apply Forall_forall with (x:=vote) in Hfacts; [|exact Hvote].
+      apply Forall_forall with (x:=vote) in Hsafe; [|exact Hvote].
+      destruct Hfacts as [Hmember [Hslot [Hentries Hsignature]]].
+      simpl.
+      repeat split; try assumption.
+    }
+  Qed.
+
+  Lemma cadence_fallback_commit_authentication_quorum
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (cert : list FallbackCommitVoteRecordT) :
+    fallback_commit_certificate_valid
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries s entries cert = true ->
+    cadence_fallback_commit_certificate_safe tr t cert ->
+    cadence_commit_authentication_quorum
+      tr t s entries (cadence_fallback_commit_authentication cert).
+  Proof.
+    intros Hvalid Hsafe.
+    destruct
+      (fallback_commit_certificate_valid_facts
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries
+        s entries cert Hvalid)
+      as [Hquorum [Hnodup Hfacts]].
+    unfold cadence_commit_authentication_quorum,
+      cadence_fallback_commit_authentication.
+    repeat split.
+    {
+      rewrite List.length_map.
+      exact Hquorum.
+    }
+    {
+      rewrite List.map_map.
+      exact Hnodup.
+    }
+    {
+      apply Forall_forall.
+      intros item Hitem.
+      apply List.in_map_iff in Hitem.
+      destruct Hitem as [vote [<- Hvote]].
+      apply Forall_forall with (x:=vote) in Hfacts; [|exact Hvote].
+      apply Forall_forall with (x:=vote) in Hsafe; [|exact Hvote].
+      destruct Hfacts as [_Hslot [_Hentries [_Hdomain Hsignature]]].
+      simpl.
+      repeat split; try assumption.
+      exact (validators_all (fallback_commit_vote_voter vote)).
+    }
+  Qed.
+
+  Lemma cadence_commit_authentication_quorum_honest_origin
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (authentication : list (Validator * Sig)) :
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_commit_authentication_quorum tr t s entries authentication ->
+    exists voter signature,
+      In (voter, signature) authentication /\
+      node_is_honest voter = true /\
+      cadence_honest_signature_sent_by_time
+        tr t voter (SignCommitEntriesPayload s entries) signature.
+  Proof.
+    intros Hregistered Hbinding Hbyzantine_bound Hquorum.
+    destruct Hquorum as [Hlength [Hnodup Hfacts]].
+    assert (Hmapped_length :
+      mcp_quorum_size validators <=
+      length (List.map fst authentication)).
+    {
+      rewrite List.length_map.
+      exact Hlength.
+    }
+    assert (Hmapped_in :
+      incl (List.map fst authentication) validators).
+    {
+      intros voter Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [item [Hitem_voter Hitem]].
+      apply Forall_forall with (x:=item) in Hfacts; [|exact Hitem].
+      rewrite <- Hitem_voter.
+      exact (proj1 Hfacts).
+    }
+    destruct
+      (cadence_quorum_intersection_contains_honest
+        (validators:=validators) node_is_honest
+        Hnodup Hnodup
+        Hmapped_in Hmapped_in
+        Hmapped_length Hmapped_length Hbyzantine_bound)
+      as [voter [Hin [_ Hhonest]]].
+    apply List.in_map_iff in Hin.
+    destruct Hin as [item [Hitem_voter Hitem]].
+    destruct item as [item_voter signature].
+    simpl in Hitem_voter.
+    subst item_voter.
+    apply Forall_forall with (x:=(voter, signature)) in Hfacts;
+      [|exact Hitem].
+    destruct Hfacts as [_ [Hsignature Hsafe]].
+    exists voter, signature.
+    repeat split; try assumption.
+    eapply cadence_safe_signature_as_honest_has_direct_origin.
+    {
+      exact Hregistered.
+    }
+    {
+      exact Hbinding.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hsafe.
+    }
+    {
+      unfold cadence_validator_sign_commit_entries,
+        sign_commit_entries_with in Hsignature.
+      exact Hsignature.
+    }
+  Qed.
 End CadenceConcreteSafety.
