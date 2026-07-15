@@ -14151,6 +14151,58 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_process_fast_metablock_sent_commit_facts
+      (me dst : Validator) (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : CommitVoteRecordT) :
+    process_fast_metablock
+      validators recover_proposals cadence_validator_sign_commit_entries
+      me s mb st = (st', outputs, sent) ->
+    In (dst, MMsgCommitVote vote) sent ->
+    mss_path_vote st = PathVoteNone /\
+    mss_path_vote st' = PathVoteFast /\
+    commit_vote_slot vote = s /\
+    commit_vote_voter vote = me /\
+    commit_vote_entries vote = metablock_entries mb.
+  Proof.
+    intros Hstep Hin.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct (bool_decide (mss_fast_block_sent st = false)); cbn in Hstep.
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    destruct (bool_decide (mss_path_vote st = PathVoteNone)) eqn:Hpath;
+      cbn in Hstep.
+    2: {
+      inversion Hstep; subst.
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq.
+    }
+    pose proof (bool_decide_eq_true_1 _ Hpath) as Hpath_none.
+    inversion Hstep; subst; clear Hstep.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq.
+    }
+    {
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq; subst.
+      repeat split; try assumption; reflexivity.
+    }
+  Qed.
+
   Lemma cadence_process_fast_metablock_and_due_mvba_sent_commit_sets_fast_path
       (gap : nat) (me dst : Validator) (now : LocalTime)
       (s : SlotT) (mb : MetaBlockT)
