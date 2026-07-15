@@ -30431,4 +30431,177 @@ Section CadenceConcreteSafety.
       exact Hsource_output.
     }
   Qed.
+
+  Lemma cadence_logs_consistent_from_resolved_identical_from
+      (previous : nat)
+      (left right : @McpLog Validator Payload)
+      (completed_left skipped_left completed_right skipped_right : list nat) :
+    log_slots_resolved_from
+      previous left completed_left skipped_left ->
+    log_slots_resolved_from
+      previous right completed_right skipped_right ->
+    strictly_increasing_slot_numbers_from previous left ->
+    strictly_increasing_slot_numbers_from previous right ->
+    (forall pv_left pv_right,
+      In pv_left left ->
+      In pv_right right ->
+      slot_number (pv_slot pv_left) = slot_number (pv_slot pv_right) ->
+      proposal_vectors_identical pv_left pv_right) ->
+    completed_skipped_cross_conflict_free completed_left skipped_right ->
+    completed_skipped_cross_conflict_free completed_right skipped_left ->
+    logs_consistent left right.
+  Proof.
+    revert previous right.
+    induction left as [|pv_left left IH];
+      intros previous right Hresolved_left Hresolved_right
+        Hwf_left Hwf_right Hidentical
+        Hleft_completed_right_skipped Hright_completed_left_skipped.
+    {
+      simpl.
+      exact I.
+    }
+    destruct right as [|pv_right right].
+    {
+      simpl.
+      exact I.
+    }
+    simpl in Hresolved_left, Hresolved_right.
+    simpl in Hwf_left, Hwf_right.
+    destruct Hresolved_left as
+      [Hskipped_left
+        [Hcompleted_left [_ Hresolved_left]]].
+    destruct Hresolved_right as
+      [Hskipped_right
+        [Hcompleted_right [_ Hresolved_right]]].
+    destruct Hwf_left as [Hprevious_left [_ Hwf_left]].
+    destruct Hwf_right as [Hprevious_right [_ Hwf_right]].
+    assert
+      (Hsame_slot_number :
+        slot_number (pv_slot pv_left) =
+        slot_number (pv_slot pv_right)).
+    {
+      destruct
+        (Nat.ltb
+           (slot_number (pv_slot pv_left))
+           (slot_number (pv_slot pv_right))) eqn:Hlt.
+      {
+        apply Nat.ltb_lt in Hlt.
+        exfalso.
+        eapply Hleft_completed_right_skipped.
+        {
+          exact Hcompleted_left.
+        }
+        {
+          apply Hskipped_right.
+          {
+            lia.
+          }
+          {
+            lia.
+          }
+        }
+      }
+      destruct
+        (Nat.ltb
+           (slot_number (pv_slot pv_right))
+           (slot_number (pv_slot pv_left))) eqn:Hgt.
+      {
+        apply Nat.ltb_lt in Hgt.
+        exfalso.
+        eapply Hright_completed_left_skipped.
+        {
+          exact Hcompleted_right.
+        }
+        {
+          apply Hskipped_left.
+          {
+            lia.
+          }
+          {
+            lia.
+          }
+        }
+      }
+      apply Nat.ltb_ge in Hlt.
+      apply Nat.ltb_ge in Hgt.
+      lia.
+    }
+    simpl.
+    split.
+    {
+      eapply Hidentical.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        exact Hsame_slot_number.
+      }
+    }
+    eapply IH.
+    {
+      exact Hresolved_left.
+    }
+    {
+      rewrite <- Hsame_slot_number in Hresolved_right.
+      exact Hresolved_right.
+    }
+    {
+      exact Hwf_left.
+    }
+    {
+      rewrite <- Hsame_slot_number in Hwf_right.
+      exact Hwf_right.
+    }
+    {
+      intros pv_left' pv_right' Hin_left Hin_right Hsame_number.
+      eapply Hidentical.
+      {
+        simpl.
+        right.
+        exact Hin_left.
+      }
+      {
+        simpl.
+        right.
+        exact Hin_right.
+      }
+      {
+        exact Hsame_number.
+      }
+    }
+    {
+      exact Hleft_completed_right_skipped.
+    }
+    {
+      exact Hright_completed_left_skipped.
+    }
+  Qed.
+
+  Lemma cadence_logs_consistent_from_resolved_identical
+      (left right : @McpLog Validator Payload)
+      (completed_left skipped_left completed_right skipped_right : list nat) :
+    log_slots_resolved left completed_left skipped_left ->
+    log_slots_resolved right completed_right skipped_right ->
+    log_wf left ->
+    log_wf right ->
+    (forall pv_left pv_right,
+      In pv_left left ->
+      In pv_right right ->
+      slot_number (pv_slot pv_left) = slot_number (pv_slot pv_right) ->
+      proposal_vectors_identical pv_left pv_right) ->
+    completed_skipped_cross_conflict_free completed_left skipped_right ->
+    completed_skipped_cross_conflict_free completed_right skipped_left ->
+    logs_consistent left right.
+  Proof.
+    unfold log_slots_resolved, log_wf.
+    intros.
+    eapply cadence_logs_consistent_from_resolved_identical_from; eauto.
+  Qed.
 End CadenceConcreteSafety.
