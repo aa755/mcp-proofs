@@ -27926,4 +27926,107 @@ Section CadenceConcreteSafety.
       exact Hin.
     }
   Qed.
+
+  Lemma cadence_combined_honest_net_handler_finalized_vectors_source
+      (now : LocalTime) (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (pv : @ProposalVector Validator Payload) :
+    cadence_honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    In pv (mls_finalized_vectors (cls_chorus st')) ->
+    In pv (mls_finalized_vectors (cls_chorus st)) \/
+    In (COutputChorus (MOutputFinalized pv)) outputs.
+  Proof.
+    intros Hhandler Hin.
+    destruct msg as [chorus_msg | acs_msg];
+      unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+        in Hhandler.
+    {
+      match type of Hhandler with
+      | context[if ?active_transfer then _ else _] =>
+          destruct active_transfer eqn:Hactive_transfer;
+          cbn beta iota zeta in Hhandler
+      end.
+      2: {
+        inversion Hhandler; subst; clear Hhandler.
+        left.
+        exact Hin.
+      }
+      destruct
+        (honest_net_handler
+           validators network_delta
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      pose proof Hfinish as Hfinish_copy.
+      inversion Hfinish; subst; clear Hfinish.
+      simpl in Hin.
+      destruct
+        (cadence_honest_net_handler_finalized_vectors_source
+           network_delta now me src chorus_msg (cls_chorus st)
+           (st':=chorus')
+           (outputs:=mcp_outputs) (sent:=mcp_sent)
+           pv Hchorus Hin) as [Hold | Hout].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        eapply cadence_finish_chorus_step_preserves_mcp_output.
+        {
+          exact Hout.
+        }
+        {
+          exact Hfinish_copy.
+        }
+      }
+    }
+    {
+      destruct
+        (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent].
+      unfold cadence_finish_acs_step in Hhandler.
+      destruct
+        (cadence_feed_acs_decisions
+           conductor_config now acs_outputs (cls_conductor st))
+        as [[decision_outputs conductor'] decision_timers].
+      inversion Hhandler; subst; clear Hhandler.
+      left.
+      exact Hin.
+    }
+  Qed.
 End CadenceConcreteSafety.
