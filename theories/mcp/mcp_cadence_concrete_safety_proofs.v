@@ -27076,4 +27076,86 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_initialized_commit_authentication_slot_in_schedule
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (s : SlotT) (entries : list EntryT)
+      (authentication : list (Validator * Sig)) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    (forall v ev window pairs,
+      node_is_honest v = true ->
+      In ev tr ->
+      @event_outputs CadenceConcreteTimedParamsT
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_acs_decision_valid_by_time tr (te_time ev) window pairs) ->
+    slot_schedule_wf (acs_slot_at conductor_config) ->
+    cadence_commit_authentication_quorum
+      tr (tn_time net) s entries authentication ->
+    slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Hexec Hregistered Hbinding Hbyzantine_bound
+      Hacs_valid Hschedule Hquorum.
+    destruct
+      (cadence_commit_authentication_quorum_honest_origin
+        Hregistered Hbinding Hbyzantine_bound Hquorum)
+      as [voter [signature [_Hin [Hhonest Horigin]]]].
+    destruct (cadence_honest_commit_signature_origin_cases Horigin)
+      as [Hfast | Hfallback].
+    {
+      destruct Hfast as [ev [packet [vote
+        [Hev [_Htime [Hpacket [Hsender [Hbody
+          [_Hvoter [Hslot [_Hentries _Hsignature]]]]]]]]]]].
+      assert (Hpacket_honest : node_is_honest (tp_sender packet) = true).
+      {
+        rewrite Hsender.
+        exact Hhonest.
+      }
+      pose proof
+        (cadence_initialized_honest_commit_packet_slot_opened
+          (tr:=tr) (net:=net) (vote:=vote) ev packet
+          Hexec Hpacket_honest Hev Hpacket Hbody) as Hopened.
+      rewrite Hsender, Hslot in Hopened.
+      pose proof
+        (cadence_exact_opened_observation_trace_source
+          (tr:=tr) (net:=net) (v:=voter)
+          Hexec Hhonest Hopened) as Hsource.
+      exact
+        (cadence_schedule_trace_source_in_schedule
+          (tr:=tr) (v:=voter)
+          Hacs_valid Hschedule Hhonest Hsource).
+    }
+    {
+      destruct Hfallback as [ev [packet [vote
+        [Hev [_Htime [Hpacket [Hsender [Hbody
+          [_Hvoter [Hslot [_Hentries _Hsignature]]]]]]]]]]].
+      assert (Hpacket_honest : node_is_honest (tp_sender packet) = true).
+      {
+        rewrite Hsender.
+        exact Hhonest.
+      }
+      pose proof
+        (cadence_initialized_honest_fallback_commit_packet_slot_opened
+          (tr:=tr) (net:=net) (vote:=vote) ev packet
+          Hexec Hpacket_honest Hev Hpacket Hbody) as Hopened.
+      rewrite Hsender, Hslot in Hopened.
+      pose proof
+        (cadence_exact_opened_observation_trace_source
+          (tr:=tr) (net:=net) (v:=voter)
+          Hexec Hhonest Hopened) as Hsource.
+      exact
+        (cadence_schedule_trace_source_in_schedule
+          (tr:=tr) (v:=voter)
+          Hacs_valid Hschedule Hhonest Hsource).
+    }
+  Qed.
 End CadenceConcreteSafety.
