@@ -25340,4 +25340,51 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_valid_mvba_input_without_fallback_is_fast
+      (mb : MetaBlockT) :
+    cadence_valid_mvba_input mb = true ->
+    metablock_fallback_certificate mb = None ->
+    cadence_valid_fast_metablock mb = true.
+  Proof.
+    intros Hvalid Hfallback.
+    unfold cadence_valid_mvba_input, concrete_valid_mvba_input in Hvalid.
+    unfold cadence_valid_fast_metablock, concrete_valid_fast_metablock.
+    rewrite Hfallback in Hvalid |- *.
+    exact Hvalid.
+  Qed.
+
+  Lemma cadence_valid_mvba_input_fallback_path_valid
+      (mb : MetaBlockT)
+      (cert : list (@FallbackPathVoteRecord Validator Sig)) :
+    cadence_valid_mvba_input mb = true ->
+    metablock_fallback_certificate mb = Some cert ->
+    fallback_path_certificate_valid
+      validators cadence_validator_sign_fallback_slot
+      (metablock_slot mb) cert = true.
+  Proof.
+    intros Hvalid Hfallback.
+    unfold cadence_valid_mvba_input, concrete_valid_mvba_input in Hvalid.
+    rewrite Hfallback in Hvalid.
+    apply andb_true_iff in Hvalid as [_ Hpath].
+    exact Hpath.
+  Qed.
+
+  Lemma cadence_safe_metablock_fallback_path_certificate
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (mb : MetaBlockT)
+      (cert : list (@FallbackPathVoteRecord Validator Sig)) :
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t)) mb mb ->
+    metablock_fallback_certificate mb = Some cert ->
+    cadence_fallback_path_certificate_safe tr t cert.
+  Proof.
+    intros Hsafe Hfallback.
+    destruct Hsafe as [_ _ Hcertificate_safe].
+    unfold option_list_R in Hcertificate_safe.
+    rewrite Hfallback in Hcertificate_safe.
+    eapply cadence_concrete_fallback_path_certificate_relation_safe.
+    exact Hcertificate_safe.
+  Qed.
 End CadenceConcreteSafety.
