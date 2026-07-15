@@ -28462,4 +28462,173 @@ Section CadenceConcreteSafety.
     eapply cadence_combined_honest_timer_handler_preserves_finalized_vectors.
     exact Hhonest.
   Qed.
+
+  Lemma cadence_concrete_timed_step_finalized_vectors_source_for_node
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    forall pv,
+      In pv (mls_finalized_vectors (cls_chorus st')) ->
+      In pv (mls_finalized_vectors (cls_chorus st)) \/
+      @event_outputs CadenceConcreteTimedParamsT v
+        (COutputChorus (MOutputFinalized pv)) ev.
+  Proof.
+    intros Hstep Hstate Hstate_after pv Hin.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst packet)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        rewrite Hstate_after in Hhandler.
+        destruct
+          (cadence_concrete_net_handler_finalized_vectors_source
+             (local_time (tp_dst packet) event_time)
+             (tp_dst packet) (tp_src packet) (tp_body packet)
+             st (st':=st') (outputs:=outputs) (sent:=sent)
+             pv Hhandler Hin)
+          as [Hold | Hout].
+        {
+          left.
+          exact Hold.
+        }
+        {
+          right.
+          simpl.
+          match goal with
+          | |- context[match ?commands with [] => _ | _ :: _ => _ end] =>
+              destruct commands
+          end.
+          all: simpl.
+          all: split; [reflexivity | exact Hout].
+        }
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        left.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = node)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        rewrite Hstate_after in Hhandler.
+        pose proof
+          (cadence_concrete_input_handler_preserves_finalized_vectors
+             node inp st (st':=st') (outputs:=outputs) (sent:=sent)
+             Hhandler) as Hpreserved.
+        left.
+        rewrite <- Hpreserved.
+        exact Hin.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        left.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = node)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        rewrite Hstate_after in Hhandler.
+        pose proof
+          (cadence_concrete_input_handler_preserves_finalized_vectors
+             node inp st (st':=st') (outputs:=outputs) (sent:=sent)
+             Hhandler) as Hpreserved.
+        left.
+        rewrite <- Hpreserved.
+        exact Hin.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        left.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = node)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        rewrite Hstate_after in Hhandler.
+        pose proof
+          (cadence_concrete_startup_handler_preserves_finalized_vectors
+             (me:=node) (st:=st) (st':=st')
+             (outputs:=outputs) (sent:=sent)
+             (timers:=timer_commands) Hhandler)
+          as Hpreserved.
+        left.
+        rewrite <- Hpreserved.
+        exact Hin.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        left.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        rewrite Hstate_after in Hhandler.
+        pose proof
+          (cadence_concrete_timer_handler_preserves_finalized_vectors
+             (local_time (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled)
+             st (st':=st') (outputs:=outputs) (sent:=sent)
+             (timers:=timer_commands) Hhandler)
+          as Hpreserved.
+        left.
+        rewrite <- Hpreserved.
+        exact Hin.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        left.
+        exact Hin.
+      }
+    }
+    all:
+      rewrite Hstate in Hstate_after;
+      inversion Hstate_after; subst st';
+      left;
+      exact Hin.
+  Qed.
 End CadenceConcreteSafety.
