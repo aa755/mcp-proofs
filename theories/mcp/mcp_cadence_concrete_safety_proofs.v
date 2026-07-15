@@ -21,6 +21,7 @@ Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -18746,5 +18747,34 @@ Section CadenceConcreteSafety.
     }
     all:
       contradiction.
+  Qed.
+
+  Theorem cadence_initialized_finalization_source
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) (v : Validator)
+      (pv : @ProposalVector Validator Payload) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    mcp_cadence_trace_observations.cadence_chorus_event_outputs
+      v (MOutputFinalized pv) ev ->
+    @cadence_honest_finalization_event_source v pv ev.
+  Proof.
+    intros Hexec Hhonest Hin Hfinalized.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev v Hexec Hin Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htr [Hprefix [Hstep [Hsuffix Hstate]]]]]]]]].
+    eapply cadence_timed_step_honest_finalization_source.
+    {
+      exact Hstep.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hfinalized.
+    }
   Qed.
 End CadenceConcreteSafety.
