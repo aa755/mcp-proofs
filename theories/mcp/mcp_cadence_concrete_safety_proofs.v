@@ -19105,4 +19105,153 @@ Section CadenceConcreteSafety.
     }
     eapply cadence_slot_phase_any_own_vote_sticky; eauto.
   Qed.
+
+  Lemma cadence_record_chunk_own_vote_preserved
+      (eligible : bool) (chunk : ChunkMessageT) (st : McpSlotStateT) :
+    mss_own_vote_sent (record_chunk eligible chunk st) =
+    mss_own_vote_sent st.
+  Proof.
+    unfold record_chunk.
+    destruct (chunk_seen chunk (mss_chunks st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_vote_own_vote_preserved
+      (vote : VoteMessageT) (st : McpSlotStateT) :
+    mss_own_vote_sent (record_vote vote st) = mss_own_vote_sent st.
+  Proof.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_commit_vote_own_vote_preserved
+      (vote : CommitVoteRecordT) (st : McpSlotStateT) :
+    mss_own_vote_sent (record_commit_vote vote st) = mss_own_vote_sent st.
+  Proof.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_fallback_vote_own_vote_preserved
+      (vote : FallbackVoteMessageT) (st : McpSlotStateT) :
+    mss_own_vote_sent (record_fallback_vote vote st) =
+    mss_own_vote_sent st.
+  Proof.
+    unfold record_fallback_vote.
+    destruct (fallback_vote_seen vote (mss_fallback_votes st)); reflexivity.
+  Qed.
+
+  Lemma cadence_record_fallback_commit_vote_own_vote_preserved
+      (vote : FallbackCommitVoteRecordT) (st : McpSlotStateT) :
+    mss_own_vote_sent (record_fallback_commit_vote vote st) =
+    mss_own_vote_sent st.
+  Proof.
+    unfold record_fallback_commit_vote.
+    destruct
+      (fallback_commit_vote_seen vote (mss_fallback_commit_votes st));
+      reflexivity.
+  Qed.
+
+  Lemma cadence_set_path_vote_fast_own_vote_preserved
+      (st : McpSlotStateT) :
+    mss_own_vote_sent (set_path_vote_fast st) = mss_own_vote_sent st.
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_process_fast_metablock_own_vote_preserved
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals cadence_validator_sign_commit_entries
+      me s mb st = (st', outputs, sent) ->
+    mss_own_vote_sent st' = mss_own_vote_sent st.
+  Proof.
+    intros Hstep.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct (bool_decide (mss_fast_block_sent st = false)); cbn in Hstep.
+    {
+      destruct (bool_decide (mss_path_vote st = PathVoteNone)); cbn in Hstep.
+      {
+        inversion Hstep; subst; clear Hstep.
+        rewrite cadence_set_path_vote_fast_own_vote_preserved.
+        rewrite cadence_record_commit_vote_own_vote_preserved.
+        reflexivity.
+      }
+      {
+        inversion Hstep; reflexivity.
+      }
+    }
+    {
+      inversion Hstep; reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_and_due_mvba_own_vote_preserved
+      (gap : nat) (me : Validator) (now : LocalTime)
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators gap recover_proposals cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb st = (st', outputs, sent) ->
+    mss_own_vote_sent st' = mss_own_vote_sent st.
+  Proof.
+    intros Hstep.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+        validators recover_proposals cadence_validator_sign_commit_entries
+        me s mb st)
+      as [[st_after_fast outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_after_fast)
+      as [st_after_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent.
+    rewrite
+      (cadence_slot_mvba_phase_own_vote_preserved
+        gap now s st_after_fast
+        (st':=st_after_mvba) (outputs:=outputs_mvba) Hmvba).
+    eapply cadence_process_fast_metablock_own_vote_preserved; eauto.
+  Qed.
+
+  Lemma cadence_put_slot_state_own_vote_preserved
+      (target updated : SlotT) (slot_state : McpSlotStateT)
+      (st : McpLocalStateT) :
+    mss_own_vote_sent slot_state =
+      mss_own_vote_sent (get_slot_state updated st) ->
+    mss_own_vote_sent
+      (get_slot_state target (put_slot_state updated slot_state st)) =
+    mss_own_vote_sent (get_slot_state target st).
+  Proof.
+    intros Hslot.
+    destruct (decide (target = updated)) as [-> | Hneq].
+    {
+      rewrite cadence_get_put_slot_state_eq.
+      exact Hslot.
+    }
+    {
+      rewrite cadence_get_put_slot_state_neq by exact Hneq.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_update_slot_finalized_own_vote_preserved
+      (target updated : SlotT) (st : McpLocalStateT) :
+    mss_own_vote_sent
+      (get_slot_state target
+        (update_slot_state updated mark_slot_finalized st)) =
+    mss_own_vote_sent (get_slot_state target st).
+  Proof.
+    unfold update_slot_state.
+    apply cadence_put_slot_state_own_vote_preserved.
+    reflexivity.
+  Qed.
 End CadenceConcreteSafety.
