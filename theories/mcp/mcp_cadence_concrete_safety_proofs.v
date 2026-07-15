@@ -4763,8 +4763,13 @@ Section CadenceConcreteSafety.
       fallback_reencoded_merkle_proof fallback_decoded_root
       cadence_validator_sign_fallback_entry
       me s slot_state proposers = (evidence, messages) ->
-    (forall proposer entry,
-      In proposer proposers ->
+    (forall proposer entry proposer_signature,
+      In
+        (proposer,
+         EvidenceFallbackSigned
+           entry me (cadence_validator_sign_fallback_entry me entry)
+           proposer_signature)
+        evidence ->
       cadence_concrete_signature_safe tr t
         (cadence_validator_sign_fallback_entry me entry)) ->
     Forall
@@ -4798,7 +4803,8 @@ Section CadenceConcreteSafety.
            me s slot_state rest)
         as [rest_evidence rest_messages] eqn:Hrest.
       assert
-        (Hrest_safe :
+        (Hrest_safe_if_included :
+          (forall item, In item rest_evidence -> In item evidence) ->
           Forall
             (fun item =>
               @EvidenceItem_R Validator Root Sig Sig
@@ -4813,18 +4819,18 @@ Section CadenceConcreteSafety.
                  (CMsgChorus (snd sent) : CadenceMessageT)))
             rest_messages).
       {
+        intros Hincluded.
         eapply IH.
         {
           reflexivity.
         }
         {
-          intros proposer0 entry Hproposer0.
+          intros proposer0 entry proposer_signature Hin.
           eapply Hfresh.
-          right.
-          exact Hproposer0.
+          eapply Hincluded.
+          exact Hin.
         }
       }
-      destruct Hrest_safe as [Hrest_evidence Hrest_messages].
       pose proof Hstate as Hstate_components.
       cadence_open_slot_signature_safety Hstate_components.
       destruct
@@ -4838,6 +4844,10 @@ Section CadenceConcreteSafety.
           |slot proposer0 root1 signature1 root2 signature2].
         {
           inversion Hresult; subst evidence messages.
+          destruct
+            (Hrest_safe_if_included
+               (fun item Hin => or_intror Hin))
+            as [Hrest_evidence Hrest_messages].
           split.
           {
             constructor.
@@ -4877,6 +4887,10 @@ Section CadenceConcreteSafety.
                me s slot_state proposer)
             as [item item_messages] eqn:Hitem;
           inversion Hresult; subst evidence messages;
+          destruct
+            (Hrest_safe_if_included
+               (fun item0 Hin => or_intror Hin))
+            as [Hrest_evidence Hrest_messages];
           assert
             (Hitem_safe :
               @EvidenceItem_R Validator Root Sig Sig
@@ -4895,6 +4909,7 @@ Section CadenceConcreteSafety.
             | exact Hitem
             | intros entry0 proposer_signature0 Hequality;
               eapply Hfresh;
+              rewrite <- Hequality;
               left;
               reflexivity ]
           | destruct Hitem_safe as [Hitem_evidence Hitem_messages_safe];
@@ -4914,6 +4929,10 @@ Section CadenceConcreteSafety.
              me s slot_state proposer)
           as [item item_messages] eqn:Hitem.
         inversion Hresult; subst evidence messages.
+        destruct
+          (Hrest_safe_if_included
+             (fun item0 Hin => or_intror Hin))
+          as [Hrest_evidence Hrest_messages].
         assert
           (Hitem_safe :
             @EvidenceItem_R Validator Root Sig Sig
@@ -4940,6 +4959,7 @@ Section CadenceConcreteSafety.
           {
             intros entry proposer_signature Hequality.
             eapply Hfresh.
+            rewrite <- Hequality.
             left.
             reflexivity.
           }
