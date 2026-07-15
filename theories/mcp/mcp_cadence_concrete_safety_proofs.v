@@ -14481,6 +14481,236 @@ Section CadenceConcreteSafety.
     eapply cadence_fallback_evidence_messages_are_chunks; eauto.
   Qed.
 
+  Lemma cadence_slot_fallback_phase_sent_vote_facts
+      (gap : nat) (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    slot_fallback_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me now s st = (st', sent) ->
+    In (dst, MMsgFallbackVote vote) sent ->
+    mss_path_vote st' = PathVoteFallback /\
+    fallback_vote_slot vote = s /\
+    fallback_vote_voter vote = me.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (bool_decide
+        (slot_deadline s + gap <= now /\
+         mss_path_vote st = PathVoteNone /\
+         vote_quorum_reached validators (mss_votes st) = true)).
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    destruct
+      (fallback_vote_and_messages_for
+        validators fallback_reencoded_chunk
+        fallback_reencoded_merkle_proof fallback_decoded_root
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        me s st)
+      as [fallback_vote extra_messages] eqn:Hfallback.
+    inversion Hstep; subst st' sent.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      destruct
+        (cadence_fallback_vote_extra_messages_are_chunks
+          me s st (vote:=fallback_vote) (messages:=extra_messages)
+          Hfallback dst (MMsgFallbackVote vote) Hin)
+        as [chunk Heq].
+      discriminate Heq.
+    }
+    {
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq; subst.
+      assert
+        (Hfields :
+          fallback_vote_slot vote = s /\
+          fallback_vote_voter vote = me).
+      {
+        unfold fallback_vote_and_messages_for in Hfallback.
+        destruct
+          (fallback_evidence_and_messages_for_proposers
+            validators fallback_reencoded_chunk
+            fallback_reencoded_merkle_proof fallback_decoded_root
+            cadence_validator_sign_fallback_entry
+            me s st (slot_proposers s)).
+        inversion Hfallback; subst.
+        split; reflexivity.
+      }
+      destruct Hfields as [Hslot Hvoter].
+      repeat split; assumption || reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_slot_phase_sent_fallback_vote_facts
+      (gap : nat) (me dst : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    slot_phase_step
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    In (dst, MMsgFallbackVote vote) sent ->
+    mss_path_vote (get_slot_state (fallback_vote_slot vote) st') =
+      PathVoteFallback /\
+    fallback_vote_slot vote = s /\
+    fallback_vote_voter vote = me.
+  Proof.
+    intros Hstep Hin.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st).
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    destruct
+      (slot_vote_phase_step
+        validators decrypt_share cadence_validator_sign_entry
+        me now s (get_slot_state s st))
+      as [st_vote sent_vote] eqn:Hvote.
+    destruct
+      (slot_fallback_phase_step
+        validators gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        fallback_decoded_root
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        me now s st_vote)
+      as [st_fallback sent_fallback] eqn:Hfallback.
+    destruct
+      (slot_mvba_phase_step
+        gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_fallback)
+      as [st_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent; clear Hstep.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      exfalso.
+      eapply cadence_slot_vote_phase_sends_no_fallback_vote; eauto.
+    }
+    {
+      destruct
+        (cadence_slot_fallback_phase_sent_vote_facts
+          gap me dst now s st_vote
+          (st':=st_fallback) (sent:=sent_fallback) vote Hfallback Hin)
+        as [Hpath [Hslot Hvoter]].
+      split.
+      {
+        rewrite Hslot.
+        rewrite cadence_get_put_slot_state_eq.
+        rewrite
+          (cadence_slot_mvba_phase_path_vote_preserved
+            gap now s st_fallback
+            (st':=st_mvba) (outputs:=outputs_mvba) Hmvba).
+        exact Hpath.
+      }
+      {
+        split; assumption.
+      }
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_sends_no_fallback_vote
+      (me dst : Validator) (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    process_fast_metablock
+      validators recover_proposals cadence_validator_sign_commit_entries
+      me s mb st = (st', outputs, sent) ->
+    ~ In (dst, MMsgFallbackVote vote) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct (bool_decide (mss_fast_block_sent st = false)); cbn in Hstep.
+    2: {
+      inversion Hstep; subst.
+      contradiction.
+    }
+    destruct (bool_decide (mss_path_vote st = PathVoteNone)); cbn in Hstep.
+    {
+      inversion Hstep; subst.
+      apply List.in_app_iff in Hin.
+      destruct Hin as [Hin | Hin]; unfold broadcast in Hin;
+        apply List.in_map_iff in Hin;
+        destruct Hin as [receiver [Heq _]];
+        inversion Heq.
+    }
+    {
+      inversion Hstep; subst.
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [receiver [Heq _]].
+      inversion Heq.
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_and_due_mvba_sends_no_fallback_vote
+      (gap : nat) (me dst : Validator) (now : LocalTime)
+      (s : SlotT) (mb : MetaBlockT)
+      (st st' : McpSlotStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : FallbackVoteMessageT) :
+    process_fast_metablock_and_due_mvba
+      validators gap recover_proposals
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb st = (st', outputs, sent) ->
+    ~ In (dst, MMsgFallbackVote vote) sent.
+  Proof.
+    intros Hstep Hin.
+    unfold process_fast_metablock_and_due_mvba in Hstep.
+    destruct
+      (process_fast_metablock
+        validators recover_proposals cadence_validator_sign_commit_entries
+        me s mb st)
+      as [[st_after_fast outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        gap cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s st_after_fast)
+      as [st_after_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hstep; subst st' outputs sent.
+    eapply cadence_process_fast_metablock_sends_no_fallback_vote; eauto.
+  Qed.
+
+  Lemma cadence_broadcast_sends_no_fallback_vote
+      (dst : Validator) (msg : McpMessageT)
+      (vote : FallbackVoteMessageT) :
+    (forall candidate, msg <> MMsgFallbackVote candidate) ->
+    ~ In (dst, MMsgFallbackVote vote) (broadcast validators msg).
+  Proof.
+    intros Hnot_fallback Hin.
+    unfold broadcast in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [receiver [Heq _]].
+    inversion Heq; subst msg.
+    exact (Hnot_fallback vote eq_refl).
+  Qed.
+
   Lemma cadence_slot_fallback_phase_sends_no_commit_vote
       (gap : nat) (me dst : Validator) (now : LocalTime) (s : SlotT)
       (st st' : McpSlotStateT)
