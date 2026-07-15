@@ -4298,4 +4298,33 @@ Section CadenceConcreteSafety.
       exact Hin.
     }
   Qed.
+
+  Lemma cadence_direct_signature_safe_in_event
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (ev : CadenceConcreteEventT) (packet : CadenceConcretePacketT)
+      (signer : Validator) (payload : SigningPayloadT) (signature : Sig) :
+    In ev tr ->
+    te_time ev <= t ->
+    In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+    tp_sender packet = signer ->
+    node_is_honest signer = true ->
+    signature = sign (validator_private_key signer) payload ->
+    cadence_direct_signed_payload
+      signer payload signature (tp_body packet) ->
+    cadence_concrete_signature_safe tr t signature.
+  Proof.
+    intros Hev Htime Hpacket Hsender Hhonest Hsignature Hdirect.
+    right.
+    exists signer, payload.
+    split.
+    {
+      exact Hsignature.
+    }
+    split.
+    {
+      exact Hhonest.
+    }
+    exists ev, packet.
+    repeat split; assumption.
+  Qed.
 End CadenceConcreteSafety.
