@@ -5963,4 +5963,113 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_try_fast_commit_certificate_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (votes cert : list CommitVoteRecordT) :
+    Forall
+      (fun vote =>
+        @CommitVoteRecord_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      votes ->
+    cadence_try_fast_commit_certificate s entries votes = Some cert ->
+    Forall
+      (fun vote =>
+        @CommitVoteRecord_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      cert.
+  Proof.
+    intros Hvotes Htry.
+    unfold cadence_try_fast_commit_certificate in Htry.
+    unfold try_concrete_fast_commit_certificate in Htry.
+    remember
+      (List.filter
+         (fun vote =>
+            validator_member validators (commit_vote_voter vote) &&
+            fast_commit_vote_matches
+              cadence_validator_sign_commit_entries s entries vote)
+         votes)
+      as filtered eqn:Hfiltered in Htry.
+    destruct
+      (fast_commit_certificate_valid
+         validators cadence_validator_sign_commit_entries
+         s entries filtered); try discriminate.
+    inversion Htry; subst cert; clear Htry.
+    apply Forall_forall.
+    intros vote Hin.
+    subst filtered.
+    apply List.filter_In in Hin as [Hin _].
+    rewrite Forall_forall in Hvotes.
+    exact (Hvotes vote Hin).
+  Qed.
+
+  Lemma cadence_try_fallback_commit_certificate_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (entries : list EntryT)
+      (votes cert : list FallbackCommitVoteRecordT) :
+    Forall
+      (fun vote =>
+        @FallbackCommitVoteRecord_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      votes ->
+    try_fallback_commit_certificate
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries s entries votes = Some cert ->
+    Forall
+      (fun vote =>
+        @FallbackCommitVoteRecord_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          vote vote)
+      cert.
+  Proof.
+    intros Hvotes Htry.
+    unfold try_fallback_commit_certificate in Htry.
+    remember
+      (List.filter
+         (fallback_commit_vote_matches
+            cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries s entries)
+         votes)
+      as filtered eqn:Hfiltered in Htry.
+    destruct
+      (fallback_commit_certificate_valid
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries s entries filtered);
+      try discriminate.
+    inversion Htry; subst cert; clear Htry.
+    apply Forall_forall.
+    intros vote Hin.
+    subst filtered.
+    apply List.filter_In in Hin as [Hin _].
+    rewrite Forall_forall in Hvotes.
+    exact (Hvotes vote Hin).
+  Qed.
+
+  Lemma cadence_broadcast_chorus_message_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (msg : @McpMessage Validator Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus msg) : CadenceMessageT) ->
+    forall dst sent_msg,
+      In (dst, sent_msg) (broadcast validators msg) ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus sent_msg) : CadenceMessageT).
+  Proof.
+    intros Hsafe dst sent_msg Hin.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin as [recipient [Hmessage _]].
+    inversion Hmessage; subst recipient sent_msg.
+    exact Hsafe.
+  Qed.
 End CadenceConcreteSafety.
