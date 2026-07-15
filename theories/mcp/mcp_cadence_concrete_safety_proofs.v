@@ -8187,4 +8187,244 @@ Section CadenceConcreteSafety.
         eauto.
     }
   Qed.
+
+  Lemma cadence_fallback_evidence_from_votes_for_proposer_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (harvested : list (Validator * @Evidence Validator Root Sig))
+      (proposer : Validator)
+      (item : Validator * @Evidence Validator Root Sig) :
+    Forall
+      (fun vote =>
+        @FallbackVoteMessage_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) vote vote)
+      votes ->
+    Forall
+      (fun harvested_item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          harvested_item harvested_item)
+      harvested ->
+    fallback_evidence_from_votes_for_proposer
+      validators s votes harvested proposer = Some item ->
+    @EvidenceItem_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) item item.
+  Proof.
+    intros Hvotes Hharvested Hitem.
+    unfold fallback_evidence_from_votes_for_proposer in Hitem.
+    destruct (lookup_evidence proposer harvested) as [found|]
+      eqn:Hlookup.
+    {
+      destruct found.
+      {
+        inversion Hitem; subst item.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply cadence_lookup_evidence_signatures_safe; eauto.
+        }
+      }
+      all: destruct
+        (fallback_certified_evidence_from_signed_entries validators
+           (fallback_signed_evidence_from_votes_for_proposer
+              s proposer votes)) as [certified|] eqn:Hcertified;
+        try discriminate Hitem;
+        inversion Hitem; subst item;
+        split; [reflexivity |].
+      all: eapply cadence_fallback_certified_evidence_signatures_safe;
+        [eapply cadence_fallback_signed_evidence_from_votes_signatures_safe;
+         exact Hvotes | exact Hcertified].
+    }
+    {
+      destruct
+        (fallback_certified_evidence_from_signed_entries validators
+           (fallback_signed_evidence_from_votes_for_proposer
+              s proposer votes)) as [certified|] eqn:Hcertified;
+        try discriminate Hitem.
+      inversion Hitem; subst item.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply cadence_fallback_certified_evidence_signatures_safe.
+        {
+          eapply cadence_fallback_signed_evidence_from_votes_signatures_safe.
+          exact Hvotes.
+        }
+        {
+          exact Hcertified.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_fallback_evidence_from_votes_for_proposers_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (harvested : list (Validator * @Evidence Validator Root Sig))
+      (proposers : list Validator) :
+    Forall
+      (fun vote =>
+        @FallbackVoteMessage_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) vote vote)
+      votes ->
+    Forall
+      (fun harvested_item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t))
+          harvested_item harvested_item)
+      harvested ->
+    Forall
+      (fun item =>
+        @EvidenceItem_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) item item)
+      (fallback_evidence_from_votes_for_proposers
+         validators s votes harvested proposers).
+  Proof.
+    intros Hvotes Hharvested.
+    induction proposers as [|proposer proposers IH]; simpl.
+    {
+      constructor.
+    }
+    destruct (fallback_evidence_from_votes_for_proposer
+      validators s votes harvested proposer) as [item|] eqn:Hitem.
+    {
+      constructor.
+      {
+        eapply
+          (cadence_fallback_evidence_from_votes_for_proposer_signatures_safe
+             (tr:=tr) (t:=t) s (votes:=votes) (harvested:=harvested)
+             proposer (item:=item)).
+        {
+          exact Hvotes.
+        }
+        {
+          exact Hharvested.
+        }
+        {
+          exact Hitem.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+    {
+      exact IH.
+    }
+  Qed.
+
+  Lemma cadence_fallback_path_vote_records_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (votes : list FallbackVoteMessageT) :
+    Forall
+      (fun vote =>
+        @FallbackVoteMessage_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) vote vote)
+      votes ->
+    Forall
+      (fun vote =>
+        @FallbackPathVoteRecord_R Validator Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) vote vote)
+      (List.map fallback_path_vote_record_of_message votes).
+  Proof.
+    induction 1 as [|vote votes Hvote _ IH]; simpl.
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        constructor; simpl; try reflexivity.
+        exact (fallback_vote_signature_R Hvote).
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fallback_metablock_from_votes_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    Forall
+      (fun vote =>
+        @FallbackVoteMessage_R Validator Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) vote vote)
+      votes ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t))
+      (fallback_metablock_from_votes validators s votes)
+      (fallback_metablock_from_votes validators s votes).
+  Proof.
+    intro Hvotes.
+    unfold fallback_metablock_from_votes.
+    cbn zeta.
+    set (harvested := fallback_harvested_evidence_from_votes s votes []).
+    set (evidence :=
+      fallback_evidence_from_votes_for_proposers
+        validators s votes harvested (slot_proposers s)).
+    assert (Hharvested :
+      Forall
+        (fun item =>
+          @EvidenceItem_R Validator Root Sig Sig
+            (cadence_safe_signature_relation
+               (cadence_concrete_signature_safe tr t)) item item)
+        harvested).
+    {
+      subst harvested.
+      eapply cadence_fallback_harvested_evidence_from_votes_signatures_safe.
+      {
+        exact Hvotes.
+      }
+      {
+        constructor.
+      }
+    }
+    assert (Hevidence :
+      Forall
+        (fun item =>
+          @EvidenceItem_R Validator Root Sig Sig
+            (cadence_safe_signature_relation
+               (cadence_concrete_signature_safe tr t)) item item)
+        evidence).
+    {
+      subst evidence.
+      eapply
+        cadence_fallback_evidence_from_votes_for_proposers_signatures_safe;
+        eauto.
+    }
+    constructor; simpl.
+    {
+      reflexivity.
+    }
+    {
+      apply cadence_forall_to_forall2_self.
+      exact Hevidence.
+    }
+    {
+      destruct (List.forallb evidence_item_is_fast evidence); simpl.
+      {
+        exact I.
+      }
+      {
+        apply cadence_forall_to_forall2_self.
+        eapply cadence_fallback_path_vote_records_signatures_safe.
+        exact Hvotes.
+      }
+    }
+  Qed.
 End CadenceConcreteSafety.
