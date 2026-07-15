@@ -9600,4 +9600,479 @@ Section CadenceConcreteSafety.
     rewrite Hdecisions in Hsafe.
     exact Hsafe.
   Qed.
+
+  Lemma cadence_open_chorus_slot_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timer_commands) ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      outputs.
+  Proof.
+    intro Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst outputs;
+      repeat constructor.
+  Qed.
+
+  Lemma cadence_mcp_outputs_without_logs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (outputs : list (@McpOutput Validator Payload Root Sig)) :
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      outputs ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      (mcp_outputs_without_logs outputs).
+  Proof.
+    induction outputs as [|output outputs IH]; intro Hsafe.
+    {
+      constructor.
+    }
+    inversion Hsafe as [|head tail Hhead Htail]; subst head tail.
+    destruct output; simpl.
+    all: try exact (IH Htail).
+    all: constructor; [exact Hhead | exact (IH Htail)].
+  Qed.
+
+  Lemma cadence_coalesce_prefix_open_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (outputs rest_outputs : list (@McpOutput Validator Payload Root Sig)) :
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      outputs ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      rest_outputs ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      (coalesce_prefix_open_outputs outputs rest_outputs).
+  Proof.
+    intros Houtputs Hrest.
+    unfold coalesce_prefix_open_outputs.
+    destruct (mcp_outputs_have_log rest_outputs).
+    {
+      apply Forall_app.
+      split.
+      {
+        apply cadence_mcp_outputs_without_logs_signatures_safe.
+        exact Houtputs.
+      }
+      {
+        exact Hrest.
+      }
+    }
+    {
+      apply Forall_app.
+      split; assumption.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (target : nat) (scheduled : list nat)
+      (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target scheduled chorus =
+      (outputs, chorus', sent, timer_commands) ->
+    Forall
+      (fun output =>
+        @McpOutput_R Validator Payload Root Sig Sig
+          (cadence_safe_signature_relation
+             (cadence_concrete_signature_safe tr t)) output output)
+      outputs.
+  Proof.
+    revert chorus chorus' outputs sent timer_commands.
+    induction scheduled as [|slot_number rest IH];
+      intros chorus chorus' outputs sent timer_commands Hopen; simpl in Hopen.
+    {
+      inversion Hopen; subst outputs.
+      constructor.
+    }
+    destruct (bool_decide (slot_number <= target)).
+    {
+      destruct
+        (cadence_open_chorus_slot
+          network_delta phase_gap clock_epsilon
+          me (acs_slot_at conductor_config slot_number) chorus)
+        as [[[head_outputs head_chorus] head_sent] head_timers]
+        eqn:Hhead.
+      destruct
+        (cadence_open_scheduled_prefix
+          network_delta phase_gap clock_epsilon conductor_config
+          me target rest head_chorus)
+        as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
+        eqn:Hrest.
+      inversion Hopen; subst outputs chorus' sent timer_commands.
+      apply cadence_coalesce_prefix_open_outputs_signatures_safe.
+      {
+        eapply cadence_open_chorus_slot_outputs_signatures_safe.
+        exact Hhead.
+      }
+      {
+        eapply IH.
+        exact Hrest.
+      }
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+          network_delta phase_gap clock_epsilon conductor_config
+          me target rest chorus)
+        as [[[rest_outputs rest_chorus] rest_sent] rest_timers]
+        eqn:Hrest.
+      inversion Hopen; subst outputs chorus' sent timer_commands.
+      apply cadence_coalesce_prefix_open_outputs_signatures_safe.
+      {
+        constructor.
+      }
+      {
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_net_handler_full_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me src : Validator) (msg : CadenceMessageT)
+      (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_honest_net_handler_full
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock conductor_config acs_decision_delay
+      now me src msg st =
+      (outputs, st', sent, timer_commands) ->
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t) msg ->
+    cadence_local_state_signatures_safe tr t (cls_chorus st) ->
+    (forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg) ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intros Hhandler Hmsg Hstate Hsent.
+    unfold cadence_honest_net_handler_full in Hhandler.
+    destruct msg as [chorus_msg | acs_msg].
+    {
+      destruct
+        (match chorus_msg with
+         | MMsgFastCommitQC s _ _ | MMsgFallbackCommitQC s _ _ =>
+             active_participating s (cls_chorus st)
+         | _ => true
+         end) eqn:Hactive.
+      {
+        destruct
+          (honest_net_handler
+            validators network_delta
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share recover_proposals fallback_decoded_root
+            cadence_validator_sign_entry
+            cadence_validator_sign_fallback_entry
+            cadence_validator_sign_fallback_slot
+            cadence_validator_sign_commit_entries
+            valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+            cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+            valid_fallback_vote cadence_valid_mvba_input
+            cadence_try_fast_metablock cadence_try_fast_commit_certificate
+            cadence_try_fallback_metablock
+            now me src chorus_msg (cls_chorus st))
+          as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+        destruct
+          (cadence_finish_chorus_step
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs chorus'
+            (cls_conductor st) (cls_acs st))
+          as [[[routed_outputs routed_state] routed_sent] routed_timers]
+          eqn:Hfinish.
+        inversion Hhandler; subst outputs st' sent timer_commands.
+        eapply cadence_finish_chorus_step_outputs_signatures_safe.
+        {
+          exact Hfinish.
+        }
+        eapply cadence_honest_net_handler_outputs_signatures_safe.
+        {
+          exact Hmcp.
+        }
+        {
+          exact Hmsg.
+        }
+        {
+          exact Hstate.
+        }
+        {
+          intros dst sent_msg Hin.
+          eapply Hsent.
+          apply in_or_app.
+          left.
+          apply cadence_wrap_mcp_sent_in.
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs.
+        constructor.
+      }
+    }
+    {
+      destruct
+        (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+      destruct
+        (cadence_finish_acs_step conductor_config now acs_outputs
+          (cls_chorus st) (cls_conductor st) acs')
+        as [[finished_outputs finished_state] finished_timers] eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      eapply cadence_finish_acs_step_outputs_signatures_safe.
+      exact Hfinish.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_full_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (inp : CadenceInputT)
+      (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_honest_input_handler_full
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay me inp st =
+      (outputs, st', sent, timer_commands) ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intro Hhandler.
+    unfold cadence_honest_input_handler_full in Hhandler.
+    destruct inp as [proposal | now s mb cert].
+    {
+      destruct
+        (honest_input_handler validators
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_mvba_input valid_mvba_certificate
+          me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      apply cadence_wrap_mcp_outputs_signatures_safe.
+      eapply cadence_honest_input_handler_outputs_signatures_safe.
+      exact Hmcp.
+    }
+    {
+      destruct
+        (honest_input_handler validators
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_mvba_input valid_mvba_certificate
+          me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+      destruct
+        (cadence_finish_chorus_step
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs chorus'
+          (cls_conductor st) (cls_acs st))
+        as [[[routed_outputs routed_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      eapply cadence_finish_chorus_step_outputs_signatures_safe.
+      {
+        exact Hfinish.
+      }
+      eapply cadence_honest_input_handler_outputs_signatures_safe.
+      exact Hmcp.
+    }
+  Qed.
+
+  Lemma cadence_honest_startup_handler_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator)
+      (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_honest_startup_handler
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timer_commands) ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intro Hhandler.
+    unfold cadence_honest_startup_handler in Hhandler.
+    destruct (acs_conductor_startup conductor_config 0)
+      as [conductor_outputs conductor'] eqn:Hstartup.
+    remember
+      (@cadence_route_conductor_outputs
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert EqDecision0
+        validators conductor_config acs_decision_delay
+        me 0 conductor_outputs conductor' (cls_acs st)) as routed.
+    inversion Hhandler; subst outputs st' sent timer_commands.
+    subst routed.
+    apply cadence_route_conductor_outputs_outputs_signatures_safe.
+  Qed.
+
+  Lemma cadence_honest_timer_handler_outputs_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (tm : @CadenceTimer Validator)
+      (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t (cls_chorus st) ->
+    (forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg) ->
+    Forall
+      (@cadence_output_signatures_safe Validator Payload Root Sig
+        (cadence_concrete_signature_safe tr t)) outputs.
+  Proof.
+    intros Hhandler Hstate Hsent.
+    unfold cadence_honest_timer_handler in Hhandler.
+    destruct tm as [chorus_timer | s | window].
+    {
+      destruct
+        (honest_timer_handler
+          validators network_delta phase_gap
+          proposal_root proposal_chunk proposal_merkle_proof
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_proposal_root cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock
+          now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hmcp.
+      destruct
+        (cadence_finish_chorus_step
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs chorus'
+          (cls_conductor st) (cls_acs st))
+        as [[[routed_outputs routed_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      eapply cadence_finish_chorus_step_outputs_signatures_safe.
+      {
+        exact Hfinish.
+      }
+      eapply cadence_mcp_honest_timer_handler_outputs_signatures_safe.
+      {
+        exact Hmcp.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        intros dst sent_msg Hin.
+        eapply Hsent.
+        apply in_or_app.
+        left.
+        apply cadence_wrap_mcp_sent_in.
+        exact Hin.
+      }
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+          network_delta phase_gap clock_epsilon conductor_config
+          me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+          (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
+      destruct
+        (cadence_finish_chorus_step
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs chorus'
+          (cls_conductor st) (cls_acs st))
+        as [[[routed_outputs routed_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      eapply cadence_finish_chorus_step_outputs_signatures_safe.
+      {
+        exact Hfinish.
+      }
+      eapply cadence_open_scheduled_prefix_outputs_signatures_safe.
+      exact Hopen.
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer validators window (cls_acs st))
+        as [acs_outputs acs'] eqn:Hacs.
+      destruct
+        (cadence_finish_acs_step conductor_config now acs_outputs
+          (cls_chorus st) (cls_conductor st) acs')
+        as [[finished_outputs finished_state] finished_timers] eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      eapply cadence_finish_acs_step_outputs_signatures_safe.
+      exact Hfinish.
+    }
+  Qed.
 End CadenceConcreteSafety.
