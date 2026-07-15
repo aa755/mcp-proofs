@@ -11299,4 +11299,112 @@ Section CadenceConcreteSafety.
     }
     all: contradiction.
   Qed.
+
+  Lemma cadence_timed_step_star_trace_nodup
+      (net net' : CadenceConcreteNetworkT)
+      (tr : list CadenceConcreteEventT) :
+    @timed_step_star CadenceConcreteTimedParamsT net net' tr ->
+    List.NoDup tr.
+  Proof.
+    intro Hsteps.
+    induction Hsteps as
+      [net0 | net1 net2 net3 ev tr0 Hstep Hsuffix IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        intro Hin.
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+            CadenceConcreteTimedParamsT net2 net3 tr0 ev Hsuffix Hin)
+          as [Hafter _].
+        destruct (timed_step_time Hstep) as [_ Hcurrent].
+        lia.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_public_event_before_neq
+      (tr : list CadenceConcreteEventT)
+      (earlier later : CadenceConcreteEventT) :
+    List.NoDup tr ->
+    cadence_public_event_before earlier later tr ->
+    earlier <> later.
+  Proof.
+    intros Hnodup [prefix [middle [suffix Htrace]]] Heq.
+    subst later.
+    rewrite Htrace in Hnodup.
+    pose proof
+      (NoDup_remove_2
+        prefix (middle ++ earlier :: suffix) earlier Hnodup)
+      as Hnot_in.
+    apply Hnot_in.
+    apply in_app_iff.
+    right.
+    apply in_app_iff.
+    right.
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_event_at_or_before_current_in_prefix
+      (tr prefix suffix : list CadenceConcreteEventT)
+      (current earlier : CadenceConcreteEventT)
+      (net_before net_after net_final : CadenceConcreteNetworkT) :
+    tr = prefix ++ current :: suffix ->
+    @timed_step CadenceConcreteTimedParamsT
+      net_before net_after current ->
+    @timed_step_star CadenceConcreteTimedParamsT
+      net_after net_final suffix ->
+    In earlier tr ->
+    te_time earlier <= te_time current ->
+    earlier <> current ->
+    In earlier prefix.
+  Proof.
+    intros Htrace Hcurrent Hsuffix Hin Htime Hneq.
+    rewrite Htrace in Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      exact Hin.
+    }
+    simpl in Hin.
+    destruct Hin as [Heq | Hin].
+    {
+      symmetry in Heq.
+      contradiction.
+    }
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+          CadenceConcreteTimedParamsT
+          net_after net_final suffix earlier Hsuffix Hin)
+        as [Hafter _].
+      destruct (timed_step_time Hcurrent) as [_ Hcurrent_time].
+      lia.
+    }
+  Qed.
+
+  Lemma cadence_mvba_input_signatures_safe_from_proposal_output
+      (SignatureSafe : Sig -> Prop)
+      (now : GlobalTime) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert) :
+    @cadence_output_signatures_safe Validator Payload Root Sig SignatureSafe
+      (COutputChorus (MOutputMvbaPropose s mb)) ->
+    @cadence_input_signatures_safe
+      Validator Payload Root MvbaCert Sig SignatureSafe
+      (CInputMvbaDecision now s mb cert).
+  Proof.
+    unfold cadence_output_signatures_safe, cadence_input_signatures_safe.
+    intro Houtput.
+    dependent destruction Houtput.
+    dependent destruction H.
+    constructor.
+    exact H.
+  Qed.
 End CadenceConcreteSafety.
