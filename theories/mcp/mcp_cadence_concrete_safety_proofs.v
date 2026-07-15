@@ -5080,6 +5080,7 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_slot_fallback_phase_step_sent_signatures_safe
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (phase_gap0 : nat)
       (me : Validator) (s : SlotT)
       (slot_state slot_state' :
         @McpSlotState Validator Root Chunk MerkleProof Share Sig)
@@ -5097,7 +5098,7 @@ Section CadenceConcreteSafety.
         chunk_header_signature (chunk_message_header chunk) =
           proposer_signature0) ->
     slot_fallback_phase_step
-      validators phase_gap fallback_reencoded_chunk
+      validators phase_gap0 fallback_reencoded_chunk
       fallback_reencoded_merkle_proof fallback_decoded_root
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_fallback_slot
@@ -5261,6 +5262,167 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_slot_phase_step_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (phase_gap0 : nat)
+      (me : Validator) (s : SlotT)
+      (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    slot_phase_step
+      validators phase_gap0
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    cadence_local_state_signatures_safe tr t st ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hsource Hstep Hstate Hdirect dst msg Hin.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step
+          validators decrypt_share cadence_validator_sign_entry
+          me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+          validators phase_gap0
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          fallback_decoded_root cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+          phase_gap0 cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock now s slot_state2)
+        as [slot_state3 outputs_mvba] eqn:Hmvba.
+      inversion Hstep; subst st' outputs sent; clear Hstep Hmvba.
+      assert
+        (Hslot_state :
+          cadence_slot_state_signatures_safe
+            tr t (get_slot_state s st)).
+      {
+        apply cadence_get_slot_state_signatures_safe.
+        exact Hstate.
+      }
+      assert
+        (Hvote_sent :
+          forall dst0 msg0,
+            In (dst0, msg0) sent_vote ->
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe tr t)
+              ((CMsgChorus msg0) : CadenceMessageT)).
+      {
+        eapply cadence_slot_vote_phase_step_sent_signatures_safe.
+        {
+          exact Hvote.
+        }
+        {
+          exact Hslot_state.
+        }
+        {
+          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+          eapply (Hdirect dst0 msg0 payload signature).
+          {
+            apply in_or_app.
+            left.
+            exact Hin0.
+          }
+          {
+            exact Hsignature.
+          }
+          {
+            exact Hdirect0.
+          }
+        }
+      }
+      assert
+        (Hslot_state1 :
+          cadence_slot_state_signatures_safe tr t slot_state1).
+      {
+        eapply cadence_slot_vote_phase_step_preserves_signatures_safe;
+          eauto.
+      }
+      assert
+        (Hfallback_sent :
+          forall dst0 msg0,
+            In (dst0, msg0) sent_fallback ->
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe tr t)
+              ((CMsgChorus msg0) : CadenceMessageT)).
+      {
+        eapply cadence_slot_fallback_phase_step_sent_signatures_safe.
+        {
+          exact Hsource.
+        }
+        {
+          exact Hfallback.
+        }
+        {
+          exact Hslot_state1.
+        }
+        {
+          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+          eapply (Hdirect dst0 msg0 payload signature).
+          {
+            apply in_or_app.
+            right.
+            exact Hin0.
+          }
+          {
+            exact Hsignature.
+          }
+          {
+            exact Hdirect0.
+          }
+        }
+      }
+      apply in_app_or in Hin as [Hin | Hin].
+      {
+        eapply Hvote_sent.
+        exact Hin.
+      }
+      {
+        eapply Hfallback_sent.
+        exact Hin.
+      }
+    }
+    {
+      inversion Hstep; subst st' outputs sent; clear Hstep.
+      contradiction.
+    }
+  Qed.
+
   Lemma cadence_process_fast_metablock_sent_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
@@ -5374,6 +5536,64 @@ Section CadenceConcreteSafety.
     {
       inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
       contradiction.
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_and_due_mvba_sent_signatures_safe
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (phase_gap0 : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap0 recover_proposals
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    @MetaBlock_R Validator Root Sig Sig
+      (cadence_safe_signature_relation
+         (cadence_concrete_signature_safe tr t)) mb mb ->
+    (forall dst msg payload signature,
+      In (dst, msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload
+        me payload signature ((CMsgChorus msg) : CadenceMessageT) ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst msg,
+      In (dst, msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hprocess Hmb Hdirect dst msg Hin.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock validators recover_proposals
+        cadence_validator_sign_commit_entries me s mb slot_state)
+      as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+        phase_gap0 cadence_valid_fast_metablock cadence_valid_mvba_input
+        cadence_try_fallback_metablock now s slot_state1)
+      as [slot_state2 outputs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst slot_state' outputs sent; clear Hprocess Hmvba.
+    eapply cadence_process_fast_metablock_sent_signatures_safe.
+    {
+      exact Hfast.
+    }
+    {
+      exact Hmb.
+    }
+    {
+      exact Hdirect.
+    }
+    {
+      exact Hin.
     }
   Qed.
 End CadenceConcreteSafety.
