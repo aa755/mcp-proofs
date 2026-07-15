@@ -7295,4 +7295,429 @@ Section CadenceConcreteSafety.
         contradiction.
     }
   Qed.
+
+  Lemma cadence_concrete_net_handler_sent_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me src : Validator) (msg : CadenceMessageT)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    @net_handlers CadenceConcreteTimedParamsT
+      now me src msg st = (outputs, st', sent) ->
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t) msg ->
+    cadence_node_state_signatures_safe tr t st ->
+    (forall dst sent_msg payload signature,
+      In (dst, sent_msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload me payload signature sent_msg ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg.
+  Proof.
+    intros Hsource Hhandler Hmsg Hstate Hdirect dst sent_msg Hin.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_net_handler] in Hhandler.
+    {
+      unfold cadence_honest_net_handler in Hhandler.
+      destruct
+        (cadence_honest_net_handler_full
+           validators network_delta
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message
+           cadence_valid_fast_metablock cadence_valid_commit_vote
+           cadence_valid_fast_commit_certificate valid_fallback_vote
+           cadence_valid_mvba_input cadence_try_fast_metablock
+           cadence_try_fast_commit_certificate cadence_try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me src msg honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_honest_net_handler_full_sent_signatures_safe; eauto.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_net_handler
+           now me src msg byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent]
+        eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      cbn [cadence_node_state_signatures_safe] in Hstate.
+      pose proof
+        (cadence_parametric_net_handler_preserves_safe
+           parametricity
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           sign now me src (msg:=msg) (st:=byzantine_state))
+        as Hrelated.
+      specialize
+        (Hrelated
+           (cadence_byzantine_key_signature_safe tr t) Hmsg Hstate).
+      cbn in Hrelated.
+      unfold cadence_concrete_byzantine_net_handler in Hbyzantine.
+      rewrite Hbyzantine in Hrelated.
+      destruct
+        (cadence_handler_result_related_outputs_and_sent_safe
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           (outputs:=byzantine_outputs)
+           (state:=byzantine_state') (sent:=byzantine_sent) Hrelated)
+        as [_ Hsent].
+      rewrite Forall_forall in Hsent.
+      specialize (Hsent (dst, sent_msg) Hin).
+      unfold cadence_sent_message_signatures_safe in Hsent.
+      destruct Hsent as [_ Hsent].
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_concrete_input_handler_sent_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (inp : CadenceInputT)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    @input_handlers CadenceConcreteTimedParamsT
+      me inp st = (outputs, st', sent) ->
+    cadence_input_signatures_safe
+      (cadence_concrete_signature_safe tr t) inp ->
+    cadence_node_state_signatures_safe tr t st ->
+    (forall dst sent_msg payload signature,
+      In (dst, sent_msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload me payload signature sent_msg ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg.
+  Proof.
+    intros Hhandler Hinp Hstate Hdirect dst sent_msg Hin.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_input_handler] in Hhandler.
+    {
+      unfold cadence_honest_input_handler in Hhandler.
+      destruct inp as [proposal | now s mb cert].
+      {
+        destruct
+          (honest_input_handler
+             (FastCommitCert:=FastCommitCertT)
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries cadence_valid_mvba_input
+             valid_mvba_certificate me (MInputProposal proposal)
+             (cls_chorus honest_state))
+          as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply cadence_wrap_mcp_sent_signatures_safe.
+        {
+          intros dst0 chorus_sent Hin0.
+          eapply cadence_honest_input_handler_sent_signatures_safe; eauto.
+          intros dst1 msg1 payload signature Hin1 Hsignature Hpayload.
+          eapply Hdirect
+            with
+              (dst:=dst1)
+              (sent_msg:=((CMsgChorus msg1) : CadenceMessageT))
+              (payload:=payload).
+          {
+            unfold wrap_mcp_sent.
+            apply in_map_iff.
+            exists (dst1, msg1).
+            split; [reflexivity | exact Hin1].
+          }
+          {
+            exact Hsignature.
+          }
+          {
+            exact Hpayload.
+          }
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        destruct
+          (honest_input_handler
+             (FastCommitCert:=FastCommitCertT)
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries cadence_valid_mvba_input
+             valid_mvba_certificate me (MInputMvbaDecision s mb cert)
+             (cls_chorus honest_state))
+          as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+        destruct
+          (cadence_finish_chorus_step
+             validators conductor_config acs_decision_delay
+             me now mcp_outputs chorus'
+             (cls_conductor honest_state) (cls_acs honest_state))
+          as [[[routed_outputs routed_state] routed_sent] routed_timers]
+          eqn:Hrouted.
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        apply in_app_or in Hin as [Hin | Hin].
+        {
+          eapply cadence_wrap_mcp_sent_signatures_safe.
+          {
+            intros dst0 chorus_sent Hin0.
+            eapply cadence_honest_input_handler_sent_signatures_safe; eauto.
+            intros dst1 msg1 payload signature Hin1 Hsignature Hpayload.
+            eapply Hdirect
+              with
+                (dst:=dst1)
+                (sent_msg:=((CMsgChorus msg1) : CadenceMessageT))
+                (payload:=payload).
+            {
+              apply in_or_app.
+              left.
+              unfold wrap_mcp_sent.
+              apply in_map_iff.
+              exists (dst1, msg1).
+              split; [reflexivity | exact Hin1].
+            }
+            {
+              exact Hsignature.
+            }
+            {
+              exact Hpayload.
+            }
+          }
+          {
+            exact Hin.
+          }
+        }
+        {
+          eapply cadence_finish_chorus_step_sent_signatures_safe; eauto.
+        }
+      }
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_input_handler
+           me inp byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent]
+        eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      cbn [cadence_node_state_signatures_safe] in Hstate.
+      pose proof
+        (cadence_parametric_input_handler_preserves_safe
+           parametricity
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           sign me (inp:=inp) (st:=byzantine_state))
+        as Hrelated.
+      specialize
+        (Hrelated
+           (cadence_byzantine_key_signature_safe tr t) Hinp Hstate).
+      cbn in Hrelated.
+      unfold cadence_concrete_byzantine_input_handler in Hbyzantine.
+      rewrite Hbyzantine in Hrelated.
+      destruct
+        (cadence_handler_result_related_outputs_and_sent_safe
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           (outputs:=byzantine_outputs)
+           (state:=byzantine_state') (sent:=byzantine_sent) Hrelated)
+        as [_ Hsent].
+      rewrite Forall_forall in Hsent.
+      specialize (Hsent (dst, sent_msg) Hin).
+      unfold cadence_sent_message_signatures_safe in Hsent.
+      destruct Hsent as [_ Hsent].
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_concrete_startup_handler_sent_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    @startup_handler CadenceConcreteTimedParamsT
+      me st = (outputs, st', sent, timer_commands) ->
+    cadence_node_state_signatures_safe tr t st ->
+    forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg.
+  Proof.
+    intros Hhandler Hstate dst sent_msg Hin.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_startup_handler] in Hhandler.
+    {
+      destruct
+        (cadence_honest_startup_handler
+           validators conductor_config acs_decision_delay me honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_honest_startup_handler_sent_signatures_safe; eauto.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_startup_handler me byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+          byzantine_timers] eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      cbn [cadence_node_state_signatures_safe] in Hstate.
+      pose proof
+        (cadence_parametric_startup_handler_preserves_safe
+           parametricity
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           sign me (st:=byzantine_state))
+        as Hrelated.
+      specialize
+        (Hrelated
+           (cadence_byzantine_key_signature_safe tr t) Hstate).
+      cbn in Hrelated.
+      unfold cadence_concrete_byzantine_startup_handler in Hbyzantine.
+      rewrite Hbyzantine in Hrelated.
+      destruct
+        (cadence_timer_handler_result_related_outputs_and_sent_safe
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           (outputs:=byzantine_outputs)
+           (state:=byzantine_state') (sent:=byzantine_sent)
+           (timers:=byzantine_timers) Hrelated)
+        as [_ Hsent].
+      rewrite Forall_forall in Hsent.
+      specialize (Hsent (dst, sent_msg) Hin).
+      unfold cadence_sent_message_signatures_safe in Hsent.
+      destruct Hsent as [_ Hsent].
+      exact Hsent.
+    }
+  Qed.
+
+  Lemma cadence_concrete_timer_handler_sent_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t now : GlobalTime)
+      (me : Validator) (tm : @CadenceTimer Validator)
+      (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
+        Share Sig CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command (@CadenceTimer Validator))) :
+    (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+      fallback_decoded_root me0 s0 proposer0 votes chunks =
+        Some (root0, proposer_signature0) ->
+      exists chunk,
+        In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+        chunk_header_slot (chunk_message_header chunk) = s0 /\
+        chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+        chunk_header_root (chunk_message_header chunk) = root0 /\
+        chunk_header_signature (chunk_message_header chunk) =
+          proposer_signature0) ->
+    @handle_timer CadenceConcreteTimedParamsT
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_node_state_signatures_safe tr t st ->
+    (forall dst sent_msg payload signature,
+      In (dst, sent_msg) sent ->
+      signature = sign (validator_private_key me) payload ->
+      cadence_direct_signed_payload me payload signature sent_msg ->
+      cadence_concrete_signature_safe tr t signature) ->
+    forall dst sent_msg,
+      In (dst, sent_msg) sent ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t) sent_msg.
+  Proof.
+    intros Hsource Hhandler Hstate Hdirect dst sent_msg Hin.
+    cbn in Hhandler.
+    destruct st as [honest_state | byzantine_state];
+      cbn [cadence_timer_handler] in Hhandler.
+    {
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           cadence_validator_sign_proposal_root cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot cadence_valid_fast_metablock
+           cadence_valid_mvba_input cadence_try_fallback_metablock
+           conductor_config acs_decision_delay
+           now me tm honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_honest_timer_handler_sent_signatures_safe; eauto.
+    }
+    {
+      destruct
+        (cadence_concrete_byzantine_timer_handler
+           now me tm byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+          byzantine_timers] eqn:Hbyzantine.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      cbn [cadence_node_state_signatures_safe] in Hstate.
+      pose proof
+        (cadence_parametric_timer_handler_preserves_safe
+           parametricity
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           sign now me tm (st:=byzantine_state))
+        as Hrelated.
+      specialize
+        (Hrelated
+           (cadence_byzantine_key_signature_safe tr t) Hstate).
+      cbn in Hrelated.
+      unfold cadence_concrete_byzantine_timer_handler in Hbyzantine.
+      rewrite Hbyzantine in Hrelated.
+      destruct
+        (cadence_timer_handler_result_related_outputs_and_sent_safe
+           (KeySafe:=fun key =>
+             In key cadence_concrete_byzantine_initial_keys)
+           (SignatureSafe:=cadence_concrete_signature_safe tr t)
+           (outputs:=byzantine_outputs)
+           (state:=byzantine_state') (sent:=byzantine_sent)
+           (timers:=byzantine_timers) Hrelated)
+        as [_ Hsent].
+      rewrite Forall_forall in Hsent.
+      specialize (Hsent (dst, sent_msg) Hin).
+      unfold cadence_sent_message_signatures_safe in Hsent.
+      destruct Hsent as [_ Hsent].
+      exact Hsent.
+    }
+  Qed.
 End CadenceConcreteSafety.
