@@ -15642,4 +15642,157 @@ Section CadenceConcreteSafety.
       contradiction.
     }
   Qed.
+
+  Lemma cadence_wrap_mcp_sent_chorus_inv
+      (sent : list (Validator * McpMessageT))
+      (dst : Validator) (msg : McpMessageT) :
+    In (dst, CMsgChorus msg) (wrap_mcp_sent sent) ->
+    In (dst, msg) sent.
+  Proof.
+    intros Hin.
+    unfold wrap_mcp_sent in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [[dst' msg'] [Heq Hin]].
+    inversion Heq; subst.
+    exact Hin.
+  Qed.
+
+  Lemma cadence_wrap_acs_sent_no_chorus
+      (sent : list (Validator * @CadenceAcsMessage Validator))
+      (dst : Validator) (msg : McpMessageT) :
+    ~ In (dst, CMsgChorus msg) (wrap_acs_sent sent).
+  Proof.
+    intros Hin.
+    unfold wrap_acs_sent in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [[dst' msg'] [Heq _]].
+    inversion Heq.
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_no_chorus_sent
+      (me : Validator) (now : LocalTime)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (dst : Validator) (msg : McpMessageT) :
+    ~ In
+      (dst, CMsgChorus msg)
+      (@cr_sent Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert
+        (cadence_route_conductor_outputs
+          validators conductor_config acs_decision_delay
+          me now conductor_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction conductor_outputs as [|out rest IH];
+      intros conductor acs Hin.
+    {
+      cbn [cadence_route_conductor_outputs] in Hin.
+      contradiction.
+    }
+    destruct out as [s not_before | window first_slot].
+    {
+      cbn [cadence_route_conductor_outputs] in Hin.
+      eapply IH.
+      exact Hin.
+    }
+    {
+      cbn [cadence_route_conductor_outputs] in Hin.
+      destruct
+        (cadence_acs_handle_input validators me
+          (CAcsInputPropose window first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+      destruct
+        (@cadence_feed_acs_decisions Validator Payload Root Sig
+          conductor_config now acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers]
+        eqn:Hdecisions.
+      cbn in Hin.
+      apply List.in_app_or in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        eapply cadence_wrap_acs_sent_no_chorus.
+        exact Hin.
+      }
+      {
+        eapply IH.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_no_chorus_sent
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (dst : Validator) (msg : McpMessageT) :
+    ~ In
+      (dst, CMsgChorus msg)
+      (@cr_sent Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert
+        (cadence_feed_chorus_completions
+          validators conductor_config acs_decision_delay
+          me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|out rest IH];
+      intros conductor acs Hin.
+    {
+      cbn [cadence_feed_chorus_completions] in Hin.
+      contradiction.
+    }
+    destruct out as
+      [finalized_vector | current_log | speculative_vector | opened_slot |
+       completed_slot | mvba_slot mvba_block];
+      try (cbn [cadence_feed_chorus_completions] in Hin;
+           eapply IH; exact Hin).
+    destruct
+      (acs_conductor_handle_input
+        conductor_config (AcsCInputCompleted completed_slot now) conductor)
+      as [conductor_outputs conductor'] eqn:Hconductor.
+    unfold cadence_feed_chorus_completions in Hin.
+    rewrite Hconductor in Hin.
+    cbn [cadence_feed_chorus_completions] in Hin.
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      eapply cadence_route_conductor_outputs_no_chorus_sent.
+      exact Hin.
+    }
+    {
+      eapply IH.
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_no_chorus_sent
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (dst : Validator) (msg : McpMessageT) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    ~ In (dst, CMsgChorus msg) sent.
+  Proof.
+    intros Hfinish Hin.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (cadence_feed_chorus_completions
+        validators conductor_config acs_decision_delay
+        me now mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    inversion Hfinish; subst outputs st' sent timer_commands; clear Hfinish.
+    subst routed.
+    eapply cadence_feed_chorus_completions_no_chorus_sent.
+    exact Hin.
+  Qed.
 End CadenceConcreteSafety.
