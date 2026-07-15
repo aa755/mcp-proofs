@@ -8063,7 +8063,7 @@ Section CadenceConcreteSafety.
       {
         destruct (entry_root first_entry) as [first_root|] eqn:Hfirst_root.
         {
-          dependent destruction Hfirst.
+          inversion Hfirst; subst.
           match goal with
           | H : option_sig_R _ (Some _) (Some _) |- _ => cbn in H
           end.
@@ -8092,7 +8092,7 @@ Section CadenceConcreteSafety.
                 eqn:Hcandidate_root.
               {
                 simpl in Hequiv.
-                dependent destruction Hcandidate.
+                inversion Hcandidate; subst.
                 match goal with
                 | H : option_sig_R _ (Some _) (Some _) |- _ => cbn in H
                 end.
@@ -11407,10 +11407,10 @@ Section CadenceConcreteSafety.
   Proof.
     unfold cadence_output_signatures_safe, cadence_input_signatures_safe.
     intro Houtput.
-    dependent destruction Houtput.
-    dependent destruction H.
+    inversion Houtput; subst.
+    inversion H1; subst.
     constructor.
-    exact H.
+    assumption.
   Qed.
 
   Lemma cadence_current_input_signatures_safe
@@ -30859,6 +30859,198 @@ Section CadenceConcreteSafety.
       {
         apply Hskipped1.
         exact Hskipped.
+      }
+    }
+  Qed.
+
+  Theorem cadence_public_safety_target_holds :
+    @cadence_public_safety_target
+      Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
+      _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key registered_signer sign
+      valid_chunk_message valid_vote_message valid_fallback_vote
+      valid_mvba_certificate conductor_config acs_decision_delay
+      byzantine_handlers local_clock.
+  Proof.
+    unfold cadence_public_safety_target.
+    intros tr net Hexec Henv.
+    assert
+      (Hconductor : CadenceConductorSafetyEnvironment tr).
+    {
+      constructor.
+      {
+        exact (cadence_public_schedule_config_wf Henv).
+      }
+      {
+        exact (cadence_public_schedule_wf Henv).
+      }
+      {
+        exact (cadence_public_acs_decisions_valid Henv).
+      }
+      {
+        exact (cadence_public_acs_decision_sets_agree Henv).
+      }
+      {
+        exact (cadence_public_byzantine_bound Henv).
+      }
+      {
+        exact (cadence_safety_recover_proposals_slot Henv).
+      }
+      {
+        exact (cadence_safety_recover_proposals_wf Henv).
+      }
+    }
+    assert
+      (Htrace : cadence_trace_signatures_safe tr (tn_time net)).
+    {
+      eapply cadence_initialized_trace_signatures_safe.
+      {
+        exact (cadence_public_fallback_decode_source Henv).
+      }
+      {
+        exact (cadence_public_byzantine_handler_parametricity Henv).
+      }
+      {
+        exact Hexec.
+      }
+      {
+        exact (cadence_public_mvba_callback_origin Henv).
+      }
+    }
+    assert
+      (Hfinalization_wf : cadence_finalization_wf_property tr).
+    {
+      eapply cadence_initialized_finalization_wf_property.
+      {
+        exact Hexec.
+      }
+      {
+        exact Htrace.
+      }
+      {
+        exact (cadence_public_validator_keys_registered Henv).
+      }
+      {
+        exact (cadence_public_signature_binding Henv).
+      }
+      {
+        exact (cadence_public_byzantine_bound Henv).
+      }
+      {
+        exact (cadence_public_acs_decisions_valid Henv).
+      }
+      {
+        exact (cadence_public_schedule_wf Henv).
+      }
+      {
+        exact (cadence_safety_recover_proposals_slot Henv).
+      }
+      {
+        exact (cadence_safety_recover_proposals_wf Henv).
+      }
+    }
+    assert
+      (Hfinalization_consistency :
+        cadence_finalization_consistency_property tr).
+    {
+      eapply cadence_initialized_finalization_consistency_property.
+      {
+        exact Hexec.
+      }
+      {
+        exact Htrace.
+      }
+      {
+        exact (cadence_public_validator_keys_registered Henv).
+      }
+      {
+        exact (cadence_public_signature_binding Henv).
+      }
+      {
+        exact (cadence_public_byzantine_bound Henv).
+      }
+      {
+        exact (cadence_public_mvba_external_validity Henv).
+      }
+      {
+        exact (cadence_public_mvba_agreement Henv).
+      }
+      {
+        exact (cadence_public_mvba_callback_origin Henv).
+      }
+      {
+        exact (cadence_public_acs_decisions_valid Henv).
+      }
+      {
+        exact (cadence_public_schedule_wf Henv).
+      }
+      {
+        exact (cadence_safety_recover_proposals_slot Henv).
+      }
+    }
+    assert (Hlog_wf : cadence_log_wf_property tr).
+    {
+      eapply cadence_initialized_log_wf_property.
+      {
+        exact Hexec.
+      }
+      {
+        exact (cadence_safety_recover_proposals_wf Henv).
+      }
+      {
+        exact Hfinalization_wf.
+      }
+    }
+    assert (Hlog_append_only : cadence_log_append_only_property tr).
+    {
+      eapply cadence_log_append_only_property_holds.
+      exact Hexec.
+    }
+    assert (Hlog_consistency : cadence_log_consistency_property tr).
+    {
+      eapply cadence_initialized_log_consistency_property.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hconductor.
+      }
+      {
+        exact Hlog_wf.
+      }
+      {
+        exact Hfinalization_consistency.
+      }
+    }
+    unfold cadence_public_safety_property, cadence_safety_property.
+    split.
+    {
+      split.
+      {
+        exact Hlog_wf.
+      }
+      {
+        split.
+        {
+          exact Hlog_append_only.
+        }
+        {
+          exact Hlog_consistency.
+        }
+      }
+    }
+    {
+      split.
+      {
+        exact Hfinalization_wf.
+      }
+      {
+        exact Hfinalization_consistency.
       }
     }
   Qed.
