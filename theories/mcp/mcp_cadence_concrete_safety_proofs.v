@@ -11129,4 +11129,174 @@ Section CadenceConcreteSafety.
     }
     all: contradiction.
   Qed.
+
+  Lemma cadence_timed_step_event_outputs_signatures_safe
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (net net' : CadenceConcreteNetworkT) (ev : CadenceConcreteEventT) :
+    @timed_step CadenceConcreteTimedParamsT net net' ev ->
+    cadence_network_state_signatures_safe tr t net ->
+    cadence_network_packets_signatures_safe tr t net ->
+    (match te_kind ev with
+     | TimedEventInput _ inp _ _ _ =>
+         cadence_input_signatures_safe
+           (cadence_concrete_signature_safe tr t) inp
+     | _ => True
+     end) ->
+    cadence_event_sent_signatures_safe tr t ev ->
+    cadence_event_outputs_signatures_safe tr t ev.
+  Proof.
+    intros Hstep Hstate Hpackets Hinput Hsent.
+    unfold cadence_event_outputs_signatures_safe.
+    intros v output Houtput.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs new_state sent new_packets
+        next_id' Htime_step Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime_step Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime_step Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime_step Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime_step Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime_step Hqueue
+      | net0 event_time Htime_step ];
+      autorewrite with timed_network_state in *;
+      cbn [event_outputs event_sent_packets] in Hinput, Hsent, Houtput.
+    {
+      assert (Houtput_in : In output outputs).
+      {
+        destruct timer_commands; exact (proj2 Houtput).
+      }
+      eapply Forall_forall.
+      {
+        eapply cadence_concrete_net_handler_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          eapply Hpackets.
+          rewrite Hqueue.
+          apply in_or_app.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact (Hstate (tp_dst delivered)).
+        }
+        {
+          eapply cadence_tagged_sent_messages_safe.
+          {
+            exact Htag.
+          }
+          {
+            destruct timer_commands; exact Hsent.
+          }
+        }
+      }
+      {
+        exact Houtput_in.
+      }
+    }
+    {
+      destruct Houtput as [_ Houtput].
+      eapply Forall_forall.
+      {
+        eapply cadence_concrete_input_handler_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact (Hstate node).
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+    {
+      destruct Houtput as [_ Houtput].
+      eapply Forall_forall.
+      {
+        eapply cadence_concrete_input_handler_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hinput.
+        }
+        {
+          exact (Hstate node).
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+    {
+      destruct Houtput as [_ Houtput].
+      eapply Forall_forall.
+      {
+        eapply cadence_concrete_startup_handler_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact (Hstate node).
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+    {
+      destruct Houtput as [_ Houtput].
+      eapply Forall_forall.
+      {
+        eapply cadence_concrete_timer_handler_outputs_signatures_safe.
+        {
+          exact parametricity.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact (Hstate (st_owner scheduled)).
+        }
+        {
+          eapply cadence_tagged_sent_messages_safe.
+          {
+            exact Htag.
+          }
+          {
+            exact Hsent.
+          }
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+    all: contradiction.
+  Qed.
 End CadenceConcreteSafety.
