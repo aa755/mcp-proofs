@@ -11407,4 +11407,140 @@ Section CadenceConcreteSafety.
     constructor.
     exact H.
   Qed.
+
+  Lemma cadence_current_input_signatures_safe
+      (tr prefix suffix : list CadenceConcreteEventT)
+      (net_before net_after net_final : CadenceConcreteNetworkT)
+      (ev : CadenceConcreteEventT) :
+    tr = prefix ++ ev :: suffix ->
+    @timed_step CadenceConcreteTimedParamsT net_before net_after ev ->
+    @timed_step_star CadenceConcreteTimedParamsT
+      net_after net_final suffix ->
+    List.NoDup tr ->
+    (forall prior,
+      In prior prefix -> cadence_event_outputs_signatures_safe tr (tn_time net_final) prior) ->
+    (forall v current now s mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s mb cert) current ->
+      valid_mvba_certificate mb cert = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+    match te_kind ev with
+    | TimedEventInput _ inp _ _ _ =>
+        cadence_input_signatures_safe
+          (cadence_concrete_signature_safe tr (tn_time net_final)) inp
+    | _ => True
+    end.
+  Proof.
+    intros Htrace Hstep Hsuffix Hnodup Houtputs Hcallback.
+    destruct ev as [event_time kind].
+    destruct kind as
+      [delivered outputs packets
+      |delivered outputs packets timer_commands
+      |node inp outputs packets timer_commands
+      |node outputs packets timer_commands
+      |node timer_payload outputs packets timer_commands
+      |dropped
+      |]; simpl.
+    all: try exact I.
+    destruct inp as [proposal | now s mb cert].
+    {
+      constructor.
+    }
+    {
+      assert
+        (Hev :
+          In
+            {|
+              te_time := event_time;
+              te_kind :=
+                TimedEventInput
+                  node (CInputMvbaDecision now s mb cert)
+                  outputs packets timer_commands;
+            |} tr).
+      {
+        rewrite Htrace.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      destruct
+        (Hcallback node
+          {|
+            te_time := event_time;
+            te_kind :=
+              TimedEventInput
+                node (CInputMvbaDecision now s mb cert)
+                outputs packets timer_commands;
+          |}
+          now s mb cert Hev)
+        as [_ [proposer [proposal_event
+          [Hbefore [Hproposal_time Hproposal_output]]]]].
+      {
+        cbn [event_input].
+        split; reflexivity.
+      }
+      assert
+        (Hproposal_neq :
+          proposal_event <>
+          {|
+            te_time := event_time;
+            te_kind :=
+              TimedEventInput
+                node (CInputMvbaDecision now s mb cert)
+                outputs packets timer_commands;
+          |}).
+      {
+        eapply cadence_public_event_before_neq; eauto.
+      }
+      assert (Hproposal_in : In proposal_event tr).
+      {
+        destruct Hbefore as
+          [before_prefix [before_middle [before_suffix Hbefore]]].
+        rewrite Hbefore.
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      assert (Hproposal_prefix : In proposal_event prefix).
+      {
+        eapply cadence_event_at_or_before_current_in_prefix.
+        {
+          exact Htrace.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hproposal_in.
+        }
+        {
+          exact Hproposal_time.
+        }
+        {
+          exact Hproposal_neq.
+        }
+      }
+      eapply cadence_mvba_input_signatures_safe_from_proposal_output.
+      eapply Houtputs.
+      {
+        exact Hproposal_prefix.
+      }
+      unfold mcp_cadence_trace_observations.cadence_chorus_event_outputs,
+        mcp_cadence_trace_observations.cadence_event_outputs
+        in Hproposal_output.
+      exact Hproposal_output.
+    }
+  Qed.
 End CadenceConcreteSafety.
