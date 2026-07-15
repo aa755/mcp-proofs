@@ -27158,4 +27158,155 @@ Section CadenceConcreteSafety.
           Hacs_valid Hschedule Hhonest Hsource).
     }
   Qed.
+
+  Theorem cadence_initialized_finalization_wf_property
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    (forall v ev window pairs,
+      node_is_honest v = true ->
+      In ev tr ->
+      @event_outputs CadenceConcreteTimedParamsT
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_acs_decision_valid_by_time tr (te_time ev) window pairs) ->
+    slot_schedule_wf (acs_slot_at conductor_config) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    cadence_finalization_wf_property tr.
+  Proof.
+    intros Hexec Htrace Hregistered Hbinding Hbyzantine_bound
+      Hacs_valid Hschedule Hrecover_slot Hrecover_wf.
+    unfold cadence_finalization_wf_property, cadence_honest_node,
+      cadence_slot_in_schedule.
+    intros v t pv Hhonest Hfinalized.
+    destruct Hfinalized as [ev [Hev [_Htime Houtput]]].
+    destruct
+      (cadence_initialized_finalization_authentication_source
+        (tr:=tr) (net:=net) (v:=v) ev pv
+        Hexec Htrace Hhonest Hev Houtput)
+      as [s [entries [authentication [Hpv Hquorum]]]].
+    pose proof
+      (cadence_initialized_commit_authentication_slot_in_schedule
+        (tr:=tr) (net:=net) (s:=s) (entries:=entries)
+        (authentication:=authentication)
+        Hexec Hregistered Hbinding Hbyzantine_bound
+        Hacs_valid Hschedule Hquorum) as Hscheduled.
+    split.
+    {
+      rewrite Hpv.
+      apply Hrecover_wf.
+    }
+    {
+      rewrite Hpv, Hrecover_slot.
+      exact Hscheduled.
+    }
+  Qed.
+
+  Theorem cadence_initialized_finalization_consistency_property
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_trace_signatures_safe tr (tn_time net) ->
+    (forall v,
+      registered_signer (validator_private_key v) = v) ->
+    (forall key payload key' payload',
+      sign key payload = sign key' payload' ->
+      registered_signer key = registered_signer key' /\
+      payload = payload') ->
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    (forall mb cert,
+      valid_mvba_certificate mb cert = true ->
+      cadence_valid_mvba_input mb = true) ->
+    (forall mb mb' cert cert',
+      valid_mvba_certificate mb cert = true ->
+      valid_mvba_certificate mb' cert' = true ->
+      metablock_slot mb = metablock_slot mb' ->
+      metablock_entries mb = metablock_entries mb') ->
+    (forall v current now s mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s mb cert) current ->
+      valid_mvba_certificate mb cert = true /\
+      exists proposer proposal_event,
+        cadence_public_event_before proposal_event current tr /\
+        te_time proposal_event <= te_time current /\
+        mcp_cadence_trace_observations.cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s mb) proposal_event) ->
+    (forall v ev window pairs,
+      node_is_honest v = true ->
+      In ev tr ->
+      @event_outputs CadenceConcreteTimedParamsT
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_acs_decision_valid_by_time tr (te_time ev) window pairs) ->
+    slot_schedule_wf (acs_slot_at conductor_config) ->
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    cadence_finalization_consistency_property tr.
+  Proof.
+    intros Hexec Htrace Hregistered Hbinding Hbyzantine_bound
+      Hexternal_validity Hmvba_agreement Hcallback
+      Hacs_valid Hschedule Hrecover_slot.
+    unfold cadence_finalization_consistency_property, cadence_honest_node.
+    intros v1 v2 t1 t2 pv1 pv2 Hhonest1 Hhonest2
+      Hfinalized1 Hfinalized2 Hsame_number.
+    destruct Hfinalized1 as [ev1 [Hev1 [_Htime1 Houtput1]]].
+    destruct Hfinalized2 as [ev2 [Hev2 [_Htime2 Houtput2]]].
+    destruct
+      (cadence_initialized_finalization_authentication_source
+        (tr:=tr) (net:=net) (v:=v1) ev1 pv1
+        Hexec Htrace Hhonest1 Hev1 Houtput1)
+      as [s1 [entries1 [authentication1 [Hpv1 Hquorum1]]]].
+    destruct
+      (cadence_initialized_finalization_authentication_source
+        (tr:=tr) (net:=net) (v:=v2) ev2 pv2
+        Hexec Htrace Hhonest2 Hev2 Houtput2)
+      as [s2 [entries2 [authentication2 [Hpv2 Hquorum2]]]].
+    pose proof
+      (cadence_initialized_commit_authentication_slot_in_schedule
+        (tr:=tr) (net:=net) (s:=s1) (entries:=entries1)
+        (authentication:=authentication1)
+        Hexec Hregistered Hbinding Hbyzantine_bound
+        Hacs_valid Hschedule Hquorum1) as Hscheduled1.
+    pose proof
+      (cadence_initialized_commit_authentication_slot_in_schedule
+        (tr:=tr) (net:=net) (s:=s2) (entries:=entries2)
+        (authentication:=authentication2)
+        Hexec Hregistered Hbinding Hbyzantine_bound
+        Hacs_valid Hschedule Hquorum2) as Hscheduled2.
+    rewrite Hpv1, Hpv2, !Hrecover_slot in Hsame_number.
+    assert (Hsame_slot : s1 = s2).
+    {
+      destruct Hscheduled1 as [_ Hscheduled1].
+      destruct Hscheduled2 as [_ Hscheduled2].
+      rewrite <- Hscheduled1, <- Hscheduled2, Hsame_number.
+      reflexivity.
+    }
+    subst s2.
+    pose proof
+      (cadence_trace_safe_commit_quorums_agree
+        (tr:=tr) (net:=net) (s:=s1)
+        (entries1:=entries1) (entries2:=entries2)
+        (authentication1:=authentication1)
+        (authentication2:=authentication2)
+        Hexec Hregistered Hbinding Hbyzantine_bound
+        Hexternal_validity Hmvba_agreement Hcallback Htrace
+        Hquorum1 Hquorum2) as Hentries.
+    subst entries2.
+    rewrite Hpv1, Hpv2.
+    apply proposal_vectors_identical_refl.
+  Qed.
 End CadenceConcreteSafety.
