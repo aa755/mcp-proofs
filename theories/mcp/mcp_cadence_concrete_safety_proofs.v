@@ -18804,4 +18804,47 @@ Section CadenceConcreteSafety.
     symmetry.
     assumption.
   Qed.
+
+  Lemma cadence_signed_entries_for_vote_same_proposer
+      (me : Validator) (s : SlotT) (chunks : list ChunkMessageT)
+      (signed signed' : SignedEntryT) :
+    In signed
+      (signed_entries_for_vote
+        cadence_validator_sign_entry me s chunks) ->
+    In signed'
+      (signed_entries_for_vote
+        cadence_validator_sign_entry me s chunks) ->
+    entry_proposer (signed_entry_entry signed) =
+      entry_proposer (signed_entry_entry signed') ->
+    signed_entry_entry signed = signed_entry_entry signed'.
+  Proof.
+    intros Hin Hin' Hproposer.
+    unfold signed_entries_for_vote in Hin, Hin'.
+    apply List.in_map_iff in Hin.
+    apply List.in_map_iff in Hin'.
+    destruct Hin as [proposer [<- _Hin]].
+    destruct Hin' as [proposer' [<- _Hin']].
+    cbn in Hproposer.
+    subst proposer'.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_vote_message_for_same_proposer
+      (me : Validator) (s : SlotT) (st : McpSlotStateT)
+      (signed signed' : SignedEntryT) :
+    In signed
+      (vote_message_entries
+        (vote_message_for
+          decrypt_share cadence_validator_sign_entry me s st)) ->
+    In signed'
+      (vote_message_entries
+        (vote_message_for
+          decrypt_share cadence_validator_sign_entry me s st)) ->
+    entry_proposer (signed_entry_entry signed) =
+      entry_proposer (signed_entry_entry signed') ->
+    signed_entry_entry signed = signed_entry_entry signed'.
+  Proof.
+    cbn [vote_message_for].
+    apply cadence_signed_entries_for_vote_same_proposer.
+  Qed.
 End CadenceConcreteSafety.
