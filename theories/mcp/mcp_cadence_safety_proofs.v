@@ -41500,6 +41500,143 @@ Section McpCadenceSafetyProofs.
       split; assumption.
     Qed.
 
+    Theorem cadence_conductor_no_honest_open_skip_conflict :
+      forall (tr : list CadenceEventT) (net : CadenceNetworkT),
+        @initialized_timed_execution CadenceTimedParamsT tr net ->
+        CadenceConductorSafetyEnvironment tr ->
+        forall v_open v_skip t_open t_skip slot_no,
+          @cadence_honest_node Validator node_is_honest v_open ->
+          @cadence_honest_node Validator node_is_honest v_skip ->
+          cadence_slot_number_opened_by_time
+            tr t_open v_open slot_no ->
+          cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+          False.
+    Proof.
+      intros tr net Hexec Henv
+        v_open v_skip t_open t_skip slot_no
+        Hopen_honest Hskip_honest Hopened Hskipped.
+      pose proof
+        (cadence_public_acs_decisions_nonoverlap_holds Hexec Henv)
+        as Hnonoverlap.
+      destruct slot_no as [| slot_no'].
+      {
+        pose proof
+          (cadence_public_opened_slot_number_positive
+             (tr:=tr) (net:=net) (v:=v_open) (t:=t_open)
+             (slot_no:=0)
+             Hexec Henv Hopen_honest Hopened) as Hpositive.
+        lia.
+      }
+      {
+        destruct
+          (cadence_public_opened_observation_history_member
+             (tr:=tr) (net:=net) (v:=v_open) (t:=t_open)
+             (slot_no:=S slot_no')
+             Hexec Henv Hopen_honest Hopened)
+          as [lower_conductor [Hlower_history Hlower_member]].
+        eapply
+          (cadence_public_skipped_observation_reached_prefix_conflict
+             (tr:=tr) (net:=net) (v:=v_skip)
+             (t_skip:=t_skip) (slot_no:=S slot_no')).
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hskip_honest.
+        }
+        {
+          lia.
+        }
+        {
+          exact Hskipped.
+        }
+        intros pre_open post_open ev_opened opened
+          net_before_open net_after_open st_before_open st_after_open
+          Htr Hprefix_open Hopen_step _Hsuffix_open
+          Hstate_before_open _Hstate_after_open
+          _Hnot_skipped_before _Hskipped_after Hlt
+          _Hnot_opened _Hnot_completed Hout_opened.
+        assert
+          (Hnetwork_history :
+            cadence_network_public_history tr net_before_open).
+        {
+          eapply cadence_timed_step_star_network_public_history.
+          {
+            exact Henv.
+          }
+          {
+            intros ev0 Hin0.
+            rewrite Htr.
+            eapply cadence_prefix_events_in_full.
+            exact Hin0.
+          }
+          {
+            exact Hprefix_open.
+          }
+          {
+            intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+            simpl in Hstarted0.
+            contradiction.
+          }
+        }
+        assert (Hstarted : In v_skip (tn_started net_before_open)).
+        {
+          eapply cadence_timed_step_opened_output_started_before; eauto.
+        }
+        pose proof
+          (Hnetwork_history
+             v_skip st_before_open Hskip_honest Hstarted
+             Hstate_before_open) as Hhigher_history.
+        destruct
+          (cadence_timed_step_honest_opened_output_scheduled_member_source
+             (net:=net_before_open) (net':=net_after_open)
+             (ev:=ev_opened) (st:=st_before_open)
+             v_skip opened Hopen_step Hstate_before_open Hout_opened)
+          as [higher_slot [Hhigher_in Hopened_source]].
+        pose proof
+          (cadence_acs_conductor_member_in_true
+             higher_slot
+             (acs_scheduled_slots (cls_conductor st_before_open))
+             Hhigher_in) as Hhigher_member.
+        destruct
+          (cadence_public_history_scheduled_slot_window_source
+             (tr:=tr) (conductor:=cls_conductor st_before_open)
+             higher_slot Hhigher_history Hhigher_member)
+          as [higher_window [higher_first
+            [_Hhigher_window Hhigher_source]]].
+        pose proof
+          (cadence_public_slot_window_source_positive
+             Henv Hhigher_source) as Hhigher_positive.
+        destruct
+          (cadence_conductor_safety_schedule_wf Henv)
+          as [Hslot_numbers _Hschedule].
+        assert (Hopened_slot_number : slot_number opened = higher_slot).
+        {
+          rewrite Hopened_source.
+          apply Hslot_numbers.
+          exact Hhigher_positive.
+        }
+        rewrite Hopened_slot_number in Hlt.
+        pose proof
+          (cadence_public_histories_lower_member
+             (tr:=tr)
+             (lower_conductor:=lower_conductor)
+             (higher_conductor:=cls_conductor st_before_open)
+             (lower_slot:=S slot_no') (higher_slot:=higher_slot)
+             Henv Hnonoverlap Hlower_history Hhigher_history
+             Hlower_member Hhigher_member Hlt)
+          as Hlower_member_higher.
+        exact
+          (cadence_public_history_scheduled_slots_reached
+             Hhigher_history
+             Hnonoverlap
+             (S slot_no') Hlower_member_higher).
+      }
+    Qed.
+
     Theorem cadence_public_safety_from_certificate_agreement :
       forall (tr : list CadenceEventT) (net : CadenceNetworkT),
         @initialized_timed_execution CadenceTimedParamsT tr net ->
