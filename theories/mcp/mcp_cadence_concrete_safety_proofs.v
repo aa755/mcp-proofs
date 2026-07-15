@@ -14600,4 +14600,412 @@ Section CadenceConcreteSafety.
       eapply cadence_slot_fallback_phase_sends_no_commit_vote; eauto.
     }
   Qed.
+
+  Lemma cadence_broadcast_sends_no_commit_vote
+      (dst : Validator) (msg : McpMessageT) (vote : CommitVoteRecordT) :
+    (forall candidate, msg <> MMsgCommitVote candidate) ->
+    ~ In (dst, MMsgCommitVote vote) (broadcast validators msg).
+  Proof.
+    intros Hnot_commit Hin.
+    unfold broadcast in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [receiver [Heq _]].
+    inversion Heq; subst msg.
+    exact (Hnot_commit vote eq_refl).
+  Qed.
+
+  Lemma cadence_honest_net_handler_sent_commit_sets_fast_path
+      (gap : nat) (now : LocalTime) (me src dst : Validator)
+      (msg : McpMessageT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (vote : CommitVoteRecordT) :
+    honest_net_handler
+      validators gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (dst, MMsgCommitVote vote) sent ->
+    mss_path_vote (get_slot_state (commit_vote_slot vote) st') =
+    PathVoteFast.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_net_handler in Hhandler.
+    destruct msg as
+      [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
+       qc_slot entries cert | incoming_fallback_vote |
+       incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
+       fallback_cert | commit_slot commit_mb commit_cert].
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        case_bool_decide.
+        {
+          destruct
+            (bool_decide (chunk_message_recipient chunk = me));
+            inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          {
+            exfalso.
+            eapply
+              (cadence_broadcast_sends_no_commit_vote
+                dst (msg:=MMsgChunk chunk) vote).
+            {
+              intros candidate Heq.
+              discriminate Heq.
+            }
+            {
+              exact Hin.
+            }
+          }
+          {
+            contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+    }
+    {
+      case_bool_decide.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      set (slot_state0 := get_slot_state (vote_message_slot incoming_vote) st).
+      set (slot_state :=
+        if vote_seen incoming_vote (mss_votes slot_state0)
+        then slot_state0
+        else record_vote incoming_vote slot_state0).
+      fold slot_state0 in Hhandler.
+      fold slot_state in Hhandler.
+      destruct
+        (cadence_try_fast_metablock
+          (vote_message_slot incoming_vote) (mss_votes slot_state))
+        as [fast_mb |] eqn:Hfast.
+      {
+        case_bool_decide.
+        {
+          destruct
+            (process_fast_metablock_and_due_mvba
+              validators gap recover_proposals
+              cadence_validator_sign_commit_entries
+              cadence_valid_fast_metablock cadence_valid_mvba_input
+              cadence_try_fallback_metablock
+              me now (vote_message_slot incoming_vote) fast_mb slot_state)
+            as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          destruct
+            (cadence_process_fast_metablock_and_due_mvba_sent_commit_sets_fast_path
+              gap me dst now (vote_message_slot incoming_vote) fast_mb
+              slot_state (st':=slot_state')
+              (outputs:=fast_outputs) (sent:=fast_sent) vote
+              Hprocess Hin)
+            as [Hpath [Hslot _]].
+          rewrite Hslot.
+          rewrite cadence_get_put_slot_state_eq.
+          exact Hpath.
+        }
+        {
+          destruct
+            (slot_phase_step
+              validators gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share fallback_decoded_root
+              cadence_validator_sign_entry
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_fallback_slot
+              cadence_valid_fast_metablock cadence_valid_mvba_input
+              cadence_try_fallback_metablock
+              me now (vote_message_slot incoming_vote)
+              (put_slot_state (vote_message_slot incoming_vote) slot_state st))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          exfalso.
+          eapply cadence_slot_phase_sends_no_commit_vote; eauto.
+        }
+      }
+      {
+        destruct
+          (slot_phase_step
+            validators gap
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share fallback_decoded_root
+            cadence_validator_sign_entry
+            cadence_validator_sign_fallback_entry
+            cadence_validator_sign_fallback_slot
+            cadence_valid_fast_metablock cadence_valid_mvba_input
+            cadence_try_fallback_metablock
+            me now (vote_message_slot incoming_vote)
+            (put_slot_state (vote_message_slot incoming_vote) slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        exfalso.
+        eapply cadence_slot_phase_sends_no_commit_vote; eauto.
+      }
+    }
+    {
+      case_bool_decide.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      destruct
+        (process_fast_metablock_and_due_mvba
+          validators gap recover_proposals
+          cadence_validator_sign_commit_entries
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock
+          me now fast_slot mb (get_slot_state fast_slot st))
+        as [[slot_state' fast_outputs] fast_sent] eqn:Hprocess.
+      inversion Hhandler; subst st' outputs sent; clear Hhandler.
+      destruct
+        (cadence_process_fast_metablock_and_due_mvba_sent_commit_sets_fast_path
+          gap me dst now fast_slot mb (get_slot_state fast_slot st)
+          (st':=slot_state') (outputs:=fast_outputs) (sent:=fast_sent)
+          vote Hprocess Hin)
+        as [Hpath [Hslot _]].
+      rewrite Hslot.
+      rewrite cadence_get_put_slot_state_eq.
+      exact Hpath.
+    }
+    {
+      case_bool_decide.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      set (slot_state0 := get_slot_state
+        (commit_vote_slot incoming_commit_vote) st).
+      set (slot_state := record_commit_vote incoming_commit_vote slot_state0).
+      fold slot_state0 in Hhandler.
+      fold slot_state in Hhandler.
+      destruct
+        (cadence_try_fast_commit_certificate
+          (commit_vote_slot incoming_commit_vote)
+          (commit_vote_entries incoming_commit_vote)
+          (mss_commit_votes slot_state)) as [fast_cert |] eqn:Hcert.
+      {
+        case_bool_decide.
+        {
+          destruct
+            (emit_commit_outputs recover_proposals
+              (commit_vote_slot incoming_commit_vote)
+              (mkMetaBlock (commit_vote_slot incoming_commit_vote)
+                (List.map
+                  (fun entry =>
+                    (entry_proposer entry,
+                     EvidenceFastQC entry (@nil SignedEntryT)))
+                  (commit_vote_entries incoming_commit_vote)) None)
+              (put_slot_state
+                (commit_vote_slot incoming_commit_vote) slot_state st))
+            as [commit_outputs commit_state] eqn:Hemit.
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          exfalso.
+          eapply
+            (cadence_broadcast_sends_no_commit_vote
+              dst
+              (msg:=MMsgFastCommitQC
+                (commit_vote_slot incoming_commit_vote)
+                (commit_vote_entries incoming_commit_vote) fast_cert)
+              vote).
+          {
+            intros candidate Heq.
+            discriminate Heq.
+          }
+          {
+            exact Hin.
+          }
+        }
+        {
+          inversion Hhandler; subst.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        destruct
+          (emit_commit_outputs recover_proposals qc_slot
+            (mkMetaBlock qc_slot
+              (List.map
+                (fun entry =>
+                  (entry_proposer entry,
+                   EvidenceFastQC entry (@nil SignedEntryT))) entries) None)
+            st) as [commit_outputs commit_state] eqn:Hemit.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        exfalso.
+        eapply
+          (cadence_broadcast_sends_no_commit_vote
+            dst (msg:=MMsgFastCommitQC qc_slot entries cert) vote).
+        {
+          intros candidate Heq.
+          discriminate Heq.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+    }
+    {
+      case_bool_decide.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      set (slot_state0 := get_slot_state
+        (fallback_vote_slot incoming_fallback_vote) st).
+      set (slot_state := record_fallback_vote
+        incoming_fallback_vote slot_state0).
+      fold slot_state0 in Hhandler.
+      fold slot_state in Hhandler.
+      destruct
+        (slot_phase_step
+          validators gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock
+          me now (fallback_vote_slot incoming_fallback_vote)
+          (put_slot_state
+            (fallback_vote_slot incoming_fallback_vote) slot_state st))
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+      inversion Hhandler; subst st' outputs sent; clear Hhandler.
+      exfalso.
+      eapply cadence_slot_phase_sends_no_commit_vote; eauto.
+    }
+    {
+      case_bool_decide.
+      2: {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+      set (slot_state0 := get_slot_state
+        (fallback_commit_vote_slot incoming_fallback_commit_vote) st).
+      set (slot_state := record_fallback_commit_vote
+        incoming_fallback_commit_vote slot_state0).
+      fold slot_state0 in Hhandler.
+      fold slot_state in Hhandler.
+      destruct
+        (try_fallback_commit_certificate
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          (fallback_commit_vote_slot incoming_fallback_commit_vote)
+          (fallback_commit_vote_entries incoming_fallback_commit_vote)
+          (mss_fallback_commit_votes slot_state))
+        as [fallback_commit_cert |] eqn:Hcert.
+      {
+        destruct
+          (fallback_commit_certificate_valid
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            (fallback_commit_vote_slot incoming_fallback_commit_vote)
+            (fallback_commit_vote_entries incoming_fallback_commit_vote)
+            fallback_commit_cert) eqn:Hvalid.
+        2: {
+          inversion Hhandler; subst.
+          contradiction.
+        }
+        destruct
+          (emit_commit_outputs recover_proposals
+            (fallback_commit_vote_slot incoming_fallback_commit_vote)
+            (mkMetaBlock
+              (fallback_commit_vote_slot incoming_fallback_commit_vote)
+              (List.map
+                (fun entry =>
+                  (entry_proposer entry,
+                   EvidenceFallbackQC entry (@nil SignedEntryT)))
+                (fallback_commit_vote_entries incoming_fallback_commit_vote))
+              (Some []))
+            (put_slot_state
+              (fallback_commit_vote_slot incoming_fallback_commit_vote)
+              slot_state st))
+          as [commit_outputs commit_state] eqn:Hemit.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        exfalso.
+        eapply
+          (cadence_broadcast_sends_no_commit_vote
+            dst
+            (msg:=MMsgFallbackCommitQC
+              (fallback_commit_vote_slot incoming_fallback_commit_vote)
+              (fallback_commit_vote_entries incoming_fallback_commit_vote)
+              fallback_commit_cert)
+            vote).
+        {
+          intros candidate Heq.
+          discriminate Heq.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        destruct
+          (emit_commit_outputs recover_proposals fallback_qc_slot
+            (mkMetaBlock fallback_qc_slot
+              (List.map
+                (fun entry =>
+                  (entry_proposer entry,
+                   EvidenceFallbackQC entry (@nil SignedEntryT)))
+                fallback_entries) (Some [])) st)
+          as [commit_outputs commit_state] eqn:Hemit.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        exfalso.
+        eapply
+          (cadence_broadcast_sends_no_commit_vote
+            dst
+            (msg:=MMsgFallbackCommitQC
+              fallback_qc_slot fallback_entries fallback_cert)
+            vote).
+        {
+          intros candidate Heq.
+          discriminate Heq.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst.
+        contradiction.
+      }
+    }
+    {
+      inversion Hhandler; subst.
+      contradiction.
+    }
+  Qed.
 End CadenceConcreteSafety.
