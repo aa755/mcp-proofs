@@ -163,6 +163,18 @@ Section McpCadenceChorusProjectionProofs.
   Let replay_init : Validator -> ReplayState :=
     cadence_replay_byzantine_init source_trace watched_slot.
 
+  Let run_slot_phase
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT) :=
+    @slot_phase_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root sign_entry
+      sign_fallback_entry sign_fallback_slot valid_fast_metablock
+      valid_mvba_input try_fallback_metablock
+      me now watched_slot st.
+
   Lemma mcp_message_for_own_slot (msg : McpMessageT) :
     mcp_message_for_slot watched_slot msg = true ->
     mcp_message_slot msg = watched_slot.
@@ -336,6 +348,84 @@ Section McpCadenceChorusProjectionProofs.
     rewrite (cadence_projected_slot_state Hprojects).
     apply cadence_honest_chorus_state_projects_put.
     exact Hprojects.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_slot_phase
+      (me : Validator) (now : LocalTime)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_slot_phase me now source =
+      (source_outputs, source', source_sent) ->
+    run_slot_phase me now target =
+      (target_outputs, target', target_sent) ->
+    source_outputs = target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    unfold run_slot_phase, slot_phase_step in Hsource, Htarget.
+    pose proof
+      (cadence_honest_chorus_state_projects_active Hprojects)
+      as Hactive.
+    rewrite <- Hactive in Htarget.
+    destruct (active_participating watched_slot source) eqn:Hparticipating.
+    - rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry me now watched_slot
+           (get_slot_state watched_slot source))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me now watched_slot slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now watched_slot slot_state2)
+        as [slot_state3 outputs_mvba] eqn:Hmvba.
+      inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_put.
+      exact Hprojects.
+    - inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_emit_commit
+      (mb : MetaBlockT) (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals watched_slot mb source =
+      (source_outputs, source') ->
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals watched_slot mb target =
+      (target_outputs, target') ->
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped].
+    unfold emit_commit_outputs in Hsource, Htarget.
+    inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+    constructor.
+    - exact Hslot.
+    - exact Hpending.
+    - exact Hopened.
+    - unfold slot_number_completed.
+      simpl.
+      repeat rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    - exact Hskipped.
   Qed.
 
 End McpCadenceChorusProjectionProofs.
