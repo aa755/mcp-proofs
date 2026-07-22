@@ -5900,11 +5900,9 @@ Section CadenceConcreteSafety.
     intros Hvotes Htry.
     unfold try_fallback_commit_certificate in Htry.
     remember
-      (List.filter
-         (fallback_commit_vote_matches
-            cadence_validator_sign_fallback_entry
-            cadence_validator_sign_commit_entries s entries)
-         votes)
+      (select_fallback_commit_votes
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries validators s entries votes)
       as filtered eqn:Hfiltered in Htry.
     destruct
       (fallback_commit_certificate_valid
@@ -5912,12 +5910,38 @@ Section CadenceConcreteSafety.
          cadence_validator_sign_commit_entries s entries filtered);
       try discriminate.
     inversion Htry; subst cert; clear Htry.
-    apply Forall_forall.
-    intros vote Hin.
     subst filtered.
-    apply List.filter_In in Hin as [Hin _].
-    rewrite Forall_forall in Hvotes.
-    exact (Hvotes vote Hin).
+    rewrite Forall_forall in Hvotes |- *.
+    intros vote Hin.
+    apply Hvotes.
+    induction validators as [| validator rest IH] in Hin |- *.
+    {
+      inversion Hin.
+    }
+    simpl in Hin.
+    destruct
+      (List.find
+         (fun candidate =>
+            bool_decide
+              (fallback_commit_vote_voter candidate = validator) &&
+            fallback_commit_vote_matches
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries s entries candidate)
+         votes) as [selected |] eqn:Hfind.
+    {
+      destruct Hin as [Hin | Hin].
+      {
+        subst vote.
+        apply List.find_some in Hfind as [Hselected _].
+        exact Hselected.
+      }
+      {
+        exact (IH Hin).
+      }
+    }
+    {
+      exact (IH Hin).
+    }
   Qed.
 
   Lemma cadence_broadcast_chorus_message_signatures_safe
@@ -17950,10 +17974,7 @@ Section CadenceConcreteSafety.
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            active_participating (fallback_commit_vote_slot vote) st = true /\
-            fallback_commit_vote_seen vote
-              (mss_fallback_commit_votes
-                 (get_slot_state (fallback_commit_vote_slot vote) st)) = false));
+            active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
       2: {
         inversion Hhandler; subst.
@@ -27531,11 +27552,7 @@ Section CadenceConcreteSafety.
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            active_participating (fallback_commit_vote_slot vote) st = true /\
-            fallback_commit_vote_seen vote
-              (mss_fallback_commit_votes
-                 (get_slot_state (fallback_commit_vote_slot vote) st)) =
-              false));
+            active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
       {
         set (slot_state :=
@@ -29030,11 +29047,7 @@ Section CadenceConcreteSafety.
               cadence_validator_sign_fallback_entry
               cadence_validator_sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            active_participating (fallback_commit_vote_slot vote) st = true /\
-            fallback_commit_vote_seen vote
-              (mss_fallback_commit_votes
-                 (get_slot_state (fallback_commit_vote_slot vote) st)) =
-              false));
+            active_participating (fallback_commit_vote_slot vote) st = true));
         cbn in Hhandler.
       {
         set (slot_state :=

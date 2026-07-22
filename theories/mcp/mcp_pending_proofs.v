@@ -1357,11 +1357,7 @@ Section McpPendingProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            active_participating (fallback_commit_vote_slot vote) st = true /\
-            fallback_commit_vote_seen vote
-              (mss_fallback_commit_votes
-                 (get_slot_state (fallback_commit_vote_slot vote) st)) =
-              false));
+            active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       {
         set (slot_state :=

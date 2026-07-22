@@ -2358,10 +2358,12 @@ Section McpProtocol.
              (validator_member (fallback_commit_vote_voter vote) = true /\
               valid_fallback_commit_vote
                 (fallback_commit_vote_voter vote) vote = true /\
-              active_participating s st = true /\
-              fallback_commit_vote_seen
-                vote (mss_fallback_commit_votes slot_state0) = false)
+              active_participating s st = true)
         then
+          (* Recording is idempotent, but aggregation is deliberately retried
+             on an exact duplicate.  This avoids making progress depend on the
+             delivery that first completed the local quorum being the one that
+             happened to run after all other matching votes. *)
           let slot_state :=
             record_fallback_commit_vote vote slot_state0 in
           let st' := put_slot_state s slot_state st in

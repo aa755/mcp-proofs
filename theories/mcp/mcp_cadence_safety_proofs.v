@@ -10738,15 +10738,11 @@ Section McpCadenceSafetyProofs.
             valid_fallback_commit_vote sign_fallback_entry
               sign_commit_entries (fallback_commit_vote_voter vote) vote =
               true /\
-            active_participating (fallback_commit_vote_slot vote) st = true /\
-            fallback_commit_vote_seen vote
-              (mss_fallback_commit_votes
-                 (get_slot_state (fallback_commit_vote_slot vote) st)) =
-              false)) eqn:Hguard;
+            active_participating (fallback_commit_vote_slot vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       {
         apply bool_decide_eq_true_1 in Hguard.
-        destruct Hguard as [_ [_ [Hactive _]]].
+        destruct Hguard as [_ [_ Hactive]].
         set (slot_state :=
           record_fallback_commit_vote vote
             (get_slot_state (fallback_commit_vote_slot vote) st)).
