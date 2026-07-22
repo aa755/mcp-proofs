@@ -283,6 +283,220 @@ Section McpCadenceChorusProjectionProofs.
       exact IH.
   Qed.
 
+  Lemma project_cadence_timer_commands_app
+      (left right : list (timer_command CadenceTimerT)) :
+    project_cadence_timer_commands watched_slot (left ++ right) =
+      project_cadence_timer_commands watched_slot left ++
+      project_cadence_timer_commands watched_slot right.
+  Proof.
+    induction left as [|command rest IH].
+    - reflexivity.
+    - simpl.
+      destruct (project_cadence_timer_command watched_slot command);
+        simpl; rewrite IH; reflexivity.
+  Qed.
+
+  Lemma project_wrap_mcp_timer_commands
+      (commands : list (timer_command (@McpTimer Validator))) :
+    project_cadence_timer_commands watched_slot
+      (wrap_mcp_timer_commands commands) =
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      commands.
+  Proof.
+    induction commands as [|[deadline tm] rest IH].
+    - reflexivity.
+    - simpl.
+      unfold project_cadence_timer_command.
+      simpl.
+      destruct (mcp_timer_for_slot watched_slot tm); simpl;
+        rewrite IH; reflexivity.
+  Qed.
+
+  Lemma project_route_schedule_timers_empty
+      (outputs : list (@AcsConductorOutput Validator)) :
+    project_cadence_timer_commands watched_slot
+      (snd
+         (cadence_route_conductor_schedule_outputs
+            (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+            outputs)) = [].
+  Proof.
+    induction outputs as [|out rest IH].
+    - reflexivity.
+    - destruct out;
+        cbn [cadence_route_conductor_schedule_outputs].
+      all:
+        destruct
+          (cadence_route_conductor_schedule_outputs
+             (Payload:=Payload) (Root:=Root) (Sig:=Sig) rest)
+          as [rest_outputs rest_timers] eqn:Hrest;
+        cbn in IH |- *;
+        exact IH.
+  Qed.
+
+  Lemma project_feed_acs_decision_timers_empty
+      (now : LocalTime) (outputs : list (@CadenceAcsOutput Validator))
+      (conductor : @AcsConductorState Validator) :
+    let '(_, _, commands) :=
+      cadence_feed_acs_decisions
+        (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+        conductor_config now outputs conductor in
+    project_cadence_timer_commands watched_slot commands = [].
+  Proof.
+    revert conductor.
+    induction outputs as [|output rest IH]; intros conductor.
+    - reflexivity.
+    - destruct output as [window pairs].
+      destruct
+        (acs_conductor_handle_input
+           conductor_config (AcsCInputAcsDecided window pairs now) conductor)
+        as [conductor_outputs conductor'] eqn:Hconductor.
+      destruct
+        (cadence_route_conductor_schedule_outputs
+           (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+           conductor_outputs)
+        as [scheduled_outputs scheduled_commands] eqn:Hrouted.
+      destruct
+        (cadence_feed_acs_decisions
+           (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+           conductor_config now rest conductor')
+        as [[rest_outputs conductor''] rest_commands] eqn:Hrest.
+      cbn [cadence_feed_acs_decisions].
+      rewrite Hconductor, Hrouted, Hrest.
+      simpl.
+      rewrite project_cadence_timer_commands_app.
+      assert
+        (Hscheduled :
+          project_cadence_timer_commands watched_slot scheduled_commands = []).
+      {
+        pose proof
+          (project_route_schedule_timers_empty conductor_outputs) as Hproject.
+        rewrite Hrouted in Hproject.
+        exact Hproject.
+      }
+      rewrite Hscheduled.
+      pose proof (IH conductor') as Hproject_rest.
+      rewrite Hrest in Hproject_rest.
+      exact Hproject_rest.
+  Qed.
+
+  Lemma project_route_conductor_sent_empty
+      (me : Validator) (now : LocalTime)
+      (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    project_cadence_sent
+      (Root:=Root) (Chunk:=Chunk) (MerkleProof:=MerkleProof)
+      (Share:=Share) (Sig:=Sig)
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      watched_slot
+      (@cr_sent Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)) = [].
+  Proof.
+    revert conductor acs.
+    induction outputs as [|output rest IH]; intros conductor acs.
+    - reflexivity.
+    - destruct output as [slot not_before | window first_slot].
+      + simpl.
+        apply IH.
+      +
+        destruct
+          (cadence_acs_handle_input
+             validators me (CAcsInputPropose window first_slot) acs)
+          as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+        destruct
+          (cadence_feed_acs_decisions
+             (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+             conductor_config now acs_outputs conductor)
+          as [[decision_outputs conductor'] decision_commands] eqn:Hfeed.
+        destruct
+          (cadence_route_conductor_outputs
+             (Payload:=Payload) (Root:=Root) (Chunk:=Chunk)
+             (MerkleProof:=MerkleProof) (Share:=Share) (Sig:=Sig)
+             (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+             validators conductor_config acs_decision_delay
+             me now rest conductor' acs')
+          as [rest_outputs rest_conductor rest_acs rest_sent rest_commands]
+          eqn:Hrest.
+        cbn [cadence_route_conductor_outputs].
+        rewrite Hacs, Hfeed, Hrest.
+        change
+          (project_cadence_sent watched_slot
+             (wrap_acs_sent acs_sent ++ rest_sent) = []).
+        rewrite project_cadence_sent_app, project_wrap_acs_sent.
+        simpl.
+        pose proof (IH conductor' acs') as Hproject_rest.
+        rewrite Hrest in Hproject_rest.
+        exact Hproject_rest.
+  Qed.
+
+  Lemma project_route_conductor_timers_empty
+      (me : Validator) (now : LocalTime)
+      (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    project_cadence_timer_commands watched_slot
+      (@cr_timer_commands Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert
+         (cadence_route_conductor_outputs
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)) = [].
+  Proof.
+    revert conductor acs.
+    induction outputs as [|output rest IH]; intros conductor acs.
+    - reflexivity.
+    - destruct output as [slot not_before | window first_slot].
+      + simpl.
+        apply IH.
+      +
+        destruct
+          (cadence_acs_handle_input
+             validators me (CAcsInputPropose window first_slot) acs)
+          as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+        destruct
+          (cadence_feed_acs_decisions
+             (Payload:=Payload) (Root:=Root) (Sig:=Sig)
+             conductor_config now acs_outputs conductor)
+          as [[decision_outputs conductor'] decision_commands] eqn:Hfeed.
+        destruct
+          (cadence_route_conductor_outputs
+             (Payload:=Payload) (Root:=Root) (Chunk:=Chunk)
+             (MerkleProof:=MerkleProof) (Share:=Share) (Sig:=Sig)
+             (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+             validators conductor_config acs_decision_delay
+             me now rest conductor' acs')
+          as [rest_outputs rest_conductor rest_acs rest_sent rest_commands]
+          eqn:Hrest.
+        cbn [cadence_route_conductor_outputs].
+        rewrite Hacs, Hfeed, Hrest.
+        change
+          (project_cadence_timer_commands watched_slot
+             (decision_commands ++ rest_commands) = []).
+        repeat rewrite project_cadence_timer_commands_app.
+        simpl.
+        assert
+          (Hdecision :
+            project_cadence_timer_commands watched_slot decision_commands = []).
+        {
+          pose proof
+            (project_feed_acs_decision_timers_empty
+               now acs_outputs conductor) as Hproject.
+          rewrite Hfeed in Hproject.
+          exact Hproject.
+        }
+        rewrite Hdecision.
+        simpl.
+        pose proof (IH conductor' acs') as Hproject_rest.
+        rewrite Hrest in Hproject_rest.
+        exact Hproject_rest.
+  Qed.
+
   Lemma watched_pending_proposals_initial :
     watched_pending_proposals watched_slot
       (@initial_mcp_local_state
@@ -2121,6 +2335,54 @@ Section McpCadenceChorusProjectionProofs.
       split; [reflexivity |];
       eapply cadence_honest_chorus_state_projects_other_slot_phase;
         eauto.
+  Qed.
+
+  Lemma cadence_honest_startup_projects
+      (me : Validator) (source target : McpLocalStateT)
+      (source_local : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (source' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      source_outputs source_sent source_commands :
+    cls_chorus source_local = source ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    @cadence_honest_startup_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators conductor_config acs_decision_delay me source_local =
+      (source_outputs, source', source_sent, source_commands) ->
+    project_cadence_sent watched_slot source_sent = [] /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source') target.
+  Proof.
+    intros Hsource Hprojects Hhandler.
+    unfold cadence_honest_startup_handler in Hhandler.
+    destruct (acs_conductor_startup conductor_config 0)
+      as [conductor_outputs conductor'] eqn:Hstartup.
+    destruct
+      (cadence_route_conductor_outputs
+         validators conductor_config acs_decision_delay
+         me 0 conductor_outputs conductor' (cls_acs source_local))
+      as [routed_outputs routed_conductor routed_acs routed_sent routed_commands]
+      eqn:Hrouted.
+    inversion Hhandler; subst; clear Hhandler.
+    split.
+    - pose proof
+        (project_route_conductor_sent_empty
+           me 0 conductor_outputs conductor' (cls_acs source_local))
+        as Hsent.
+      rewrite Hrouted in Hsent.
+      exact Hsent.
+    - split.
+      + pose proof
+          (project_route_conductor_timers_empty
+             me 0 conductor_outputs conductor' (cls_acs source_local))
+          as Htimers.
+        rewrite Hrouted in Htimers.
+        exact Htimers.
+      + simpl.
+        exact Hprojects.
   Qed.
 
 End McpCadenceChorusProjectionProofs.
