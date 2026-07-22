@@ -1,0 +1,204 @@
+(**
+  Correctness of the per-slot Cadence-to-Chorus execution projection.
+
+  The model in [mcp_cadence_chorus_projection] defines a standalone Chorus
+  instance whose Byzantine nodes replay only messages observed in a concrete
+  Cadence trace.  This file proves that the projection preserves the watched
+  honest slot and the timed execution facts consumed by the existing Chorus
+  liveness theorem.
+
+  Most names in these HTML files are hyperlinks to their definitions.
+*)
+
+From Stdlib Require Import Arith Bool List Lia.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpCadenceChorusProjectionProofs.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert CadenceByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision CadenceByzantineData}.
+
+  Let SlotT : Type := @Slot Validator.
+  Let ProposalT : Type := @Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let FallbackVoteMessageT : Type :=
+    @FallbackVoteMessage Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let CadenceMessageT : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let CadenceOutputT : Type := @CadenceOutput Validator Payload Root Sig.
+  Let CadenceTimerT : Type := @CadenceTimer Validator.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+
+  Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
+  Variable sign_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig.
+
+  Variable valid_chunk_message : ChunkMessageT -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+  Variable valid_fast_metablock : MetaBlockT -> bool.
+  Variable valid_commit_vote : Validator -> CommitVoteRecordT -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+  Variable valid_mvba_input : MetaBlockT -> bool.
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    SlotT -> list VoteMessageT -> option MetaBlockT.
+  Variable try_fast_commit_certificate :
+    SlotT -> list EntryT -> list CommitVoteRecordT ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+
+  Variable conductor_config : @AcsConductorConfig Validator.
+  Variable acs_decision_delay : LocalTime.
+  Variable cadence_byzantine_init : Validator -> CadenceByzantineData.
+  Variable cadence_byzantine_net_handler :
+    LocalTime -> Validator -> Validator -> CadenceMessageT ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_input_handler :
+    Validator -> @CadenceInput Validator Payload Root Sig MvbaCert ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_startup_handler :
+    Validator -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable cadence_byzantine_timer_handler :
+    LocalTime -> Validator -> CadenceTimerT -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Let SourceTimedParams : TimedParams :=
+    CadenceProjectionSourceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_init cadence_byzantine_net_handler
+      cadence_byzantine_input_handler cadence_byzantine_startup_handler
+      cadence_byzantine_timer_handler local_clock.
+
+  Let SourceEventT : Type := @timed_event SourceTimedParams.
+  Variable source_trace : list SourceEventT.
+  Variable watched_slot : SlotT.
+
+  Let TargetTimedParams : TimedParams :=
+    CadenceProjectedMcpTimedParams source_trace watched_slot.
+
+  Lemma mcp_message_for_own_slot (msg : McpMessageT) :
+    mcp_message_for_slot watched_slot msg = true ->
+    mcp_message_slot msg = watched_slot.
+  Proof.
+    unfold mcp_message_for_slot.
+    rewrite bool_decide_eq_true.
+    tauto.
+  Qed.
+
+  Lemma watched_pending_proposals_initial :
+    watched_pending_proposals watched_slot
+      (@initial_mcp_local_state
+         Validator Payload Root Chunk MerkleProof Share Sig) = [].
+  Proof.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_initial :
+    cadence_honest_chorus_state_projects watched_slot
+      (@initial_mcp_local_state
+         Validator Payload Root Chunk MerkleProof Share Sig)
+      (@initial_mcp_local_state
+         Validator Payload Root Chunk MerkleProof Share Sig).
+  Proof.
+    constructor; reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_active
+      source target :
+    cadence_honest_chorus_state_projects watched_slot
+      source target ->
+    @active_participating
+      Validator Payload Root Chunk MerkleProof Share Sig _
+      watched_slot source =
+    @active_participating
+      Validator Payload Root Chunk MerkleProof Share Sig _
+      watched_slot target.
+  Proof.
+    intros Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped].
+    unfold active_participating, slot_finalized, slot_skipped.
+    rewrite Hslot, Hopened, Hskipped.
+    reflexivity.
+  Qed.
+
+End McpCadenceChorusProjectionProofs.

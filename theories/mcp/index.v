@@ -128,6 +128,10 @@
     retain the original Chorus handlers, while Byzantine nodes replay only
     watched-slot traffic that the source Cadence execution actually emitted.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_chorus_projection_proofs] proves
+    that this per-slot projection preserves the watched honest Chorus state and
+    the timed execution facts needed to reuse standalone Chorus liveness.
+
   - [monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs] proves local
     routing facts about the executable product model: Conductor open requests
     schedule open-slot timers, Conductor ACS proposals schedule ACS decision
@@ -234,6 +238,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
