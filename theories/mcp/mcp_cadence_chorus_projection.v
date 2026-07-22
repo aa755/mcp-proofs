@@ -208,6 +208,40 @@ Section McpCadenceChorusProjection.
     | CMsgAcs _ => None
     end.
 
+  Definition project_cadence_sent_item
+      (watched : SlotT) (item : Validator * CadenceMessageT)
+      : option (Validator * McpMessageT) :=
+    match snd item with
+    | CMsgChorus msg =>
+        if mcp_message_for_slot watched msg
+        then Some (fst item, msg)
+        else None
+    | CMsgAcs _ => None
+    end.
+
+  (** Remove ACS and other-slot traffic from one handler send list. *)
+  Fixpoint project_cadence_sent
+      (watched : SlotT)
+      (sent : list (Validator * CadenceMessageT))
+      : list (Validator * McpMessageT) :=
+    match sent with
+    | [] => []
+    | item :: rest =>
+        match project_cadence_sent_item watched item with
+        | Some projected => projected :: project_cadence_sent watched rest
+        | None => project_cadence_sent watched rest
+        end
+    end.
+
+  Definition mcp_sent_item_for_slot
+      (watched : SlotT) (item : Validator * McpMessageT) : bool :=
+    mcp_message_for_slot watched (snd item).
+
+  Definition mcp_sent_for_slot
+      (watched : SlotT) (sent : list (Validator * McpMessageT))
+      : list (Validator * McpMessageT) :=
+    List.filter (mcp_sent_item_for_slot watched) sent.
+
   Fixpoint project_cadence_packets
       (watched : SlotT) (packets : list CadenceProjectionSourcePacket)
       : list (Validator * McpMessageT) :=

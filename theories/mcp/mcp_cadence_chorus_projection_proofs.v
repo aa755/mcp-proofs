@@ -51,6 +51,10 @@ Section McpCadenceChorusProjectionProofs.
     @FallbackVoteMessage Validator Root Sig.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpSlotStateT : Type :=
+    @McpSlotState Validator Root Chunk MerkleProof Share Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -258,6 +262,80 @@ Section McpCadenceChorusProjectionProofs.
         exact Hhonest.
     - constructor.
     - constructor.
+  Qed.
+
+  Lemma projection_lookup_slot_state_upsert_eq
+      (slot_state : @McpSlotState
+          Validator Root Chunk MerkleProof Share Sig)
+      (states : list
+        (SlotT * @McpSlotState
+          Validator Root Chunk MerkleProof Share Sig)) :
+    lookup_slot_state watched_slot
+      (upsert_slot_state watched_slot slot_state states) =
+    Some slot_state.
+  Proof.
+    induction states as [|[existing old] rest IH].
+    - simpl.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    - simpl.
+      destruct (decide (existing = watched_slot)) as [Heq | Hneq].
+      + subst existing.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      + rewrite bool_decide_eq_false_2 by exact Hneq.
+        simpl.
+        rewrite bool_decide_eq_false_2 by exact Hneq.
+        exact IH.
+  Qed.
+
+  Lemma projection_get_put_slot_state_eq
+      (slot_state : @McpSlotState
+          Validator Root Chunk MerkleProof Share Sig)
+      (st : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig) :
+    get_slot_state watched_slot
+      (put_slot_state watched_slot slot_state st) = slot_state.
+  Proof.
+    unfold get_slot_state, put_slot_state.
+    cbn.
+    rewrite projection_lookup_slot_state_upsert_eq.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_put
+      (source target : McpLocalStateT) (slot_state : McpSlotStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (put_slot_state watched_slot slot_state source)
+      (put_slot_state watched_slot slot_state target).
+  Proof.
+    intros Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped].
+    constructor.
+    - repeat rewrite projection_get_put_slot_state_eq.
+      reflexivity.
+    - exact Hpending.
+    - exact Hopened.
+    - exact Hcompleted.
+    - exact Hskipped.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_update
+      (source target : McpLocalStateT) (f : McpSlotStateT -> McpSlotStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (update_slot_state watched_slot f source)
+      (update_slot_state watched_slot f target).
+  Proof.
+    intros Hprojects.
+    unfold update_slot_state.
+    rewrite (cadence_projected_slot_state Hprojects).
+    apply cadence_honest_chorus_state_projects_put.
+    exact Hprojects.
   Qed.
 
 End McpCadenceChorusProjectionProofs.
