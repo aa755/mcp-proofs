@@ -50,6 +50,8 @@ Section McpCadenceChorusProjectionProofs.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
@@ -742,6 +744,530 @@ Section McpCadenceChorusProjectionProofs.
       repeat rewrite bool_decide_eq_true_2 by reflexivity.
       reflexivity.
     - exact Hskipped.
+  Qed.
+
+  Lemma cadence_emit_commit_projects
+      (mb : MetaBlockT) (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals watched_slot mb source =
+      (source_outputs, source') ->
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals watched_slot mb target =
+      (target_outputs, target') ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    split.
+    - unfold emit_commit_outputs in Hsource, Htarget.
+      inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      reflexivity.
+    - eapply cadence_honest_chorus_state_projects_emit_commit; eauto.
+  Qed.
+
+  Lemma cadence_honest_net_fast_block_projects
+      (now : LocalTime) (me src : Validator) (mb : MetaBlockT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgFastBlock watched_slot mb) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgFastBlock watched_slot mb) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (valid_fast_metablock mb = true /\
+          metablock_slot mb = watched_slot /\
+          active_participating watched_slot source = true)).
+    - set (slot_state := get_slot_state watched_slot source).
+      fold slot_state in Hsource, Htarget.
+      destruct
+        (process_fast_metablock_and_due_mvba
+           (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+           validators phase_gap recover_proposals sign_commit_entries
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now watched_slot mb slot_state)
+        as [[slot_state' outputs] sent].
+      inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_put.
+      exact Hprojects.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_commit_vote_projects
+      (now : LocalTime) (me src : Validator) (vote : CommitVoteRecordT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    commit_vote_slot vote = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgCommitVote vote) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgCommitVote vote) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite Hslot in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (validator_member validators (commit_vote_voter vote) = true /\
+          valid_commit_vote (commit_vote_voter vote) vote = true /\
+          active_participating watched_slot source = true /\
+          commit_vote_seen vote
+            (mss_commit_votes (get_slot_state watched_slot source)) = false)).
+    - set
+        (slot_state :=
+           record_commit_vote vote (get_slot_state watched_slot source)).
+      fold slot_state in Hsource, Htarget.
+      destruct
+        (try_fast_commit_certificate watched_slot (commit_vote_entries vote)
+           (mss_commit_votes slot_state)) as [cert |].
+      + destruct
+          (bool_decide
+             (valid_fast_commit_certificate
+                watched_slot (commit_vote_entries vote) cert = true)).
+        * set
+            (mb :=
+               (mkMetaBlock watched_slot
+                 (List.map
+                    (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                    (commit_vote_entries vote)) None : MetaBlockT)).
+          destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               recover_proposals watched_slot mb
+               (put_slot_state watched_slot slot_state source))
+            as [source_emitted source_state] eqn:Hemit_source.
+          destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               recover_proposals watched_slot mb
+               (put_slot_state watched_slot slot_state target))
+            as [target_emitted target_state] eqn:Hemit_target.
+          destruct
+            (cadence_emit_commit_projects
+               (cadence_honest_chorus_state_projects_put slot_state Hprojects)
+               Hemit_source Hemit_target) as [Houtputs Hstate].
+          cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
+          inversion Hemit_source; inversion Hemit_target;
+            subst source_emitted source_state target_emitted target_state;
+            clear Hemit_source Hemit_target.
+          inversion Hsource; inversion Htarget;
+            subst source_outputs source' source_sent
+              target_outputs target' target_sent;
+            clear Hsource Htarget.
+          split; [exact Houtputs |].
+          split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_update.
+          exact Hstate.
+        * inversion Hsource; inversion Htarget;
+            subst source_outputs source' source_sent
+              target_outputs target' target_sent;
+            clear Hsource Htarget.
+          split; [reflexivity |].
+          split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_put.
+          exact Hprojects.
+      + inversion Hsource; inversion Htarget;
+          subst source_outputs source' source_sent
+            target_outputs target' target_sent;
+          clear Hsource Htarget.
+        split; [reflexivity |].
+        split; [reflexivity |].
+        apply cadence_honest_chorus_state_projects_put.
+        exact Hprojects.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_fast_commit_qc_projects
+      (now : LocalTime) (me src : Validator)
+      (entries : list EntryT) (cert : FastCommitCert)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src
+      (MMsgFastCommitQC watched_slot entries cert) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src
+      (MMsgFastCommitQC watched_slot entries cert) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
+      in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_skipped Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (valid_fast_commit_certificate watched_slot entries cert = true /\
+          slot_finalized watched_slot source = false /\
+          slot_skipped watched_slot source = false)).
+    - set
+        (mb :=
+           (mkMetaBlock watched_slot
+              (List.map
+                 (fun entry =>
+                    (entry_proposer entry, EvidenceFastQC entry []))
+                 entries) None : MetaBlockT)).
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals watched_slot mb source)
+        as [source_emitted source_state] eqn:Hemit_source.
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals watched_slot mb target)
+        as [target_emitted target_state] eqn:Hemit_target.
+      destruct
+        (cadence_emit_commit_projects Hprojects Hemit_source Hemit_target)
+        as [Houtputs Hstate].
+      cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
+      inversion Hemit_source; inversion Hemit_target;
+        subst source_emitted source_state target_emitted target_state;
+        clear Hemit_source Hemit_target.
+      inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [exact Houtputs |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_update.
+      exact Hstate.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_fallback_vote_projects
+      (now : LocalTime) (me src : Validator) (vote : FallbackVoteMessageT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    fallback_vote_slot vote = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgFallbackVote vote) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgFallbackVote vote) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite Hslot in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (validator_member validators (fallback_vote_voter vote) = true /\
+          valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+          active_participating watched_slot source = true /\
+          fallback_vote_seen vote
+            (mss_fallback_votes (get_slot_state watched_slot source)) = false)).
+    - set
+        (slot_state :=
+           record_fallback_vote vote (get_slot_state watched_slot source)).
+      fold slot_state in Hsource, Htarget.
+      destruct
+        (cadence_honest_chorus_state_projects_slot_phase
+           me now
+           (cadence_honest_chorus_state_projects_put slot_state Hprojects)
+           Hsource Htarget) as [Houtputs [Hsent Hstate]].
+      split.
+      + unfold cadence_mcp_outputs_project.
+        rewrite Houtputs.
+        reflexivity.
+      + split; assumption.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_fallback_commit_vote_projects
+      (now : LocalTime) (me src : Validator)
+      (vote : FallbackCommitVoteRecordT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    fallback_commit_vote_slot vote = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgFallbackCommitVote vote) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgFallbackCommitVote vote) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite Hslot in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (validator_member validators
+              (fallback_commit_vote_voter vote) = true /\
+          valid_fallback_commit_vote sign_fallback_entry sign_commit_entries
+            (fallback_commit_vote_voter vote) vote = true /\
+          active_participating watched_slot source = true)).
+    - set
+        (slot_state :=
+           record_fallback_commit_vote vote
+             (get_slot_state watched_slot source)).
+      fold slot_state in Hsource, Htarget.
+      destruct
+        (try_fallback_commit_certificate validators sign_fallback_entry
+           sign_commit_entries watched_slot
+           (fallback_commit_vote_entries vote)
+           (mss_fallback_commit_votes slot_state)) as [cert |].
+      + destruct
+          (fallback_commit_certificate_valid validators sign_fallback_entry
+             sign_commit_entries watched_slot
+             (fallback_commit_vote_entries vote) cert).
+        * set
+            (mb :=
+               (mkMetaBlock watched_slot
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     (fallback_commit_vote_entries vote))
+                  (Some []) : MetaBlockT)).
+          destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               recover_proposals watched_slot mb
+               (put_slot_state watched_slot slot_state source))
+            as [source_emitted source_state] eqn:Hemit_source.
+          destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig
+               recover_proposals watched_slot mb
+               (put_slot_state watched_slot slot_state target))
+            as [target_emitted target_state] eqn:Hemit_target.
+          destruct
+            (cadence_emit_commit_projects
+               (cadence_honest_chorus_state_projects_put slot_state Hprojects)
+               Hemit_source Hemit_target) as [Houtputs Hstate].
+          cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
+          inversion Hemit_source; inversion Hemit_target;
+            subst source_emitted source_state target_emitted target_state;
+            clear Hemit_source Hemit_target.
+          inversion Hsource; inversion Htarget;
+            subst source_outputs source' source_sent
+              target_outputs target' target_sent;
+            clear Hsource Htarget.
+          split; [exact Houtputs |].
+          split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_update.
+          exact Hstate.
+        * inversion Hsource; inversion Htarget;
+            subst source_outputs source' source_sent
+              target_outputs target' target_sent;
+            clear Hsource Htarget.
+          split; [reflexivity |].
+          split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_put.
+          exact Hprojects.
+      + inversion Hsource; inversion Htarget;
+          subst source_outputs source' source_sent
+            target_outputs target' target_sent;
+          clear Hsource Htarget.
+        split; [reflexivity |].
+        split; [reflexivity |].
+        apply cadence_honest_chorus_state_projects_put.
+        exact Hprojects.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_fallback_commit_qc_projects
+      (now : LocalTime) (me src : Validator)
+      (entries : list EntryT) (cert : list FallbackCommitVoteRecordT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src
+      (MMsgFallbackCommitQC watched_slot entries cert) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src
+      (MMsgFallbackCommitQC watched_slot entries cert) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
+      in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_skipped Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (fallback_commit_certificate_valid validators sign_fallback_entry
+              sign_commit_entries watched_slot entries cert = true /\
+          slot_finalized watched_slot source = false /\
+          slot_skipped watched_slot source = false)).
+    - set
+        (mb :=
+           (mkMetaBlock watched_slot
+              (List.map
+                 (fun entry =>
+                    (entry_proposer entry, EvidenceFallbackQC entry []))
+                 entries) (Some []) : MetaBlockT)).
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals watched_slot mb source)
+        as [source_emitted source_state] eqn:Hemit_source.
+      destruct
+        (@emit_commit_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           recover_proposals watched_slot mb target)
+        as [target_emitted target_state] eqn:Hemit_target.
+      destruct
+        (cadence_emit_commit_projects Hprojects Hemit_source Hemit_target)
+        as [Houtputs Hstate].
+      cbn [emit_commit_outputs] in Hemit_source, Hemit_target.
+      inversion Hemit_source; inversion Hemit_target;
+        subst source_emitted source_state target_emitted target_state;
+        clear Hemit_source Hemit_target.
+      inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [exact Houtputs |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_update.
+      exact Hstate.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_message_projects
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    mcp_message_slot msg = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src msg source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src msg target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    destruct msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s entries cert];
+      simpl; intros Hslot Hprojects Hsource Htarget.
+    - exact
+        (cadence_honest_net_chunk_projects
+           now me src chunk
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
+    - exact
+        (cadence_honest_net_vote_projects
+           now me src vote
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
+    - subst s.
+      exact
+        (cadence_honest_net_fast_block_projects
+           now me src mb
+           (source:=source) (target:=target)
+           Hprojects Hsource Htarget).
+    - exact
+        (cadence_honest_net_commit_vote_projects
+           now me src vote
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
+    - subst s.
+      exact
+        (cadence_honest_net_fast_commit_qc_projects
+           now me src entries cert
+           (source:=source) (target:=target)
+           Hprojects Hsource Htarget).
+    - exact
+        (cadence_honest_net_fallback_vote_projects
+           now me src vote
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
+    - exact
+        (cadence_honest_net_fallback_commit_vote_projects
+           now me src vote
+           (source:=source) (target:=target)
+           Hslot Hprojects Hsource Htarget).
+    - subst s.
+      exact
+        (cadence_honest_net_fallback_commit_qc_projects
+           now me src entries cert
+           (source:=source) (target:=target)
+           Hprojects Hsource Htarget).
+    - unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+      inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
   Qed.
 
 End McpCadenceChorusProjectionProofs.
