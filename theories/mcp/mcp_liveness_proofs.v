@@ -2218,17 +2218,14 @@ Section McpLivenessProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -2694,17 +2691,14 @@ Section McpLivenessProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -27393,26 +27387,13 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            eapply mcp_liveness_put_slot_state_preserves_vote_seen.
-          {
-            intro Heq.
-            subst target_slot.
-            subst slot_state.
-            apply mcp_liveness_record_chunk_preserves_vote_seen.
-            exact Hseen.
-          }
-          {
-            exact Hseen.
-          }
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
+          inversion Hhandler; subst; clear Hhandler.
+          eapply mcp_liveness_put_slot_state_preserves_vote_seen.
           {
             intro Heq.
             subst target_slot.
@@ -27941,12 +27922,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -28495,12 +28475,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -29050,12 +29029,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -29612,25 +29590,10 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          set
-            (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me)).
-          {
-            inversion Hhandler; subst; clear Hhandler.
-            unfold broadcast in Hin.
-            apply in_map_iff in Hin.
-            destruct Hin as [receiver [Heq _Hin]].
-            inversion Heq.
-          }
-          {
-            inversion Hhandler; subst; clear Hhandler.
-            contradiction.
-          }
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -30048,12 +30011,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -30717,12 +30679,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -31327,12 +31288,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -31975,12 +31935,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -32704,21 +32663,10 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler.
-          {
-            unfold broadcast in Hin.
-            apply in_map_iff in Hin.
-            destruct Hin as [receiver [Heq _Hin]].
-            inversion Heq.
-          }
-          {
-            contradiction.
-          }
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -34383,12 +34331,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -34950,12 +34897,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -41811,12 +41757,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -51478,9 +51423,7 @@ Section McpLivenessProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk))
@@ -56835,8 +56778,7 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
@@ -57297,12 +57239,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me));
             inversion Hhandler; subst; clear Hhandler;
@@ -57839,12 +57780,11 @@ Section McpLivenessProofs.
         set (slot_state := get_slot_state msg_slot st) in *.
         destruct
           (decidable.bool_decide
-             (active_participating msg_slot st = true /\
-              chunk_seen chunk (mss_chunks slot_state) = false)).
+             (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
           set
             (eligible_for_vote :=
-               decidable.bool_decide (now < slot_deadline msg_slot)) in *.
+               decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
           destruct
             (decidable.bool_decide (chunk_message_recipient chunk = me)).
           {
@@ -60808,17 +60748,14 @@ Section McpLivenessProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -70812,19 +70749,16 @@ Section McpLivenessProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            repeat rewrite put_slot_state_preserves_log in Hnew;
-            contradiction.
+          inversion Hhandler; subst; clear Hhandler.
+          repeat rewrite put_slot_state_preserves_log in Hnew.
+          contradiction.
         }
         {
           inversion Hhandler; subst; clear Hhandler; contradiction.
@@ -77378,18 +77312,19 @@ Section McpLivenessProofs.
       set (slot_state := get_slot_state msg_slot st) in *.
       destruct
         (decidable.bool_decide
-           (active_participating msg_slot st = true /\
-            chunk_seen chunk (mss_chunks slot_state) = false));
+           (chunk_seen chunk (mss_chunks slot_state) = false));
         [|inversion Hhandler; subst; exact Hpresent].
-      set (eligible := decidable.bool_decide (now < slot_deadline msg_slot)).
-      destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-        inversion Hhandler; subst; clear Hhandler.
-      all:
-        (eapply mcp_liveness_put_slot_state_preserves_fallback_commit_vote;
-         [ intros Heq; subst target; subst slot_state;
-           rewrite mcp_liveness_record_chunk_preserves_fallback_commit_votes;
-           exact Hpresent
-         | exact Hpresent ]).
+      set (eligible := decidable.bool_decide (now <= slot_deadline msg_slot)).
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_liveness_put_slot_state_preserves_fallback_commit_vote.
+      {
+        intros Heq; subst target; subst slot_state.
+        rewrite mcp_liveness_record_chunk_preserves_fallback_commit_votes.
+        exact Hpresent.
+      }
+      {
+        exact Hpresent.
+      }
     }
     {
       set (msg_slot := vote_message_slot incoming_vote) in *.

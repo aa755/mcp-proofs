@@ -935,20 +935,18 @@ Section PrefixAgreementCounterexample.
   Qed.
 
   (**
-    The chunk-vote eligibility guard in [honest_net_handler] is strict:
-    a valid chunk is recorded in [mss_vote_chunks] only when the receiver's
-    local time is below the slot deadline.  Thus a future content-inclusion
-    theorem cannot rely on the closed network bound alone.  If dissemination
-    happens at [slot_start Delta s] and delivery occurs exactly [Delta] later,
-    an exact local clock reads the deadline, so the handler's
-    [now < slot_deadline s] test is false.
+    The chunk-vote eligibility guard in [honest_net_handler] includes the
+    deadline, as in the paper.  If dissemination happens at
+    [slot_start Delta s] and delivery occurs exactly [Delta] later, an exact
+    local clock reads the deadline and the handler's [now <= slot_deadline s]
+    test still succeeds.
   *)
-  Lemma audit_closed_delta_delivery_at_deadline_not_vote_eligible :
+  Lemma audit_closed_delta_delivery_at_deadline_vote_eligible :
     audit_local_clock true (slot_start 10 audit_slot1 + 10) =
       slot_deadline audit_slot1 /\
     bool_decide
-      (audit_local_clock true (slot_start 10 audit_slot1 + 10) <
-        slot_deadline audit_slot1) = false.
+      (audit_local_clock true (slot_start 10 audit_slot1 + 10) <=
+        slot_deadline audit_slot1) = true.
   Proof.
     unfold audit_local_clock, slot_start, audit_slot1.
     simpl.

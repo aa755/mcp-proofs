@@ -2552,8 +2552,7 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
           all: apply cadence_put_slot_state_signatures_safe.
           all: try exact Hsafe.
           all: eapply cadence_record_chunk_signatures_safe.
@@ -6024,14 +6023,8 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outputs st' sent; clear Hhandler.
-          {
-            eapply cadence_broadcast_chorus_message_signatures_safe; eauto.
-          }
-          {
-            contradiction.
-          }
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          contradiction.
         }
         {
           inversion Hhandler; subst outputs st' sent; contradiction.
@@ -8819,9 +8812,8 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outputs;
-            constructor.
+          inversion Hhandler; subst outputs.
+          constructor.
         }
         {
           inversion Hhandler; subst outputs.
@@ -14753,25 +14745,8 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct
-            (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst st' outputs sent; clear Hhandler.
-          {
-            exfalso.
-            eapply
-              (cadence_broadcast_sends_no_commit_vote
-                dst (msg:=MMsgChunk chunk) vote).
-            {
-              intros candidate Heq.
-              discriminate Heq.
-            }
-            {
-              exact Hin.
-            }
-          }
-          {
-            contradiction.
-          }
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          contradiction.
         }
         {
           inversion Hhandler; subst.
@@ -15254,25 +15229,8 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct
-            (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst st' outputs sent; clear Hhandler.
-          {
-            exfalso.
-            eapply
-              (cadence_broadcast_sends_no_fallback_vote
-                dst (msg:=MMsgChunk chunk) vote).
-            {
-              intros candidate Heq.
-              discriminate Heq.
-            }
-            {
-              exact Hin.
-            }
-          }
-          {
-            contradiction.
-          }
+          inversion Hhandler; subst st' outputs sent; clear Hhandler.
+          contradiction.
         }
         {
           inversion Hhandler; subst.
@@ -20720,18 +20678,7 @@ Section CadenceConcreteSafety.
         case_bool_decide.
         {
           inversion Hhandler; subst st' outputs sent.
-          destruct
-            (bool_decide (chunk_message_recipient chunk = me));
-            simpl in Hin.
-          {
-            pose proof
-              (cadence_broadcast_first_round_vote_inv
-                (MMsgChunk chunk) dst vote Hin) as Heq.
-            discriminate Heq.
-          }
-          {
-            contradiction.
-          }
+          contradiction.
         }
         {
           inversion Hhandler; subst sent; contradiction.
@@ -21901,18 +21848,7 @@ Section CadenceConcreteSafety.
         case_bool_decide.
         {
           inversion Hhandler; subst sent.
-          destruct
-            (bool_decide (chunk_message_recipient chunk = me));
-            simpl in Hin1.
-          {
-            pose proof
-              (cadence_broadcast_first_round_vote_inv
-                (MMsgChunk chunk) dst1 vote1 Hin1) as Heq.
-            discriminate Heq.
-          }
-          {
-            contradiction.
-          }
+          contradiction.
         }
         {
           inversion Hhandler; subst sent; contradiction.
@@ -24055,18 +23991,8 @@ Section CadenceConcreteSafety.
       {
         case_bool_decide.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst sent.
-          {
-            pose proof
-              (cadence_broadcast_message_inv
-                (MMsgChunk chunk) (MMsgFallbackCommitVote vote) dst Hin)
-              as Heq.
-            discriminate Heq.
-          }
-          {
-            contradiction.
-          }
+          inversion Hhandler; subst sent.
+          contradiction.
         }
         {
           inversion Hhandler; subst sent.
@@ -27239,18 +27165,15 @@ Section CadenceConcreteSafety.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
                 false));
           cbn in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            left; exact Hin.
+          inversion Hhandler; subst; clear Hhandler.
+          left; exact Hin.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -28709,18 +28632,15 @@ Section CadenceConcreteSafety.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
                 false));
           cbn in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; clear Hhandler;
-            exact Hfinalized.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hfinalized.
         }
         {
           inversion Hhandler; subst; clear Hhandler.

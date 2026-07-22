@@ -10310,30 +10310,16 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me)).
-          {
-            inversion Hhandler; subst outs st' sent; clear Hhandler.
-            exfalso.
-            unfold broadcast in Hin.
-            apply in_map_iff in Hin.
-            destruct Hin as [dst' [Heq _Hin_dst]].
-            inversion Heq.
-          }
-          {
-            inversion Hhandler; subst outs st' sent; clear Hhandler.
-            simpl in Hin.
-            contradiction.
-          }
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hin.
+          contradiction.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -10871,32 +10857,16 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me)).
-          {
-            inversion Hhandler; subst outs st' sent; clear Hhandler.
-            eapply mcp_message_in_broadcast_sigs_safe.
-            {
-              exact Hin.
-            }
-            {
-              exact Hmsg_safe.
-            }
-          }
-          {
-            inversion Hhandler; subst outs st' sent; clear Hhandler.
-            simpl in Hin.
-            contradiction.
-          }
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          simpl in Hin.
+          contradiction.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -16592,33 +16562,20 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outs st' sent; clear Hhandler;
-            eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
           {
             exact Hlocal.
           }
-          {
-            eapply mcp_record_chunk_preserves_slot_votes_sigs_safe.
-            apply Hlocal.
-          }
-          {
-            exact Hlocal.
-          }
-          {
-            eapply mcp_record_chunk_preserves_slot_votes_sigs_safe.
-            apply Hlocal.
-          }
+          eapply mcp_record_chunk_preserves_slot_votes_sigs_safe.
+          apply Hlocal.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -17484,31 +17441,19 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outs st' sent; clear Hhandler;
-            eapply mcp_record_chunk_preserves_local_chunks_sigs_safe.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          eapply mcp_record_chunk_preserves_local_chunks_sigs_safe.
           {
             exact Hmsg_safe.
           }
-          {
-            exact Hlocal.
-          }
-          {
-            exact Hmsg_safe.
-          }
-          {
-            exact Hlocal.
-          }
+          exact Hlocal.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -18101,33 +18046,20 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outs st' sent; clear Hhandler;
-            eapply mcp_put_slot_state_preserves_local_fallback_commit_sigs_safe.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          eapply mcp_put_slot_state_preserves_local_fallback_commit_sigs_safe.
           {
             exact Hlocal.
           }
-          {
-            apply mcp_record_chunk_preserves_slot_fallback_commit_sigs_safe.
-            apply Hlocal.
-          }
-          {
-            exact Hlocal.
-          }
-          {
-            apply mcp_record_chunk_preserves_slot_fallback_commit_sigs_safe.
-            apply Hlocal.
-          }
+          apply mcp_record_chunk_preserves_slot_fallback_commit_sigs_safe.
+          apply Hlocal.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -18737,33 +18669,20 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen
+             (chunk_seen
                 chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)).
         {
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst outs st' sent; clear Hhandler;
-            eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
+          eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
           {
             exact Hlocal_evidence.
           }
-          {
-            eapply mcp_record_chunk_preserves_slot_evidence_sigs_safe.
-            apply Hlocal_evidence.
-          }
-          {
-            exact Hlocal_evidence.
-          }
-          {
-            eapply mcp_record_chunk_preserves_slot_evidence_sigs_safe.
-            apply Hlocal_evidence.
-          }
+          eapply mcp_record_chunk_preserves_slot_evidence_sigs_safe.
+          apply Hlocal_evidence.
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.

@@ -1074,20 +1074,16 @@ Section McpPendingProofs.
       {
         destruct
           (decidable.bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false));
           simpl.
         {
-          destruct (decidable.bool_decide (chunk_message_recipient chunk = me));
-            intros Hhandler Hnodup;
-            inversion Hhandler; subst; clear Hhandler;
-            apply put_slot_state_preserves_pending_keys_nodup;
-            exact Hnodup.
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hnodup.
         }
         all:
           intros Hhandler Hnodup;

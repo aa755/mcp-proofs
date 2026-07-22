@@ -8141,29 +8141,13 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false));
-          simpl.
-        {
-          destruct
-            (bool_decide (chunk_message_recipient chunk = me));
-            simpl.
-          {
-            rewrite mcp_net_broadcast_length.
-            lia.
-          }
-          {
-            lia.
-          }
-        }
-        {
+          simpl;
           lia.
-        }
       }
       {
         lia.
@@ -9241,20 +9225,14 @@ Section McpNetHandlerProofs.
     { destruct (valid_chunk_message chunk) eqn:Hvalid; simpl.
       { destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl.
-        { destruct
-            (bool_decide
-               (chunk_message_recipient chunk = me));
-            simpl;
-            repeat rewrite put_slot_state_preserves_log;
-            apply log_extends_refl. }
+        { repeat rewrite put_slot_state_preserves_log.
+          apply log_extends_refl. }
         apply log_extends_refl. }
       apply log_extends_refl. }
     { destruct
@@ -9489,16 +9467,13 @@ Section McpNetHandlerProofs.
     { destruct (valid_chunk_message chunk) eqn:Hvalid; simpl in Hhandler.
       { destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
-        { destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction. }
+        { inversion Hhandler; subst; simpl in Hin; contradiction. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     { destruct
@@ -9840,17 +9815,14 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -10245,17 +10217,14 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -10636,17 +10605,14 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -11034,17 +11000,14 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }
@@ -11396,9 +11359,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -11726,9 +11687,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -12142,9 +12101,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -12537,9 +12494,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -12923,9 +12878,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -13359,9 +13312,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -13763,9 +13714,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -14159,9 +14108,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -14545,9 +14492,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -14931,9 +14876,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
@@ -15313,9 +15256,7 @@ Section McpNetHandlerProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =

@@ -10433,17 +10433,14 @@ Section McpCadenceSafetyProofs.
       {
         destruct
           (bool_decide
-             (active_participating
-                (chunk_header_slot (chunk_message_header chunk)) st = true /\
-              chunk_seen chunk
+             (chunk_seen chunk
                 (mss_chunks
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          destruct (bool_decide (chunk_message_recipient chunk = me));
-            inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; simpl in Hin; contradiction.
         }
         inversion Hhandler; subst; simpl in Hin; contradiction.
       }

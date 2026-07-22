@@ -2218,20 +2218,14 @@ Section McpProtocol.
         then
           let s := chunk_header_slot (chunk_message_header chunk) in
           let slot_state := get_slot_state s st in
-          if bool_decide
-               (active_participating s st = true /\
-                chunk_seen chunk (mss_chunks slot_state) = false)
+          if bool_decide (chunk_seen chunk (mss_chunks slot_state) = false)
           then
             let eligible_for_vote :=
-              bool_decide (now < slot_deadline s) in
+              bool_decide (now <= slot_deadline s) in
             let st' :=
               put_slot_state
                 s (record_chunk eligible_for_vote chunk slot_state) st in
-            let sent :=
-              if bool_decide (chunk_message_recipient chunk = me)
-              then broadcast (MMsgChunk chunk)
-              else [] in
-            ([], st', sent)
+            ([], st', [])
           else ([], st, [])
         else ([], st, [])
     | MMsgVote vote =>
