@@ -244,12 +244,6 @@ Section McpCadenceChorusProjection.
         end
     end.
 
-  Record CadenceByzantineReplayAction : Type :=
-    mkCadenceByzantineReplayAction {
-      cbra_sent : list (Validator * McpMessageT);
-      cbra_timers : list (timer_command McpTimerT);
-    }.
-
   Definition cadence_event_handler_node
       (ev : CadenceEventT) : option Validator :=
     match te_kind ev with
@@ -264,27 +258,12 @@ Section McpCadenceChorusProjection.
 
   Definition cadence_event_replay_action
       (watched : SlotT) (ev : CadenceEventT)
-      : CadenceByzantineReplayAction :=
-    {|
-      cbra_sent :=
-        project_cadence_packets watched (event_sent_packets ev);
-      cbra_timers :=
-        match te_kind ev with
-        | TimedEventDeliverTimers _ _ _ commands =>
-            project_cadence_timer_commands watched commands
-        | TimedEventInput _ _ _ _ commands =>
-            project_cadence_timer_commands watched commands
-        | TimedEventStartup _ _ _ commands =>
-            project_cadence_timer_commands watched commands
-        | TimedEventTimer _ _ _ _ commands =>
-            project_cadence_timer_commands watched commands
-        | _ => []
-        end;
-    |}.
+      : list (Validator * McpMessageT) :=
+    project_cadence_packets watched (event_sent_packets ev).
 
   Fixpoint cadence_byzantine_replay_actions
       (watched : SlotT) (v : Validator) (tr : list CadenceEventT)
-      : list CadenceByzantineReplayAction :=
+      : list (list (Validator * McpMessageT)) :=
     match tr with
     | [] => []
     | ev :: rest =>
@@ -303,43 +282,56 @@ Section McpCadenceChorusProjection.
   Variable source_trace : list CadenceEventT.
   Variable watched_slot : SlotT.
 
-  Definition cadence_replay_action_at
-      (v : Validator) (cursor : nat) : CadenceByzantineReplayAction :=
-    nth cursor
-      (cadence_byzantine_replay_actions watched_slot v source_trace)
-      {| cbra_sent := []; cbra_timers := [] |}.
+  Definition CadenceByzantineReplayState : Type :=
+    list (list (Validator * McpMessageT)).
 
-  Definition cadence_replay_byzantine_init (_v : Validator) : nat := 0.
+  Definition cadence_replay_byzantine_init
+      (v : Validator) : CadenceByzantineReplayState :=
+    cadence_byzantine_replay_actions watched_slot v source_trace.
 
   Definition cadence_replay_byzantine_step
-      (v : Validator) (cursor : nat)
-      : list McpOutputT * nat * list (Validator * McpMessageT) :=
-    let action := cadence_replay_action_at v cursor in
-    ([], S cursor, cbra_sent action).
+      (actions : CadenceByzantineReplayState)
+      : list McpOutputT * CadenceByzantineReplayState *
+        list (Validator * McpMessageT) :=
+    match actions with
+    | [] => ([], [], [])
+    | sent :: rest => ([], rest, sent)
+    end.
 
   Definition cadence_replay_byzantine_net_handler
-      (me _src : Validator) (_msg : McpMessageT) (cursor : nat)
-      : list McpOutputT * nat * list (Validator * McpMessageT) :=
-    cadence_replay_byzantine_step me cursor.
+      (_me _src : Validator) (_msg : McpMessageT)
+      (actions : CadenceByzantineReplayState)
+      : list McpOutputT * CadenceByzantineReplayState *
+        list (Validator * McpMessageT) :=
+    cadence_replay_byzantine_step actions.
 
   Definition cadence_replay_byzantine_input_handler
-      (me : Validator) (_inp : McpInputT) (cursor : nat)
-      : list McpOutputT * nat * list (Validator * McpMessageT) :=
-    cadence_replay_byzantine_step me cursor.
+      (_me : Validator) (_inp : McpInputT)
+      (actions : CadenceByzantineReplayState)
+      : list McpOutputT * CadenceByzantineReplayState *
+        list (Validator * McpMessageT) :=
+    cadence_replay_byzantine_step actions.
 
   Definition cadence_replay_byzantine_startup_handler
-      (me : Validator) (cursor : nat)
-      : list McpOutputT * nat * list (Validator * McpMessageT) *
+      (_me : Validator) (actions : CadenceByzantineReplayState)
+      : list McpOutputT * CadenceByzantineReplayState *
+        list (Validator * McpMessageT) *
         list (timer_command McpTimerT) :=
-    let action := cadence_replay_action_at me cursor in
-    ([], S cursor, cbra_sent action, cbra_timers action).
+    match actions with
+    | [] => ([], [], [], [])
+    | sent :: rest => ([], rest, sent, [])
+    end.
 
   Definition cadence_replay_byzantine_timer_handler
-      (me : Validator) (_tm : McpTimerT) (cursor : nat)
-      : list McpOutputT * nat * list (Validator * McpMessageT) *
+      (_me : Validator) (_tm : McpTimerT)
+      (actions : CadenceByzantineReplayState)
+      : list McpOutputT * CadenceByzantineReplayState *
+        list (Validator * McpMessageT) *
         list (timer_command McpTimerT) :=
-    let action := cadence_replay_action_at me cursor in
-    ([], S cursor, cbra_sent action, cbra_timers action).
+    match actions with
+    | [] => ([], [], [], [])
+    | sent :: rest => ([], rest, sent, [])
+    end.
 
   Let ProjectedMcpTimedParamsT : TimedParams :=
     McpTimedParams
