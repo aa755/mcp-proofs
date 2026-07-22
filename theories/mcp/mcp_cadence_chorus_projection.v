@@ -142,7 +142,7 @@ Section McpCadenceChorusProjection.
       list (timer_command CadenceTimerT).
   Variable local_clock : Validator -> GlobalTime -> LocalTime.
 
-  Let CadenceTimedParamsT : TimedParams :=
+  Definition CadenceProjectionSourceTimedParams : TimedParams :=
     CadenceTimedParams
       (validators:=validators)
       validators_all validators_nodup node_is_honest
@@ -161,8 +161,10 @@ Section McpCadenceChorusProjection.
       cadence_byzantine_input_handler cadence_byzantine_startup_handler
       cadence_byzantine_timer_handler local_clock.
 
-  Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
-  Let CadencePacketT : Type := @timed_packet CadenceTimedParamsT.
+  Definition CadenceProjectionSourceEvent : Type :=
+    @timed_event CadenceProjectionSourceTimedParams.
+  Definition CadenceProjectionSourcePacket : Type :=
+    @timed_packet CadenceProjectionSourceTimedParams.
 
   (** The slot named by each Chorus network message. *)
   Definition mcp_message_slot (msg : McpMessageT) : SlotT :=
@@ -196,7 +198,7 @@ Section McpCadenceChorusProjection.
 
   (** Keep the destination and body of a watched-slot Chorus packet. *)
   Definition project_cadence_packet_body
-      (watched : SlotT) (packet : CadencePacketT)
+      (watched : SlotT) (packet : CadenceProjectionSourcePacket)
       : option (Validator * McpMessageT) :=
     match tp_body packet with
     | CMsgChorus msg =>
@@ -207,7 +209,7 @@ Section McpCadenceChorusProjection.
     end.
 
   Fixpoint project_cadence_packets
-      (watched : SlotT) (packets : list CadencePacketT)
+      (watched : SlotT) (packets : list CadenceProjectionSourcePacket)
       : list (Validator * McpMessageT) :=
     match packets with
     | [] => []
@@ -245,7 +247,7 @@ Section McpCadenceChorusProjection.
     end.
 
   Definition cadence_event_handler_node
-      (ev : CadenceEventT) : option Validator :=
+      (ev : CadenceProjectionSourceEvent) : option Validator :=
     match te_kind ev with
     | TimedEventDeliver packet _ _ => Some (tp_dst packet)
     | TimedEventDeliverTimers packet _ _ _ => Some (tp_dst packet)
@@ -257,12 +259,13 @@ Section McpCadenceChorusProjection.
     end.
 
   Definition cadence_event_replay_action
-      (watched : SlotT) (ev : CadenceEventT)
+      (watched : SlotT) (ev : CadenceProjectionSourceEvent)
       : list (Validator * McpMessageT) :=
     project_cadence_packets watched (event_sent_packets ev).
 
   Fixpoint cadence_byzantine_replay_actions
-      (watched : SlotT) (v : Validator) (tr : list CadenceEventT)
+      (watched : SlotT) (v : Validator)
+      (tr : list CadenceProjectionSourceEvent)
       : list (list (Validator * McpMessageT)) :=
     match tr with
     | [] => []
@@ -280,7 +283,7 @@ Section McpCadenceChorusProjection.
     end.
 
   Fixpoint cadence_byzantine_timer_event_count
-      (v : Validator) (tr : list CadenceEventT) : nat :=
+      (v : Validator) (tr : list CadenceProjectionSourceEvent) : nat :=
     match tr with
     | [] => 0
     | ev :: rest =>
@@ -295,7 +298,7 @@ Section McpCadenceChorusProjection.
         end
     end.
 
-  Variable source_trace : list CadenceEventT.
+  Variable source_trace : list CadenceProjectionSourceEvent.
   Variable watched_slot : SlotT.
 
   Definition CadenceByzantineReplayState : Type :=
@@ -353,7 +356,7 @@ Section McpCadenceChorusProjection.
     | sent :: rest => ([], rest, sent, [])
     end.
 
-  Let ProjectedMcpTimedParamsT : TimedParams :=
+  Definition CadenceProjectedMcpTimedParams : TimedParams :=
     McpTimedParams
       (validators:=validators)
       validators_all validators_nodup node_is_honest
@@ -374,8 +377,11 @@ Section McpCadenceChorusProjection.
       cadence_replay_byzantine_timer_handler
       local_clock.
 
-  Let ProjectedMcpEventT : Type := @timed_event ProjectedMcpTimedParamsT.
-  Let ProjectedMcpNetworkT : Type := @timed_network ProjectedMcpTimedParamsT.
-  Let ProjectedMcpPacketT : Type := @timed_packet ProjectedMcpTimedParamsT.
+  Definition CadenceProjectedMcpEvent : Type :=
+    @timed_event CadenceProjectedMcpTimedParams.
+  Definition CadenceProjectedMcpNetwork : Type :=
+    @timed_network CadenceProjectedMcpTimedParams.
+  Definition CadenceProjectedMcpPacket : Type :=
+    @timed_packet CadenceProjectedMcpTimedParams.
 
 End McpCadenceChorusProjection.
