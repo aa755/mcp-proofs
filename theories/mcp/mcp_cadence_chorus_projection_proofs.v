@@ -2647,4 +2647,150 @@ Section McpCadenceChorusProjectionProofs.
         exact Hstate.
   Qed.
 
+  Lemma cadence_honest_phase_timer_full_projects
+      (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent
+      source_commands target_commands :
+    (tm = MTimerVote watched_slot \/
+     tm = MTimerFallback watched_slot \/
+     tm = MTimerMvba watched_slot) ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus tm) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_timer now me tm target =
+      (target_outputs, target', target_sent, target_commands) ->
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent /\
+    project_cadence_timer_commands watched_slot source_commands =
+      List.filter
+        (fun command =>
+           match command with
+           | ScheduleTimerAt _ payload =>
+               mcp_timer_for_slot watched_slot payload
+           end)
+        target_commands /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target'.
+  Proof.
+    intros Htimer Hprojects Hsource Htarget.
+    cbn [cadence_honest_timer_handler] in Hsource.
+    fold (run_honest_timer now me tm (cls_chorus source_local)) in Hsource.
+    destruct (run_honest_timer now me tm (cls_chorus source_local))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hmcp.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor source_local) (cls_acs source_local))
+      as [[[finished_outputs finished_state] routed_sent] routed_commands]
+      eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_honest_phase_timer_watched_projects
+         (tm:=tm) now me Htimer Hprojects Hmcp Htarget)
+      as [_Houtputs [Hsent [Hcommands Hstate]]].
+    destruct (cadence_finish_chorus_step_projects Hfinish)
+      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+    split.
+    - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
+      rewrite Hrouted_sent, app_nil_r, Hsent.
+      reflexivity.
+    - split.
+      + rewrite project_cadence_timer_commands_app.
+        rewrite project_wrap_mcp_timer_commands.
+        rewrite Hrouted_commands, app_nil_r, Hcommands.
+        reflexivity.
+      + rewrite Hchorus.
+        exact Hstate.
+  Qed.
+
+  Lemma cadence_honest_slot_start_timer_full_projects
+      (now : LocalTime) (me : Validator) (source_slot : SlotT)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent
+      source_commands target_commands :
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus (MTimerSlotStart source_slot)) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_timer now me (MTimerSlotStart watched_slot) target =
+      (target_outputs, target', target_sent, target_commands) ->
+    project_cadence_sent watched_slot source_sent = target_sent /\
+    project_cadence_timer_commands watched_slot source_commands =
+      List.filter
+        (fun command =>
+           match command with
+           | ScheduleTimerAt _ payload =>
+               mcp_timer_for_slot watched_slot payload
+           end)
+        target_commands /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    cbn [cadence_honest_timer_handler] in Hsource.
+    fold
+      (run_honest_timer now me (MTimerSlotStart source_slot)
+         (cls_chorus source_local)) in Hsource.
+    destruct
+      (run_honest_timer now me (MTimerSlotStart source_slot)
+         (cls_chorus source_local))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hmcp.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor source_local) (cls_acs source_local))
+      as [[[finished_outputs finished_state] routed_sent] routed_commands]
+      eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_honest_slot_start_timer_projects
+         now me source_slot Hprojects Hmcp Htarget)
+      as [_Houtputs [Hsent [Hcommands Hstate]]].
+    destruct (cadence_finish_chorus_step_projects Hfinish)
+      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+    split.
+    - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
+      rewrite Hrouted_sent, app_nil_r.
+      exact Hsent.
+    - split.
+      + rewrite project_cadence_timer_commands_app.
+        rewrite project_wrap_mcp_timer_commands.
+        rewrite Hrouted_commands, app_nil_r, Hcommands.
+        reflexivity.
+      + rewrite Hchorus.
+        exact Hstate.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
