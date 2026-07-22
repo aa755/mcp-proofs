@@ -175,6 +175,20 @@ Section McpCadenceChorusProjectionProofs.
       valid_mvba_input try_fallback_metablock
       me now watched_slot st.
 
+  Let run_honest_net
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st : McpLocalStateT) :=
+    honest_net_handler
+      validators network_delta
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock
+      now me src msg st.
+
   Let strip_mcp_logs : list McpOutput -> list McpOutput :=
     @mcp_outputs_without_logs Validator Payload Root Sig.
 
@@ -266,6 +280,38 @@ Section McpCadenceChorusProjectionProofs.
       [Hslot Hpending Hopened Hcompleted Hskipped].
     unfold active_participating, slot_finalized, slot_skipped.
     rewrite Hslot, Hopened, Hskipped.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_finalized
+      (source target : McpLocalStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    slot_finalized watched_slot source = slot_finalized watched_slot target.
+  Proof.
+    intros Hprojects.
+    unfold slot_finalized.
+    rewrite (cadence_projected_slot_state Hprojects).
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_skipped
+      (source target : McpLocalStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    slot_skipped watched_slot source = slot_skipped watched_slot target.
+  Proof.
+    intros Hprojects.
+    exact (cadence_projected_skipped Hprojects).
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_resolved
+      (source target : McpLocalStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    slot_resolved watched_slot source = slot_resolved watched_slot target.
+  Proof.
+    intros Hprojects.
+    unfold slot_resolved, slot_number_resolved.
+    rewrite (cadence_projected_completed Hprojects).
+    rewrite (cadence_projected_skipped Hprojects).
     reflexivity.
   Qed.
 
@@ -442,6 +488,52 @@ Section McpCadenceChorusProjectionProofs.
       apply cadence_honest_chorus_state_projects_put.
       exact Hprojects.
     - inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_chunk_projects
+      (now : LocalTime) (me src : Validator) (chunk : ChunkMessageT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    chunk_header_slot (chunk_message_header chunk) = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgChunk chunk) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgChunk chunk) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    destruct (valid_chunk_message chunk) eqn:Hvalid.
+    - rewrite Hslot in Hsource, Htarget.
+      rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+      destruct
+        (bool_decide
+           (chunk_seen chunk
+              (mss_chunks (get_slot_state watched_slot source)) = false))
+        eqn:Hseen.
+      + inversion Hsource; inversion Htarget;
+          subst source_outputs source' source_sent
+            target_outputs target' target_sent;
+          clear Hsource Htarget.
+        split; [reflexivity |].
+        split; [reflexivity |].
+        apply cadence_honest_chorus_state_projects_put.
+        exact Hprojects.
+      + inversion Hsource; inversion Htarget;
+          subst source_outputs source' source_sent
+            target_outputs target' target_sent;
+          clear Hsource Htarget.
+        split; [reflexivity |].
+        split; [reflexivity | exact Hprojects].
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
       split; [reflexivity |].
       split; [reflexivity | exact Hprojects].
   Qed.
