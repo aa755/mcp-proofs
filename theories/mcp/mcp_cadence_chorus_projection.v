@@ -384,4 +384,156 @@ Section McpCadenceChorusProjection.
   Definition CadenceProjectedMcpPacket : Type :=
     @timed_packet CadenceProjectedMcpTimedParams.
 
+  (** A target packet is the watched-slot Chorus body of a source packet. *)
+  Definition cadence_packet_projects
+      (source : CadenceProjectionSourcePacket)
+      (target : CadenceProjectedMcpPacket) : Prop :=
+    tp_sender target = tp_sender source /\
+    tp_src target = tp_src source /\
+    tp_dst target = tp_dst source /\
+    tp_sent_at target = tp_sent_at source /\
+    tp_body source = CMsgChorus (tp_body target) /\
+    mcp_message_for_slot watched_slot (tp_body target) = true.
+
+  (**
+    Filtered correspondence between the two in-flight queues.  ACS packets and
+    Chorus packets for other slots are absent from the target queue.  Packet
+    identifiers are deliberately not related: each semantics allocates ids
+    for the packets retained in its own queue.
+  *)
+  Inductive cadence_packet_queue_projects :
+      list CadenceProjectionSourcePacket ->
+      list CadenceProjectedMcpPacket -> Prop :=
+  | CadencePacketQueueProjectsNil :
+      cadence_packet_queue_projects [] []
+  | CadencePacketQueueProjectsSkip source source_rest target_rest :
+      project_cadence_packet_body watched_slot source = None ->
+      cadence_packet_queue_projects source_rest target_rest ->
+      cadence_packet_queue_projects
+        (source :: source_rest) target_rest
+  | CadencePacketQueueProjectsKeep
+      source target source_rest target_rest :
+      cadence_packet_projects source target ->
+      cadence_packet_queue_projects source_rest target_rest ->
+      cadence_packet_queue_projects
+        (source :: source_rest) (target :: target_rest).
+
+  Definition cadence_timer_projects
+      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
+      (target : @scheduled_timer CadenceProjectedMcpTimedParams) : Prop :=
+    st_owner target = st_owner source /\
+    st_deadline target = st_deadline source /\
+    exists tm,
+      st_timer source = CTimerChorus tm /\
+      st_timer target = tm /\
+      mcp_timer_for_slot watched_slot tm = true.
+
+  (**
+    Filtered correspondence between scheduled timers.  An MCP timer for the
+    watched slot is retained.  The watched slot-start timer may also be absent
+    from the target: [slot_start_timer_step] drains every due proposal, so a
+    delayed earlier slot-start callback can legitimately consume the target's
+    watched timer while producing the same watched-slot action.
+  *)
+  Inductive cadence_timer_queue_projects :
+      list (@scheduled_timer CadenceProjectionSourceTimedParams) ->
+      list (@scheduled_timer CadenceProjectedMcpTimedParams) -> Prop :=
+  | CadenceTimerQueueProjectsNil :
+      cadence_timer_queue_projects [] []
+  | CadenceTimerQueueProjectsSkip
+      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
+      source_rest target_rest :
+      (forall target, ~ cadence_timer_projects source target) ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        (source :: source_rest) target_rest
+  | CadenceTimerQueueProjectsSkipWatchedStart
+      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
+      source_rest target_rest :
+      st_timer source = CTimerChorus (MTimerSlotStart watched_slot) ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        (source :: source_rest) target_rest
+  | CadenceTimerQueueProjectsKeep
+      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
+      (target : @scheduled_timer CadenceProjectedMcpTimedParams)
+      source_rest target_rest :
+      cadence_timer_projects source target ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        (source :: source_rest) (target :: target_rest).
+
+  Definition proposal_is_for_watched_slot (proposal : ProposalT) : bool :=
+    bool_decide (proposal_slot proposal = watched_slot).
+
+  Definition watched_pending_proposals (st : McpLocalState) : list ProposalT :=
+    List.filter proposal_is_for_watched_slot
+      (@mls_pending_proposals
+         Validator Payload Root Chunk MerkleProof Share Sig st).
+
+  (**
+    The part of an honest Chorus state that can affect the watched instance.
+    Logs and other slots are excluded: opening a scheduled prefix deliberately
+    gives the composed node different lower-slot bookkeeping from a standalone
+    one-slot execution.
+  *)
+  Record cadence_honest_chorus_state_projects
+      (source target : McpLocalState) : Prop := {
+    cadence_projected_slot_state :
+      get_slot_state watched_slot source =
+      get_slot_state watched_slot target;
+    cadence_projected_pending_proposals :
+      watched_pending_proposals source = watched_pending_proposals target;
+    cadence_projected_opened :
+      slot_opened watched_slot source = slot_opened watched_slot target;
+    cadence_projected_completed :
+      slot_number_completed
+        (slot_number watched_slot) (mls_completed_slots source) =
+      slot_number_completed
+        (slot_number watched_slot) (mls_completed_slots target);
+    cadence_projected_skipped :
+      slot_number_skipped
+        (slot_number watched_slot) (mls_skipped_slots source) =
+      slot_number_skipped
+        (slot_number watched_slot) (mls_skipped_slots target);
+  }.
+
+  (** Source and target node states agree on the watched honest instance. *)
+  Inductive cadence_node_state_projects
+      (remaining_trace : list CadenceProjectionSourceEvent)
+      (v : Validator) :
+      @NodeState CadenceProjectionSourceTimedParams ->
+      @NodeState CadenceProjectedMcpTimedParams -> Prop :=
+  | CadenceHonestNodeStateProjects source target :
+      node_is_honest v = true ->
+      cadence_honest_chorus_state_projects (cls_chorus source) target ->
+      cadence_node_state_projects
+        (CadenceHonestNodeState source) (McpHonestState target)
+  | CadenceByzantineNodeStateProjects source :
+      node_is_honest v = false ->
+      cadence_node_state_projects
+        (CadenceByzantineNodeState source)
+        (McpByzantineState
+           (cadence_byzantine_replay_actions
+              watched_slot v remaining_trace)).
+
+  (** Full simulation invariant at a source/target network boundary. *)
+  Record cadence_network_projects
+      (remaining_trace : list CadenceProjectionSourceEvent)
+      (source : @timed_network CadenceProjectionSourceTimedParams)
+      (target : CadenceProjectedMcpNetwork) : Prop := {
+    cadence_projected_time : tn_time source = tn_time target;
+    cadence_projected_started : tn_started source = tn_started target;
+    cadence_projected_states :
+      forall v,
+        cadence_node_state_projects remaining_trace v
+          (tn_state source v) (tn_state target v);
+    cadence_projected_packets :
+      cadence_packet_queue_projects
+        (tn_packets source) (tn_packets target);
+    cadence_projected_timers :
+      cadence_timer_queue_projects
+        (tn_timers source) (tn_timers target);
+  }.
+
 End McpCadenceChorusProjection.
