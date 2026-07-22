@@ -155,6 +155,10 @@ Section McpCadenceChorusProjectionProofs.
   Let TargetTimedParams : TimedParams :=
     CadenceProjectedMcpTimedParams source_trace watched_slot.
 
+  Let ReplayState : Type := list (list (Validator * McpMessageT)).
+  Let replay_init : Validator -> ReplayState :=
+    cadence_replay_byzantine_init source_trace watched_slot.
+
   Lemma mcp_message_for_own_slot (msg : McpMessageT) :
     mcp_message_for_slot watched_slot msg = true ->
     mcp_message_slot msg = watched_slot.
@@ -199,6 +203,61 @@ Section McpCadenceChorusProjectionProofs.
     unfold active_participating, slot_finalized, slot_skipped.
     rewrite Hslot, Hopened, Hskipped.
     reflexivity.
+  Qed.
+
+  Lemma cadence_packet_queue_projects_app
+      (source_left source_right : list (@timed_packet SourceTimedParams))
+      (target_left target_right : list (@timed_packet TargetTimedParams)) :
+    cadence_packet_queue_projects
+      (watched_slot:=watched_slot) source_left target_left ->
+    cadence_packet_queue_projects
+      (watched_slot:=watched_slot) source_right target_right ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (source_left ++ source_right) (target_left ++ target_right).
+  Proof.
+    intros Hleft Hright.
+    induction Hleft.
+    - simpl.
+      exact Hright.
+    - simpl.
+      eapply CadencePacketQueueProjectsSkip.
+      + exact H.
+      + apply IHHleft.
+    - simpl.
+      eapply CadencePacketQueueProjectsKeep.
+      + exact H.
+      + apply IHHleft.
+  Qed.
+
+  Lemma cadence_initial_network_projects :
+    cadence_network_projects source_trace
+      (@timed_init_network SourceTimedParams)
+      (@timed_init_network TargetTimedParams).
+  Proof.
+    constructor.
+    - reflexivity.
+    - reflexivity.
+    - intros v.
+      change
+        (cadence_node_state_projects
+          (source_trace:=source_trace) (watched_slot:=watched_slot)
+          source_trace v
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+          (@initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             ReplayState node_is_honest replay_init v)).
+      unfold cadence_initial_node_state, initial_node_state.
+      destruct (node_is_honest v) eqn:Hhonest.
+      + eapply CadenceHonestNodeStateProjects.
+        * exact Hhonest.
+        * apply cadence_honest_chorus_state_projects_initial.
+      + eapply CadenceByzantineNodeStateProjects.
+        exact Hhonest.
+    - constructor.
+    - constructor.
   Qed.
 
 End McpCadenceChorusProjectionProofs.
