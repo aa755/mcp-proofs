@@ -2535,4 +2535,116 @@ Section McpCadenceChorusProjectionProofs.
     exact Hproject.
   Qed.
 
+  Lemma cadence_honest_input_proposal_full_projects
+      (me : Validator) (proposal : ProposalT)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent source_commands :
+    proposal_slot proposal = watched_slot ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_input_handler_full
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators sign_fallback_entry sign_commit_entries
+      valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me (CInputProposal proposal) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_input me (MInputProposal proposal) target =
+      (target_outputs, target', target_sent) ->
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold cadence_honest_input_handler_full in Hsource.
+    fold
+      (run_honest_input me (MInputProposal proposal)
+         (cls_chorus source_local)) in Hsource.
+    destruct
+      (run_honest_input me (MInputProposal proposal)
+         (cls_chorus source_local))
+      as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_honest_input_proposal_watched_projects
+         me proposal Hslot Hprojects Hmcp Htarget)
+      as [_Houtputs [Hsent Hstate]].
+    split.
+    - rewrite project_wrap_mcp_sent, Hsent.
+      reflexivity.
+    - split; [reflexivity | exact Hstate].
+  Qed.
+
+  Lemma cadence_honest_input_mvba_full_projects
+      (me : Validator) (now : LocalTime) (mb : MetaBlockT)
+      (cert : MvbaCert)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent source_commands :
+    metablock_slot mb = watched_slot ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_input_handler_full
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators sign_fallback_entry sign_commit_entries
+      valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me (CInputMvbaDecision now watched_slot mb cert) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_input me (MInputMvbaDecision watched_slot mb cert) target =
+      (target_outputs, target', target_sent) ->
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold cadence_honest_input_handler_full in Hsource.
+    fold
+      (run_honest_input me
+         (MInputMvbaDecision watched_slot mb cert)
+         (cls_chorus source_local)) in Hsource.
+    destruct
+      (run_honest_input me
+         (MInputMvbaDecision watched_slot mb cert)
+         (cls_chorus source_local))
+      as [[mcp_outputs chorus'] mcp_sent] eqn:Hmcp.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor source_local) (cls_acs source_local))
+      as [[[finished_outputs finished_state] routed_sent] routed_commands]
+      eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_honest_input_mvba_watched_projects
+         me mb cert Hprojects Hmcp Htarget)
+      as [_Houtputs [Hsent Hstate]].
+    destruct
+      (cadence_finish_chorus_step_projects
+         Hfinish)
+      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+    split.
+    - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
+      rewrite Hrouted_sent, app_nil_r, Hsent.
+      reflexivity.
+    - split.
+      + exact Hrouted_commands.
+      + rewrite Hchorus.
+        exact Hstate.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
