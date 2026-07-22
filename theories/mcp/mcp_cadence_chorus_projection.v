@@ -1,0 +1,369 @@
+(**
+  Per-slot projection from executable Cadence to standalone Chorus.
+
+  Cadence interleaves one Chorus instance per slot with Conductor and ACS in a
+  single timed node.  The standalone Chorus liveness theorem should not be
+  reproved for that product.  This file instead constructs the protocol
+  instance used by a per-slot simulation:
+
+  - honest target nodes run the existing MCP/Chorus handlers;
+  - only Chorus messages and timers for one watched slot are retained; and
+  - Byzantine target nodes replay the watched-slot packets actually emitted by
+    the corresponding Byzantine Cadence events.
+
+  The replay state is just a cursor into the finite source trace.  It does not
+  grant the proof any new signatures: every replayed message is copied from a
+  real Cadence event, so the closed Cadence parametricity argument remains the
+  source of signature provenance.
+
+  Most names in these HTML files are hyperlinks to their definitions.
+*)
+
+From Stdlib Require Import Arith Bool List Lia.
+From stdpp Require Import base decidable numbers.
+
+Require Import monad.proofs.consensus.mcp.core.
+Require Import monad.proofs.consensus.mcp.mcp_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
+
+Import ListNotations.
+
+Set Implicit Arguments.
+Set Default Goal Selector "!".
+
+Section McpCadenceChorusProjection.
+  Context {Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert CadenceByzantineData : Type}.
+  Context `{!EqDecision Validator}.
+  Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Chunk}.
+  Context `{!EqDecision MerkleProof}.
+  Context `{!EqDecision Share}.
+  Context `{!EqDecision Sig}.
+  Context `{!EqDecision FastCommitCert}.
+  Context `{!EqDecision MvbaCert}.
+  Context `{!EqDecision CadenceByzantineData}.
+
+  Let SlotT : Type := @Slot Validator.
+  Let ProposalT : Type := @Proposal Validator Payload.
+  Let EntryT : Type := @Entry Validator Root.
+  Let ChunkMessageT : Type :=
+    @ChunkMessage Validator Root Chunk MerkleProof Sig.
+  Let VoteMessageT : Type :=
+    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+  Let FallbackVoteMessageT : Type :=
+    @FallbackVoteMessage Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
+  Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpMessageT : Type :=
+    @McpMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let McpInputT : Type := @McpInput Validator Payload Root Sig MvbaCert.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
+  Let McpTimerT : Type := @McpTimer Validator.
+  Let CadenceMessageT : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert.
+  Let CadenceOutputT : Type := @CadenceOutput Validator Payload Root Sig.
+  Let CadenceTimerT : Type := @CadenceTimer Validator.
+
+  Variable validators : list Validator.
+  Hypothesis validators_all : forall v : Validator, In v validators.
+  Hypothesis validators_nodup : List.NoDup validators.
+  Variable node_is_honest : Validator -> bool.
+
+  Variable network_delta phase_gap clock_epsilon : nat.
+  Variable proposal_root : ProposalT -> Root.
+  Variable proposal_chunk : ProposalT -> Validator -> Chunk.
+  Variable proposal_merkle_proof : ProposalT -> Validator -> MerkleProof.
+  Variable fallback_reencoded_chunk :
+    SlotT -> Validator -> Root -> Validator -> Chunk.
+  Variable fallback_reencoded_merkle_proof :
+    SlotT -> Validator -> Root -> Validator -> MerkleProof.
+  Variable decrypt_share : Validator -> SlotT -> Share.
+  Variable recover_proposals :
+    SlotT -> list EntryT -> @ProposalVector Validator Payload.
+  Variable fallback_decoded_root :
+    Validator -> SlotT -> Validator ->
+    list VoteMessageT -> list ChunkMessageT -> option (Root * Sig).
+
+  Variable sign_proposal_root : Validator -> SlotT -> Root -> Sig.
+  Variable sign_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_entry : Validator -> EntryT -> Sig.
+  Variable sign_fallback_slot : Validator -> SlotT -> Sig.
+  Variable sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig.
+
+  Variable valid_chunk_message : ChunkMessageT -> bool.
+  Variable valid_vote_message : Validator -> VoteMessageT -> bool.
+  Variable valid_fast_metablock : MetaBlockT -> bool.
+  Variable valid_commit_vote : Validator -> CommitVoteRecordT -> bool.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
+  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
+  Variable valid_mvba_input : MetaBlockT -> bool.
+  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
+
+  Variable try_fast_metablock :
+    SlotT -> list VoteMessageT -> option MetaBlockT.
+  Variable try_fast_commit_certificate :
+    SlotT -> list EntryT -> list CommitVoteRecordT ->
+    option FastCommitCert.
+  Variable try_fallback_metablock :
+    SlotT -> list FallbackVoteMessageT -> option MetaBlockT.
+
+  Variable conductor_config : @AcsConductorConfig Validator.
+  Variable acs_decision_delay : LocalTime.
+  Variable cadence_byzantine_init : Validator -> CadenceByzantineData.
+  Variable cadence_byzantine_net_handler :
+    LocalTime -> Validator -> Validator -> CadenceMessageT ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_input_handler :
+    Validator ->
+    @CadenceInput Validator Payload Root Sig MvbaCert ->
+    CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT).
+  Variable cadence_byzantine_startup_handler :
+    Validator -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable cadence_byzantine_timer_handler :
+    LocalTime -> Validator -> CadenceTimerT -> CadenceByzantineData ->
+    list CadenceOutputT * CadenceByzantineData *
+      list (Validator * CadenceMessageT) *
+      list (timer_command CadenceTimerT).
+  Variable local_clock : Validator -> GlobalTime -> LocalTime.
+
+  Let CadenceTimedParamsT : TimedParams :=
+    CadenceTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_byzantine_init cadence_byzantine_net_handler
+      cadence_byzantine_input_handler cadence_byzantine_startup_handler
+      cadence_byzantine_timer_handler local_clock.
+
+  Let CadenceEventT : Type := @timed_event CadenceTimedParamsT.
+  Let CadencePacketT : Type := @timed_packet CadenceTimedParamsT.
+
+  (** The slot named by each Chorus network message. *)
+  Definition mcp_message_slot (msg : McpMessageT) : SlotT :=
+    match msg with
+    | MMsgChunk chunk => chunk_header_slot (chunk_message_header chunk)
+    | MMsgVote vote => vote_message_slot vote
+    | MMsgFastBlock s _ => s
+    | MMsgCommitVote vote => commit_vote_slot vote
+    | MMsgFastCommitQC s _ _ => s
+    | MMsgFallbackVote vote => fallback_vote_slot vote
+    | MMsgFallbackCommitVote vote => fallback_commit_vote_slot vote
+    | MMsgFallbackCommitQC s _ _ => s
+    | MMsgCommit s _ _ => s
+    end.
+
+  Definition mcp_message_for_slot
+      (watched : SlotT) (msg : McpMessageT) : bool :=
+    bool_decide (mcp_message_slot msg = watched).
+
+  Definition mcp_timer_slot (tm : McpTimerT) : SlotT :=
+    match tm with
+    | MTimerSlotStart s => s
+    | MTimerVote s => s
+    | MTimerFallback s => s
+    | MTimerMvba s => s
+    end.
+
+  Definition mcp_timer_for_slot
+      (watched : SlotT) (tm : McpTimerT) : bool :=
+    bool_decide (mcp_timer_slot tm = watched).
+
+  (** Keep the destination and body of a watched-slot Chorus packet. *)
+  Definition project_cadence_packet_body
+      (watched : SlotT) (packet : CadencePacketT)
+      : option (Validator * McpMessageT) :=
+    match tp_body packet with
+    | CMsgChorus msg =>
+        if mcp_message_for_slot watched msg
+        then Some (tp_dst packet, msg)
+        else None
+    | CMsgAcs _ => None
+    end.
+
+  Fixpoint project_cadence_packets
+      (watched : SlotT) (packets : list CadencePacketT)
+      : list (Validator * McpMessageT) :=
+    match packets with
+    | [] => []
+    | packet :: rest =>
+        match project_cadence_packet_body watched packet with
+        | Some sent => sent :: project_cadence_packets watched rest
+        | None => project_cadence_packets watched rest
+        end
+    end.
+
+  Definition project_cadence_timer_command
+      (watched : SlotT) (command : timer_command CadenceTimerT)
+      : option (timer_command McpTimerT) :=
+    match command with
+    | ScheduleTimerAt deadline (CTimerChorus tm) =>
+        if mcp_timer_for_slot watched tm
+        then Some (ScheduleTimerAt deadline tm)
+        else None
+    | ScheduleTimerAt _ (CTimerOpenSlot _) => None
+    | ScheduleTimerAt _ (CTimerAcsDecide _) => None
+    end.
+
+  Fixpoint project_cadence_timer_commands
+      (watched : SlotT)
+      (commands : list (timer_command CadenceTimerT))
+      : list (timer_command McpTimerT) :=
+    match commands with
+    | [] => []
+    | command :: rest =>
+        match project_cadence_timer_command watched command with
+        | Some projected =>
+            projected :: project_cadence_timer_commands watched rest
+        | None => project_cadence_timer_commands watched rest
+        end
+    end.
+
+  Record CadenceByzantineReplayAction : Type :=
+    mkCadenceByzantineReplayAction {
+      cbra_sent : list (Validator * McpMessageT);
+      cbra_timers : list (timer_command McpTimerT);
+    }.
+
+  Definition cadence_event_handler_node
+      (ev : CadenceEventT) : option Validator :=
+    match te_kind ev with
+    | TimedEventDeliver packet _ _ => Some (tp_dst packet)
+    | TimedEventDeliverTimers packet _ _ _ => Some (tp_dst packet)
+    | TimedEventInput dst _ _ _ _ => Some dst
+    | TimedEventStartup node _ _ _ => Some node
+    | TimedEventTimer node _ _ _ _ => Some node
+    | TimedEventDrop _ => None
+    | TimedEventIdle => None
+    end.
+
+  Definition cadence_event_replay_action
+      (watched : SlotT) (ev : CadenceEventT)
+      : CadenceByzantineReplayAction :=
+    {|
+      cbra_sent :=
+        project_cadence_packets watched (event_sent_packets ev);
+      cbra_timers :=
+        match te_kind ev with
+        | TimedEventDeliverTimers _ _ _ commands =>
+            project_cadence_timer_commands watched commands
+        | TimedEventInput _ _ _ _ commands =>
+            project_cadence_timer_commands watched commands
+        | TimedEventStartup _ _ _ commands =>
+            project_cadence_timer_commands watched commands
+        | TimedEventTimer _ _ _ _ commands =>
+            project_cadence_timer_commands watched commands
+        | _ => []
+        end;
+    |}.
+
+  Fixpoint cadence_byzantine_replay_actions
+      (watched : SlotT) (v : Validator) (tr : list CadenceEventT)
+      : list CadenceByzantineReplayAction :=
+    match tr with
+    | [] => []
+    | ev :: rest =>
+        match cadence_event_handler_node ev with
+        | Some receiver =>
+            if bool_decide
+                 (receiver = v /\ node_is_honest receiver = false)
+            then
+              cadence_event_replay_action watched ev ::
+              cadence_byzantine_replay_actions watched v rest
+            else cadence_byzantine_replay_actions watched v rest
+        | None => cadence_byzantine_replay_actions watched v rest
+        end
+    end.
+
+  Variable source_trace : list CadenceEventT.
+  Variable watched_slot : SlotT.
+
+  Definition cadence_replay_action_at
+      (v : Validator) (cursor : nat) : CadenceByzantineReplayAction :=
+    nth cursor
+      (cadence_byzantine_replay_actions watched_slot v source_trace)
+      {| cbra_sent := []; cbra_timers := [] |}.
+
+  Definition cadence_replay_byzantine_init (_v : Validator) : nat := 0.
+
+  Definition cadence_replay_byzantine_step
+      (v : Validator) (cursor : nat)
+      : list McpOutputT * nat * list (Validator * McpMessageT) :=
+    let action := cadence_replay_action_at v cursor in
+    ([], S cursor, cbra_sent action).
+
+  Definition cadence_replay_byzantine_net_handler
+      (me _src : Validator) (_msg : McpMessageT) (cursor : nat)
+      : list McpOutputT * nat * list (Validator * McpMessageT) :=
+    cadence_replay_byzantine_step me cursor.
+
+  Definition cadence_replay_byzantine_input_handler
+      (me : Validator) (_inp : McpInputT) (cursor : nat)
+      : list McpOutputT * nat * list (Validator * McpMessageT) :=
+    cadence_replay_byzantine_step me cursor.
+
+  Definition cadence_replay_byzantine_startup_handler
+      (me : Validator) (cursor : nat)
+      : list McpOutputT * nat * list (Validator * McpMessageT) *
+        list (timer_command McpTimerT) :=
+    let action := cadence_replay_action_at me cursor in
+    ([], S cursor, cbra_sent action, cbra_timers action).
+
+  Definition cadence_replay_byzantine_timer_handler
+      (me : Validator) (_tm : McpTimerT) (cursor : nat)
+      : list McpOutputT * nat * list (Validator * McpMessageT) *
+        list (timer_command McpTimerT) :=
+    let action := cadence_replay_action_at me cursor in
+    ([], S cursor, cbra_sent action, cbra_timers action).
+
+  Let ProjectedMcpTimedParamsT : TimedParams :=
+    McpTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      cadence_replay_byzantine_init
+      cadence_replay_byzantine_net_handler
+      cadence_replay_byzantine_input_handler
+      cadence_replay_byzantine_startup_handler
+      cadence_replay_byzantine_timer_handler
+      local_clock.
+
+  Let ProjectedMcpEventT : Type := @timed_event ProjectedMcpTimedParamsT.
+  Let ProjectedMcpNetworkT : Type := @timed_network ProjectedMcpTimedParamsT.
+  Let ProjectedMcpPacketT : Type := @timed_packet ProjectedMcpTimedParamsT.
+
+End McpCadenceChorusProjection.

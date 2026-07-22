@@ -123,6 +123,11 @@
     Conductor ACS proposals into ACS, ACS decisions back into Conductor, and
     Conductor open requests into local timers that open Chorus slots.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_chorus_projection] constructs the
+    standalone Chorus instance used to project one Cadence slot.  Honest nodes
+    retain the original Chorus handlers, while Byzantine nodes replay only
+    watched-slot traffic that the source Cadence execution actually emitted.
+
   - [monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs] proves local
     routing facts about the executable product model: Conductor open requests
     schedule open-slot timers, Conductor ACS proposals schedule ACS decision
@@ -228,6 +233,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
