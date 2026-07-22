@@ -175,6 +175,13 @@ Section McpCadenceChorusProjectionProofs.
       valid_mvba_input try_fallback_metablock
       me now watched_slot st.
 
+  Let strip_mcp_logs : list McpOutput -> list McpOutput :=
+    @mcp_outputs_without_logs Validator Payload Root Sig.
+
+  Definition cadence_mcp_outputs_project
+      (source target : list McpOutput) : Prop :=
+    strip_mcp_logs source = strip_mcp_logs target.
+
   Lemma mcp_message_for_own_slot (msg : McpMessageT) :
     mcp_message_for_slot watched_slot msg = true ->
     mcp_message_slot msg = watched_slot.
@@ -182,6 +189,47 @@ Section McpCadenceChorusProjectionProofs.
     unfold mcp_message_for_slot.
     rewrite bool_decide_eq_true.
     tauto.
+  Qed.
+
+  Lemma project_cadence_sent_app
+      (left right : list (Validator * CadenceMessageT)) :
+    project_cadence_sent watched_slot (left ++ right) =
+      project_cadence_sent watched_slot left ++
+      project_cadence_sent watched_slot right.
+  Proof.
+    induction left as [| item rest IH].
+    - reflexivity.
+    - simpl.
+      destruct (project_cadence_sent_item watched_slot item);
+        simpl; rewrite IH; reflexivity.
+  Qed.
+
+  Lemma project_wrap_mcp_sent
+      (sent : list (Validator * McpMessageT)) :
+    project_cadence_sent watched_slot (wrap_mcp_sent sent) =
+      mcp_sent_for_slot watched_slot sent.
+  Proof.
+    induction sent as [| [dst msg] rest IH].
+    - reflexivity.
+    - simpl.
+      unfold project_cadence_sent_item, mcp_sent_item_for_slot.
+      simpl.
+      destruct (mcp_message_for_slot watched_slot msg); simpl;
+        rewrite IH; reflexivity.
+  Qed.
+
+  Lemma project_wrap_acs_sent
+      (sent : list (Validator * CadenceAcsMessage)) :
+    project_cadence_sent
+      (Root:=Root) (Chunk:=Chunk) (MerkleProof:=MerkleProof)
+      (Share:=Share) (Sig:=Sig)
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      watched_slot (wrap_acs_sent sent) = [].
+  Proof.
+    induction sent as [| [dst msg] rest IH].
+    - reflexivity.
+    - simpl.
+      exact IH.
   Qed.
 
   Lemma watched_pending_proposals_initial :
