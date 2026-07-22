@@ -98,6 +98,12 @@
     local ACS/median Conductor liveness surface, including the reordered case
     where an ACS decision is buffered before the Conductor later becomes ready.
 
+  - [monad.proofs.consensus.mcp.mcp_conductor_periodic_config] instantiates
+    Conductor with the paper's fixed-period public slot schedule.  It also
+    proves that the executable arithmetic search returns the least slot whose
+    start time has not passed, so that search property need not be assumed by
+    the composed theorem.
+
   - [monad.proofs.consensus.mcp.mcp_conductor_interface] isolates the
     Conductor/log-layer records consumed by Chorus safety and liveness.  These
     records are the low-level Chorus-facing boundary.  The composed Cadence
@@ -218,6 +224,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_interface.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_timed_open.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
