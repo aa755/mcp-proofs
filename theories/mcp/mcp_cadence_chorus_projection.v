@@ -530,6 +530,10 @@ Section McpCadenceChorusProjection.
         (slot_number watched_slot) (mls_skipped_slots source) =
       slot_number_skipped
         (slot_number watched_slot) (mls_skipped_slots target);
+    cadence_projected_target_pending_only :
+      List.Forall
+        (fun proposal => proposal_slot proposal = watched_slot)
+        (mls_pending_proposals target);
   }.
 
   (** Source and target node states agree on the watched honest instance. *)

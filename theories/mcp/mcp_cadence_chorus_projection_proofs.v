@@ -212,6 +212,20 @@ Section McpCadenceChorusProjectionProofs.
       valid_fast_metablock valid_mvba_input try_fallback_metablock
       now me tm st.
 
+  Let run_dissemination (proposal : ProposalT) :=
+    dissemination_messages
+      (Share:=Share) (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      validators proposal_root proposal_chunk proposal_merkle_proof
+      sign_proposal_root proposal.
+
+  Let run_partition
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending : list ProposalT) :=
+    partition_due_proposals
+      (Share:=Share) (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root me now st pending.
+
   Let strip_mcp_logs : list McpOutput -> list McpOutput :=
     @mcp_outputs_without_logs Validator Payload Root Sig.
 
@@ -284,7 +298,8 @@ Section McpCadenceChorusProjectionProofs.
       (@initial_mcp_local_state
          Validator Payload Root Chunk MerkleProof Share Sig).
   Proof.
-    constructor; reflexivity.
+    constructor; try reflexivity.
+    constructor.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_active
@@ -300,7 +315,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped].
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
     unfold active_participating, slot_finalized, slot_skipped.
     rewrite Hslot, Hopened, Hskipped.
     reflexivity.
@@ -441,7 +456,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hproposal Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped].
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
     assert
       (Hseen :
         pending_proposal_seen proposal (mls_pending_proposals source) =
@@ -460,16 +475,18 @@ Section McpCadenceChorusProjectionProofs.
     unfold add_pending_proposal.
     rewrite <- Hseen.
     destruct
-      (pending_proposal_seen proposal (mls_pending_proposals source));
-      constructor; simpl; try assumption.
-    unfold watched_pending_proposals, set_pending_proposals.
-    simpl.
-    unfold proposal_is_for_watched_slot.
-    rewrite bool_decide_eq_true_2 by exact Hproposal.
-    simpl.
-    f_equal.
-    unfold watched_pending_proposals in Hpending.
-    exact Hpending.
+      (pending_proposal_seen proposal (mls_pending_proposals source)).
+    - constructor; assumption.
+    - constructor; simpl; try assumption.
+      + unfold watched_pending_proposals, set_pending_proposals.
+        simpl.
+        unfold proposal_is_for_watched_slot.
+        rewrite bool_decide_eq_true_2 by exact Hproposal.
+        simpl.
+        f_equal.
+        unfold watched_pending_proposals in Hpending.
+        exact Hpending.
+      + constructor; assumption.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_add_pending_other
@@ -481,7 +498,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hproposal Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped].
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
     unfold add_pending_proposal.
     destruct
       (pending_proposal_seen proposal (mls_pending_proposals source)).
@@ -645,7 +662,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped].
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
     constructor.
     - repeat rewrite projection_get_put_slot_state_eq.
       reflexivity.
@@ -653,6 +670,7 @@ Section McpCadenceChorusProjectionProofs.
     - exact Hopened.
     - exact Hcompleted.
     - exact Hskipped.
+    - exact Htarget_pending.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_update
@@ -757,7 +775,7 @@ Section McpCadenceChorusProjectionProofs.
       inversion Hsource; subst source_outputs source' source_sent;
         clear Hsource.
       destruct Hprojects as
-        [Hstate Hpending Hopened Hcompleted Hskipped].
+        [Hstate Hpending Hopened Hcompleted Hskipped Htarget_pending].
       constructor; simpl; try assumption.
       rewrite projection_get_put_slot_state_neq by exact Hslot.
       exact Hstate.
@@ -1004,7 +1022,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects Hsource Htarget.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped].
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
     unfold emit_commit_outputs in Hsource, Htarget.
     inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
     constructor.
@@ -1016,6 +1034,7 @@ Section McpCadenceChorusProjectionProofs.
       repeat rewrite bool_decide_eq_true_2 by reflexivity.
       reflexivity.
     - exact Hskipped.
+    - exact Htarget_pending.
   Qed.
 
   Lemma cadence_emit_commit_projects
@@ -1704,6 +1723,316 @@ Section McpCadenceChorusProjectionProofs.
         clear Hsource.
       split; [reflexivity |].
       split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma mcp_sent_for_slot_map_uniform_slot
+      (destinations : list Validator) (make_message : Validator -> McpMessageT)
+      (s : SlotT) :
+    (forall dst, mcp_message_slot (make_message dst) = s) ->
+    mcp_sent_for_slot watched_slot
+      (List.map (fun dst => (dst, make_message dst)) destinations) =
+    if bool_decide (s = watched_slot)
+    then List.map (fun dst => (dst, make_message dst)) destinations
+    else [].
+  Proof.
+    intros Hslot.
+    induction destinations as [|dst rest IH].
+    - destruct (decide (s = watched_slot)) as [Heq | Hneq].
+      + rewrite bool_decide_eq_true_2 by exact Heq.
+        reflexivity.
+      + rewrite bool_decide_eq_false_2 by exact Hneq.
+        reflexivity.
+    - simpl.
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      simpl.
+      rewrite Hslot.
+      destruct (decide (s = watched_slot)) as [Heq | Hneq].
+      + repeat rewrite bool_decide_eq_true_2 by exact Heq.
+        rewrite bool_decide_eq_true_2 in IH by exact Heq.
+        simpl in IH |- *.
+        rewrite IH.
+        reflexivity.
+      + repeat rewrite bool_decide_eq_false_2 by exact Hneq.
+        rewrite bool_decide_eq_false_2 in IH by exact Hneq.
+        simpl in IH |- *.
+        exact IH.
+  Qed.
+
+  Lemma mcp_sent_for_slot_dissemination
+      (proposal : ProposalT) :
+    mcp_sent_for_slot watched_slot (run_dissemination proposal) =
+    if bool_decide (proposal_slot proposal = watched_slot)
+    then run_dissemination proposal
+    else [].
+  Proof.
+    unfold run_dissemination, dissemination_messages.
+    apply mcp_sent_for_slot_map_uniform_slot.
+    intros dst.
+    reflexivity.
+  Qed.
+
+  Lemma mcp_sent_for_slot_app
+      (left right : list (Validator * McpMessageT)) :
+    mcp_sent_for_slot watched_slot (left ++ right) =
+    mcp_sent_for_slot watched_slot left ++
+    mcp_sent_for_slot watched_slot right.
+  Proof.
+    unfold mcp_sent_for_slot.
+    apply List.filter_app.
+  Qed.
+
+  Lemma partition_due_proposals_projects
+      (me : Validator) (now : LocalTime)
+      (source target : McpLocalStateT) (pending : list ProposalT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    let '(source_remaining, source_sent) :=
+      run_partition me now source pending in
+    let '(target_remaining, target_sent) :=
+      run_partition me now target
+        (List.filter (proposal_is_for_watched_slot watched_slot) pending) in
+    List.filter (proposal_is_for_watched_slot watched_slot)
+        source_remaining = target_remaining /\
+    mcp_sent_for_slot watched_slot source_sent = target_sent.
+  Proof.
+    intros Hprojects.
+    induction pending as [|proposal rest IH].
+    - unfold run_partition.
+      cbn [partition_due_proposals].
+      split; reflexivity.
+    - simpl.
+      destruct (run_partition me now source rest)
+        as [source_remaining source_sent] eqn:Hsource_rest.
+      destruct
+        (run_partition me now target
+           (List.filter
+              (proposal_is_for_watched_slot watched_slot) rest))
+        as [target_remaining target_sent] eqn:Htarget_rest.
+      fold (run_partition me now source rest) in IH.
+      fold
+        (run_partition me now target
+           (List.filter
+              (proposal_is_for_watched_slot watched_slot) rest)) in IH.
+      simpl in IH.
+      destruct IH as [Hremaining Hsent].
+      destruct (decide (proposal_slot proposal = watched_slot))
+        as [Hproposal | Hproposal].
+      + assert
+          (Hfilter :
+            proposal_is_for_watched_slot watched_slot proposal = true).
+        {
+          unfold proposal_is_for_watched_slot.
+          apply bool_decide_eq_true_2.
+          exact Hproposal.
+        }
+        rewrite Hfilter.
+        simpl.
+        pose proof
+          (cadence_honest_chorus_state_projects_resolved Hprojects)
+          as Hresolved.
+        pose proof
+          (cadence_honest_chorus_state_projects_active Hprojects)
+          as Hactive.
+        rewrite Hproposal.
+        rewrite <- Hresolved.
+        rewrite <- Hactive.
+        destruct
+          (bool_decide (slot_resolved watched_slot source = true)).
+        * rewrite Htarget_rest.
+          exact (conj Hremaining Hsent).
+        * destruct
+            (bool_decide
+               (own_slot_proposal me proposal = true /\
+                active_participating watched_slot source = true /\
+                slot_start network_delta watched_slot <= now)).
+          -- rewrite Htarget_rest.
+             split.
+             ++ exact Hremaining.
+             ++ rewrite mcp_sent_for_slot_app.
+                rewrite mcp_sent_for_slot_dissemination.
+                rewrite bool_decide_eq_true_2 by exact Hproposal.
+                rewrite Hsent.
+                reflexivity.
+          -- rewrite Htarget_rest.
+             split.
+             ++ simpl.
+                rewrite Hfilter.
+                simpl.
+                f_equal.
+                exact Hremaining.
+             ++ exact Hsent.
+      + assert
+          (Hfilter :
+            proposal_is_for_watched_slot watched_slot proposal = false).
+        {
+          unfold proposal_is_for_watched_slot.
+          apply bool_decide_eq_false_2.
+          exact Hproposal.
+        }
+        rewrite Hfilter.
+        simpl.
+        destruct
+          (bool_decide
+             (slot_resolved (proposal_slot proposal) source = true)).
+        * rewrite Htarget_rest.
+          exact (conj Hremaining Hsent).
+        * destruct
+            (bool_decide
+               (own_slot_proposal me proposal = true /\
+                active_participating (proposal_slot proposal) source = true /\
+                slot_start network_delta (proposal_slot proposal) <= now)).
+          -- rewrite Htarget_rest.
+             split.
+             ++ exact Hremaining.
+             ++ rewrite mcp_sent_for_slot_app.
+                rewrite mcp_sent_for_slot_dissemination.
+                rewrite bool_decide_eq_false_2 by exact Hproposal.
+                simpl.
+                exact Hsent.
+          -- rewrite Htarget_rest.
+             split.
+             ++ simpl.
+                rewrite Hfilter.
+                exact Hremaining.
+             ++ exact Hsent.
+  Qed.
+
+  Lemma filter_watched_pending_only
+      (pending : list ProposalT) :
+    List.Forall
+      (fun proposal => proposal_slot proposal = watched_slot) pending ->
+    List.filter (proposal_is_for_watched_slot watched_slot) pending = pending.
+  Proof.
+    intros Hpending.
+    induction Hpending as [|proposal rest Hproposal Hrest IH].
+    - reflexivity.
+    - simpl.
+      assert
+        (Hfilter :
+          proposal_is_for_watched_slot watched_slot proposal = true).
+      {
+        unfold proposal_is_for_watched_slot.
+        apply bool_decide_eq_true_2.
+        exact Hproposal.
+      }
+      rewrite Hfilter, IH.
+      reflexivity.
+  Qed.
+
+  Lemma run_partition_remaining_forall
+      (property : ProposalT -> Prop)
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator * McpMessageT)) :
+    run_partition me now st pending = (remaining, sent) ->
+    List.Forall property pending ->
+    List.Forall property remaining.
+  Proof.
+    revert remaining sent.
+    induction pending as [|proposal rest IH];
+      intros remaining sent Hpartition Hforall.
+    - unfold run_partition in Hpartition.
+      simpl in Hpartition.
+      inversion Hpartition; constructor.
+    - inversion Hforall as [|? ? Hproposal Hrest]; subst.
+      unfold run_partition in Hpartition.
+      simpl in Hpartition.
+      fold (run_partition me now st rest) in Hpartition.
+      destruct (run_partition me now st rest)
+        as [rest_remaining rest_sent] eqn:Hrest_partition.
+      destruct
+        (bool_decide
+           (slot_resolved (proposal_slot proposal) st = true)).
+      + inversion Hpartition; subst remaining sent; clear Hpartition.
+        eapply IH; eauto.
+      + destruct
+          (bool_decide
+             (own_slot_proposal me proposal = true /\
+              active_participating (proposal_slot proposal) st = true /\
+              slot_start network_delta (proposal_slot proposal) <= now)).
+        * inversion Hpartition; subst remaining sent; clear Hpartition.
+          eapply IH; eauto.
+        * inversion Hpartition; subst remaining sent; clear Hpartition.
+          constructor.
+          -- exact Hproposal.
+          -- eapply IH; eauto.
+  Qed.
+
+  Lemma cadence_honest_slot_start_timer_projects
+      (now : LocalTime) (me : Validator) (source_timer_slot : SlotT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent
+      source_commands target_commands :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_timer now me (MTimerSlotStart source_timer_slot) source =
+      (source_outputs, source', source_sent, source_commands) ->
+    run_honest_timer now me (MTimerSlotStart watched_slot) target =
+      (target_outputs, target', target_sent, target_commands) ->
+    source_outputs = target_outputs /\
+    mcp_sent_for_slot watched_slot source_sent = target_sent /\
+    source_commands = target_commands /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    pose proof (cadence_projected_target_pending_only Hprojects)
+      as Htarget_pending.
+    pose proof
+      (filter_watched_pending_only Htarget_pending)
+      as Htarget_filter.
+    assert
+      (Hsource_filter :
+        List.filter (proposal_is_for_watched_slot watched_slot)
+          (mls_pending_proposals source) =
+        mls_pending_proposals target).
+    {
+      pose proof (cadence_projected_pending_proposals Hprojects)
+        as Hpending.
+      unfold watched_pending_proposals in Hpending.
+      rewrite Hpending.
+      exact Htarget_filter.
+    }
+    pose proof
+      (partition_due_proposals_projects
+         me now (mls_pending_proposals source) Hprojects)
+      as Hpartition_projects.
+    rewrite Hsource_filter in Hpartition_projects.
+    unfold run_honest_timer, honest_timer_handler,
+      slot_phase_timer_step, slot_start_timer_step in Hsource, Htarget.
+    fold
+      (run_partition me now source (mls_pending_proposals source))
+      in Hsource.
+    fold
+      (run_partition me now target (mls_pending_proposals target))
+      in Htarget.
+    destruct
+      (run_partition me now source (mls_pending_proposals source))
+      as [source_remaining source_messages] eqn:Hsource_partition.
+    destruct
+      (run_partition me now target (mls_pending_proposals target))
+      as [target_remaining target_messages] eqn:Htarget_partition.
+    inversion Hsource; inversion Htarget; subst;
+      clear Hsource Htarget.
+    simpl in Hpartition_projects.
+    destruct Hpartition_projects as [Hremaining Hmessages].
+    assert
+      (Htarget_remaining :
+        List.Forall
+          (fun proposal => proposal_slot proposal = watched_slot)
+          target_remaining).
+    {
+      eapply run_partition_remaining_forall.
+      - exact Htarget_partition.
+      - exact Htarget_pending.
+    }
+    split; [reflexivity |].
+    split; [exact Hmessages |].
+    split; [reflexivity |].
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped Htarget_only].
+    constructor; simpl; try assumption.
+    - unfold watched_pending_proposals, set_pending_proposals.
+      simpl.
+      rewrite (filter_watched_pending_only Htarget_remaining).
+      exact Hremaining.
   Qed.
 
   Lemma cadence_honest_phase_timer_watched_projects
