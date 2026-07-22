@@ -6002,7 +6002,7 @@ Section McpCadenceProtocolProofs.
       (sent : list (Validator * CadenceMessageT)) :
     cadence_local_state_positive st ->
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6035,7 +6035,7 @@ Section McpCadenceProtocolProofs.
       }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot

@@ -179,7 +179,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st : McpLocalStateT) :=
     honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
@@ -530,6 +530,182 @@ Section McpCadenceChorusProjectionProofs.
           clear Hsource Htarget.
         split; [reflexivity |].
         split; [reflexivity | exact Hprojects].
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_net_vote_projects
+      (now : LocalTime) (me src : Validator) (vote : VoteMessageT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    vote_message_slot vote = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src (MMsgVote vote) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_net now me src (MMsgVote vote) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hslot Hprojects Hsource Htarget.
+    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    rewrite Hslot in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (validator_member validators (vote_message_voter vote) = true /\
+          valid_vote_message (vote_message_voter vote) vote = true /\
+          active_participating watched_slot source = true))
+      eqn:Hvalid.
+    - destruct
+        (vote_seen vote
+           (mss_votes (get_slot_state watched_slot source)))
+        eqn:Hseen.
+      {
+        set (slot_state := get_slot_state watched_slot source).
+        fold slot_state in Hsource, Htarget.
+        destruct
+          (try_fast_metablock watched_slot (mss_votes slot_state))
+          as [mb |] eqn:Hfast.
+        {
+          destruct
+            (bool_decide
+               (metablock_for_slot watched_slot mb = true /\
+                valid_fast_metablock mb = true))
+            eqn:Hfast_valid.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input
+                 try_fallback_metablock
+                 me now watched_slot mb slot_state)
+              as [[slot_state' outputs] sent] eqn:Hprocess.
+            inversion Hsource; inversion Htarget;
+              subst source_outputs source' source_sent
+                target_outputs target' target_sent;
+              clear Hsource Htarget.
+            split; [reflexivity |].
+            split; [reflexivity |].
+            apply cadence_honest_chorus_state_projects_put.
+            exact Hprojects.
+          }
+          {
+            destruct
+              (cadence_honest_chorus_state_projects_slot_phase
+                 me now
+                 (cadence_honest_chorus_state_projects_put
+                    slot_state Hprojects)
+                 Hsource Htarget)
+              as [Houtputs [Hsent Hstate]].
+            {
+              split.
+              {
+                unfold cadence_mcp_outputs_project.
+                rewrite Houtputs.
+                reflexivity.
+              }
+              { split; assumption. }
+            }
+          }
+        }
+        {
+          destruct
+            (cadence_honest_chorus_state_projects_slot_phase
+               me now
+               (cadence_honest_chorus_state_projects_put
+                  slot_state Hprojects)
+               Hsource Htarget)
+            as [Houtputs [Hsent Hstate]].
+          {
+            split.
+            {
+              unfold cadence_mcp_outputs_project.
+              rewrite Houtputs.
+              reflexivity.
+            }
+            { split; assumption. }
+          }
+        }
+      }
+      {
+        set
+          (slot_state :=
+             record_vote vote (get_slot_state watched_slot source)).
+        fold slot_state in Hsource, Htarget.
+        destruct
+          (try_fast_metablock watched_slot (mss_votes slot_state))
+          as [mb |] eqn:Hfast.
+        {
+          destruct
+            (bool_decide
+               (metablock_for_slot watched_slot mb = true /\
+                valid_fast_metablock mb = true))
+            eqn:Hfast_valid.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+                 validators phase_gap recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_mvba_input
+                 try_fallback_metablock
+                 me now watched_slot mb slot_state)
+              as [[slot_state' outputs] sent] eqn:Hprocess.
+            inversion Hsource; inversion Htarget;
+              subst source_outputs source' source_sent
+                target_outputs target' target_sent;
+              clear Hsource Htarget.
+            split; [reflexivity |].
+            split; [reflexivity |].
+            apply cadence_honest_chorus_state_projects_put.
+            exact Hprojects.
+          }
+          {
+            destruct
+              (cadence_honest_chorus_state_projects_slot_phase
+                 me now
+                 (cadence_honest_chorus_state_projects_put
+                    slot_state Hprojects)
+                 Hsource Htarget)
+              as [Houtputs [Hsent Hstate]].
+            {
+              split.
+              {
+                unfold cadence_mcp_outputs_project.
+                rewrite Houtputs.
+                reflexivity.
+              }
+              { split; assumption. }
+            }
+          }
+        }
+        {
+          destruct
+            (cadence_honest_chorus_state_projects_slot_phase
+               me now
+               (cadence_honest_chorus_state_projects_put
+                  slot_state Hprojects)
+               Hsource Htarget)
+            as [Houtputs [Hsent Hstate]].
+          {
+            split.
+            {
+              unfold cadence_mcp_outputs_project.
+              rewrite Houtputs.
+              reflexivity.
+            }
+            { split; assumption. }
+          }
+        }
+      }
     - inversion Hsource; inversion Htarget;
         subst source_outputs source' source_sent
           target_outputs target' target_sent;

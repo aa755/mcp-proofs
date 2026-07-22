@@ -1046,7 +1046,7 @@ Section McpCadenceProtocol.
         then
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_net_handler
-            validators network_delta
+            validators phase_gap
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share recover_proposals fallback_decoded_root
             sign_entry sign_fallback_entry sign_fallback_slot

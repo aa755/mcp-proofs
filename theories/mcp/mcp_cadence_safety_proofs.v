@@ -5523,7 +5523,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -5545,7 +5545,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
       (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -5570,7 +5570,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_log_extends
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -5803,7 +5803,7 @@ Section McpCadenceSafetyProofs.
       proposal_vector_wf (recover_proposals s entries)) ->
     cadence_chorus_local_state_wf st ->
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -5825,7 +5825,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -5850,7 +5850,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_local_state_wf
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6100,7 +6100,7 @@ Section McpCadenceSafetyProofs.
       slot_ok s) ->
     cadence_chorus_local_state_uses_slots slot_ok st ->
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6122,7 +6122,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6147,7 +6147,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_local_state_uses_slots
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6408,7 +6408,7 @@ Section McpCadenceSafetyProofs.
       P (recover_proposals s entries)) ->
     cadence_chorus_local_state_vectors_satisfy P st ->
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6430,7 +6430,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6455,7 +6455,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_vectors_satisfy
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6702,7 +6702,7 @@ Section McpCadenceSafetyProofs.
       pv_slot (recover_proposals s entries) = s) ->
     cadence_chorus_local_state_log_resolution_wf st ->
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6724,7 +6724,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6749,7 +6749,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_log_resolution_wf
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -6991,7 +6991,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7013,7 +7013,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7041,7 +7041,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_completed_slots_source
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7093,7 +7093,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7115,7 +7115,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7142,7 +7142,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_completed_slots_preserved
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7641,7 +7641,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7663,7 +7663,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7688,7 +7688,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_opened_slots_source
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7727,7 +7727,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7749,7 +7749,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -7774,7 +7774,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_opened_slots_preserved
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8234,7 +8234,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8256,7 +8256,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8281,7 +8281,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_skipped_slots_source
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8320,7 +8320,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8342,7 +8342,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8367,7 +8367,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_skipped_slots_preserved
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8836,7 +8836,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (log : @McpLog Validator Payload) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -8859,7 +8859,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -9458,7 +9458,7 @@ Section McpCadenceSafetyProofs.
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _ _ _
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -9482,7 +9482,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (pv : ProposalVectorT) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -9505,7 +9505,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -9826,7 +9826,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (opened : SlotT) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -9848,7 +9848,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -9879,7 +9879,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_no_opened_output
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10114,7 +10114,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (opened : SlotT) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10138,7 +10138,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10169,7 +10169,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_no_opened_output
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10212,7 +10212,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (opened : SlotT) (slot_no : nat) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10242,7 +10242,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10273,7 +10273,7 @@ Section McpCadenceSafetyProofs.
         (@honest_net_handler_no_opened_output
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _ _ _
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10316,7 +10316,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (slot_no : nat) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10340,7 +10340,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10412,7 +10412,7 @@ Section McpCadenceSafetyProofs.
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _ _ _
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10477,14 +10477,14 @@ Section McpCadenceSafetyProofs.
               (@process_fast_metablock_and_due_mvba_no_completed_output
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCert MvbaCert _
-                 validators network_delta recover_proposals
+                 validators phase_gap recover_proposals
                  sign_commit_entries valid_fast_metablock
                  valid_mvba_input try_fallback_metablock
                  me now (vote_message_slot vote) mb0 slot_state slot_no)
               as Hno_completed.
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators network_delta recover_proposals sign_commit_entries
+                 validators phase_gap recover_proposals sign_commit_entries
                  valid_fast_metablock valid_mvba_input
                  try_fallback_metablock me now
                  (vote_message_slot vote) mb0 slot_state)
@@ -10498,7 +10498,7 @@ Section McpCadenceSafetyProofs.
             (@slot_phase_step_no_completed_output
                Validator Payload Root Chunk MerkleProof Share Sig
                FastCommitCert MvbaCert _
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share fallback_decoded_root sign_entry
                sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10508,7 +10508,7 @@ Section McpCadenceSafetyProofs.
                slot_no) as Hno_completed.
           destruct
             (slot_phase_step
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share fallback_decoded_root sign_entry
                sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10525,7 +10525,7 @@ Section McpCadenceSafetyProofs.
           (@slot_phase_step_no_completed_output
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share fallback_decoded_root sign_entry
              sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10535,7 +10535,7 @@ Section McpCadenceSafetyProofs.
              slot_no) as Hno_completed.
         destruct
           (slot_phase_step
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share fallback_decoded_root sign_entry
              sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10562,14 +10562,14 @@ Section McpCadenceSafetyProofs.
           (@process_fast_metablock_and_due_mvba_no_completed_output
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _
-             validators network_delta recover_proposals
+             validators phase_gap recover_proposals
              sign_commit_entries valid_fast_metablock
              valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st) slot_no)
           as Hno_completed.
         destruct
           (process_fast_metablock_and_due_mvba
-             validators network_delta recover_proposals sign_commit_entries
+             validators phase_gap recover_proposals sign_commit_entries
              valid_fast_metablock valid_mvba_input
              try_fallback_metablock me now s mb (get_slot_state s st))
           as [[slot_state' outs_fast] sent_fast] eqn:Hfast_step.
@@ -10702,7 +10702,7 @@ Section McpCadenceSafetyProofs.
           (@slot_phase_step_no_completed_output
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share fallback_decoded_root sign_entry
              sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10712,7 +10712,7 @@ Section McpCadenceSafetyProofs.
              slot_no) as Hno_completed.
         destruct
           (slot_phase_step
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share fallback_decoded_root sign_entry
              sign_fallback_entry sign_fallback_slot valid_fast_metablock
@@ -10841,7 +10841,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (slot_no : nat) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10867,7 +10867,7 @@ Section McpCadenceSafetyProofs.
       }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -10938,7 +10938,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (slot_no : nat) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -10962,7 +10962,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -12579,7 +12579,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (slot_no : nat) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -12603,7 +12603,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -16627,7 +16627,7 @@ Section McpCadenceSafetyProofs.
     @cadence_honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _ _ _
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -16656,7 +16656,7 @@ Section McpCadenceSafetyProofs.
       {
         destruct
           (honest_net_handler
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
@@ -17303,7 +17303,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -17325,7 +17325,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -17504,7 +17504,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -17526,7 +17526,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -17705,7 +17705,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -17731,7 +17731,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -18125,7 +18125,7 @@ Section McpCadenceSafetyProofs.
       (sent : list (Validator * CadenceMessageT))
       (s : SlotT) (deadline : LocalTime) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -18150,7 +18150,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -18354,7 +18354,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -18376,7 +18376,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -18639,7 +18639,7 @@ Section McpCadenceSafetyProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
-      validators network_delta
+      validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -18661,7 +18661,7 @@ Section McpCadenceSafetyProofs.
       2: { cadence_solve_inactive_net_handler. }
       destruct
         (honest_net_handler
-           validators network_delta
+           validators phase_gap
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share recover_proposals fallback_decoded_root
            sign_entry sign_fallback_entry sign_fallback_slot
@@ -19035,7 +19035,7 @@ Section McpCadenceSafetyProofs.
           cbv beta iota zeta delta [cadence_honest_net_handler] in Hhandler.
           remember
             (cadence_honest_net_handler_full
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -19823,7 +19823,7 @@ Section McpCadenceSafetyProofs.
           now me src msg (CadenceHonestNodeState st) =
         let '(outputs, st', sent) :=
           cadence_honest_net_handler
-            validators network_delta
+            validators phase_gap
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share recover_proposals fallback_decoded_root
             sign_entry sign_fallback_entry sign_fallback_slot
@@ -19846,7 +19846,7 @@ Section McpCadenceSafetyProofs.
         @net_timer_commands (@monad.proofs.consensus.verditimed.timed_nw_semantics.timed_protocol_params CadenceTimedParamsT)
           now me src msg (CadenceHonestNodeState st) =
         cadence_honest_net_timer_commands
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
           sign_entry sign_fallback_entry sign_fallback_slot
@@ -20008,7 +20008,7 @@ Section McpCadenceSafetyProofs.
           cbn in Hnet_timer_commands.
           remember
             (cadence_honest_net_handler_full
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -20209,7 +20209,7 @@ Section McpCadenceSafetyProofs.
             in Hhandler, Htimer_commands_shape.
           remember
             (cadence_honest_net_handler_full
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -20256,7 +20256,7 @@ Section McpCadenceSafetyProofs.
             in Hhandler, Htimer_commands_shape.
           remember
             (cadence_honest_net_handler_full
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -20487,7 +20487,7 @@ Section McpCadenceSafetyProofs.
           in Hhandler.
         all: remember
           (cadence_honest_net_handler_full
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
@@ -20766,7 +20766,7 @@ Section McpCadenceSafetyProofs.
         cbn in Hnet_timer_commands.
         remember
           (cadence_honest_net_handler_full
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -20985,7 +20985,7 @@ Section McpCadenceSafetyProofs.
             (@cadence_honest_net_handler
                Validator Payload Root Chunk MerkleProof Share Sig
                FastCommitCert MvbaCert _ _ _ _ _
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -22536,7 +22536,7 @@ Section McpCadenceSafetyProofs.
         cbn in Hnet_timer_commands.
         remember
           (cadence_honest_net_handler_full
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
@@ -22882,7 +22882,7 @@ Section McpCadenceSafetyProofs.
             (@cadence_honest_net_handler
                Validator Payload Root Chunk MerkleProof Share Sig
                FastCommitCert MvbaCert _ _ _ _ _
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -23999,7 +23999,7 @@ Section McpCadenceSafetyProofs.
       @cadence_honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _ _ _
-        validators network_delta
+        validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
         sign_entry sign_fallback_entry sign_fallback_slot
@@ -24022,7 +24022,7 @@ Section McpCadenceSafetyProofs.
         {
             destruct
               (honest_net_handler
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
                  sign_entry sign_fallback_entry sign_fallback_slot
@@ -24476,7 +24476,7 @@ Section McpCadenceSafetyProofs.
             (@cadence_honest_net_handler
                Validator Payload Root Chunk MerkleProof Share Sig
                FastCommitCert MvbaCert _ _ _ _ _
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -25521,7 +25521,7 @@ Section McpCadenceSafetyProofs.
         @cadence_honest_net_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert _ _ _ _ _
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -25612,7 +25612,7 @@ Section McpCadenceSafetyProofs.
           cbn in Hhandler.
           destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -26171,7 +26171,7 @@ Section McpCadenceSafetyProofs.
           cbn in Hhandler.
           destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -26440,7 +26440,7 @@ Section McpCadenceSafetyProofs.
             cbn in Hhandler.
             destruct
               (cadence_honest_net_handler
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -26734,7 +26734,7 @@ Section McpCadenceSafetyProofs.
         @cadence_honest_net_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert _ _ _ _ _
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -26833,7 +26833,7 @@ Section McpCadenceSafetyProofs.
           cbn in Hhandler.
           destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -27906,7 +27906,7 @@ Section McpCadenceSafetyProofs.
         cbv beta iota zeta delta [cadence_honest_net_handler] in Hhandler.
         remember
           (cadence_honest_net_handler_full
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
@@ -27934,7 +27934,7 @@ Section McpCadenceSafetyProofs.
           }
           destruct
             (honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -29842,7 +29842,7 @@ Section McpCadenceSafetyProofs.
           all: cbn in Hhandler.
           all: destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30020,7 +30020,7 @@ Section McpCadenceSafetyProofs.
           (outputs : list CadenceOutputT)
           (sent : list (Validator * CadenceMessageT)),
         cadence_honest_net_handler
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30114,7 +30114,7 @@ Section McpCadenceSafetyProofs.
           all: cbn in Hhandler.
           all: destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30322,7 +30322,7 @@ Section McpCadenceSafetyProofs.
           (outputs : list CadenceOutputT)
           (sent : list (Validator * CadenceMessageT)),
         cadence_honest_net_handler
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30414,7 +30414,7 @@ Section McpCadenceSafetyProofs.
         all: cbn in Hhandler.
         all: destruct
           (cadence_honest_net_handler
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30538,7 +30538,7 @@ Section McpCadenceSafetyProofs.
           (outputs : list CadenceOutputT)
           (sent : list (Validator * CadenceMessageT)),
         cadence_honest_net_handler
-          validators network_delta
+          validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30632,7 +30632,7 @@ Section McpCadenceSafetyProofs.
         all: cbn in Hhandler.
         all: destruct
           (cadence_honest_net_handler
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -30942,7 +30942,7 @@ Section McpCadenceSafetyProofs.
         all: cbn in Hhandler.
         all: destruct
           (cadence_honest_net_handler
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
@@ -31370,7 +31370,7 @@ Section McpCadenceSafetyProofs.
             cbn in Hhandler.
             destruct
               (cadence_honest_net_handler
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -31616,7 +31616,7 @@ Section McpCadenceSafetyProofs.
             cbn in Hhandler.
             destruct
               (cadence_honest_net_handler
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
                  sign_entry sign_fallback_entry sign_fallback_slot
@@ -31866,7 +31866,7 @@ Section McpCadenceSafetyProofs.
             cbn in Hhandler.
             destruct
               (cadence_honest_net_handler
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
                  sign_entry sign_fallback_entry sign_fallback_slot
@@ -32131,7 +32131,7 @@ Section McpCadenceSafetyProofs.
           cbn in Hhandler.
           destruct
             (cadence_honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
       sign_entry sign_fallback_entry sign_fallback_slot
@@ -39172,7 +39172,7 @@ Section McpCadenceSafetyProofs.
       @cadence_honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _ _ _
-        validators network_delta
+        validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
         sign_entry sign_fallback_entry sign_fallback_slot
@@ -39195,7 +39195,7 @@ Section McpCadenceSafetyProofs.
         {
           destruct
             (honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -39254,7 +39254,7 @@ Section McpCadenceSafetyProofs.
       @cadence_honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _ _ _
-        validators network_delta
+        validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
         sign_entry sign_fallback_entry sign_fallback_slot
@@ -39277,7 +39277,7 @@ Section McpCadenceSafetyProofs.
         {
           destruct
             (honest_net_handler
-               validators network_delta
+               validators phase_gap
                fallback_reencoded_chunk fallback_reencoded_merkle_proof
                decrypt_share recover_proposals fallback_decoded_root
                sign_entry sign_fallback_entry sign_fallback_slot
@@ -39876,7 +39876,7 @@ Section McpCadenceSafetyProofs.
               (@cadence_honest_net_handler
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCert MvbaCert _ _ _ _ _
-                 validators network_delta
+                 validators phase_gap
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share recover_proposals fallback_decoded_root
                  sign_entry sign_fallback_entry sign_fallback_slot
@@ -40322,7 +40322,7 @@ Section McpCadenceSafetyProofs.
           (@cadence_honest_net_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _ _ _ _ _
-             validators network_delta
+             validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
              sign_entry sign_fallback_entry sign_fallback_slot
