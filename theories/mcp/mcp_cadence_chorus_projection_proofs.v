@@ -191,6 +191,27 @@ Section McpCadenceChorusProjectionProofs.
       try_fallback_metablock
       now me src msg st.
 
+  Let run_honest_input
+      (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
+      (st : McpLocalStateT) :=
+    honest_input_handler
+      (FastCommitCert:=FastCommitCert)
+      validators sign_fallback_entry sign_commit_entries
+      valid_mvba_input valid_mvba_certificate me inp st.
+
+  Let run_honest_timer
+      (now : LocalTime) (me : Validator)
+      (tm : @McpTimer Validator) (st : McpLocalStateT) :=
+    honest_timer_handler
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st.
+
   Let strip_mcp_logs : list McpOutput -> list McpOutput :=
     @mcp_outputs_without_logs Validator Payload Root Sig.
 
@@ -315,6 +336,164 @@ Section McpCadenceChorusProjectionProofs.
     rewrite (cadence_projected_completed Hprojects).
     rewrite (cadence_projected_skipped Hprojects).
     reflexivity.
+  Qed.
+
+  Lemma pending_proposal_seen_watched_filter
+      (proposal : ProposalT) (pending : list ProposalT) :
+    proposal_slot proposal = watched_slot ->
+    pending_proposal_seen proposal pending =
+    pending_proposal_seen proposal
+      (List.filter (proposal_is_for_watched_slot watched_slot) pending).
+  Proof.
+    intros Hproposal.
+    induction pending as [|candidate rest IH].
+    - reflexivity.
+    - simpl.
+      unfold proposal_is_for_watched_slot.
+      destruct (decide (proposal_slot candidate = watched_slot))
+        as [Hcandidate | Hcandidate].
+      + rewrite bool_decide_eq_true_2 by exact Hcandidate.
+        simpl.
+        rewrite IH.
+        reflexivity.
+      + rewrite bool_decide_eq_false_2 by exact Hcandidate.
+        assert
+          (Hdifferent : same_pending_proposal_key proposal candidate = false).
+        {
+          unfold same_pending_proposal_key.
+          apply bool_decide_eq_false_2.
+          intros [Hslots _].
+          rewrite Hproposal in Hslots.
+          symmetry in Hslots.
+          contradiction.
+        }
+        rewrite Hdifferent.
+        simpl.
+        exact IH.
+  Qed.
+
+  Lemma watched_pending_proposals_add_watched
+      (proposal : ProposalT) (source target : McpLocalStateT) :
+    proposal_slot proposal = watched_slot ->
+    watched_pending_proposals watched_slot source =
+      watched_pending_proposals watched_slot target ->
+    watched_pending_proposals watched_slot
+        (add_pending_proposal proposal source) =
+      watched_pending_proposals watched_slot
+        (add_pending_proposal proposal target).
+  Proof.
+    intros Hproposal Hpending.
+    assert
+      (Hseen :
+        pending_proposal_seen proposal (mls_pending_proposals source) =
+        pending_proposal_seen proposal (mls_pending_proposals target)).
+    {
+      rewrite
+        (pending_proposal_seen_watched_filter proposal
+           (mls_pending_proposals source) Hproposal).
+      rewrite
+        (pending_proposal_seen_watched_filter proposal
+           (mls_pending_proposals target) Hproposal).
+      unfold watched_pending_proposals in Hpending.
+      rewrite Hpending.
+      reflexivity.
+    }
+    unfold add_pending_proposal.
+    rewrite <- Hseen.
+    destruct
+      (pending_proposal_seen proposal (mls_pending_proposals source)).
+    - exact Hpending.
+    - unfold watched_pending_proposals, set_pending_proposals.
+      simpl.
+      unfold proposal_is_for_watched_slot.
+      rewrite bool_decide_eq_true_2 by exact Hproposal.
+      simpl.
+      f_equal.
+      exact Hpending.
+  Qed.
+
+  Lemma watched_pending_proposals_add_other
+      (proposal : ProposalT) (source : McpLocalStateT) :
+    proposal_slot proposal <> watched_slot ->
+    watched_pending_proposals watched_slot
+        (add_pending_proposal proposal source) =
+      watched_pending_proposals watched_slot source.
+  Proof.
+    intros Hproposal.
+    unfold add_pending_proposal.
+    destruct
+      (pending_proposal_seen proposal (mls_pending_proposals source)).
+    - reflexivity.
+    - unfold watched_pending_proposals, set_pending_proposals.
+      simpl.
+      unfold proposal_is_for_watched_slot.
+      rewrite bool_decide_eq_false_2 by exact Hproposal.
+      reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_add_pending_watched
+      (proposal : ProposalT) (source target : McpLocalStateT) :
+    proposal_slot proposal = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (add_pending_proposal proposal source)
+      (add_pending_proposal proposal target).
+  Proof.
+    intros Hproposal Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped].
+    assert
+      (Hseen :
+        pending_proposal_seen proposal (mls_pending_proposals source) =
+        pending_proposal_seen proposal (mls_pending_proposals target)).
+    {
+      rewrite
+        (pending_proposal_seen_watched_filter proposal
+           (mls_pending_proposals source) Hproposal).
+      rewrite
+        (pending_proposal_seen_watched_filter proposal
+           (mls_pending_proposals target) Hproposal).
+      unfold watched_pending_proposals in Hpending.
+      rewrite Hpending.
+      reflexivity.
+    }
+    unfold add_pending_proposal.
+    rewrite <- Hseen.
+    destruct
+      (pending_proposal_seen proposal (mls_pending_proposals source));
+      constructor; simpl; try assumption.
+    unfold watched_pending_proposals, set_pending_proposals.
+    simpl.
+    unfold proposal_is_for_watched_slot.
+    rewrite bool_decide_eq_true_2 by exact Hproposal.
+    simpl.
+    f_equal.
+    unfold watched_pending_proposals in Hpending.
+    exact Hpending.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_add_pending_other
+      (proposal : ProposalT) (source target : McpLocalStateT) :
+    proposal_slot proposal <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (add_pending_proposal proposal source) target.
+  Proof.
+    intros Hproposal Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped].
+    unfold add_pending_proposal.
+    destruct
+      (pending_proposal_seen proposal (mls_pending_proposals source)).
+    - constructor; assumption.
+    - constructor; simpl; try assumption.
+      unfold watched_pending_proposals, set_pending_proposals.
+      simpl.
+      unfold proposal_is_for_watched_slot.
+      rewrite bool_decide_eq_false_2 by exact Hproposal.
+      simpl.
+      unfold watched_pending_proposals in Hpending.
+      exact Hpending.
   Qed.
 
   Lemma cadence_packet_queue_projects_app
@@ -1266,6 +1445,170 @@ Section McpCadenceChorusProjectionProofs.
         subst source_outputs source' source_sent
           target_outputs target' target_sent;
         clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_input_proposal_watched_projects
+      (me : Validator) (proposal : ProposalT)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    proposal_slot proposal = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_input me (MInputProposal proposal) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_input me (MInputProposal proposal) target =
+      (target_outputs, target', target_sent) ->
+    source_outputs = target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hproposal Hprojects Hsource Htarget.
+    unfold run_honest_input, honest_input_handler in Hsource, Htarget.
+    rewrite Hproposal in Hsource, Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_resolved Hprojects)
+      in Htarget.
+    destruct
+      (own_slot_proposal me proposal &&
+       negb (slot_resolved watched_slot source)).
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_add_pending_watched;
+        assumption.
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_input_proposal_other_stutters
+      (me : Validator) (proposal : ProposalT)
+      (source target source' : McpLocalStateT)
+      source_outputs source_sent :
+    proposal_slot proposal <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_input me (MInputProposal proposal) source =
+      (source_outputs, source', source_sent) ->
+    source_outputs = [] /\
+    source_sent = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hproposal Hprojects Hsource.
+    unfold run_honest_input, honest_input_handler in Hsource.
+    destruct
+      (own_slot_proposal me proposal &&
+       negb (slot_resolved (proposal_slot proposal) source)).
+    - inversion Hsource; subst source_outputs source' source_sent;
+        clear Hsource.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_add_pending_other;
+        assumption.
+    - inversion Hsource; subst source_outputs source' source_sent;
+        clear Hsource.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma cadence_honest_input_mvba_watched_projects
+      (me : Validator) (mb : MetaBlockT) (cert : MvbaCert)
+      (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_input me
+        (MInputMvbaDecision watched_slot mb cert) source =
+      (source_outputs, source', source_sent) ->
+    run_honest_input me
+        (MInputMvbaDecision watched_slot mb cert) target =
+      (target_outputs, target', target_sent) ->
+    source_outputs = target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    unfold run_honest_input, honest_input_handler in Hsource, Htarget.
+    rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
+      in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
+      in Htarget.
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = watched_slot /\
+          active_participating watched_slot source = true /\
+          mss_mvba_invoked (get_slot_state watched_slot source) = true /\
+          slot_finalized watched_slot source = false)).
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+    - inversion Hsource; inversion Htarget;
+        subst source_outputs source' source_sent
+          target_outputs target' target_sent;
+        clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+  Qed.
+
+  Lemma mcp_sent_for_slot_map_other
+      (destinations : list Validator) (msg : McpMessageT) :
+    mcp_message_slot msg <> watched_slot ->
+    mcp_sent_for_slot watched_slot
+      (List.map (fun dst => (dst, msg)) destinations) = [].
+  Proof.
+    intros Hslot.
+    induction destinations as [|dst rest IH].
+    - reflexivity.
+    - simpl.
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      simpl.
+      rewrite bool_decide_eq_false_2 by exact Hslot.
+      exact IH.
+  Qed.
+
+  Lemma cadence_honest_input_mvba_other_stutters
+      (me : Validator) (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
+      (source target source' : McpLocalStateT)
+      source_outputs source_sent :
+    s <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_input me (MInputMvbaDecision s mb cert) source =
+      (source_outputs, source', source_sent) ->
+    source_outputs = [] /\
+    mcp_sent_for_slot watched_slot source_sent = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hslot Hprojects Hsource.
+    unfold run_honest_input, honest_input_handler in Hsource.
+    destruct
+      (bool_decide
+         (valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s source = true /\
+          mss_mvba_invoked (get_slot_state s source) = true /\
+          slot_finalized s source = false)).
+    - inversion Hsource; subst source_outputs source' source_sent;
+        clear Hsource.
+      split; [reflexivity |].
+      split.
+      + unfold broadcast.
+        apply mcp_sent_for_slot_map_other.
+        simpl.
+        exact Hslot.
+      + exact Hprojects.
+    - inversion Hsource; subst source_outputs source' source_sent;
+        clear Hsource.
       split; [reflexivity |].
       split; [reflexivity | exact Hprojects].
   Qed.
