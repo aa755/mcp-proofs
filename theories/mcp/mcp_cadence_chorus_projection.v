@@ -279,6 +279,22 @@ Section McpCadenceChorusProjection.
         end
     end.
 
+  Fixpoint cadence_byzantine_timer_event_count
+      (v : Validator) (tr : list CadenceEventT) : nat :=
+    match tr with
+    | [] => 0
+    | ev :: rest =>
+        let rest_count := cadence_byzantine_timer_event_count v rest in
+        match te_kind ev with
+        | TimedEventTimer receiver _ _ _ _ =>
+            if bool_decide
+                 (receiver = v /\ node_is_honest receiver = false)
+            then S rest_count
+            else rest_count
+        | _ => rest_count
+        end
+    end.
+
   Variable source_trace : list CadenceEventT.
   Variable watched_slot : SlotT.
 
@@ -313,13 +329,17 @@ Section McpCadenceChorusProjection.
     cadence_replay_byzantine_step actions.
 
   Definition cadence_replay_byzantine_startup_handler
-      (_me : Validator) (actions : CadenceByzantineReplayState)
+      (me : Validator) (actions : CadenceByzantineReplayState)
       : list McpOutputT * CadenceByzantineReplayState *
         list (Validator * McpMessageT) *
         list (timer_command McpTimerT) :=
     match actions with
     | [] => ([], [], [], [])
-    | sent :: rest => ([], rest, sent, [])
+    | sent :: rest =>
+        ([], rest, sent,
+         repeat
+           (ScheduleTimerAt 0 (MTimerVote watched_slot))
+           (cadence_byzantine_timer_event_count me source_trace))
     end.
 
   Definition cadence_replay_byzantine_timer_handler
