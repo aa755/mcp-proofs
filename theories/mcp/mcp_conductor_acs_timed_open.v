@@ -177,7 +177,8 @@ Section McpConductorAcsTimedOpen.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
       Validator Payload Root Sig FastCommitCert MvbaCert
-      validators network_delta slot_at recover_proposals
+      _ _ _ validators network_delta slot_at recover_proposals
+      sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_certificate.
 
   (**
@@ -260,7 +261,7 @@ Section McpConductorAcsTimedOpen.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _
-      validators recover_proposals valid_mvba_input
+      validators sign_fallback_entry sign_commit_entries valid_mvba_input
       valid_mvba_certificate
       (replay_validator entry)
       (MInputOpenSlot (replay_slot entry))
@@ -328,6 +329,7 @@ Section McpConductorAcsTimedOpen.
   Lemma acs_timed_open_entry_realizable_timed_step
       (net : McpNetworkT) (st : McpLocalStateT)
       (entry : AcsTimedOpenReplayEntry) :
+    In (replay_validator entry) (tn_started net) ->
     tn_state net (replay_validator entry) =
       McpHonestState st ->
     tn_time net < replay_time entry ->
@@ -336,7 +338,7 @@ Section McpConductorAcsTimedOpen.
       (acs_timed_open_entry_post_network net st entry)
       (acs_timed_open_replay_event entry).
   Proof.
-    intros Hstate Htime Hrealizable.
+    intros Hstarted Hstate Htime Hrealizable.
     destruct
       (acs_timed_open_entry_realizable_honest_handler
          (st:=st) (entry:=entry) Hrealizable)
@@ -360,9 +362,12 @@ Section McpConductorAcsTimedOpen.
       exact Htime.
     }
     {
+      exact Hstarted.
+    }
+    {
       change
         (mcp_input_handler
-           validators recover_proposals valid_mvba_input
+           validators sign_fallback_entry sign_commit_entries valid_mvba_input
            valid_mvba_certificate byzantine_input_handler
            (replay_validator entry)
            (MInputOpenSlot (replay_slot entry))
@@ -400,8 +405,8 @@ Section McpConductorAcsTimedOpen.
     A finite replay plan is executable from [net] to [net'] when every entry is
     realizable from the network produced by the previous entry.  This predicate
     keeps the remaining distributed-wrapper obligation explicit: the wrapper
-    must provide the honest pre-state, strict timestamp increase, and local
-    open-slot realizability fact for each replayed open.
+    must provide prior node startup, the honest pre-state, strict timestamp
+    increase, and local open-slot realizability for each replayed open.
   *)
   Fixpoint acs_timed_open_replay_realizable_execution
       (net net' : McpNetworkT)
@@ -410,54 +415,13 @@ Section McpConductorAcsTimedOpen.
     | [] => net' = net
     | entry :: rest =>
         exists st,
+          In (replay_validator entry) (tn_started net) /\
           tn_state net (replay_validator entry) = McpHonestState st /\
           tn_time net < replay_time entry /\
           acs_timed_open_entry_realizable_from_state st entry /\
           acs_timed_open_replay_realizable_execution
             (acs_timed_open_entry_post_network net st entry) net' rest
     end.
-
-  Lemma acs_timed_open_singleton_replay_realizable_from_initial
-      (entry : AcsTimedOpenReplayEntry) :
-    honest_node node_is_honest (replay_validator entry) ->
-    0 < replay_time entry ->
-    replay_log_after_open entry =
-      mls_log
-        (open_slot_and_skip_lower
-           (replay_slot entry) McpInitialLocalStateT) ->
-    acs_timed_open_replay_realizable_execution
-      (@timed_init_network McpTimedParamsT)
-      (acs_timed_open_entry_post_network
-         (@timed_init_network McpTimedParamsT)
-         McpInitialLocalStateT entry)
-      [entry].
-  Proof.
-    intros Hhonest Htime Hlog.
-    simpl.
-    exists McpInitialLocalStateT.
-    split.
-    {
-      unfold timed_init_network.
-      simpl.
-      unfold initial_node_state.
-      unfold honest_node in Hhonest.
-      rewrite Hhonest.
-      reflexivity.
-    }
-    split.
-    {
-      simpl.
-      exact Htime.
-    }
-    split.
-    {
-      apply acs_timed_open_entry_realizable_initial_state.
-      exact Hlog.
-    }
-    {
-      reflexivity.
-    }
-  Qed.
 
   Definition acs_timed_open_replay_trace
       (entries : list AcsTimedOpenReplayEntry) : list McpEventT :=
@@ -479,7 +443,8 @@ Section McpConductorAcsTimedOpen.
     }
     {
       simpl in Hexec.
-      destruct Hexec as [st [Hstate [Htime [Hrealizable Hrest]]]].
+      destruct Hexec as
+        [st [Hstarted [Hstate [Htime [Hrealizable Hrest]]]]].
       simpl.
       eapply TimedStepStarStep.
       {

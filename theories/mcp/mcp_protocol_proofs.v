@@ -7417,7 +7417,7 @@ Section McpInputHandlerProofs.
           slot_finalized s st = false)) eqn:Hcommit_guard;
       simpl.
     {
-      apply put_slot_state_completed_slots_preserved.
+      apply completed_slots_preserved_refl.
     }
     {
       apply completed_slots_preserved_refl.
@@ -7465,7 +7465,7 @@ Section McpInputHandlerProofs.
           slot_finalized s st = false)) eqn:Hcommit_guard;
       simpl.
     {
-      apply put_slot_state_opened_slots_preserved.
+      apply opened_slots_preserved_refl.
     }
     {
       apply opened_slots_preserved_refl.
@@ -7513,7 +7513,7 @@ Section McpInputHandlerProofs.
           slot_finalized s st = false)) eqn:Hcommit_guard;
       simpl.
     {
-      apply put_slot_state_skipped_slots_preserved.
+      apply skipped_slots_preserved_refl.
     }
     {
       apply skipped_slots_preserved_refl.

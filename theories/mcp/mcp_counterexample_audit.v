@@ -2375,7 +2375,7 @@ Section AcsSlotZeroAudit.
            2 [] 0).
       simpl in Hpositive.
       specialize (Hpositive (or_introl eq_refl) eq_refl).
-      simpl in Hpositive.
+      vm_compute in Hpositive.
       lia.
     }
   Qed.
@@ -2454,13 +2454,13 @@ Section AcsOverlappingWindowAudit.
       audit_acs_overlap_cfg (fun _ => True) audit_acs_overlap_trace.
   Proof.
     intros ev window pairs now Hin Hinput.
-    simpl in Hin.
+      simpl in Hin.
     destruct Hin as [Hin | [Hin | []]]; subst ev;
       simpl in Hinput; inversion Hinput; subst window pairs now;
       unfold acs_conductor_decision_range_valid,
         acs_conductor_decision_first_slot,
-        audit_acs_overlap_median;
-      simpl.
+        acs_median_slot_number;
+      vm_compute.
     {
       exists true, 3, false, 3.
       repeat split; simpl; auto; lia.
@@ -2480,8 +2480,8 @@ Section AcsOverlappingWindowAudit.
     destruct Hin as [Hin | [Hin | []]]; subst ev;
       simpl in Hinput; inversion Hinput; subst window pairs now;
       unfold acs_conductor_decision_first_slot,
-        audit_acs_overlap_median;
-      simpl; lia.
+        acs_median_slot_number;
+      vm_compute; lia.
   Qed.
 
   (**
@@ -2524,7 +2524,7 @@ Section AcsOverlappingWindowAudit.
            (or_introl eq_refl)
            (or_intror (or_introl eq_refl))
            eq_refl eq_refl).
-      simpl in Hbad.
+      vm_compute in Hbad.
       lia.
     }
   Qed.

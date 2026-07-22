@@ -1685,6 +1685,12 @@ Section McpConductorInterface.
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
+    mcp_safety_module_fallback_commit_certificate_scheduled :
+      forall s entries cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
+        mcp_slot_in_schedule slot_at s;
     mcp_safety_module_mvba_certificate_scheduled :
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
@@ -1693,6 +1699,15 @@ Section McpConductorInterface.
       forall s entries entries' cert cert',
         valid_fast_commit_certificate s entries cert = true ->
         valid_fast_commit_certificate s entries' cert' = true ->
+        entries = entries';
+    mcp_safety_module_fallback_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries' cert' = true ->
         entries = entries';
     mcp_safety_module_mvba_certificate_agreement :
       forall mb mb' cert cert',
@@ -1703,6 +1718,21 @@ Section McpConductorInterface.
     mcp_safety_module_fast_mvba_certificate_agreement :
       forall s entries cert mb mvba_cert,
         valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
+    mcp_safety_module_fast_fallback_commit_certificate_agreement :
+      forall s entries fast_cert fallback_entries fallback_cert,
+        valid_fast_commit_certificate s entries fast_cert = true ->
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s fallback_entries fallback_cert = true ->
+        entries = fallback_entries;
+    mcp_safety_module_fallback_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
         metablock_slot mb = s ->
         entries = metablock_entries mb;
@@ -1742,6 +1772,8 @@ Section McpConductorInterface.
         mcp_safety_module_slot_schedule Hmodule;
       mcp_fast_commit_certificate_scheduled :=
         mcp_safety_module_fast_commit_certificate_scheduled Hmodule;
+      mcp_fallback_commit_certificate_scheduled :=
+        mcp_safety_module_fallback_commit_certificate_scheduled Hmodule;
       mcp_mvba_certificate_scheduled :=
         mcp_safety_module_mvba_certificate_scheduled Hmodule;
       mcp_conductor_honest_openings_scheduled :=
@@ -1752,10 +1784,16 @@ Section McpConductorInterface.
         mcp_conductor_safety_no_complete_skip_conflict Hconductor;
       mcp_fast_commit_certificate_agreement :=
         mcp_safety_module_fast_commit_certificate_agreement Hmodule;
+      mcp_fallback_commit_certificate_agreement :=
+        mcp_safety_module_fallback_commit_certificate_agreement Hmodule;
       mcp_mvba_certificate_agreement :=
         mcp_safety_module_mvba_certificate_agreement Hmodule;
       mcp_fast_mvba_certificate_agreement :=
         mcp_safety_module_fast_mvba_certificate_agreement Hmodule;
+      mcp_fast_fallback_commit_certificate_agreement :=
+        mcp_safety_module_fast_fallback_commit_certificate_agreement Hmodule;
+      mcp_fallback_mvba_certificate_agreement :=
+        mcp_safety_module_fallback_mvba_certificate_agreement Hmodule;
       mcp_recover_proposals_slot :=
         mcp_safety_module_recover_proposals_slot Hmodule;
       mcp_recover_proposals_wf :=
@@ -1789,6 +1827,12 @@ Section McpConductorInterface.
     mcp_liveness_module_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule slot_at s;
+    mcp_liveness_module_fallback_commit_certificate_scheduled :
+      forall s entries cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
     mcp_liveness_module_mvba_certificate_scheduled :
       forall mb cert,
@@ -1966,6 +2010,8 @@ Section McpConductorInterface.
         mcp_conductor_liveness_openings_scheduled Hconductor;
       mcp_liveness_fast_commit_certificate_scheduled :=
         mcp_liveness_module_fast_commit_certificate_scheduled Hmodule;
+      mcp_liveness_fallback_commit_certificate_scheduled :=
+        mcp_liveness_module_fallback_commit_certificate_scheduled Hmodule;
       mcp_liveness_mvba_certificate_scheduled :=
         mcp_liveness_module_mvba_certificate_scheduled Hmodule;
       mcp_liveness_mvba_latency_lower :=

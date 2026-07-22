@@ -686,6 +686,17 @@ Section McpTheoremStatements.
         valid_fast_commit_certificate s entries cert = true ->
         mcp_slot_in_schedule s;
     (**
+      Transferable fallback commit certificates can only validate canonical
+      paper slots.  This is the fallback-path analogue of
+      [mcp_fast_commit_certificate_scheduled].
+    *)
+    mcp_fallback_commit_certificate_scheduled :
+      forall s entries cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
+        mcp_slot_in_schedule s;
+    (**
       MVBA certificates likewise identify only canonical paper slots.
     *)
     mcp_mvba_certificate_scheduled :
@@ -748,6 +759,21 @@ Section McpTheoremStatements.
         valid_fast_commit_certificate s entries' cert' = true ->
         entries = entries';
     (**
+      Two valid fallback commit certificates for the same slot certify the
+      same entry list.  The certificate format is concrete, but its signature
+      primitives remain abstract, so the public module contract records the
+      agreement property required of those primitives.
+    *)
+    mcp_fallback_commit_certificate_agreement :
+      forall s entries entries' cert cert',
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries' cert' = true ->
+        entries = entries';
+    (**
       Abstract MVBA certificate agreement.  This is the MVBA module's agreement
       property specialized to the value that matters to MCP safety: for a fixed
       slot, two valid MVBA certificates cannot certify meta-blocks with
@@ -771,6 +797,31 @@ Section McpTheoremStatements.
     mcp_fast_mvba_certificate_agreement :
       forall s entries cert mb mvba_cert,
         valid_fast_commit_certificate s entries cert = true ->
+        valid_mvba_certificate mb mvba_cert = true ->
+        metablock_slot mb = s ->
+        entries = metablock_entries mb;
+    (**
+      Fast and fallback commit certificates for one slot agree on the entry
+      list.  This is the direct cross-path case needed when comparing logs
+      finalized by different Chorus commit paths.
+    *)
+    mcp_fast_fallback_commit_certificate_agreement :
+      forall s entries fast_cert fallback_entries fallback_cert,
+        valid_fast_commit_certificate s entries fast_cert = true ->
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s fallback_entries fallback_cert = true ->
+        entries = fallback_entries;
+    (**
+      A fallback commit certificate agrees with an MVBA decision certificate
+      for the same slot.  Together with the preceding fields this covers all
+      pairs of finalization paths represented by the executable protocol.
+    *)
+    mcp_fallback_mvba_certificate_agreement :
+      forall s entries cert mb mvba_cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
         metablock_slot mb = s ->
         entries = metablock_entries mb;
@@ -1438,6 +1489,18 @@ Section McpTheoremStatements.
     mcp_liveness_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
+        mcp_slot_in_schedule s;
+    (**
+      Transferable fallback commit certificates accepted during a liveness
+      window likewise name canonical paper slots.  This is a certificate
+      well-formedness condition; it does not assert that such a certificate is
+      produced in the execution.
+    *)
+    mcp_liveness_fallback_commit_certificate_scheduled :
+      forall s entries cert,
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries cert = true ->
         mcp_slot_in_schedule s;
     (**
       MVBA certificates accepted during a liveness window likewise refer only

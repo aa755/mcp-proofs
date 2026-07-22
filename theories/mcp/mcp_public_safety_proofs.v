@@ -44,6 +44,8 @@ Section McpPublicSafetyProofs.
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let CommitVoteRecordT : Type :=
     @CommitVoteRecord Validator Root Sig.
+  Let FallbackCommitVoteRecordT : Type :=
+    @FallbackCommitVoteRecord Validator Root Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
@@ -136,6 +138,23 @@ Section McpPublicSafetyProofs.
   Let McpEventT : Type := @timed_event McpTimedParamsT.
   Let McpNetworkT : Type := @timed_network McpTimedParamsT.
 
+  Inductive McpCommitCertificate : Type :=
+  | McpFastCommitCertificate (certificate : FastCommitCert)
+  | McpFallbackCommitCertificate
+      (certificate : list FallbackCommitVoteRecordT).
+
+  Definition mcp_commit_certificate_valid
+      (s : SlotT) (entries : list EntryT)
+      (cert : McpCommitCertificate) : bool :=
+    match cert with
+    | McpFastCommitCertificate fast_cert =>
+        valid_fast_commit_certificate s entries fast_cert
+    | McpFallbackCommitCertificate fallback_cert =>
+        fallback_commit_certificate_valid
+          validators sign_fallback_entry sign_commit_entries
+          s entries fallback_cert
+    end.
+
   Theorem mcp_log_wf_property_holds
       (tr : list McpEventT) (net : McpNetworkT) :
     @initialized_timed_execution McpTimedParamsT tr net ->
@@ -177,9 +196,14 @@ Section McpPublicSafetyProofs.
       byzantine_startup_handler byzantine_timer_handler local_clock tr.
   Proof.
     intros Hexec Henv.
-    destruct Henv as
-      [_ Hfast_scheduled Hmvba_scheduled _ _ _ _ _ _
-       Hrecover_slot Hrecover_wf].
+    pose proof (mcp_fast_commit_certificate_scheduled Henv)
+      as Hfast_scheduled.
+    pose proof (mcp_fallback_commit_certificate_scheduled Henv)
+      as Hfallback_scheduled.
+    pose proof (mcp_mvba_certificate_scheduled Henv)
+      as Hmvba_scheduled.
+    pose proof (mcp_recover_proposals_slot Henv) as Hrecover_slot.
+    pose proof (mcp_recover_proposals_wf Henv) as Hrecover_wf.
     unfold mcp_log_wf_property.
     intros v t log Hhonest Hlog_by_time.
     destruct Hlog_by_time as [ev [Hin [Htime Hout]]].
@@ -233,7 +257,7 @@ Section McpPublicSafetyProofs.
            byzantine_init byzantine_net_handler byzantine_input_handler
            byzantine_startup_handler byzantine_timer_handler local_clock
            (mcp_slot_in_schedule slot_at) tr net v ev log Hexec Hhonest
-           Hrecover_slot Hfast_scheduled Hmvba_scheduled
+           Hrecover_slot Hfast_scheduled Hfallback_scheduled Hmvba_scheduled
            Hin Hout).
     }
   Qed.
@@ -246,7 +270,7 @@ Section McpPublicSafetyProofs.
       mcp_log_output_by_time tr t v log ->
       log_vectors_satisfy
         (recovered_vector_certified
-           recover_proposals valid_fast_commit_certificate
+           recover_proposals mcp_commit_certificate_valid
            valid_mvba_certificate)
         log.
   Proof.
@@ -276,12 +300,17 @@ Section McpPublicSafetyProofs.
          byzantine_init byzantine_net_handler byzantine_input_handler
          byzantine_startup_handler byzantine_timer_handler local_clock
          (recovered_vector_certified
-            recover_proposals valid_fast_commit_certificate
+            recover_proposals mcp_commit_certificate_valid
             valid_mvba_certificate)
          tr net v ev log Hexec Hhonest).
     {
       intros s entries cert Hcert.
-      econstructor 1.
+      econstructor 1 with (cert:=McpFastCommitCertificate cert).
+      exact Hcert.
+    }
+    {
+      intros s entries cert Hcert.
+      econstructor 1 with (cert:=McpFallbackCommitCertificate cert).
       exact Hcert.
     }
     {
@@ -691,10 +720,45 @@ Section McpPublicSafetyProofs.
     intros Hexec Henv.
     pose proof (mcp_fast_commit_certificate_agreement Henv)
       as Hfast_agree.
+    pose proof (mcp_fallback_commit_certificate_agreement Henv)
+      as Hfallback_agree.
     pose proof (mcp_mvba_certificate_agreement Henv)
       as Hmvba_agree.
     pose proof (mcp_fast_mvba_certificate_agreement Henv)
       as Hfast_mvba_agree.
+    pose proof (mcp_fast_fallback_commit_certificate_agreement Henv)
+      as Hfast_fallback_agree.
+    pose proof (mcp_fallback_mvba_certificate_agreement Henv)
+      as Hfallback_mvba_agree.
+    assert
+      (Hcommit_agree :
+        forall s entries entries' cert cert',
+          mcp_commit_certificate_valid s entries cert = true ->
+          mcp_commit_certificate_valid s entries' cert' = true ->
+          entries = entries').
+    {
+      intros s entries entries' cert cert' Hcert Hcert'.
+      destruct cert as [fast_cert | fallback_cert];
+        destruct cert' as [fast_cert' | fallback_cert'];
+        simpl in Hcert, Hcert'.
+      { eapply Hfast_agree; eauto. }
+      { eapply Hfast_fallback_agree; eauto. }
+      { symmetry; eapply Hfast_fallback_agree; eauto. }
+      { eapply Hfallback_agree; eauto. }
+    }
+    assert
+      (Hcommit_mvba_agree :
+        forall s entries cert mb mvba_cert,
+          mcp_commit_certificate_valid s entries cert = true ->
+          valid_mvba_certificate mb mvba_cert = true ->
+          metablock_slot mb = s ->
+          entries = metablock_entries mb).
+    {
+      intros s entries cert mb mvba_cert Hcert Hmvba Hslot.
+      destruct cert as [fast_cert | fallback_cert]; simpl in Hcert.
+      { eapply Hfast_mvba_agree; eauto. }
+      { eapply Hfallback_mvba_agree; eauto. }
+    }
     pose proof (mcp_recover_proposals_slot Henv)
       as Hrecover_slot.
     pose proof (mcp_conductor_no_honest_complete_skip_conflict Henv)
@@ -778,10 +842,10 @@ Section McpPublicSafetyProofs.
     }
     refine
       (@logs_consistent_from_resolved_certified
-         Validator Payload Root Sig FastCommitCert MvbaCert _
-         recover_proposals valid_fast_commit_certificate
+         Validator Payload Root Sig McpCommitCertificate MvbaCert _
+         recover_proposals mcp_commit_certificate_valid
          valid_mvba_certificate (mcp_slot_in_schedule slot_at)
-         _ Hfast_agree Hmvba_agree Hfast_mvba_agree Hrecover_slot
+         _ Hcommit_agree Hmvba_agree Hcommit_mvba_agree Hrecover_slot
          log1 log2 completed1 skipped1 completed2 skipped2
          Hresolved1 Hresolved2 Hwf1 Hwf2 Huses1 Huses2
          Hcert1 Hcert2 Hcross12 Hcross21).

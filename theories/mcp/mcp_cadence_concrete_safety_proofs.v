@@ -2148,54 +2148,7 @@ Section CadenceConcreteSafety.
       case_bool_decide.
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        apply cadence_put_slot_state_signatures_safe.
-        {
-          exact Hsafe.
-        }
-        {
-          assert
-            (Hvote_safe :
-              cadence_message_signatures_safe
-                (cadence_concrete_signature_safe tr t)
-                ((CMsgChorus
-                   (MMsgFallbackCommitVote
-                     (mkFallbackCommitVoteRecord
-                       s me (metablock_entries mb)
-                       (cadence_validator_sign_fallback_entry
-                         me (fallback_commit_marker me s))
-                       (cadence_validator_sign_commit_entries
-                         me s (metablock_entries mb)))))
-                 : CadenceMessageT)).
-          {
-            apply (Hsent me).
-            unfold broadcast.
-            apply in_map_iff.
-            exists me.
-            split.
-            {
-              reflexivity.
-            }
-            {
-              apply validators_all.
-            }
-          }
-          inversion Hvote_safe; subst.
-          match goal with
-          | H : ConcreteMcpMessage_R _ _ _ |- _ => inversion H; subst
-          end.
-          assert
-            (Hslot_safe :
-              cadence_slot_state_signatures_safe
-                tr t (get_slot_state s st)).
-          {
-            apply cadence_get_slot_state_signatures_safe.
-            exact Hsafe.
-          }
-          cadence_open_slot_signature_safety Hslot_safe.
-          simpl.
-          repeat split; try assumption.
-          constructor; assumption.
-        }
+        exact Hsafe.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -12508,15 +12461,7 @@ Section CadenceConcreteSafety.
       case_bool_decide.
       {
         inversion Hhandler; subst st' outputs sent; clear Hhandler.
-        eapply cadence_put_slot_state_path_vote_sticky.
-        {
-          exact Hvoted.
-        }
-        {
-          intro Heq.
-          subst target.
-          reflexivity.
-        }
+        reflexivity.
       }
       {
         inversion Hhandler; subst st' outputs sent; clear Hhandler.
@@ -19163,14 +19108,7 @@ Section CadenceConcreteSafety.
       case_bool_decide.
       {
         inversion Hhandler; subst st' outputs sent; clear Hhandler.
-        eapply cadence_put_slot_state_own_vote_sticky.
-        {
-          exact Hsent.
-        }
-        {
-          intros ->.
-          exact Hsent.
-        }
+        exact Hsent.
       }
       {
         inversion Hhandler; subst st' outputs sent; clear Hhandler.

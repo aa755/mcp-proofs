@@ -784,7 +784,6 @@ Section McpPendingProofs.
       {
         intros Hhandler Hnodup.
         inversion Hhandler; subst; clear Hhandler.
-        apply put_slot_state_preserves_pending_keys_nodup.
         exact Hnodup.
       }
       {

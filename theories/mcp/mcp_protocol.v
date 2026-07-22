@@ -688,12 +688,40 @@ Section McpProtocol.
     fallback_commit_voters_unique cert &&
     List.forallb (fallback_commit_vote_matches s entries) cert.
 
+  (**
+    Select at most one matching vote for each registered validator.  This makes
+    certificate construction insensitive to duplicate packet deliveries and
+    to unrelated votes for another MVBA decision, without manufacturing any
+    vote or signature.
+  *)
+  Fixpoint select_fallback_commit_votes
+      (registered : list Validator)
+      (s : SlotT) (entries : list Entry)
+      (votes : list FallbackCommitVoteRecord)
+      : list FallbackCommitVoteRecord :=
+    match registered with
+    | [] => []
+    | voter :: rest =>
+        let selected_rest :=
+          select_fallback_commit_votes rest s entries votes in
+        match
+          List.find
+            (fun vote =>
+               bool_decide (fallback_commit_vote_voter vote = voter) &&
+               fallback_commit_vote_matches s entries vote)
+            votes
+        with
+        | Some vote => vote :: selected_rest
+        | None => selected_rest
+        end
+    end.
+
   Definition try_fallback_commit_certificate
       (s : SlotT) (entries : list Entry)
       (votes : list FallbackCommitVoteRecord)
       : option (list FallbackCommitVoteRecord) :=
     let cert :=
-      List.filter (fallback_commit_vote_matches s entries) votes in
+      select_fallback_commit_votes validators s entries votes in
     if fallback_commit_certificate_valid s entries cert
     then Some cert
     else None.
@@ -1254,25 +1282,14 @@ Section McpProtocol.
               s me entries
               (sign_fallback_entry me (fallback_commit_marker me s))
               (sign_commit_entries me s entries) in
-          let slot_state' :=
-            {|
-              mss_slot := mss_slot slot_state;
-              mss_chunks := mss_chunks slot_state;
-              mss_vote_chunks := mss_vote_chunks slot_state;
-              mss_votes := mss_votes slot_state;
-              mss_own_vote_sent := mss_own_vote_sent slot_state;
-              mss_fast_block_sent := mss_fast_block_sent slot_state;
-              mss_evidence := mss_evidence slot_state;
-              mss_fallback_votes := mss_fallback_votes slot_state;
-              mss_commit_votes := mss_commit_votes slot_state;
-              mss_fallback_commit_votes :=
-                vote :: mss_fallback_commit_votes slot_state;
-              mss_path_vote := mss_path_vote slot_state;
-              mss_mvba_invoked := mss_mvba_invoked slot_state;
-              mss_finalized := mss_finalized slot_state;
-            |} in
+          (* The vote is deliberately not inserted here.  It is broadcast to
+             every validator, including [me], and the ordinary message handler
+             records and aggregates it on delivery.  Inserting it here without
+             also running aggregation can strand a quorum: if this local vote
+             is the quorum-forming insertion, its later self-delivery is a
+             duplicate and no event attempts certificate construction. *)
           ([],
-           put_slot_state s slot_state' st,
+           st,
            broadcast (MMsgFallbackCommitVote vote))
         else ([], st, [])
     end.
@@ -1812,10 +1829,7 @@ Section McpProtocol.
       (votes : list FallbackCommitVoteRecord) : bool :=
     existsb
       (fun old =>
-         bool_decide
-           (fallback_commit_vote_slot old = fallback_commit_vote_slot vote /\
-            fallback_commit_vote_voter old =
-              fallback_commit_vote_voter vote))
+         bool_decide (old = vote))
       votes.
 
   Definition fallback_vote_seen
