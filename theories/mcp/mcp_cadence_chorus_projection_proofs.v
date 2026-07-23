@@ -12961,6 +12961,369 @@ Section McpCadenceChorusProjectionProofs.
     exact Hwatched.
   Qed.
 
+  Lemma cadence_byzantine_deliver_matched_step_projects
+      (rest : list SourceEventT)
+      (source : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime)
+      (source_packet : @timed_packet SourceTimedParams)
+      (target_packet : @timed_packet TargetTimedParams)
+      (source_prefix source_suffix :
+        list (@timed_packet SourceTimedParams))
+      (target_prefix target_suffix :
+        list (@timed_packet TargetTimedParams))
+      (source_local source_local' : CadenceByzantineData)
+      (source_outputs : list CadenceOutputT)
+      (source_sent : list (Validator * CadenceMessageT))
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (source_next' : nat) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind :=
+          TimedEventDeliver source_packet source_outputs source_packets;
+      |} in
+    node_is_honest (tp_dst source_packet) = false ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    cadence_packet_projects
+      (watched_slot:=watched_slot) source_packet target_packet ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source_suffix) (target_prefix ++ target_suffix) ->
+    tn_time source < event_time ->
+    tn_packets source = source_prefix ++ source_packet :: source_suffix ->
+    tn_packets target = target_prefix ++ target_packet :: target_suffix ->
+    In (tp_dst source_packet) (tn_started source) ->
+    tn_state source (tp_dst source_packet) =
+      CadenceByzantineNodeState source_local ->
+    @net_handlers SourceTimedParams
+      ((@local_time SourceTimedParams) (tp_dst source_packet) event_time)
+      (tp_dst source_packet) (tp_src source_packet) (tp_body source_packet)
+      (tn_state source (tp_dst source_packet)) =
+      (source_outputs, CadenceByzantineNodeState source_local', source_sent) ->
+    @tag_packets_from SourceTimedParams
+      event_time (tn_next_id source) (tp_dst source_packet) source_sent =
+      (source_packets, source_next') ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest
+        (source
+           &: _tn_time .= event_time
+           &: _tn_state .=
+                (@update_node_state SourceTimedParams
+                   (tn_state source) (tp_dst source_packet)
+                   (CadenceByzantineNodeState source_local'))
+           &: _tn_packets .=
+                (source_packets ++ source_prefix ++ source_suffix)
+           &: _tn_timers .= (tn_timers source)
+           &: _tn_next_id .= source_next')
+        target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hbyzantine Hprojects Hpacket Hrest_packets Htime
+      Hsource_queue Htarget_queue Hstarted Hsource_state
+      Hsource_handler Hsource_tag.
+    destruct source_packet as
+      [source_id source_sender source_src source_dst
+       source_body source_sent_at].
+    destruct target_packet as
+      [target_id target_sender target_src target_dst
+       target_body target_sent_at].
+    cbn in *.
+    destruct Hpacket as
+      [Hsender [Hsrc [Hdst [Hsent_at [Hbody Hwatched]]]]].
+    cbn in Hsender, Hsrc, Hdst, Hsent_at, Hbody, Hwatched.
+    subst target_sender target_src target_dst target_sent_at.
+    set
+      (source_packet :=
+         @mkTimedPacket SourceTimedParams
+           source_id source_sender source_src source_dst
+           source_body source_sent_at) in *.
+    set
+      (target_packet :=
+         @mkTimedPacket TargetTimedParams
+           target_id source_sender source_src source_dst
+           target_body source_sent_at) in *.
+    pose proof
+      (cadence_projected_states Hprojects source_dst) as Hnode.
+    assert
+      (Htarget_state :
+        tn_state target source_dst =
+        McpByzantineState
+          (cadence_byzantine_replay_actions
+             watched_slot source_dst
+             ({|
+                te_time := event_time;
+                te_kind :=
+                  TimedEventDeliver
+                    source_packet source_outputs source_packets;
+              |} :: rest))).
+    {
+      inversion Hnode; subst.
+      {
+        congruence.
+      }
+      {
+        symmetry.
+        exact H0.
+      }
+    }
+    set
+      (target_sent :=
+         project_cadence_packets watched_slot source_packets).
+    set
+      (target_commands :=
+         @net_timer_commands TargetTimedParams
+           ((@local_time TargetTimedParams) source_dst event_time)
+           source_dst source_src target_body
+           (tn_state target source_dst)).
+    destruct
+      (@tag_packets_from TargetTimedParams
+         event_time (tn_next_id target) source_dst target_sent)
+      as [target_packets target_next'] eqn:Htarget_tag.
+    assert
+      (Htag_projection :
+        cadence_packet_queue_projects (watched_slot:=watched_slot)
+          source_packets target_packets).
+    {
+      eapply cadence_replay_tag_packets_projects.
+      {
+        exact Hsource_tag.
+      }
+      {
+        exact Htarget_tag.
+      }
+    }
+    assert
+      (Htarget_handler :
+        @net_handlers TargetTimedParams
+          ((@local_time TargetTimedParams) source_dst event_time)
+          source_dst source_src target_body
+          (tn_state target source_dst) =
+        ([],
+         McpByzantineState
+           (cadence_byzantine_replay_actions watched_slot source_dst rest),
+         target_sent)).
+    {
+      assert
+        (Hactions :
+          cadence_byzantine_replay_actions
+            watched_slot source_dst
+            ({|
+               te_time := event_time;
+               te_kind :=
+                 TimedEventDeliver
+                   source_packet source_outputs source_packets;
+             |} :: rest) =
+          cadence_event_replay_action
+            watched_slot
+            {|
+              te_time := event_time;
+              te_kind :=
+                TimedEventDeliver
+                  source_packet source_outputs source_packets;
+            |} ::
+          cadence_byzantine_replay_actions watched_slot source_dst rest).
+      {
+        eapply cadence_byzantine_replay_actions_cons_here.
+        {
+          reflexivity.
+        }
+        {
+          exact Hbyzantine.
+        }
+      }
+      rewrite Hactions in Htarget_state.
+      rewrite Htarget_state.
+      cbn [net_handlers timed_protocol_params
+        TargetTimedParams CadenceProjectedMcpTimedParams
+        McpTimedParams McpTimedProtocolParams mcp_net_handler
+        cadence_replay_byzantine_net_handler
+        cadence_replay_byzantine_step].
+      unfold target_sent, cadence_event_replay_action.
+      reflexivity.
+    }
+    exists
+      (target
+         &: _tn_time .= event_time
+         &: _tn_state .=
+              (@update_node_state TargetTimedParams
+                 (tn_state target) source_dst
+                 (McpByzantineState
+                    (cadence_byzantine_replay_actions
+                       watched_slot source_dst rest)))
+         &: _tn_packets .=
+              (target_packets ++ target_prefix ++ target_suffix)
+         &: _tn_timers .=
+              (@apply_timer_commands TargetTimedParams
+                 source_dst target_commands (tn_timers target))
+         &: _tn_next_id .= target_next').
+    exists
+      {|
+        te_time := event_time;
+        te_kind :=
+          match target_commands with
+          | [] =>
+              @TimedEventDeliver TargetTimedParams
+                target_packet [] target_packets
+          | _ :: _ =>
+              @TimedEventDeliverTimers TargetTimedParams
+                target_packet [] target_packets target_commands
+          end;
+      |}.
+    split.
+    {
+      unfold target_commands.
+      refine
+        (@TimedStepDeliver TargetTimedParams target event_time
+           target_prefix target_suffix target_packet []
+           (McpByzantineState
+              (cadence_byzantine_replay_actions
+                 watched_slot source_dst rest))
+           target_sent target_packets target_next' _ _ _ _ _).
+      {
+        exact
+          (eq_ind
+             (tn_time source) (fun t => t < event_time) Htime
+             (tn_time target) (cadence_projected_time Hprojects)).
+      }
+      {
+        exact Htarget_queue.
+      }
+      {
+        exact
+          (eq_ind
+             (tn_started source) (fun started => In source_dst started)
+             Hstarted
+             (tn_started target) (cadence_projected_started Hprojects)).
+      }
+      {
+        exact Htarget_handler.
+      }
+      {
+        exact Htarget_tag.
+      }
+    }
+    split.
+    {
+      eapply
+        (@cadence_network_projects_after_handler
+           {|
+             te_time := event_time;
+             te_kind :=
+               TimedEventDeliver
+                 source_packet source_outputs source_packets;
+           |}
+           rest source_dst source
+           (source
+              &: _tn_time .= event_time
+              &: _tn_state .=
+                   (@update_node_state SourceTimedParams
+                      (tn_state source) source_dst
+                      (CadenceByzantineNodeState source_local'))
+              &: _tn_packets .=
+                   (source_packets ++ source_prefix ++ source_suffix)
+              &: _tn_timers .= (tn_timers source)
+              &: _tn_next_id .= source_next')
+           target
+           (target
+              &: _tn_time .= event_time
+              &: _tn_state .=
+                   (@update_node_state TargetTimedParams
+                      (tn_state target) source_dst
+                      (McpByzantineState
+                         (cadence_byzantine_replay_actions
+                            watched_slot source_dst rest)))
+              &: _tn_packets .=
+                   (target_packets ++ target_prefix ++ target_suffix)
+              &: _tn_timers .=
+                   (@apply_timer_commands TargetTimedParams
+                      source_dst target_commands (tn_timers target))
+              &: _tn_next_id .= target_next')
+           (CadenceByzantineNodeState source_local')
+           (McpByzantineState
+              (cadence_byzantine_replay_actions
+                 watched_slot source_dst rest))).
+      {
+        reflexivity.
+      }
+      {
+        exact Hprojects.
+      }
+      {
+        apply CadenceByzantineNodeStateProjects.
+        exact Hbyzantine.
+      }
+      {
+        repeat rewrite tn_time_set_tn_next_id.
+        repeat rewrite tn_time_set_tn_timers.
+        repeat rewrite tn_time_set_tn_packets.
+        repeat rewrite tn_time_set_tn_state.
+        repeat rewrite tn_time_set_tn_time.
+        reflexivity.
+      }
+      {
+        repeat rewrite tn_started_set_tn_next_id.
+        repeat rewrite tn_started_set_tn_timers.
+        repeat rewrite tn_started_set_tn_packets.
+        repeat rewrite tn_started_set_tn_state.
+        repeat rewrite tn_started_set_tn_time.
+        exact (cadence_projected_started Hprojects).
+      }
+      {
+        repeat rewrite tn_state_set_tn_next_id.
+        repeat rewrite tn_state_set_tn_timers.
+        repeat rewrite tn_state_set_tn_packets.
+        repeat rewrite tn_state_set_tn_state.
+        reflexivity.
+      }
+      {
+        repeat rewrite tn_state_set_tn_next_id.
+        repeat rewrite tn_state_set_tn_timers.
+        repeat rewrite tn_state_set_tn_packets.
+        repeat rewrite tn_state_set_tn_state.
+        reflexivity.
+      }
+      {
+        repeat rewrite tn_packets_set_tn_next_id.
+        repeat rewrite tn_packets_set_tn_timers.
+        repeat rewrite tn_packets_set_tn_packets.
+        eapply cadence_packet_queue_projects_app.
+        {
+          exact Htag_projection.
+        }
+        {
+          exact Hrest_packets.
+        }
+      }
+      {
+        repeat rewrite tn_timers_set_tn_next_id.
+        repeat rewrite tn_timers_set_tn_timers.
+        repeat rewrite tn_timers_set_tn_packets.
+        repeat rewrite tn_timers_set_tn_state.
+        repeat rewrite tn_timers_set_tn_time.
+        change
+          (cadence_timer_queue_projects
+             (watched_slot:=watched_slot)
+             (tn_timers source)
+             (@apply_timer_commands TargetTimedParams
+                source_dst target_commands (tn_timers target))).
+        unfold target_commands.
+        cbn.
+        exact (cadence_projected_timers Hprojects).
+      }
+    }
+    {
+      intros v pv Houtput.
+      unfold target_commands in Houtput.
+      cbn in Houtput.
+      destruct Houtput as [_ Houtput].
+      contradiction.
+    }
+  Qed.
+
   Lemma cadence_timed_step_star_projects_from_step
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
