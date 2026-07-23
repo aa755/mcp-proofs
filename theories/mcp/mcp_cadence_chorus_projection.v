@@ -494,10 +494,24 @@ Section McpCadenceChorusProjection.
       cadence_timer_queue_projects source_rest target_rest ->
       cadence_timer_queue_projects
         (source :: source_rest) target_rest
+  | CadenceTimerQueueProjectsSkipByzantineSource
+      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
+      source_rest target_rest :
+      node_is_honest (st_owner source) = false ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        (source :: source_rest) target_rest
   | CadenceTimerQueueProjectsSkipTarget
       (target : @scheduled_timer CadenceProjectedMcpTimedParams)
       source_rest target_rest :
       mcp_timer_for_slot watched_slot (st_timer target) = false ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        source_rest (target :: target_rest)
+  | CadenceTimerQueueProjectsSkipByzantineTarget
+      (target : @scheduled_timer CadenceProjectedMcpTimedParams)
+      source_rest target_rest :
+      node_is_honest (st_owner target) = false ->
       cadence_timer_queue_projects source_rest target_rest ->
       cadence_timer_queue_projects
         source_rest (target :: target_rest)

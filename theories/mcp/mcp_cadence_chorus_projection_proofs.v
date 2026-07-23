@@ -4345,4 +4345,726 @@ Section McpCadenceChorusProjectionProofs.
         exact Hin.
   Qed.
 
+  Lemma cadence_packet_projects_body
+      (source : @timed_packet SourceTimedParams)
+      (target : @timed_packet TargetTimedParams) :
+    cadence_packet_projects source target ->
+    project_cadence_packet_body watched_slot source =
+      Some (tp_dst target, tp_body target).
+  Proof.
+    intros
+      [Hsender [Hsrc [Hdst [Hsent_at [Hbody Hwatched]]]]].
+    unfold project_cadence_packet_body.
+    rewrite Hbody.
+    simpl.
+    rewrite Hwatched.
+    rewrite <- Hdst.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_packet_queue_projects_remove_unprojected
+      (source_prefix source_suffix : list (@timed_packet SourceTimedParams))
+      (source : @timed_packet SourceTimedParams)
+      (target : list (@timed_packet TargetTimedParams)) :
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source :: source_suffix) target ->
+    project_cadence_packet_body watched_slot source = None ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source_suffix) target.
+  Proof.
+    revert target.
+    induction source_prefix as [|source_head source_prefix IH];
+      intros target Hprojects Hunprojected.
+    {
+      simpl in Hprojects |- *.
+      remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        eapply CadencePacketQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        pose proof (cadence_packet_projects_body H) as Hbody.
+        congruence.
+      }
+    }
+    {
+      simpl in Hprojects |- *.
+      remember
+        (source_head :: source_prefix ++ source :: source_suffix)
+        as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadencePacketQueueProjectsSkip.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        eapply CadencePacketQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadencePacketQueueProjectsKeep.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+    }
+  Qed.
+
+  Lemma cadence_packet_queue_projects_extract_projected
+      (source_prefix source_suffix : list (@timed_packet SourceTimedParams))
+      (source : @timed_packet SourceTimedParams)
+      (target_queue : list (@timed_packet TargetTimedParams))
+      (dst : Validator) (msg : McpMessageT) :
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source :: source_suffix) target_queue ->
+    project_cadence_packet_body watched_slot source = Some (dst, msg) ->
+    exists target_prefix target target_suffix,
+      target_queue = target_prefix ++ target :: target_suffix /\
+      cadence_packet_projects source target /\
+      cadence_packet_queue_projects (watched_slot:=watched_slot)
+        (source_prefix ++ source_suffix) (target_prefix ++ target_suffix).
+  Proof.
+    revert target_queue.
+    induction source_prefix as [|source_head source_prefix IH];
+      intros target_queue Hprojects Hprojected.
+    {
+      simpl in Hprojects |- *.
+      remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        congruence.
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Hpacket Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Hpacket. }
+        { simpl.
+          eapply CadencePacketQueueProjectsSkipTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        exists [], target, target_rest.
+        simpl.
+        split.
+        { reflexivity. }
+        split; assumption.
+      }
+    }
+    {
+      simpl in Hprojects |- *.
+      remember
+        (source_head :: source_prefix ++ source :: source_suffix)
+        as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Hprojected)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Hpacket Hrest]]]]].
+        exists target_prefix, target', target_suffix.
+        split.
+        { exact Hqueue. }
+        split.
+        { exact Hpacket. }
+        { simpl.
+          eapply CadencePacketQueueProjectsSkip.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Hpacket Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Hpacket. }
+        { simpl.
+          eapply CadencePacketQueueProjectsSkipTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Hprojected)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Hpacket Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Hpacket. }
+        { simpl.
+          eapply CadencePacketQueueProjectsKeep.
+          { exact H. }
+          { exact Hrest. } }
+      }
+    }
+  Qed.
+
+  Lemma project_cadence_packets_tag_packets_from
+      (now next next' : nat) (sender : Validator)
+      (sent : list (Validator * CadenceMessageT))
+      (packets : list (@timed_packet SourceTimedParams)) :
+    @tag_packets_from SourceTimedParams now next sender sent =
+      (packets, next') ->
+    project_cadence_packets watched_slot packets =
+      project_cadence_sent watched_slot sent.
+  Proof.
+    revert next next' packets.
+    induction sent as [|[dst msg] rest IH];
+      intros next next' packets Htag.
+    {
+      simpl in Htag.
+      inversion Htag.
+      reflexivity.
+    }
+    {
+      simpl in Htag.
+      destruct
+        (@tag_packets_from SourceTimedParams now (S next) sender rest)
+        as [rest_packets rest_next] eqn:Hrest.
+      inversion Htag; subst packets next'; clear Htag.
+      simpl.
+      unfold project_cadence_packet_body, project_cadence_sent_item.
+      simpl.
+      rewrite (IH _ _ _ Hrest).
+      destruct msg as [chorus_msg | acs_msg].
+      { destruct (mcp_message_for_slot watched_slot chorus_msg); reflexivity. }
+      { reflexivity. }
+    }
+  Qed.
+
+  Lemma cadence_byzantine_replay_actions_cons_here
+      (ev : SourceEventT) (rest : list SourceEventT) (v : Validator) :
+    cadence_event_handler_node ev = Some v ->
+    node_is_honest v = false ->
+    cadence_byzantine_replay_actions watched_slot v (ev :: rest) =
+      cadence_event_replay_action watched_slot ev ::
+      cadence_byzantine_replay_actions watched_slot v rest.
+  Proof.
+    intros Hreceiver Hbyzantine.
+    simpl [cadence_byzantine_replay_actions].
+    rewrite Hreceiver.
+    rewrite bool_decide_eq_true_2.
+    { reflexivity. }
+    { split; [reflexivity | exact Hbyzantine]. }
+  Qed.
+
+  Lemma cadence_byzantine_replay_actions_cons_not_here
+      (ev : SourceEventT) (rest : list SourceEventT) (v : Validator) :
+    cadence_event_handler_node ev <> Some v ->
+    cadence_byzantine_replay_actions watched_slot v (ev :: rest) =
+      cadence_byzantine_replay_actions watched_slot v rest.
+  Proof.
+    intros Hnot_receiver.
+    simpl [cadence_byzantine_replay_actions].
+    destruct (cadence_event_handler_node ev) as [receiver |] eqn:Hreceiver.
+    {
+      rewrite bool_decide_eq_false_2.
+      { reflexivity. }
+      { intros [Heq _].
+        subst receiver.
+        apply Hnot_receiver.
+        reflexivity. }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_byzantine_replay_actions_cons_honest
+      (ev : SourceEventT) (rest : list SourceEventT) (v : Validator) :
+    node_is_honest v = true ->
+    cadence_byzantine_replay_actions watched_slot v (ev :: rest) =
+      cadence_byzantine_replay_actions watched_slot v rest.
+  Proof.
+    intros Hhonest.
+    simpl [cadence_byzantine_replay_actions].
+    destruct (cadence_event_handler_node ev) as [receiver |] eqn:Hreceiver.
+    {
+      rewrite bool_decide_eq_false_2.
+      { reflexivity. }
+      { intros [Heq Hfalse].
+        subst receiver.
+        congruence. }
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_node_state_projects_advance_other
+      (ev : SourceEventT) (rest : list SourceEventT) (v : Validator)
+      (source : @NodeState SourceTimedParams)
+      (target : @NodeState TargetTimedParams) :
+    cadence_event_handler_node ev <> Some v ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (ev :: rest) v source target ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest v source target.
+  Proof.
+    intros Hnot_receiver Hprojects.
+    destruct Hprojects as
+      [source_honest target_honest Hhonest Hstate |
+       source_byzantine Hbyzantine].
+    {
+      eapply CadenceHonestNodeStateProjects.
+      { exact Hhonest. }
+      { exact Hstate. }
+    }
+    {
+      rewrite
+        (cadence_byzantine_replay_actions_cons_not_here
+           (v:=v) ev rest Hnot_receiver).
+      eapply CadenceByzantineNodeStateProjects.
+      exact Hbyzantine.
+    }
+  Qed.
+
+  Lemma cadence_timer_projects_owner
+      (source : @scheduled_timer SourceTimedParams)
+      (target : @scheduled_timer TargetTimedParams) :
+    cadence_timer_projects source target ->
+    st_owner target = st_owner source.
+  Proof.
+    intros [Howner _].
+    exact Howner.
+  Qed.
+
+  Lemma cadence_timer_projects_for_chorus_timer
+      (source : @scheduled_timer SourceTimedParams) (tm : @McpTimer Validator) :
+    st_timer source = CTimerChorus tm ->
+    mcp_timer_for_slot watched_slot tm = true ->
+    cadence_timer_projects source
+      (@mkScheduledTimer TargetTimedParams
+         (st_owner source) (st_deadline source) tm).
+  Proof.
+    intros Htimer Hwatched.
+    unfold cadence_timer_projects.
+    simpl.
+    repeat split; try reflexivity.
+    exists tm.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_timer_queue_projects_remove_unprojectable
+      (source_prefix source_suffix :
+        list (@scheduled_timer SourceTimedParams))
+      (source : @scheduled_timer SourceTimedParams)
+      (target : list (@scheduled_timer TargetTimedParams)) :
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source :: source_suffix) target ->
+    (forall target_timer : @scheduled_timer TargetTimedParams,
+      ~ cadence_timer_projects source target_timer) ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source_suffix) target.
+  Proof.
+    revert target.
+    induction source_prefix as [|source_head source_prefix IH];
+      intros target Hprojects Hunprojectable.
+    {
+      simpl in Hprojects |- *.
+      remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact (False_rect _ (Hunprojectable target H)).
+      }
+    }
+    {
+      simpl in Hprojects |- *.
+      remember
+        (source_head :: source_prefix ++ source :: source_suffix)
+        as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkip.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkipWatchedStart.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkipByzantineSource.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsKeep.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+    }
+  Qed.
+
+  Lemma cadence_timer_queue_projects_remove_byzantine
+      (source_prefix source_suffix :
+        list (@scheduled_timer SourceTimedParams))
+      (source : @scheduled_timer SourceTimedParams)
+      (target : list (@scheduled_timer TargetTimedParams)) :
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source :: source_suffix) target ->
+    node_is_honest (st_owner source) = false ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source_suffix) target.
+  Proof.
+    revert target.
+    induction source_prefix as [|source_head source_prefix IH];
+      intros target Hprojects Hbyzantine.
+    {
+      simpl in Hprojects |- *.
+      remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exact Hprojects.
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+        { pose proof (cadence_timer_projects_owner H) as Howner.
+          exact (eq_trans (f_equal node_is_honest Howner) Hbyzantine). }
+        { exact Hprojects. }
+      }
+    }
+    {
+      simpl in Hprojects |- *.
+      remember
+        (source_head :: source_prefix ++ source :: source_suffix)
+        as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkip.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkipWatchedStart.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsSkipByzantineSource.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+        { exact H. }
+        { apply IHHprojects.
+          exact Hsource_queue. }
+      }
+      {
+        inversion Hsource_queue; subst.
+        eapply CadenceTimerQueueProjectsKeep.
+        { exact H. }
+        { eapply IH; eassumption. }
+      }
+    }
+  Qed.
+
+  Lemma cadence_timer_queue_projects_extract_phase_timer
+      (source_prefix source_suffix :
+        list (@scheduled_timer SourceTimedParams))
+      (source : @scheduled_timer SourceTimedParams)
+      (target_queue : list (@scheduled_timer TargetTimedParams))
+      (tm : @McpTimer Validator) :
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (source_prefix ++ source :: source_suffix) target_queue ->
+    st_timer source = CTimerChorus tm ->
+    mcp_timer_for_slot watched_slot tm = true ->
+    tm <> MTimerSlotStart watched_slot ->
+    node_is_honest (st_owner source) = true ->
+    exists target_prefix target target_suffix,
+      target_queue = target_prefix ++ target :: target_suffix /\
+      cadence_timer_projects source target /\
+      cadence_timer_queue_projects (watched_slot:=watched_slot)
+        (source_prefix ++ source_suffix) (target_prefix ++ target_suffix).
+  Proof.
+    revert target_queue.
+    induction source_prefix as [|source_head source_prefix IH];
+      intros target_queue Hprojects Htimer Hwatched Hnot_start Hhonest.
+    {
+      simpl in Hprojects |- *.
+      remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        exfalso.
+        apply (H
+          (@mkScheduledTimer TargetTimedParams
+             (st_owner source) (st_deadline source) tm)).
+        eapply cadence_timer_projects_for_chorus_timer; eassumption.
+      }
+      {
+        inversion Hsource_queue; subst.
+        pose proof (eq_trans (eq_sym Htimer) H) as Hsame_timer.
+        inversion Hsame_timer; subst tm.
+        exfalso.
+        apply Hnot_start.
+        reflexivity.
+      }
+      {
+        inversion Hsource_queue; subst.
+        pose proof (eq_trans (eq_sym Hhonest) H) as Hfalse.
+        discriminate Hfalse.
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        exists [], target, target_rest.
+        simpl.
+        split.
+        { reflexivity. }
+        split; assumption.
+      }
+    }
+    {
+      simpl in Hprojects |- *.
+      remember
+        (source_head :: source_prefix ++ source :: source_suffix)
+        as source_queue eqn:Hsource_queue.
+      induction Hprojects.
+      {
+        discriminate Hsource_queue.
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists target_prefix, target', target_suffix.
+        split.
+        { exact Hqueue. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkip.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists target_prefix, target', target_suffix.
+        split.
+        { exact Hqueue. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipWatchedStart.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists target_prefix, target', target_suffix.
+        split.
+        { exact Hqueue. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipByzantineSource.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        destruct (IHHprojects Hsource_queue)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsSkipByzantineTarget.
+          { exact H. }
+          { exact Hrest. } }
+      }
+      {
+        inversion Hsource_queue; subst.
+        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+          as [target_prefix [target' [target_suffix
+              [Hqueue [Htarget Hrest]]]]].
+        exists (target :: target_prefix), target', target_suffix.
+        split.
+        { simpl. rewrite Hqueue. reflexivity. }
+        split.
+        { exact Htarget. }
+        { simpl.
+          eapply CadenceTimerQueueProjectsKeep.
+          { exact H. }
+          { exact Hrest. } }
+      }
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
