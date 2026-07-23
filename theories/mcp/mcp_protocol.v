@@ -1998,8 +1998,14 @@ Section McpProtocol.
        sent_vote ++ sent_fallback)
     else ([], st, []).
 
-  Definition retry_interval : LocalTime :=
-    2 * clock_epsilon + network_delta + 1.
+  (**
+    A retry is requested one local-clock unit after the current handler call.
+    Under bounded skew and timer lag, the existing
+    [mcp_timer_reaction_lag]-style budget [2 * epsilon + lag + 1] therefore
+    bounds the corresponding global delay; retransmission needs no new timing
+    parameter in the public liveness theorem.
+  *)
+  Definition retry_interval : LocalTime := 1.
 
   Definition own_vote_message
       (me : Validator) (slot_state : McpSlotState)
