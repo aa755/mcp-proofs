@@ -966,6 +966,220 @@ Section McpCadenceChorusProjectionProofs.
           exact Hrest.
   Qed.
 
+  Lemma cadence_apply_timer_commands_projects
+      (owner : Validator)
+      (source_commands : list (timer_command CadenceTimerT))
+      (target_commands : list (timer_command (@McpTimer Validator)))
+      (source_timers : list (@scheduled_timer SourceTimedParams))
+      (target_timers : list (@scheduled_timer TargetTimedParams)) :
+    project_cadence_timer_commands watched_slot source_commands =
+      List.filter
+        (fun command =>
+           match command with
+           | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+           end)
+        target_commands ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      source_timers target_timers ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (@apply_timer_commands SourceTimedParams
+         owner source_commands source_timers)
+      (@apply_timer_commands TargetTimedParams
+         owner target_commands target_timers).
+  Proof.
+    remember (length source_commands + length target_commands) as fuel
+      eqn:Hfuel.
+    revert source_commands target_commands source_timers target_timers Hfuel.
+    induction fuel as [fuel IH] using lt_wf_ind.
+    intros source_commands target_commands source_timers target_timers
+      Hfuel Hcommands Htimers.
+    destruct source_commands as [|[source_deadline source_timer] source_rest];
+      destruct target_commands as [|[target_deadline target_timer] target_rest].
+    - exact Htimers.
+    - change
+        ([] =
+          if mcp_timer_for_slot watched_slot target_timer
+          then ScheduleTimerAt target_deadline target_timer ::
+            List.filter
+              (fun command =>
+                 match command with
+                 | ScheduleTimerAt _ tm =>
+                     mcp_timer_for_slot watched_slot tm
+                 end)
+              target_rest
+          else
+            List.filter
+              (fun command =>
+                 match command with
+                 | ScheduleTimerAt _ tm =>
+                     mcp_timer_for_slot watched_slot tm
+                 end)
+              target_rest) in Hcommands.
+      destruct (mcp_timer_for_slot watched_slot target_timer)
+        eqn:Htarget_watch.
+      + discriminate Hcommands.
+      + cbn [apply_timer_commands].
+        apply
+          (IH (length target_rest) ltac:(simpl in Hfuel; lia)
+             [] target_rest source_timers
+             (@mkScheduledTimer TargetTimedParams
+                owner target_deadline target_timer :: target_timers)).
+        * simpl. lia.
+        * exact Hcommands.
+        * eapply CadenceTimerQueueProjectsSkipTarget.
+          { exact Htarget_watch. }
+          { exact Htimers. }
+    - change
+        ((match project_cadence_timer_command watched_slot
+                  (ScheduleTimerAt source_deadline source_timer) with
+          | Some projected =>
+              projected ::
+                project_cadence_timer_commands watched_slot source_rest
+          | None => project_cadence_timer_commands watched_slot source_rest
+          end) = []) in Hcommands.
+      destruct
+        (project_cadence_timer_command watched_slot
+           (ScheduleTimerAt source_deadline source_timer)) as [projected|]
+        eqn:Hsource_watch.
+      + discriminate Hcommands.
+      + cbn [apply_timer_commands].
+        apply
+          (IH (length source_rest) ltac:(simpl in Hfuel; lia)
+             source_rest []
+             (@mkScheduledTimer SourceTimedParams
+                owner source_deadline source_timer :: source_timers)
+             target_timers).
+        * simpl. lia.
+        * exact Hcommands.
+        * eapply CadenceTimerQueueProjectsSkip.
+          { intros target Hprojects.
+            unfold cadence_timer_projects in Hprojects.
+            destruct Hprojects as [_ [_ [tm [Hsource [_ Hwatch]]]]].
+            unfold project_cadence_timer_command in Hsource_watch.
+            destruct source_timer as [chorus_timer | open_slot | acs_window].
+            - simpl in Hsource_watch, Hsource.
+              destruct (mcp_timer_for_slot watched_slot chorus_timer)
+                eqn:Hfor_slot; inversion Hsource; subst tm;
+                congruence.
+            - discriminate Hsource.
+            - discriminate Hsource. }
+          { exact Htimers. }
+    - change
+        ((match project_cadence_timer_command watched_slot
+                  (ScheduleTimerAt source_deadline source_timer) with
+          | Some projected =>
+              projected ::
+                project_cadence_timer_commands watched_slot source_rest
+          | None => project_cadence_timer_commands watched_slot source_rest
+          end) =
+         if mcp_timer_for_slot watched_slot target_timer
+         then ScheduleTimerAt target_deadline target_timer ::
+           List.filter
+             (fun command =>
+                match command with
+                | ScheduleTimerAt _ tm =>
+                    mcp_timer_for_slot watched_slot tm
+                end)
+             target_rest
+         else
+           List.filter
+             (fun command =>
+                match command with
+                | ScheduleTimerAt _ tm =>
+                    mcp_timer_for_slot watched_slot tm
+                end)
+             target_rest) in Hcommands.
+      destruct
+        (project_cadence_timer_command watched_slot
+           (ScheduleTimerAt source_deadline source_timer)) as [projected|]
+        eqn:Hsource_watch.
+      + destruct (mcp_timer_for_slot watched_slot target_timer)
+          eqn:Htarget_watch.
+        * inversion Hcommands; subst projected; clear Hcommands.
+          cbn [apply_timer_commands].
+          apply
+            (IH (length source_rest + length target_rest)
+               ltac:(simpl in Hfuel; lia)
+               source_rest target_rest
+               (@mkScheduledTimer SourceTimedParams
+                  owner source_deadline source_timer :: source_timers)
+               (@mkScheduledTimer TargetTimedParams
+                  owner target_deadline target_timer :: target_timers)).
+          { simpl. lia. }
+          { assumption. }
+          { eapply CadenceTimerQueueProjectsKeep.
+            - unfold cadence_timer_projects.
+              unfold project_cadence_timer_command in Hsource_watch.
+              destruct source_timer as
+                [chorus_timer | open_slot | acs_window].
+              + simpl in Hsource_watch.
+                destruct (mcp_timer_for_slot watched_slot chorus_timer)
+                  eqn:Hfor_slot; inversion Hsource_watch;
+                  subst source_deadline chorus_timer;
+                  clear Hsource_watch.
+                repeat (split; [reflexivity |]).
+                exists target_timer.
+                repeat (split; [reflexivity |]).
+                exact Htarget_watch.
+              + discriminate Hsource_watch.
+              + discriminate Hsource_watch.
+            - exact Htimers. }
+        * cbn [apply_timer_commands].
+          apply
+            (IH (S (length source_rest) + length target_rest)
+               ltac:(simpl in Hfuel; lia)
+               (ScheduleTimerAt source_deadline source_timer :: source_rest)
+               target_rest source_timers
+               (@mkScheduledTimer TargetTimedParams
+                  owner target_deadline target_timer :: target_timers)).
+          { simpl. lia. }
+          { change
+              ((match project_cadence_timer_command watched_slot
+                        (ScheduleTimerAt source_deadline source_timer) with
+                | Some projected' =>
+                    projected' ::
+                      project_cadence_timer_commands watched_slot source_rest
+                | None =>
+                    project_cadence_timer_commands watched_slot source_rest
+                end) =
+               List.filter
+                 (fun command =>
+                    match command with
+                    | ScheduleTimerAt _ tm =>
+                        mcp_timer_for_slot watched_slot tm
+                    end)
+                 target_rest).
+            rewrite Hsource_watch.
+            exact Hcommands. }
+          { eapply CadenceTimerQueueProjectsSkipTarget.
+            - exact Htarget_watch.
+            - exact Htimers. }
+      + cbn [apply_timer_commands].
+        apply
+          (IH (length source_rest + S (length target_rest))
+             ltac:(simpl in Hfuel; lia)
+             source_rest
+             (ScheduleTimerAt target_deadline target_timer :: target_rest)
+             (@mkScheduledTimer SourceTimedParams
+                owner source_deadline source_timer :: source_timers)
+             target_timers).
+        * simpl. lia.
+        * exact Hcommands.
+        * eapply CadenceTimerQueueProjectsSkip.
+          { intros target Hprojects.
+            unfold cadence_timer_projects in Hprojects.
+            destruct Hprojects as [_ [_ [tm [Hsource [_ Hwatch]]]]].
+            unfold project_cadence_timer_command in Hsource_watch.
+            destruct source_timer as [chorus_timer | open_slot | acs_window].
+            - simpl in Hsource_watch, Hsource.
+              destruct (mcp_timer_for_slot watched_slot chorus_timer)
+                eqn:Hfor_slot; inversion Hsource; subst tm;
+                congruence.
+            - discriminate Hsource.
+            - discriminate Hsource. }
+          { exact Htimers. }
+  Qed.
+
   Lemma cadence_initial_network_projects :
     cadence_network_projects source_trace
       (@timed_init_network SourceTimedParams)
