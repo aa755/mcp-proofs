@@ -1676,12 +1676,12 @@ Section McpCadenceProtocolProofs.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (@partition_due_proposals
+        (@partition_slot_start_proposals
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof sign_proposal_root
-           me now st (mls_pending_proposals st))
+           me now s st (mls_pending_proposals st))
         as [remaining sent_proposals] eqn:Hpartition.
       inversion Hhandler; subst; reflexivity.
     }
