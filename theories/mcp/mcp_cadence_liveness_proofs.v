@@ -1666,6 +1666,207 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_open_chorus_slot_opened_schedules_mvba
+      (me : Validator) (s : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timer_commands) ->
+    In (MOutputOpened s) outputs ->
+    In
+      (ScheduleTimerAt
+         (slot_deadline s + 2 * phase_gap + clock_epsilon)
+         (MTimerMvba s))
+      timer_commands.
+  Proof.
+    unfold cadence_open_chorus_slot.
+    destruct (slot_opened s chorus || slot_resolved s chorus).
+    {
+      intros Hhandler Hopened.
+      inversion Hhandler; subst.
+      simpl in Hopened.
+      contradiction.
+    }
+    {
+      intros Hhandler _Hopened.
+      inversion Hhandler; subst.
+      simpl.
+      auto.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_opened_schedules_mvba
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (opened : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert))
+      (timer_commands : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timer_commands) ->
+    In (MOutputOpened opened) outputs ->
+    In
+      (ScheduleTimerAt
+         (slot_deadline opened + 2 * phase_gap + clock_epsilon)
+         (MTimerMvba opened))
+      timer_commands.
+  Proof.
+    revert chorus chorus' outputs sent timer_commands.
+    induction scheduled_slots as [|scheduled_slot_no rest IH];
+      intros chorus chorus' outputs sent timer_commands Hprefix Hopened.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst.
+      simpl in Hopened.
+      contradiction.
+    }
+    cbn [cadence_open_scheduled_prefix] in Hprefix.
+    destruct (bool_decide (scheduled_slot_no <= target_slot_no)).
+    {
+      destruct
+        (cadence_open_chorus_slot
+           network_delta phase_gap clock_epsilon me
+           (acs_slot_at conductor_config scheduled_slot_no) chorus)
+        as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me target_slot_no rest chorus1)
+        as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+      inversion Hprefix; subst; clear Hprefix.
+      unfold coalesce_prefix_open_outputs in Hopened.
+      destruct (mcp_outputs_have_log outputs2) eqn:Hhas_log in Hopened.
+      {
+        apply in_app_or in Hopened.
+        destruct Hopened as [Hopened1 | Hopened2].
+        {
+          apply mcp_outputs_without_logs_opened_inv in Hopened1.
+          apply in_or_app.
+          left.
+          assert
+            (Hopened_eq :
+              opened = acs_slot_at conductor_config scheduled_slot_no).
+          {
+            eapply cadence_open_chorus_slot_opened_output_eq; eauto.
+          }
+          subst opened.
+          eapply cadence_open_chorus_slot_opened_schedules_mvba; eauto.
+        }
+        {
+          apply in_or_app.
+          right.
+          eapply IH; eauto.
+        }
+      }
+      {
+        apply in_app_or in Hopened.
+        destruct Hopened as [Hopened1 | Hopened2].
+        {
+          apply in_or_app.
+          left.
+          assert
+            (Hopened_eq :
+              opened = acs_slot_at conductor_config scheduled_slot_no).
+          {
+            eapply cadence_open_chorus_slot_opened_output_eq; eauto.
+          }
+          subst opened.
+          eapply cadence_open_chorus_slot_opened_schedules_mvba; eauto.
+        }
+        {
+          apply in_or_app.
+          right.
+          eapply IH; eauto.
+        }
+      }
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           network_delta phase_gap clock_epsilon conductor_config
+           me target_slot_no rest chorus)
+        as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+      inversion Hprefix; subst; clear Hprefix.
+      unfold coalesce_prefix_open_outputs in Hopened.
+      destruct (mcp_outputs_have_log outputs2);
+        simpl in Hopened.
+      all: eapply IH; eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_open_timer_opened_schedules_mvba
+      (now : LocalTime) (me : Validator) (fired opened : SlotT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerOpenSlot fired) st =
+      (outputs, st', sent, timer_commands) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    In
+      (ScheduleTimerAt
+         (slot_deadline opened + 2 * phase_gap + clock_epsilon)
+         (CTimerChorus (MTimerMvba opened)))
+      timer_commands.
+  Proof.
+    intros Hhandler Hopened.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (cadence_open_scheduled_prefix
+         network_delta phase_gap clock_epsilon conductor_config
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor st))
+         (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+      eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs st_final] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert (Hmcp_opened : In (MOutputOpened opened) mcp_outputs).
+    {
+      eapply cadence_finish_chorus_step_chorus_output_inv; eauto.
+    }
+    apply in_or_app.
+    left.
+    unfold wrap_mcp_timer_commands.
+    change
+      (In
+         (wrap_mcp_timer_command
+            (ScheduleTimerAt
+               (slot_deadline opened + 2 * phase_gap + clock_epsilon)
+               (MTimerMvba opened)))
+         (List.map wrap_mcp_timer_command mcp_timer_commands)).
+    apply in_map.
+    eapply cadence_open_scheduled_prefix_opened_schedules_mvba; eauto.
+  Qed.
+
   (**
     The composed Cadence handler preserves the Chorus MVBA retry command.
 
@@ -1886,6 +2087,81 @@ Section McpCadenceLivenessProofs.
       }
       split; [ reflexivity | ].
       exact Hhonest_handler.
+    }
+  Qed.
+
+  (**
+    An honest visible slot opening schedules the inner Chorus retry timer in
+    the same executable event.  This bridges Conductor's wrapped open timer to
+    the generic recurring-timer argument without assuming an external Chorus
+    open input.
+  *)
+  Lemma cadence_opened_observation_schedules_mvba
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (t : GlobalTime) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @cadence_honest_node Validator node_is_honest v ->
+    cadence_slot_number_opened_by_time tr t v slot_no ->
+    exists opened ev,
+      slot_number opened = slot_no /\
+      In ev tr /\
+      te_time ev <= t /\
+      @event_schedules_timer CadenceTimedParamsT
+        v
+        (slot_deadline opened + 2 * phase_gap + clock_epsilon)
+        (CTimerChorus (MTimerMvba opened))
+        ev.
+  Proof.
+    intros Hexec Hsafety Hhonest Hopened_by_time.
+    destruct
+      (cadence_public_opened_observation_timer_source
+         (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+         Hexec Hsafety Hhonest Hopened_by_time)
+      as
+        (opened & ev & fired & Hslot & Hin & Htime & Hopened
+         & Htimer & _Hfired_after).
+    destruct
+      (cadence_liveness_honest_timer_event_split_with_state
+         (tr:=tr) (net:=net) (v:=v)
+         (CTimerOpenSlot fired) ev
+         Hexec Hhonest Hin Htimer)
+      as
+        (pre & post & net_before & net_after & st_before & outputs
+         & st_after & sent & timer_commands & new_packets
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+         & Hstate_after & Hkind & Hhandler).
+    assert
+      (Hopened_outputs :
+        In (COutputChorus (MOutputOpened opened)) outputs).
+    {
+      destruct ev as [event_time event_kind].
+      cbn in Hkind, Hopened.
+      subst event_kind.
+      exact (proj2 Hopened).
+    }
+    assert
+      (Hscheduled :
+        In
+          (ScheduleTimerAt
+             (slot_deadline opened + 2 * phase_gap + clock_epsilon)
+             (CTimerChorus (MTimerMvba opened)))
+          timer_commands).
+    {
+      eapply cadence_honest_open_timer_opened_schedules_mvba; eauto.
+    }
+    exists opened, ev.
+    repeat split; try assumption.
+    unfold event_schedules_timer.
+    exists timer_commands.
+    split.
+    {
+      unfold event_timer_commands.
+      rewrite Hkind.
+      split; reflexivity.
+    }
+    {
+      exact Hscheduled.
     }
   Qed.
 
@@ -2456,6 +2732,142 @@ Section McpCadenceLivenessProofs.
     {
       exact Hretry.
     }
+  Qed.
+
+  (**
+    An opened, unresolved slot cannot stop retrying before [cutoff].  The
+    initial MVBA command comes from the executable open-slot handler, and each
+    unresolved firing schedules the next command.  Generic bounded timer
+    fairness therefore supplies a firing strictly after [cutoff].
+  *)
+  Lemma cadence_unresolved_opened_slot_retries_after_cutoff
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (clock_skew timer_lag cutoff : nat)
+      (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @bounded_clock_skew
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest)
+      clock_skew ->
+    @bounded_local_timer_fairness
+      CadenceTimedParamsT timer_lag tr (tn_time net) ->
+    @cadence_honest_node Validator node_is_honest v ->
+    cadence_slot_number_opened_by_time tr cutoff v slot_no ->
+    ~ cadence_slot_completed_by_time tr cutoff v slot_no ->
+    ~ cadence_slot_skipped_by_time tr cutoff v slot_no ->
+    (forall opened : SlotT,
+      slot_number opened = slot_no ->
+      slot_deadline opened + 2 * phase_gap + clock_epsilon <=
+        cutoff + clock_skew + retry_interval) ->
+    cutoff + 2 * clock_skew + 2 * retry_interval + timer_lag <=
+      tn_time net ->
+    exists opened ev_fire,
+      slot_number opened = slot_no /\
+      In ev_fire tr /\
+      @event_timer CadenceTimedParamsT
+        v (CTimerChorus (MTimerMvba opened)) ev_fire /\
+      cutoff < te_time ev_fire /\
+      te_time ev_fire <=
+        cutoff + 2 * clock_skew + 2 * retry_interval + timer_lag.
+  Proof.
+    intros Hexec Hsafety Hskew Hfair Hhonest Hopened
+      Hnot_completed Hnot_skipped Hdeadline Hend.
+    destruct
+      (cadence_opened_observation_schedules_mvba
+         (tr:=tr) (net:=net) (v:=v) (t:=cutoff) (slot_no:=slot_no)
+         Hexec Hsafety Hhonest Hopened)
+      as (opened & ev_initial & Hslot & Hin_initial
+          & Hinitial_time & Hinitial_schedule).
+    assert
+      (Hnot_completed_opened :
+        ~ cadence_slot_completed_by_time
+            tr cutoff v (slot_number opened)).
+    {
+      rewrite Hslot.
+      exact Hnot_completed.
+    }
+    assert
+      (Hnot_skipped_opened :
+        ~ cadence_slot_skipped_by_time
+            tr cutoff v (slot_number opened)).
+    {
+      rewrite Hslot.
+      exact Hnot_skipped.
+    }
+    assert
+      (Hretry :
+        forall ev,
+          In ev tr ->
+          @event_timer CadenceTimedParamsT
+            v (CTimerChorus (MTimerMvba opened)) ev ->
+          te_time ev <= cutoff ->
+          @event_schedules_timer CadenceTimedParamsT
+            v (local_clock v (te_time ev) + retry_interval)
+            (CTimerChorus (MTimerMvba opened)) ev).
+    {
+      intros ev Hin Htimer Htime.
+      eapply cadence_liveness_mvba_timer_event_schedules_retry_if_unresolved.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Htimer.
+      }
+      {
+        intros Hcompleted.
+        apply Hnot_completed_opened.
+        destruct Hcompleted as
+          [ev_completed [Hin_completed [Hcompleted_time Hcompleted_output]]].
+        exists ev_completed.
+        split.
+        {
+          exact Hin_completed.
+        }
+        split.
+        {
+          lia.
+        }
+        {
+          exact Hcompleted_output.
+        }
+      }
+      {
+        intros Hskipped.
+        apply Hnot_skipped_opened.
+        destruct Hskipped as
+          [higher [ev_open
+            [Hhigher [Hin_open [Hopen_time
+              [Hopen_output [Hno_open Hno_completed]]]]]]].
+        exists higher, ev_open.
+        repeat split; try assumption.
+        lia.
+      }
+    }
+    destruct
+      (recurring_timer_fires_strictly_after_cutoff
+         (timed_params:=CadenceTimedParamsT)
+         (Eligible:=@cadence_honest_node Validator node_is_honest)
+         (tr:=tr) (end_time:=tn_time net)
+         (clock_skew:=clock_skew) (timer_lag:=timer_lag)
+         (retry_delay:=retry_interval) (cutoff:=cutoff)
+         (v:=v) (tm:=CTimerChorus (MTimerMvba opened))
+         (initial_deadline:=
+            slot_deadline opened + 2 * phase_gap + clock_epsilon)
+         (ev_initial:=ev_initial)
+         Hskew Hfair Hhonest Hin_initial Hinitial_schedule
+         Hinitial_time (Hdeadline opened Hslot)
+         ltac:(unfold retry_interval; lia)
+         Hretry Hend)
+      as [ev_fire [Hin_fire [Htimer [Hafter Hupper]]]].
+    exists opened, ev_fire.
+    repeat split; assumption.
   Qed.
 
 End McpCadenceLivenessProofs.
