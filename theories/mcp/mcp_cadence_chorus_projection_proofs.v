@@ -3102,7 +3102,7 @@ Section McpCadenceChorusProjectionProofs.
     cadence_mcp_outputs_project source_outputs target_outputs /\
     source_sent = target_sent /\
     cadence_honest_chorus_state_projects watched_slot source' target'.
-  Proof.
+  Proof using Type.
     destruct msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
       | s entries cert | s entries cert];
@@ -8676,6 +8676,291 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hprocess; subst sent.
     eapply process_fast_metablock_messages_for_slot.
     exact Hfast.
+  Qed.
+
+  Lemma honest_net_handler_messages_for_slot
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (source source' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    run_honest_net now me src msg source = (outputs, source', sent) ->
+    mcp_sent_messages_for_slot (mcp_message_slot msg) sent.
+  Proof.
+    destruct msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s entries cert];
+      intros Hhandler;
+      unfold run_honest_net, honest_net_handler in Hhandler;
+      simpl.
+    - destruct (valid_chunk_message chunk).
+      + destruct
+          (bool_decide
+             (chunk_seen chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk))
+                      source)) = false)).
+        * inversion Hhandler; subst sent.
+          apply mcp_sent_messages_for_slot_nil.
+        * inversion Hhandler; subst sent.
+          apply mcp_sent_messages_for_slot_nil.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) source = true)).
+      + destruct
+          (vote_seen vote
+             (mss_votes
+                (get_slot_state (vote_message_slot vote) source))).
+        all:
+          match type of Hhandler with
+          | context[try_fast_metablock ?s ?votes] =>
+              destruct (try_fast_metablock s votes)
+                as [fast_mb |] eqn:Hfast
+          end.
+        * destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) fast_mb = true /\
+                valid_fast_metablock fast_mb = true)).
+          -- destruct
+               (process_fast_metablock_and_due_mvba
+                  validators phase_gap recover_proposals
+                  sign_commit_entries valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote) fast_mb
+                  (get_slot_state (vote_message_slot vote) source))
+               as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
+             inversion Hhandler; subst sent.
+             eapply process_fast_metablock_and_due_mvba_messages_for_slot.
+             exact Hprocess.
+          -- destruct
+               (@slot_phase_step
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert _
+                  validators phase_gap
+                  fallback_reencoded_chunk
+                  fallback_reencoded_merkle_proof decrypt_share
+                  fallback_decoded_root sign_entry sign_fallback_entry
+                  sign_fallback_slot valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote)
+                  (put_slot_state
+                     (vote_message_slot vote)
+                     (get_slot_state (vote_message_slot vote) source)
+                     source))
+               as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+             inversion Hhandler; subst sent.
+             eapply slot_phase_messages_for_slot.
+             exact Hphase.
+        * destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state
+                  (vote_message_slot vote)
+                  (get_slot_state (vote_message_slot vote) source)
+                  source))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst sent.
+          eapply slot_phase_messages_for_slot.
+          exact Hphase.
+        * destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) fast_mb = true /\
+                valid_fast_metablock fast_mb = true)).
+          -- destruct
+               (process_fast_metablock_and_due_mvba
+                  validators phase_gap recover_proposals
+                  sign_commit_entries valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote) fast_mb
+                  (record_vote vote
+                     (get_slot_state (vote_message_slot vote) source)))
+               as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
+             inversion Hhandler; subst sent.
+             eapply process_fast_metablock_and_due_mvba_messages_for_slot.
+             exact Hprocess.
+          -- destruct
+               (@slot_phase_step
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert _
+                  validators phase_gap
+                  fallback_reencoded_chunk
+                  fallback_reencoded_merkle_proof decrypt_share
+                  fallback_decoded_root sign_entry sign_fallback_entry
+                  sign_fallback_slot valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote)
+                  (put_slot_state
+                     (vote_message_slot vote)
+                     (record_vote vote
+                        (get_slot_state (vote_message_slot vote) source))
+                     source))
+               as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+             inversion Hhandler; subst sent.
+             eapply slot_phase_messages_for_slot.
+             exact Hphase.
+        * destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state
+                  (vote_message_slot vote)
+                  (record_vote vote
+                     (get_slot_state (vote_message_slot vote) source))
+                  source))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst sent.
+          eapply slot_phase_messages_for_slot.
+          exact Hphase.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s source = true)).
+      + destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s source))
+          as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
+        inversion Hhandler; subst sent.
+        eapply process_fast_metablock_and_due_mvba_messages_for_slot.
+        exact Hprocess.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (validator_member validators (commit_vote_voter vote) = true /\
+            valid_commit_vote (commit_vote_voter vote) vote = true /\
+            active_participating (commit_vote_slot vote) source = true /\
+            commit_vote_seen vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot vote) source)) = false)).
+      + destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes
+                (record_commit_vote vote
+                   (get_slot_state (commit_vote_slot vote) source))))
+          as [fast_cert |].
+        * destruct
+            (bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot vote)
+                  (commit_vote_entries vote) fast_cert = true)).
+          -- inversion Hhandler; subst sent.
+             apply mcp_sent_messages_for_slot_broadcast.
+             reflexivity.
+          -- inversion Hhandler; subst sent.
+             apply mcp_sent_messages_for_slot_nil.
+        * inversion Hhandler; subst sent.
+          apply mcp_sent_messages_for_slot_nil.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s source = false /\
+            slot_skipped s source = false)).
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_broadcast.
+        reflexivity.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (validator_member validators (fallback_vote_voter vote) = true /\
+            valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+            active_participating (fallback_vote_slot vote) source = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) source)) = false)).
+      + destruct
+          (@slot_phase_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             me now (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) source))
+                source))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst sent.
+        eapply slot_phase_messages_for_slot.
+        exact Hphase.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (validator_member validators
+                (fallback_commit_vote_voter vote) = true /\
+            valid_fallback_commit_vote
+              sign_fallback_entry sign_commit_entries
+              (fallback_commit_vote_voter vote) vote = true /\
+            active_participating
+              (fallback_commit_vote_slot vote) source = true)).
+      + destruct
+          (try_fallback_commit_certificate
+             validators sign_fallback_entry sign_commit_entries
+             (fallback_commit_vote_slot vote)
+             (fallback_commit_vote_entries vote)
+             (mss_fallback_commit_votes
+                (record_fallback_commit_vote vote
+                   (get_slot_state
+                      (fallback_commit_vote_slot vote) source))))
+          as [fallback_cert |].
+        * destruct
+            (fallback_commit_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               (fallback_commit_vote_slot vote)
+               (fallback_commit_vote_entries vote) fallback_cert).
+          -- inversion Hhandler; subst sent.
+             apply mcp_sent_messages_for_slot_broadcast.
+             reflexivity.
+          -- inversion Hhandler; subst sent.
+             apply mcp_sent_messages_for_slot_nil.
+        * inversion Hhandler; subst sent.
+          apply mcp_sent_messages_for_slot_nil.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - destruct
+        (bool_decide
+           (fallback_commit_certificate_valid
+              validators sign_fallback_entry sign_commit_entries
+              s entries cert = true /\
+            slot_finalized s source = false /\
+            slot_skipped s source = false)).
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_broadcast.
+        reflexivity.
+      + inversion Hhandler; subst sent.
+        apply mcp_sent_messages_for_slot_nil.
+    - inversion Hhandler; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
   Qed.
 
 End McpCadenceChorusProjectionProofs.
