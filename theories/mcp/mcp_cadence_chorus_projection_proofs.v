@@ -12913,4 +12913,52 @@ Section McpCadenceChorusProjectionProofs.
     { exact Hlocal_projection. }
   Qed.
 
+  Lemma cadence_exact_opened_same_watched_slot
+      (final_source : @timed_network SourceTimedParams)
+      (v : Validator) (s : SlotT) (watched_slot_no : nat) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    node_is_honest v = true ->
+    (exists ev,
+      In ev source_trace /\
+      @event_outputs SourceTimedParams
+        v (COutputChorus (MOutputOpened s)) ev) ->
+    slot_number s = slot_number watched_slot ->
+    s = watched_slot.
+  Proof.
+    intros Hexec Henv Hwatched Hwatched_number
+      Hhonest [ev_open [Hin_open Hopened_output]] Hsame_number.
+    assert
+      (Hopened_by_time :
+        mcp_cadence_trace_observations.cadence_slot_opened_by_time
+          source_trace (te_time ev_open) v s).
+    {
+      exists ev_open.
+      repeat split.
+      {
+        exact Hin_open.
+      }
+      {
+        reflexivity.
+      }
+      {
+        exact Hopened_output.
+      }
+    }
+    pose proof
+      (cadence_public_opened_observation_in_schedule
+         (tr:=source_trace) (net:=final_source)
+         (v:=v) (t:=te_time ev_open) (opened:=s)
+         Hexec Henv Hhonest Hopened_by_time) as Hopened_schedule.
+    unfold slot_in_schedule in Hopened_schedule.
+    destruct Hopened_schedule as [_ Hopened_canonical].
+    rewrite <- Hopened_canonical.
+    rewrite Hsame_number, Hwatched_number.
+    symmetry.
+    exact Hwatched.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
