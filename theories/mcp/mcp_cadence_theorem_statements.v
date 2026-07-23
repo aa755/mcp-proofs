@@ -1545,18 +1545,13 @@ Section McpCadenceTheoremStatements.
   }.
 
   (**
-    Desired final public finite-observation liveness target for executable
-    Cadence.
-
-    The environment below contains only network, timer, validator-set,
-    signature/verifier, DA, ACS, and MVBA contracts.  It intentionally does not
-    assume that Conductor opens watched slots, that Chorus forms votes or
-    certificates, or that finalization/log outputs already occur.  Because the
-    current executable model still leaves some paper helper functions as
-    abstract Section parameters, a proof of this target must close those helper
-    functions by construction before using this as a final theorem.
+    Open-model liveness adapter over the helper functions supplied to this
+    section.  This is not the public executable theorem: arbitrary helper
+    instantiations can refuse to form certificates even from a quorum.  The
+    closed target below instantiates these helpers with the concrete Chorus
+    constructions.
   *)
-  Definition cadence_public_liveness_target : Prop :=
+  Definition cadence_open_liveness_target : Prop :=
     forall
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (slot_period : nat)
@@ -1573,7 +1568,7 @@ Section McpCadenceTheoremStatements.
         watched_slots tr.
 
   Definition cadence_open_correctness_target : Prop :=
-    cadence_open_safety_target /\ cadence_public_liveness_target.
+    cadence_open_safety_target /\ cadence_open_liveness_target.
 End McpCadenceTheoremStatements.
 
 (** * Closed public safety statement *)
@@ -1989,4 +1984,38 @@ Section McpCadencePublicSafetyStatement.
       @initialized_timed_execution CadencePublicTimedParamsT tr net ->
       CadenceSafetyEnvironment tr net ->
       cadence_public_safety_property tr.
+
+  (**
+    Public finite-observation liveness theorem for the executable
+    Cadence/Conductor--Chorus composition.
+
+    [CadenceLivenessPublicEnvironment] supplies only clock, timer, post-GST
+    network, validator-set, DA, ACS, MVBA, and verifier contracts.  The
+    additional [CadenceSafetyEnvironment] premise supplies the cryptographic
+    binding and third-party agreement contracts needed to establish causal
+    authenticity of the evidence used by the liveness proof.  Neither record
+    assumes a Conductor opening, a Chorus vote or certificate, a finalization,
+    or a visible-log event.
+
+    Unlike [cadence_open_liveness_target], this target fixes every construction
+    owned by Chorus: fast certificates are concrete commit-vote lists, fast and
+    fallback meta-blocks use the executable builders above, and Byzantine
+    handlers run through the key-parametric wrapper.
+  *)
+  Definition cadence_public_liveness_target : Prop :=
+    forall
+      (GST ell conductor_open_lag timer_lag mvba_latency slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT),
+      @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+      CadenceSafetyEnvironment tr net ->
+      CadenceLivenessPublicEnvironment
+        GST ell conductor_open_lag timer_lag mvba_latency
+        slot_period watched_slots tr net ->
+      cadence_public_liveness_property
+        GST ell conductor_open_lag mvba_latency watched_slots tr.
+
+  Definition cadence_public_correctness_target : Prop :=
+    cadence_public_safety_target /\ cadence_public_liveness_target.
 End McpCadencePublicSafetyStatement.
