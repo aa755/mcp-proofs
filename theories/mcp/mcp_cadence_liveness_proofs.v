@@ -20,6 +20,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
@@ -7141,6 +7142,86 @@ Section McpCadenceLivenessProofs.
     repeat split; try assumption.
     rewrite <- Hp_time.
     exact Hp_delivered.
+  Qed.
+
+  (**
+    The public liveness environment determines every Conductor implementation
+    obligation except the finite search for the first slot whose start has not
+    passed.  Median positivity and range follow from the concrete median,
+    quorum size, and public Byzantine bound.  The final periodic construction
+    discharges [first_slot_oracle_correct] with
+    [periodic_conductor_config_first_slot_oracle_correct].
+  *)
+  Lemma cadence_public_liveness_conductor_implementation
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    @CadenceConductorImplementationObligations
+      Validator validators node_is_honest
+      network_delta clock_epsilon conductor_config.
+  Proof using Type.
+    intros Hfirst_slot Henv.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    constructor.
+    {
+      exact (cadence_public_slot_schedule_config_wf Hschedule).
+    }
+    {
+      constructor.
+      {
+        exact (cadence_public_slot_schedule_config_wf Hschedule).
+      }
+      {
+        exact
+          (cadence_public_slot_schedule_proposers_subset Hschedule).
+      }
+      {
+        exact
+          (cadence_public_slot_schedule_first_deadline Hschedule).
+      }
+    }
+    {
+      exact
+        (cadence_public_slot_schedule_network_delta_matches Hschedule).
+    }
+    {
+      exact
+        (cadence_public_slot_schedule_clock_epsilon_matches Hschedule).
+    }
+    {
+      exact Hfirst_slot.
+    }
+    {
+      intros pairs Hpositive Hquorum.
+      eapply cadence_acs_quorum_median_positive.
+      {
+        exact Hquorum.
+      }
+      {
+        exact Hpositive.
+      }
+    }
+    {
+      intros pairs Hpositive Hnodup Hquorum.
+      eapply cadence_acs_quorum_median_range.
+      {
+        exact (cadence_public_liveness_honest_quorum Henv).
+      }
+      {
+        exact Hnodup.
+      }
+      {
+        exact Hquorum.
+      }
+    }
   Qed.
 
   Lemma cadence_public_liveness_no_early_open

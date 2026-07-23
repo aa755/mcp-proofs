@@ -13371,12 +13371,15 @@ Section McpCadenceAcsProofs.
     lia.
   Qed.
 
-  Lemma cadence_acs_valid_decision_median_positive
-      (tr : list CadenceEventT) cutoff window pairs :
-    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+  Lemma cadence_acs_quorum_median_positive
+      (pairs : list (Validator * nat)) :
+    cadence_quorum_size validators <= length pairs ->
+    (forall origin first_slot,
+      In (origin, first_slot) pairs ->
+      0 < first_slot) ->
     0 < acs_conductor_decision_first_slot conductor_config pairs.
   Proof.
-    intros [Hnodup [Hquorum Hvalid]].
+    intros Hquorum Hpositive.
     unfold acs_conductor_decision_first_slot.
     apply acs_median_slot_number_positive.
     {
@@ -13396,7 +13399,23 @@ Section McpCadenceAcsProofs.
       destruct Hin as [[origin first_slot] [Hslot Hin]].
       simpl in Hslot.
       subst first_slot.
-      exact (proj1 (Hvalid origin slot_no Hin)).
+      exact (Hpositive origin slot_no Hin).
+    }
+  Qed.
+
+  Lemma cadence_acs_valid_decision_median_positive
+      (tr : list CadenceEventT) cutoff window pairs :
+    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+    0 < acs_conductor_decision_first_slot conductor_config pairs.
+  Proof.
+    intros [_Hnodup [Hquorum Hvalid]].
+    eapply cadence_acs_quorum_median_positive.
+    {
+      exact Hquorum.
+    }
+    {
+      intros origin first_slot Hin.
+      exact (proj1 (Hvalid origin first_slot Hin)).
     }
   Qed.
 
@@ -13460,19 +13479,20 @@ Section McpCadenceAcsProofs.
     exact Hsorted_nodup.
   Qed.
 
-  Lemma cadence_acs_valid_decision_median_range
-      (tr : list CadenceEventT) cutoff window pairs :
+  Lemma cadence_acs_quorum_median_range
+      (pairs : list (Validator * nat)) :
     (forall byz,
       List.NoDup byz ->
       (forall v, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3) ->
-    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+    List.NoDup (List.map fst pairs) ->
+    cadence_quorum_size validators <= length pairs ->
     acs_conductor_decision_range_valid
       conductor_config
       (@cadence_honest_node Validator node_is_honest)
       pairs.
   Proof.
-    intros Hbyz_bound [Hnodup [Hquorum Hvalid]].
+    intros Hbyz_bound Hnodup Hquorum.
     pose proof
       (cadence_median_halves_exceed_byzantine_bound
          (length validators) (m:=length pairs)) as Hhalves.
@@ -13602,6 +13622,22 @@ Section McpCadenceAcsProofs.
            (pairs:=pairs) (high_validator, high_slot)
            Hpairs_nonempty Hhigh_in).
     }
+  Qed.
+
+  Lemma cadence_acs_valid_decision_median_range
+      (tr : list CadenceEventT) cutoff window pairs :
+    (forall byz,
+      List.NoDup byz ->
+      (forall v, In v byz -> node_is_honest v = false) ->
+      length byz <= length validators / 3) ->
+    cadence_acs_decision_valid_by_time tr cutoff window pairs ->
+    acs_conductor_decision_range_valid
+      conductor_config
+      (@cadence_honest_node Validator node_is_honest)
+      pairs.
+  Proof.
+    intros Hbyz_bound [Hnodup [Hquorum _Hvalid]].
+    eapply cadence_acs_quorum_median_range; eauto.
   Qed.
 
   Lemma cadence_public_safety_acs_decisions_positive
