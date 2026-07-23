@@ -1445,6 +1445,10 @@ Section McpCadenceTheoremStatements.
         In s watched_slots ->
         exists proposer,
           In proposer (slot_proposers s);
+    cadence_public_liveness_acs_decisions_valid :
+      cadence_acs_decisions_valid tr;
+    cadence_public_liveness_acs_decision_sets_agree :
+      cadence_acs_decision_sets_agree tr;
     cadence_public_liveness_acs_liveness :
       cadence_acs_boundary_liveness_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
