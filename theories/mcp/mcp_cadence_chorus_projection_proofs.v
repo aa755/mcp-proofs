@@ -15517,6 +15517,41 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_initialized_final_state_initial_slot_scheduled
+      (final_source : @timed_network SourceTimedParams)
+      (watched_slot_no : nat)
+      (v : Validator) (final_local : CadenceLocalStateT) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    In watched_slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    node_is_honest v = true ->
+    In v (tn_started final_source) ->
+    tn_state final_source v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData final_local) ->
+    acs_conductor_member
+      watched_slot_no
+      (acs_scheduled_slots (cls_conductor final_local)) = true.
+  Proof.
+    intros Hexec Henv Hin Hhonest Hstarted Hstate.
+    pose proof
+      (cadence_initialized_network_public_history Hexec Henv)
+      as Hnetwork_history.
+    pose proof
+      (Hnetwork_history v final_local Hhonest Hstarted Hstate)
+      as Hlocal_history.
+    eapply cadence_public_history_initial_window_scheduled.
+    {
+      exact Hlocal_history.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma cadence_initialized_execution_projects_from_final_schedule
       (final_source : @timed_network SourceTimedParams)
       (watched_slot_no : nat) :
@@ -15823,6 +15858,62 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       exact Htrace_projects.
+    }
+  Qed.
+
+  Lemma cadence_initialized_execution_projects_initial_window_slot
+      (final_source : @timed_network SourceTimedParams)
+      (watched_slot_no : nat) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    In watched_slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    exists target_final target_trace,
+      @initialized_timed_execution
+        TargetTimedParams target_trace target_final /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) [] final_source target_final /\
+      List.Forall2
+        cadence_event_finalizations_project source_trace target_trace.
+  Proof.
+    intros Hexec Henv Hwatched Hwatched_number Hin.
+    eapply cadence_initialized_execution_projects_from_final_schedule.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hwatched_number.
+    }
+    {
+      intros v final_local Hhonest Hstarted Hstate.
+      eapply cadence_initialized_final_state_initial_slot_scheduled.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstarted.
+      }
+      {
+        exact Hstate.
+      }
     }
   Qed.
 
