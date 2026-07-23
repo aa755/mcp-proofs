@@ -6643,6 +6643,74 @@ Section McpCadenceChorusProjectionProofs.
     all: reflexivity.
   Qed.
 
+  Lemma cadence_source_deliver_step_inv
+      (net net' : @timed_network SourceTimedParams)
+      (event_time : GlobalTime)
+      (p : @timed_packet SourceTimedParams)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet SourceTimedParams))
+      (commands : list (timer_command CadenceTimerT)) :
+    @timed_step SourceTimedParams net net'
+      {|
+        te_time := event_time;
+        te_kind :=
+          match commands with
+          | [] => TimedEventDeliver p outputs new_packets
+          | _ :: _ =>
+              TimedEventDeliverTimers p outputs new_packets commands
+          end;
+      |} ->
+    exists pre post d sent next_id',
+      tn_time net < event_time /\
+      tn_packets net = pre ++ p :: post /\
+      In (tp_dst p) (tn_started net) /\
+      @net_handlers SourceTimedParams
+        (local_clock (tp_dst p) event_time)
+        (tp_dst p) (tp_src p) (tp_body p)
+        (tn_state net (tp_dst p)) =
+        (outputs, d, sent) /\
+      @net_timer_commands SourceTimedParams
+        (local_clock (tp_dst p) event_time)
+        (tp_dst p) (tp_src p) (tp_body p)
+        (tn_state net (tp_dst p)) = commands /\
+      @tag_packets_from SourceTimedParams
+        event_time (tn_next_id net) (tp_dst p) sent =
+        (new_packets, next_id') /\
+      net' =
+        (net
+           &: _tn_time .= event_time
+           &: _tn_state .=
+                (@update_node_state SourceTimedParams
+                   (tn_state net) (tp_dst p) d)
+           &: _tn_packets .= (new_packets ++ pre ++ post)
+           &: _tn_timers .=
+                (@apply_timer_commands SourceTimedParams
+                   (tp_dst p) commands (tn_timers net))
+           &: _tn_next_id .= next_id').
+  Proof.
+    destruct commands as [|command commands].
+    {
+      cbn.
+      intros Hstep.
+      inversion Hstep; subst; try discriminate.
+      destruct timer_commands0 as [|computed computed_commands]
+        eqn:Htimer_commands.
+      2: discriminate.
+      inversion H0; subst.
+      exists pre, post, d, sent, next_id'.
+      repeat split; try assumption; try (destruct net; reflexivity).
+    }
+    cbn.
+    intros Hstep.
+    inversion Hstep; subst; try discriminate.
+    destruct timer_commands0 as [|computed computed_commands]
+      eqn:Htimer_commands.
+    1: discriminate.
+    inversion H0; subst.
+    exists pre, post, d, sent, next_id'.
+    repeat split; try assumption; try (destruct net; reflexivity).
+  Qed.
+
   Lemma cadence_honest_input_matched_step_projects
       (rest : list SourceEventT)
       (source : @timed_network SourceTimedParams)
