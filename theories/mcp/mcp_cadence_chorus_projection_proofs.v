@@ -367,6 +367,56 @@ Section McpCadenceChorusProjectionProofs.
         simpl; rewrite IH; reflexivity.
   Qed.
 
+  Lemma project_cadence_timer_commands_in_source
+      (commands : list (timer_command CadenceTimerT))
+      (deadline : LocalTime) (tm : @McpTimer Validator) :
+    mcp_timer_for_slot watched_slot tm = true ->
+    In (ScheduleTimerAt deadline tm)
+      (project_cadence_timer_commands watched_slot commands) ->
+    In (ScheduleTimerAt deadline (CTimerChorus tm)) commands.
+  Proof.
+    intros Hwatched Hin.
+    induction commands as [|[source_deadline source_timer] rest IH].
+    {
+      inversion Hin.
+    }
+    {
+      cbn [project_cadence_timer_commands] in Hin.
+      unfold project_cadence_timer_command in Hin.
+      destruct source_timer as [source_tm | source_slot | source_window].
+      {
+        cbn in Hin.
+        destruct (mcp_timer_for_slot watched_slot source_tm)
+          eqn:Hsource_watched.
+        {
+          cbn in Hin |- *.
+          destruct Hin as [Hsame | Hin].
+          {
+            inversion Hsame; subst source_deadline source_tm.
+            left.
+            reflexivity.
+          }
+          {
+            right.
+            exact (IH Hin).
+          }
+        }
+        {
+          right.
+          exact (IH Hin).
+        }
+      }
+      {
+        right.
+        exact (IH Hin).
+      }
+      {
+        right.
+        exact (IH Hin).
+      }
+    }
+  Qed.
+
   Lemma project_wrap_mcp_timer_commands
       (commands : list (timer_command (@McpTimer Validator))) :
     project_cadence_timer_commands watched_slot
@@ -5702,6 +5752,23 @@ Section McpCadenceChorusProjectionProofs.
       @event_timer TargetTimedParams v tm target.
 
   (**
+    Scheduling projects in the opposite direction needed by timer fairness:
+    when an honest watched Chorus handler schedules [tm] in the projected
+    execution, the paired composed event schedules [CTimerChorus tm] at the
+    same local deadline.
+  *)
+  Definition cadence_event_chorus_schedule_projects
+      (source : SourceEventT)
+      (target : @timed_event TargetTimedParams) : Prop :=
+    forall v deadline tm,
+      node_is_honest v = true ->
+      mcp_timer_for_slot watched_slot tm = true ->
+      @event_schedules_timer TargetTimedParams
+        v deadline tm target ->
+      @event_schedules_timer SourceTimedParams
+        v deadline (CTimerChorus tm) source.
+
+  (**
     Step-level witness retained for liveness transfer.  Besides pairing the
     two real timed steps, it records the simulation invariant immediately
     before and after them.  The remaining source suffix identifies the
@@ -5721,7 +5788,8 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects
         (source_trace:=source_trace) (watched_slot:=watched_slot)
         rest source_after target_after /\
-      cadence_event_chorus_timer_projects source_event target_event.
+      cadence_event_chorus_timer_projects source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
 
   Lemma cadence_step_startup_not_started_before
       {params : TimedParams}
@@ -5926,6 +5994,56 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_forall2_projected_step_in_target
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (target_event : @timed_event TargetTimedParams) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    In target_event target_events ->
+    exists source_event,
+      In source_event source_events /\
+      cadence_timed_step_projects source_event target_event.
+  Proof.
+    intros Hprojects Hin.
+    induction Hprojects as
+      [|source_event target_event' source_rest target_rest
+          Hhead Htail IH].
+    {
+      inversion Hin.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst target_event'.
+        exists source_event.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hhead.
+        }
+      }
+      {
+        destruct (IH Hin) as [source_event' [Hin' Hprojects']].
+        exists source_event'.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin'.
+        }
+        {
+          exact Hprojects'.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_startup_by_projected_trace
       (source_events : list SourceEventT)
       (target_events : list (@timed_event TargetTimedParams))
@@ -5994,10 +6112,57 @@ Section McpCadenceChorusProjectionProofs.
     {
       destruct Hstep_projects as
         (rest & source_before & source_after & target_before & target_after
-         & Hsource_step & Htarget_step & Hbefore & Hafter & Htimer_projects).
+         & Hsource_step & Htarget_step & Hbefore & Hafter
+         & Htimer_projects & _Hschedule_projects).
       exact
         (Htimer_projects
            v tm Hhonest Hwatched Hsource_timer).
+    }
+    {
+      exact Htime.
+    }
+  Qed.
+
+  Lemma cadence_chorus_schedule_in_source_trace
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (target_event : @timed_event TargetTimedParams)
+      (v : Validator) (deadline : LocalTime)
+      (tm : @McpTimer Validator) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    node_is_honest v = true ->
+    mcp_timer_for_slot watched_slot tm = true ->
+    In target_event target_events ->
+    @event_schedules_timer TargetTimedParams
+      v deadline tm target_event ->
+    exists source_event,
+      In source_event source_events /\
+      @event_schedules_timer SourceTimedParams
+        v deadline (CTimerChorus tm) source_event /\
+      te_time source_event = te_time target_event.
+  Proof.
+    intros Hprojects Hhonest Hwatched Hin_target Htarget_schedule.
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hprojects Hin_target)
+      as [source_event [Hin_source Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects) as Htime.
+    exists source_event.
+    split.
+    {
+      exact Hin_source.
+    }
+    split.
+    {
+      destruct Hstep_projects as
+        (rest & source_before & source_after & target_before & target_after
+         & Hsource_step & Htarget_step & Hbefore & Hafter
+         & Htimer_projects & Hschedule_projects).
+      exact
+        (Hschedule_projects
+           v deadline tm Hhonest Hwatched Htarget_schedule).
     }
     {
       exact Htime.
@@ -6270,7 +6435,8 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest
         (source &: _tn_time .= event_time) target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hprojects Htime.
@@ -6302,9 +6468,17 @@ Section McpCadenceChorusProjectionProofs.
       { reflexivity. }
       { exact Hprojects. }
     }
+    split.
     {
       intros v pv Houtput.
       change False in Houtput.
+      contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands _]].
+      cbn [event_timer_commands] in Hcommands.
       contradiction.
     }
   Qed.
@@ -6335,7 +6509,8 @@ Section McpCadenceChorusProjectionProofs.
            &: _tn_time .= event_time
            &: _tn_packets .= (source_prefix ++ source_suffix))
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hprojects Htime Hsource_packets.
@@ -6412,9 +6587,17 @@ Section McpCadenceChorusProjectionProofs.
         { rewrite !tn_timers_set_tn_packets, !tn_timers_set_tn_time.
           exact (cadence_projected_timers Hprojects). }
       }
+      split.
       {
         intros v pv Houtput.
         exact Houtput.
+      }
+      {
+        intros v deadline tm _Hhonest _Hwatched Hschedule.
+        unfold event_schedules_timer in Hschedule.
+        destruct Hschedule as [commands [Hcommands _]].
+        cbn [event_timer_commands] in Hcommands.
+        contradiction.
       }
     }
     {
@@ -6466,9 +6649,17 @@ Section McpCadenceChorusProjectionProofs.
         { rewrite tn_timers_set_tn_packets, !tn_timers_set_tn_time.
           exact (cadence_projected_timers Hprojects). }
       }
+      split.
       {
         intros v pv Houtput.
         exact Houtput.
+      }
+      {
+        intros v deadline tm _Hhonest _Hwatched Hschedule.
+        unfold event_schedules_timer in Hschedule.
+        destruct Hschedule as [commands [Hcommands _]].
+        cbn [event_timer_commands] in Hcommands.
+        contradiction.
       }
     }
   Qed.
@@ -6620,7 +6811,8 @@ Section McpCadenceChorusProjectionProofs.
            &: _tn_timers .= source_timers
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project ev target_event.
+      cadence_event_finalizations_project ev target_event /\
+      cadence_event_chorus_schedule_projects ev target_event.
   Proof.
     intros Hhandler Hbyzantine Hprojects Htime Hstarted
       Hevent_packets Hsource_tag Hbase_packets Htimers.
@@ -6783,6 +6975,7 @@ Section McpCadenceChorusProjectionProofs.
         repeat rewrite tn_timers_set_tn_time.
         exact Htimers. }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -6791,6 +6984,15 @@ Section McpCadenceChorusProjectionProofs.
            (@nil (@McpOutput Validator Payload Root Sig))) in Houtput.
       destruct Houtput as [_ Houtput].
       contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands Hin]].
+      cbn [event_timer_commands] in Hcommands.
+      destruct Hcommands as [_ Hcommands].
+      subst commands.
+      inversion Hin.
     }
   Qed.
 
@@ -6832,7 +7034,8 @@ Section McpCadenceChorusProjectionProofs.
                 (h :: @tn_started SourceTimedParams source)
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project ev target_event.
+      cadence_event_finalizations_project ev target_event /\
+      cadence_event_chorus_schedule_projects ev target_event.
   Proof.
     intros Hhandler Hbyzantine Hprojects Htime Hnot_started
       Hevent_packets Hsource_tag.
@@ -7023,6 +7226,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -7031,6 +7235,15 @@ Section McpCadenceChorusProjectionProofs.
            (@nil (@McpOutput Validator Payload Root Sig))) in Houtput.
       destruct Houtput as [_ Houtput].
       contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands Hin]].
+      cbn [event_timer_commands] in Hcommands.
+      destruct Hcommands as [_ Hcommands].
+      subst commands.
+      inversion Hin.
     }
   Qed.
 
@@ -7057,7 +7270,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hstep.
@@ -7247,6 +7461,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -7255,6 +7470,15 @@ Section McpCadenceChorusProjectionProofs.
            (@nil (@McpOutput Validator Payload Root Sig))) in Houtput.
       destruct Houtput as [_ Houtput].
       contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands Hin]].
+      cbn [event_timer_commands] in Hcommands.
+      destruct Hcommands as [_ Hcommands].
+      subst commands.
+      inversion Hin.
     }
   Qed.
 
@@ -7513,7 +7737,8 @@ Section McpCadenceChorusProjectionProofs.
                    (tp_dst source_packet) source_commands (tn_timers source))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hpacket Hrest_packets Htime
@@ -7740,6 +7965,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       unfold target_commands in Houtput.
@@ -7752,6 +7978,17 @@ Section McpCadenceChorusProjectionProofs.
       destruct source_commands; cbn.
       all: split; [reflexivity |].
       all: exact (Houtputs_projection pv Houtput).
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands _]].
+      unfold target_commands in Hcommands.
+      cbn [event_timer_commands TargetTimedParams
+        CadenceProjectedMcpTimedParams McpTimedParams
+        McpTimedProtocolParams net_timer_commands] in Hcommands.
+      change False in Hcommands.
+      contradiction.
     }
   Qed.
 
@@ -7825,7 +8062,8 @@ Section McpCadenceChorusProjectionProofs.
                    (tp_dst source_packet) source_commands (tn_timers source))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hrest_packets Htime Hsource_queue
@@ -7955,9 +8193,17 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change False in Houtput.
+      contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands _]].
+      cbn [event_timer_commands] in Hcommands.
       contradiction.
     }
   Qed.
@@ -8036,7 +8282,8 @@ Section McpCadenceChorusProjectionProofs.
                    h source_commands (tn_timers source))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Htime Hstarted
@@ -8194,6 +8441,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -8202,6 +8450,15 @@ Section McpCadenceChorusProjectionProofs.
       subst v.
       split; [reflexivity |].
       exact (Houtputs_projection pv Houtput).
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands Hin]].
+      cbn [event_timer_commands] in Hcommands.
+      destruct Hcommands as [_ Hcommands].
+      subst commands.
+      inversion Hin.
     }
   Qed.
 
@@ -8263,7 +8520,8 @@ Section McpCadenceChorusProjectionProofs.
                    h source_commands (tn_timers source))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Htime Hsource_state Htarget_state
@@ -8384,9 +8642,17 @@ Section McpCadenceChorusProjectionProofs.
         { exact (cadence_projected_timers Hprojects). }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change False in Houtput.
+      contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands _]].
+      cbn [event_timer_commands] in Hcommands.
       contradiction.
     }
   Qed.
@@ -8415,7 +8681,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hstep.
@@ -10589,7 +10856,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hactive_unique Hprojects Hstep.
@@ -11078,9 +11346,17 @@ Section McpCadenceChorusProjectionProofs.
               exact (cadence_projected_timers Hprojects).
             }
           }
+          split.
           {
             intros v pv Houtput.
             change False in Houtput.
+            contradiction.
+          }
+          {
+            intros v deadline tm _Hhonest _Hwatched Hschedule.
+            unfold event_schedules_timer in Hschedule.
+            destruct Hschedule as [commands [Hcommands _]].
+            cbn [event_timer_commands] in Hcommands.
             contradiction.
           }
         }
@@ -11462,7 +11738,8 @@ Section McpCadenceChorusProjectionProofs.
            &: _tn_next_id .= source_next')
         target_after /\
       cadence_event_finalizations_project source_event target_event /\
-      cadence_event_chorus_timer_projects source_event target_event.
+      cadence_event_chorus_timer_projects source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Htimer_projects Hrest_timers
@@ -11679,6 +11956,7 @@ Section McpCadenceChorusProjectionProofs.
       split; [reflexivity |].
       exact (Houtputs_projection pv Houtput).
     }
+    split.
     {
       intros v target_tm Hhonest' Hwatched Hsource_timer.
       cbn [event_timer] in Hsource_timer |- *.
@@ -11690,6 +11968,38 @@ Section McpCadenceChorusProjectionProofs.
       }
       {
         reflexivity.
+      }
+    }
+    {
+      intros v deadline target_tm _Hhonest Hwatched Htarget_schedule.
+      unfold event_schedules_timer in Htarget_schedule |- *.
+      destruct Htarget_schedule
+        as [commands [Htarget_event Htarget_command]].
+      cbn [event_timer_commands] in Htarget_event.
+      destruct Htarget_event as [Hv Hcommands].
+      subst v commands.
+      exists source_commands.
+      split.
+      {
+        cbn [event_timer_commands].
+        split; reflexivity.
+      }
+      {
+        eapply project_cadence_timer_commands_in_source.
+        {
+          exact Hwatched.
+        }
+        {
+          rewrite Hcommands_projection.
+          apply List.filter_In.
+          split.
+          {
+            exact Htarget_command.
+          }
+          {
+            exact Hwatched.
+          }
+        }
       }
     }
   Qed.
@@ -11756,7 +12066,8 @@ Section McpCadenceChorusProjectionProofs.
                    h source_commands (source_prefix ++ source_suffix))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hrest_timers Htime
@@ -11878,9 +12189,17 @@ Section McpCadenceChorusProjectionProofs.
         { exact Hrest_timers. }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change False in Houtput.
+      contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      unfold event_schedules_timer in Hschedule.
+      destruct Hschedule as [commands [Hcommands _]].
+      cbn [event_timer_commands] in Hcommands.
       contradiction.
     }
   Qed.
@@ -12502,7 +12821,8 @@ Section McpCadenceChorusProjectionProofs.
                    h source_commands (source_prefix ++ source_suffix))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hrest_timers Htime Hstarted
@@ -12666,6 +12986,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact Hrest_timers. }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -12675,6 +12996,38 @@ Section McpCadenceChorusProjectionProofs.
       subst v.
       split; [reflexivity |].
       exact (Houtputs_projection pv Houtput).
+    }
+    {
+      intros v deadline target_tm _Hhonest Hwatched Htarget_schedule.
+      unfold event_schedules_timer in Htarget_schedule |- *.
+      destruct Htarget_schedule
+        as [commands [Htarget_event Htarget_command]].
+      cbn [event_timer_commands] in Htarget_event.
+      destruct Htarget_event as [Hv Hcommands].
+      subst v commands.
+      exists source_commands.
+      split.
+      {
+        cbn [event_timer_commands].
+        split; reflexivity.
+      }
+      {
+        eapply project_cadence_timer_commands_in_source.
+        {
+          exact Hwatched.
+        }
+        {
+          rewrite Hcommands_projection.
+          apply List.filter_In.
+          split.
+          {
+            exact Htarget_command.
+          }
+          {
+            exact Hwatched.
+          }
+        }
+      }
     }
   Qed.
 
@@ -12937,7 +13290,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hwatched Hwatched_number Hhonest Hschedule Hprojects Hstep.
@@ -13243,7 +13597,8 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
       cadence_event_finalizations_project source_event target_event /\
-      cadence_event_chorus_timer_projects source_event target_event.
+      cadence_event_chorus_timer_projects source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hstep.
@@ -13448,7 +13803,8 @@ Section McpCadenceChorusProjectionProofs.
            Hhonest Hprojects Hrest_timers Htime Hsource_state Htarget_state
            Hsource_tag Hsent_projection Hcommands_projection Hlocal_projection)
         as [target_after [target_event
-          [Htarget_step [Htarget_projects Hfinalizations]]]].
+          [Htarget_step
+            [Htarget_projects [Hfinalizations Hschedules]]]]].
       exists target_after, target_event.
       split.
       {
@@ -13462,6 +13818,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         exact Hfinalizations.
       }
+      split.
       {
         intros v target_tm Hhonest' Hwatched' Hsource_timer.
         cbn [event_timer] in Hsource_timer.
@@ -13469,6 +13826,9 @@ Section McpCadenceChorusProjectionProofs.
         inversion Hsame; subst target_tm.
         rewrite Hwatched in Hwatched'.
         discriminate.
+      }
+      {
+        exact Hschedules.
       }
     }
   Qed.
@@ -13510,7 +13870,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hstep.
@@ -13739,7 +14100,8 @@ Section McpCadenceChorusProjectionProofs.
            &: _tn_timers .= (tn_timers source)
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hbyzantine Hprojects Hpacket Hrest_packets Htime
@@ -14035,11 +14397,26 @@ Section McpCadenceChorusProjectionProofs.
         exact (cadence_projected_timers Hprojects).
       }
     }
+    split.
     {
       intros v pv Houtput.
       unfold target_commands in Houtput.
       cbn in Houtput.
       destruct Houtput as [_ Houtput].
+      contradiction.
+    }
+    {
+      intros v deadline tm _Hhonest _Hwatched Hschedule.
+      assert (Htarget_commands_empty : target_commands = []).
+      {
+        unfold target_commands.
+        reflexivity.
+      }
+      unfold event_schedules_timer in Hschedule.
+      rewrite Htarget_commands_empty in Hschedule.
+      destruct Hschedule as [commands [Hcommands Hin]].
+      cbn [event_timer_commands] in Hcommands.
+      change False in Hcommands.
       contradiction.
     }
   Qed.
@@ -14074,7 +14451,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hbyzantine Hprojects Hstep.
@@ -14147,6 +14525,14 @@ Section McpCadenceChorusProjectionProofs.
              &: _tn_next_id .= source_next')
           target_after /\
         cadence_event_finalizations_project
+          {|
+            te_time := event_time;
+            te_kind :=
+              TimedEventDeliver
+                source_packet byzantine_outputs source_packets;
+          |}
+          target_event /\
+        cadence_event_chorus_schedule_projects
           {|
             te_time := event_time;
             te_kind :=
@@ -14321,7 +14707,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hbyzantine Hprojects Hstep.
@@ -14435,7 +14822,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hbyzantine Hprojects Hstep.
@@ -14622,7 +15010,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hbyzantine Hprojects Hstep.
@@ -15979,16 +16368,19 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event) ->
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event) ->
     exists target_after target_event,
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
       cadence_event_finalizations_project source_event target_event /\
-      cadence_event_chorus_timer_projects source_event target_event.
+      cadence_event_chorus_timer_projects source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     intros Hvacuous
-      (target_after & target_event & Hstep & Hprojects & Hfinalizations).
+      (target_after & target_event & Hstep & Hprojects
+       & Hfinalizations & Hschedules).
     exists target_after, target_event.
     split.
     {
@@ -16002,10 +16394,14 @@ Section McpCadenceChorusProjectionProofs.
     {
       exact Hfinalizations.
     }
+    split.
     {
       intros v tm Hhonest Hwatched Htimer.
       exfalso.
       exact (Hvacuous v tm Hhonest Hwatched Htimer).
+    }
+    {
+      exact Hschedules.
     }
   Qed.
 
@@ -16052,7 +16448,8 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
       cadence_event_finalizations_project source_event target_event /\
-      cadence_event_chorus_timer_projects source_event target_event.
+      cadence_event_chorus_timer_projects source_event target_event /\
+      cadence_event_chorus_schedule_projects source_event target_event.
   Proof.
     intros Hwatched Hwatched_number Hactive_unique Hopen_ready
       Hprojects Hstep.
@@ -16663,9 +17060,13 @@ Section McpCadenceChorusProjectionProofs.
              (rest:=suffix) (watched_slot_no:=watched_slot_no)
              Hwatched Hwatched_number Hactive_unique Hopen_ready
              Hprojects Hstep)
-          as [target1 [target_event
-            [Htarget_step
-              [Hprojects1 [Hevent_projects Htimer_projects]]]]].
+          as [target1 Hlocal_projection].
+        destruct Hlocal_projection as [target_event Hlocal_projection].
+        destruct Hlocal_projection as
+          [Htarget_step
+            [Hprojects1
+              [Hevent_projects
+                [Htimer_projects Hschedule_projects]]]].
         assert
           (Hprefix1 :
             @initialized_timed_execution
@@ -16750,8 +17151,12 @@ Section McpCadenceChorusProjectionProofs.
               {
                 exact Hprojects1.
               }
+              split.
               {
                 exact Htimer_projects.
+              }
+              {
+                exact Hschedule_projects.
               }
             }
           }
