@@ -776,6 +776,10 @@ Section McpCadenceChorusProjectionProofs.
       + exact H.
       + apply IHHleft.
     - simpl.
+      eapply CadencePacketQueueProjectsSkipTarget.
+      + exact H.
+      + apply IHHleft.
+    - simpl.
       eapply CadencePacketQueueProjectsKeep.
       + exact H.
       + apply IHHleft.

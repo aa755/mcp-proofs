@@ -445,6 +445,12 @@ Section McpCadenceChorusProjection.
       cadence_packet_queue_projects source_rest target_rest ->
       cadence_packet_queue_projects
         (source :: source_rest) target_rest
+  | CadencePacketQueueProjectsSkipTarget
+      (target : CadenceProjectedMcpPacket) source_rest target_rest :
+      mcp_message_for_slot watched_slot (tp_body target) = false ->
+      cadence_packet_queue_projects source_rest target_rest ->
+      cadence_packet_queue_projects
+        source_rest (target :: target_rest)
   | CadencePacketQueueProjectsKeep
       source target source_rest target_rest :
       cadence_packet_projects source target ->
@@ -488,6 +494,13 @@ Section McpCadenceChorusProjection.
       cadence_timer_queue_projects source_rest target_rest ->
       cadence_timer_queue_projects
         (source :: source_rest) target_rest
+  | CadenceTimerQueueProjectsSkipTarget
+      (target : @scheduled_timer CadenceProjectedMcpTimedParams)
+      source_rest target_rest :
+      mcp_timer_for_slot watched_slot (st_timer target) = false ->
+      cadence_timer_queue_projects source_rest target_rest ->
+      cadence_timer_queue_projects
+        source_rest (target :: target_rest)
   | CadenceTimerQueueProjectsKeep
       (source : @scheduled_timer CadenceProjectionSourceTimedParams)
       (target : @scheduled_timer CadenceProjectedMcpTimedParams)
