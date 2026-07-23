@@ -4473,6 +4473,67 @@ Section McpCadenceChorusProjectionProofs.
         exact Hin.
   Qed.
 
+  Lemma cadence_honest_net_acs_full_stutters
+      (now : LocalTime) (me src : Validator)
+      (acs_msg : @CadenceAcsMessage Validator)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target : McpLocalStateT)
+      source_outputs source_sent source_commands :
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_net_handler_full
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock conductor_config acs_decision_delay
+      now me src (CMsgAcs acs_msg) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    project_cadence_sent watched_slot source_sent = [] /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target.
+  Proof.
+    intros Hprojects Hsource.
+    unfold cadence_honest_net_handler_full in Hsource.
+    destruct
+      (cadence_acs_handle_message
+         validators me src acs_msg (cls_acs source_local))
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus source_local) (cls_conductor source_local) acs')
+      as [[finished_outputs finished_state] finished_commands] eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_finish_acs_step_stutters
+         now acs_outputs
+         (cls_chorus source_local) (cls_conductor source_local) acs'
+         Hfinish)
+      as [Hchorus Hcommands].
+    split.
+    {
+      exact (project_wrap_acs_sent acs_sent).
+    }
+    split.
+    {
+      exact Hcommands.
+    }
+    {
+      rewrite Hchorus.
+      exact Hprojects.
+    }
+  Qed.
+
   Lemma cadence_packet_projects_body
       (source : @timed_packet SourceTimedParams)
       (target : @timed_packet TargetTimedParams) :
