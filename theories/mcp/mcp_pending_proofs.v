@@ -295,6 +295,177 @@ Section McpPendingProofs.
     }
   Qed.
 
+  Lemma partition_slot_start_proposals_remaining_key_in
+      (me : Validator) (now : nat) (timer_slot : SlotT)
+      (st : McpLocalStateT)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator * McpMessageT))
+      (key : SlotT * Validator) :
+    partition_slot_start_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now timer_slot st pending = (remaining, sent) ->
+    In key (List.map pending_proposal_key remaining) ->
+    In key (List.map pending_proposal_key pending).
+  Proof.
+    revert remaining sent key.
+    induction pending as [| head rest IH];
+      intros remaining sent key Hpartition Hin.
+    {
+      simpl in Hpartition.
+      inversion Hpartition; subst.
+      exact Hin.
+    }
+    simpl in Hpartition.
+    destruct
+      (partition_slot_start_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now timer_slot st rest)
+      as [remaining_rest sent_rest] eqn:Hrest.
+    destruct
+      (decidable.bool_decide (proposal_slot head = timer_slot)).
+    {
+      destruct
+        (decidable.bool_decide
+           (slot_resolved (proposal_slot head) st = true)).
+      {
+        inversion Hpartition; subst.
+        simpl.
+        right.
+        eapply IH; eauto.
+      }
+      destruct
+        (decidable.bool_decide
+           (own_slot_proposal me head = true /\
+            active_participating (proposal_slot head) st = true /\
+            slot_start network_delta (proposal_slot head) <= now)).
+      {
+        inversion Hpartition; subst.
+        simpl.
+        right.
+        eapply IH; eauto.
+      }
+      {
+        inversion Hpartition; subst.
+        simpl in Hin |- *.
+        destruct Hin as [Hin | Hin].
+        {
+          left.
+          exact Hin.
+        }
+        {
+          right.
+          eapply IH; eauto.
+        }
+      }
+    }
+    {
+      inversion Hpartition; subst.
+      simpl in Hin |- *.
+      destruct Hin as [Hin | Hin].
+      {
+        left.
+        exact Hin.
+      }
+      {
+        right.
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma partition_slot_start_proposals_preserves_remaining_keys_nodup
+      (me : Validator) (now : nat) (timer_slot : SlotT)
+      (st : McpLocalStateT)
+      (pending remaining : list ProposalT)
+      (sent : list (Validator * McpMessageT)) :
+    partition_slot_start_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now timer_slot st pending = (remaining, sent) ->
+    pending_proposals_keys_nodup pending ->
+    pending_proposals_keys_nodup remaining.
+  Proof.
+    revert remaining sent.
+    induction pending as [| head rest IH];
+      intros remaining sent Hpartition Hnodup.
+    {
+      simpl in Hpartition.
+      inversion Hpartition; subst.
+      exact Hnodup.
+    }
+    simpl in Hpartition.
+    inversion Hnodup as [| key_head keys_rest Hnotin Hnodup_rest];
+      subst key_head keys_rest.
+    destruct
+      (partition_slot_start_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now timer_slot st rest)
+      as [remaining_rest sent_rest] eqn:Hrest.
+    destruct
+      (decidable.bool_decide (proposal_slot head = timer_slot)).
+    {
+      destruct
+        (decidable.bool_decide
+           (slot_resolved (proposal_slot head) st = true)).
+      {
+        inversion Hpartition; subst.
+        eapply IH; eauto.
+      }
+      destruct
+        (decidable.bool_decide
+           (own_slot_proposal me head = true /\
+            active_participating (proposal_slot head) st = true /\
+            slot_start network_delta (proposal_slot head) <= now)).
+      {
+        inversion Hpartition; subst.
+        eapply IH; eauto.
+      }
+      {
+        inversion Hpartition; subst.
+        unfold pending_proposals_keys_nodup.
+        simpl.
+        constructor.
+        {
+          intros Hin_remaining.
+          apply Hnotin.
+          eapply partition_slot_start_proposals_remaining_key_in.
+          {
+            exact Hrest.
+          }
+          {
+            exact Hin_remaining.
+          }
+        }
+        {
+          eapply IH; eauto.
+        }
+      }
+    }
+    {
+      inversion Hpartition; subst.
+      unfold pending_proposals_keys_nodup.
+      simpl.
+      constructor.
+      {
+        intros Hin_remaining.
+        apply Hnotin.
+        eapply partition_slot_start_proposals_remaining_key_in.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hin_remaining.
+        }
+      }
+      {
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
   Lemma own_slot_proposal_true_proposer
       (me : Validator) (proposal : ProposalT) :
     own_slot_proposal me proposal = true ->
@@ -881,16 +1052,16 @@ Section McpPendingProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (@partition_due_proposals
+      (@partition_slot_start_proposals
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof sign_proposal_root
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     intros Hstep Hnodup.
     inversion Hstep; subst; clear Hstep.
-    eapply partition_due_proposals_preserves_remaining_keys_nodup.
+    eapply partition_slot_start_proposals_preserves_remaining_keys_nodup.
     {
       exact Hpartition.
     }
