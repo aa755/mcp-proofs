@@ -12,6 +12,7 @@
 
 From Stdlib Require Import Arith Bool List Lia.
 From stdpp Require Import base decidable numbers.
+Require Import Lens.Lens.
 
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
@@ -23,6 +24,8 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
+Import LensNotations.
+#[local] Open Scope lens_scope.
 
 Set Implicit Arguments.
 Set Default Goal Selector "!".
@@ -5064,6 +5067,400 @@ Section McpCadenceChorusProjectionProofs.
           { exact H. }
           { exact Hrest. } }
       }
+    }
+  Qed.
+
+  Lemma cadence_states_projects_update_both
+      (ev : SourceEventT) (rest : list SourceEventT) (h : Validator)
+      (source_states : Validator -> @NodeState SourceTimedParams)
+      (target_states : Validator -> @NodeState TargetTimedParams)
+      (source' : @NodeState SourceTimedParams)
+      (target' : @NodeState TargetTimedParams) :
+    cadence_event_handler_node ev = Some h ->
+    (forall v,
+      cadence_node_state_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) (ev :: rest) v
+        (source_states v) (target_states v)) ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest h source' target' ->
+    forall v,
+      cadence_node_state_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest v
+        (@update_node_state SourceTimedParams source_states h source' v)
+        (@update_node_state TargetTimedParams target_states h target' v).
+  Proof.
+    intros Hhandler Hstates Hhandled v.
+    destruct (decide (v = h)) as [Heq | Hneq].
+    {
+      subst v.
+      rewrite !update_node_state_eq.
+      exact Hhandled.
+    }
+    {
+      rewrite !update_node_state_neq by exact Hneq.
+      eapply cadence_node_state_projects_advance_other.
+      {
+        intros Hhere.
+        rewrite Hhandler in Hhere.
+        inversion Hhere.
+        apply Hneq.
+        symmetry.
+        exact H0.
+      }
+      exact (Hstates v).
+    }
+  Qed.
+
+  Lemma cadence_states_projects_update_source
+      (ev : SourceEventT) (rest : list SourceEventT) (h : Validator)
+      (source_states : Validator -> @NodeState SourceTimedParams)
+      (target_states : Validator -> @NodeState TargetTimedParams)
+      (source' : @NodeState SourceTimedParams) :
+    cadence_event_handler_node ev = Some h ->
+    (forall v,
+      cadence_node_state_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) (ev :: rest) v
+        (source_states v) (target_states v)) ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest h source' (target_states h) ->
+    forall v,
+      cadence_node_state_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest v
+        (@update_node_state SourceTimedParams source_states h source' v)
+        (target_states v).
+  Proof.
+    intros Hhandler Hstates Hhandled v.
+    destruct (decide (v = h)) as [Heq | Hneq].
+    {
+      subst v.
+      rewrite update_node_state_eq.
+      exact Hhandled.
+    }
+    {
+      rewrite update_node_state_neq by exact Hneq.
+      eapply cadence_node_state_projects_advance_other.
+      {
+        intros Hhere.
+        rewrite Hhandler in Hhere.
+        inversion Hhere.
+        apply Hneq.
+        symmetry.
+        exact H0.
+      }
+      exact (Hstates v).
+    }
+  Qed.
+
+  Definition cadence_event_finalizations_project
+      (source : SourceEventT)
+      (target : @timed_event TargetTimedParams) : Prop :=
+    forall v pv,
+      @event_outputs TargetTimedParams
+        v (MOutputFinalized pv) target ->
+      @event_outputs SourceTimedParams
+        v (COutputChorus (MOutputFinalized pv)) source.
+
+  Lemma cadence_byzantine_state_projects_after_event
+      (ev : SourceEventT) (rest : list SourceEventT)
+      (v : Validator) (source' : CadenceByzantineData) :
+    node_is_honest v = false ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest v
+      (CadenceByzantineNodeState source')
+      (McpByzantineState
+         (cadence_byzantine_replay_actions watched_slot v rest)).
+  Proof.
+    intros Hbyzantine.
+    eapply CadenceByzantineNodeStateProjects.
+    exact Hbyzantine.
+  Qed.
+
+  Lemma cadence_network_projects_time_advance
+      (ev : SourceEventT) (rest : list SourceEventT)
+      (source : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) :
+    cadence_event_handler_node ev = None ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (ev :: rest) source target ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest
+      (source &: _tn_time .= event_time)
+      (target &: _tn_time .= event_time).
+  Proof.
+    intros Hhandler Hprojects.
+    destruct Hprojects as [Htime Hstarted Hstates Hpackets Htimers].
+    constructor.
+    - rewrite !tn_time_set_tn_time.
+      reflexivity.
+    - rewrite !tn_started_set_tn_time.
+      exact Hstarted.
+    - intros v.
+      rewrite !tn_state_set_tn_time.
+      eapply cadence_node_state_projects_advance_other.
+      + rewrite Hhandler.
+        discriminate.
+      + exact (Hstates v).
+    - rewrite !tn_packets_set_tn_time.
+      exact Hpackets.
+    - rewrite !tn_timers_set_tn_time.
+      exact Htimers.
+  Qed.
+
+  Lemma cadence_network_projects_after_handler
+      (ev : SourceEventT) (rest : list SourceEventT) (h : Validator)
+      (source_before source_after : @timed_network SourceTimedParams)
+      (target_before target_after : @timed_network TargetTimedParams)
+      (source_state' : @NodeState SourceTimedParams)
+      (target_state' : @NodeState TargetTimedParams) :
+    cadence_event_handler_node ev = Some h ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (ev :: rest)
+      source_before target_before ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest h source_state' target_state' ->
+    tn_time source_after = tn_time target_after ->
+    tn_started source_after = tn_started target_after ->
+    tn_state source_after =
+      @update_node_state SourceTimedParams
+        (tn_state source_before) h source_state' ->
+    tn_state target_after =
+      @update_node_state TargetTimedParams
+        (tn_state target_before) h target_state' ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (tn_packets source_after) (tn_packets target_after) ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (tn_timers source_after) (tn_timers target_after) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest source_after target_after.
+  Proof.
+    intros Hhandler Hprojects Hhandled Htime Hstarted
+      Hsource_state Htarget_state Hpackets Htimers.
+    destruct Hprojects as [_ _ Hstates _ _].
+    constructor.
+    - exact Htime.
+    - exact Hstarted.
+    - intros v.
+      pose proof
+        (f_equal (fun states => states v) Hsource_state) as Hsource_v.
+      pose proof
+        (f_equal (fun states => states v) Htarget_state) as Htarget_v.
+      cbn in Hsource_v, Htarget_v.
+      assert
+        (Hrelated :
+          cadence_node_state_projects (source_trace:=source_trace)
+            (watched_slot:=watched_slot) rest v
+            (@update_node_state SourceTimedParams
+               (tn_state source_before) h source_state' v)
+            (@update_node_state TargetTimedParams
+               (tn_state target_before) h target_state' v)).
+      {
+        eapply cadence_states_projects_update_both; eassumption.
+      }
+      pose proof
+        (eq_ind_r
+           (fun target_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v
+                (@update_node_state SourceTimedParams
+                   (tn_state source_before) h source_state' v)
+                target_state)
+           Hrelated Htarget_v) as Htarget_related.
+      exact
+        (eq_ind_r
+           (fun source_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v source_state
+                (tn_state target_after v))
+           Htarget_related Hsource_v).
+    - exact Hpackets.
+    - exact Htimers.
+  Qed.
+
+  Lemma cadence_network_projects_after_source_handler
+      (ev : SourceEventT) (rest : list SourceEventT) (h : Validator)
+      (source_before source_after : @timed_network SourceTimedParams)
+      (target_before target_after : @timed_network TargetTimedParams)
+      (source_state' : @NodeState SourceTimedParams) :
+    cadence_event_handler_node ev = Some h ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (ev :: rest)
+      source_before target_before ->
+    cadence_node_state_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest h source_state'
+      (tn_state target_before h) ->
+    tn_time source_after = tn_time target_after ->
+    tn_started source_after = tn_started target_after ->
+    tn_state source_after =
+      @update_node_state SourceTimedParams
+        (tn_state source_before) h source_state' ->
+    tn_state target_after = tn_state target_before ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (tn_packets source_after) (tn_packets target_after) ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (tn_timers source_after) (tn_timers target_after) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest source_after target_after.
+  Proof.
+    intros Hhandler Hprojects Hhandled Htime Hstarted
+      Hsource_state Htarget_state Hpackets Htimers.
+    destruct Hprojects as [_ _ Hstates _ _].
+    constructor.
+    - exact Htime.
+    - exact Hstarted.
+    - intros v.
+      pose proof
+        (f_equal (fun states => states v) Hsource_state) as Hsource_v.
+      pose proof
+        (f_equal (fun states => states v) Htarget_state) as Htarget_v.
+      cbn in Hsource_v, Htarget_v.
+      assert
+        (Hrelated :
+          cadence_node_state_projects (source_trace:=source_trace)
+            (watched_slot:=watched_slot) rest v
+            (@update_node_state SourceTimedParams
+               (tn_state source_before) h source_state' v)
+            (tn_state target_before v)).
+      {
+        eapply cadence_states_projects_update_source; eassumption.
+      }
+      pose proof
+        (eq_ind_r
+           (fun target_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v
+                (@update_node_state SourceTimedParams
+                   (tn_state source_before) h source_state' v)
+                target_state)
+           Hrelated Htarget_v) as Htarget_related.
+      exact
+        (eq_ind_r
+           (fun source_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v source_state
+                (tn_state target_after v))
+           Htarget_related Hsource_v).
+    - exact Hpackets.
+    - exact Htimers.
+  Qed.
+
+  Lemma cadence_network_projects_after_unhandled_step
+      (ev : SourceEventT) (rest : list SourceEventT)
+      (source_before source_after : @timed_network SourceTimedParams)
+      (target_before target_after : @timed_network TargetTimedParams) :
+    cadence_event_handler_node ev = None ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (ev :: rest)
+      source_before target_before ->
+    tn_time source_after = tn_time target_after ->
+    tn_started source_after = tn_started target_after ->
+    tn_state source_after = tn_state source_before ->
+    tn_state target_after = tn_state target_before ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (tn_packets source_after) (tn_packets target_after) ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (tn_timers source_after) (tn_timers target_after) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) rest source_after target_after.
+  Proof.
+    intros Hhandler Hprojects Htime Hstarted
+      Hsource_state Htarget_state Hpackets Htimers.
+    destruct Hprojects as [_ _ Hstates _ _].
+    constructor.
+    - exact Htime.
+    - exact Hstarted.
+    - intros v.
+      assert (Hnot_here : cadence_event_handler_node ev <> Some v).
+      {
+        rewrite Hhandler.
+        discriminate.
+      }
+      assert
+        (Hrelated :
+          cadence_node_state_projects (source_trace:=source_trace)
+            (watched_slot:=watched_slot) rest v
+            (tn_state source_before v) (tn_state target_before v)).
+      {
+        eapply cadence_node_state_projects_advance_other.
+        { exact Hnot_here. }
+        { exact (Hstates v). }
+      }
+      pose proof
+        (f_equal (fun states => states v) Hsource_state) as Hsource_v.
+      pose proof
+        (f_equal (fun states => states v) Htarget_state) as Htarget_v.
+      cbn in Hsource_v, Htarget_v.
+      pose proof
+        (eq_ind_r
+           (fun target_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v
+                (tn_state source_before v) target_state)
+           Hrelated Htarget_v) as Htarget_related.
+      exact
+        (eq_ind_r
+           (fun source_state =>
+              cadence_node_state_projects (source_trace:=source_trace)
+                (watched_slot:=watched_slot) rest v source_state
+                (tn_state target_after v))
+           Htarget_related Hsource_v).
+    - exact Hpackets.
+    - exact Htimers.
+  Qed.
+
+  Lemma cadence_time_advance_step_projects
+      (rest : list SourceEventT)
+      (source : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind := TimedEventIdle;
+      |} in
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    tn_time source < event_time ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest
+        (source &: _tn_time .= event_time) target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hprojects Htime.
+    exists (target &: _tn_time .= event_time).
+    exists
+      {|
+        te_time := event_time;
+        te_kind := TimedEventIdle;
+      |}.
+    split.
+    {
+      apply TimedStepTimeAdvance.
+      pose proof (cadence_projected_time Hprojects).
+      exact
+        (eq_ind
+           (tn_time source) (fun t => t < event_time) Htime
+           (tn_time target) H).
+    }
+    split.
+    {
+      eapply
+        (cadence_network_projects_time_advance
+           (ev:={|
+             te_time := event_time;
+             te_kind := TimedEventIdle;
+           |})
+           (rest:=rest) (source:=source) (target:=target)
+           event_time).
+      { reflexivity. }
+      { exact Hprojects. }
+    }
+    {
+      intros v pv Houtput.
+      exact Houtput.
     }
   Qed.
 
