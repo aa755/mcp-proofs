@@ -1645,6 +1645,108 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_honest_schedule_output_after_slot_start
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator) (s : SlotT) (deadline : LocalTime) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @event_outputs CadenceTimedParamsT
+      v (COutputConductor (AcsCOutputScheduleOpen s deadline)) ev ->
+    slot_start (acs_conductor_network_delta conductor_config) s +
+      acs_conductor_clock_epsilon conductor_config <= deadline.
+  Proof.
+    intros Hexec Hhonest Hin Houtput.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev v
+         Hexec Hin Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [_Htr [_Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    eapply cadence_timed_step_honest_schedule_output_after_slot_start.
+    {
+      exact Hstep.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      exact Houtput.
+    }
+  Qed.
+
+  Lemma cadence_open_slot_timer_firing_has_prior_conductor_output_due
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (ev_fire : CadenceEventT)
+      (v : Validator) (s : SlotT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev_fire tr ->
+    cadence_open_slot_timer_event v s ev_fire ->
+    exists deadline ev_sched,
+      In ev_sched tr /\
+      @event_schedules_timer
+        CadenceTimedParamsT v deadline (CTimerOpenSlot s) ev_sched /\
+      @event_outputs
+        CadenceTimedParamsT v
+        (COutputConductor (AcsCOutputScheduleOpen s deadline))
+        ev_sched /\
+      te_time ev_sched < te_time ev_fire /\
+      deadline <= local_clock v (te_time ev_fire).
+  Proof.
+    intros Hexec Hhonest Hin_fire Htimer_fire.
+    assert
+      (Htimer :
+        @event_timer CadenceTimedParamsT
+          v (CTimerOpenSlot s) ev_fire).
+    {
+      change
+        (@event_timer CadenceTimedParamsT
+          v (CTimerOpenSlot s) ev_fire)
+        in Htimer_fire.
+      exact Htimer_fire.
+    }
+    destruct
+      (@initialized_timer_event_scheduled_before_due
+         CadenceTimedParamsT tr net ev_fire
+         v (CTimerOpenSlot s) Hexec Hin_fire Htimer)
+      as [deadline [ev_sched
+        [Hin_sched [Hscheduled [Hbefore Hdeadline_due]]]]].
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev_sched v
+         Hexec Hin_sched Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [_Htr [_Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    exists deadline, ev_sched.
+    repeat split.
+    {
+      exact Hin_sched.
+    }
+    {
+      exact Hscheduled.
+    }
+    {
+      eapply cadence_timed_step_honest_open_timer_schedule_outputs_conductor.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hscheduled.
+      }
+    }
+    {
+      exact Hbefore.
+    }
+    {
+      exact Hdeadline_due.
+    }
+  Qed.
+
   (**
     Generic bounded-skew adapter for a scheduled one-shot timer.
 
