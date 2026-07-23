@@ -560,4 +560,224 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    The executable honest startup handler schedules every slot in Conductor's
+    initial window.  Both the public schedule output and the absolute timer
+    command come from [cadence_route_conductor_outputs]; neither is supplied by
+    the environment.
+  *)
+  Lemma cadence_honest_startup_handler_schedules_initial_slot
+      (me : Validator) (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (slot_no : nat) :
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    cadence_honest_startup_handler
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timers) ->
+    In
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no)
+            (acs_conductor_schedule_time conductor_config 0 slot_no)))
+      outputs /\
+    In
+      (ScheduleTimerAt
+         (acs_conductor_schedule_time conductor_config 0 slot_no)
+         (CTimerOpenSlot (acs_slot_at conductor_config slot_no)))
+      timers.
+  Proof.
+    intros Hin_slot Hhandler.
+    unfold cadence_honest_startup_handler in Hhandler.
+    destruct
+      (acs_conductor_startup conductor_config 0)
+      as [conductor_outputs conductor'] eqn:Hstartup.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me 0
+         conductor_outputs conductor' (cls_acs st))
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs routed_sent routed_timers].
+    inversion Hhandler; subst; clear Hhandler.
+    eapply
+      (cadence_route_conductor_outputs_contains_schedule_open
+         validators conductor_config acs_decision_delay
+         0 me conductor_outputs conductor' (cls_acs st)
+         (routed:=
+            {|
+              cr_outputs := outputs;
+              cr_conductor := routed_conductor;
+              cr_acs := routed_acs;
+              cr_sent := sent;
+              cr_timer_commands := timers;
+            |})
+         (acs_slot_at conductor_config slot_no)
+         (acs_conductor_schedule_time conductor_config 0 slot_no)).
+    {
+      symmetry.
+      exact Hrouted.
+    }
+    {
+      unfold acs_conductor_startup in Hstartup.
+      inversion Hstartup; subst conductor_outputs conductor'; clear Hstartup.
+      unfold acs_conductor_schedule_open_output.
+      exact
+        (in_map
+           (fun initial_slot_no =>
+              AcsCOutputScheduleOpen
+                (acs_slot_at conductor_config initial_slot_no)
+                (acs_conductor_schedule_time
+                   conductor_config 0 initial_slot_no))
+           (acs_conductor_initial_window_slots conductor_config)
+           slot_no Hin_slot).
+    }
+  Qed.
+
+  (**
+    Trace-level startup base case.  If an honest validator's startup event
+    occurs in an initialized execution, every initial-window slot is visibly
+    scheduled and its open timer is installed by that same event.
+  *)
+  Lemma cadence_honest_startup_event_schedules_initial_slot
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (ev : CadenceEventT) (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @event_startup CadenceTimedParamsT v ev ->
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no)
+            (acs_conductor_schedule_time conductor_config 0 slot_no)))
+      ev /\
+    @event_schedules_timer CadenceTimedParamsT
+      v
+      (acs_conductor_schedule_time conductor_config 0 slot_no)
+      (CTimerOpenSlot (acs_slot_at conductor_config slot_no))
+      ev.
+  Proof.
+    intros Hexec Hhonest Hin Hstartup Hin_slot.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [_Htr [_Hprefix [Hstep _Hsuffix]]]]]]].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id'
+        Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p
+        Htime Hpackets
+      | net0 event_time Htime ];
+      unfold event_startup in Hstartup;
+      simpl in Hstartup;
+      try contradiction.
+    {
+      destruct timer_commands; contradiction.
+    }
+    {
+      subst h.
+      assert
+        (Hinitial_state :
+          tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState
+            (@cadence_initial_local_state
+               Validator Payload Root Chunk MerkleProof Share Sig)).
+      {
+        replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+          with
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData
+               node_is_honest cadence_byzantine_init v)
+          by reflexivity.
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=@timed_init_network CadenceTimedParamsT)
+           (net':=net0) (tr:=pre) (st:=cadence_initial_local_state)
+           v _Hprefix Hinitial_state)
+        as [st_before Hstate_before].
+      change
+        (cadence_startup_handler
+           validators conductor_config acs_decision_delay
+           cadence_byzantine_startup_handler
+           v (tn_state net0 v) =
+         (outputs, d, sent, timer_commands))
+        in Hhandler.
+      assert
+        (Hhandler_honest :
+          cadence_startup_handler
+            validators conductor_config acs_decision_delay
+            cadence_byzantine_startup_handler
+            v (CadenceHonestNodeState st_before) =
+          (outputs, d, sent, timer_commands)).
+      {
+        rewrite <- Hstate_before.
+        exact Hhandler.
+      }
+      clear Hhandler.
+      rename Hhandler_honest into Hhandler.
+      cbn [cadence_startup_handler] in Hhandler.
+      destruct
+        (@cadence_honest_startup_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           v st_before)
+        as [[[honest_outputs honest_state] honest_sent] honest_timers]
+        eqn:Hhonest_handler.
+      inversion Hhandler; subst outputs d sent timer_commands; clear Hhandler.
+      destruct
+        (cadence_honest_startup_handler_schedules_initial_slot
+           (me:=v) (st:=st_before)
+           (st':=honest_state) (outputs:=honest_outputs)
+           (sent:=honest_sent) (timers:=honest_timers)
+           slot_no Hin_slot Hhonest_handler)
+        as [Houtput Htimer].
+      split.
+      {
+        simpl.
+        split; [reflexivity|exact Houtput].
+      }
+      {
+        exists honest_timers.
+        split.
+        {
+          simpl.
+          split; reflexivity.
+        }
+        {
+          exact Htimer.
+        }
+      }
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
