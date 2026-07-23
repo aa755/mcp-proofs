@@ -11896,4 +11896,319 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_open_scheduled_timer_unprojectable
+      (scheduled : @scheduled_timer SourceTimedParams)
+      (s : SlotT) :
+    st_timer scheduled = CTimerOpenSlot s ->
+    forall target_timer : @scheduled_timer TargetTimedParams,
+      ~ cadence_timer_projects scheduled target_timer.
+  Proof.
+    intros Htimer target_timer Hprojects.
+    unfold cadence_timer_projects in Hprojects.
+    destruct Hprojects as [_ [_ [tm [Hsource _]]]].
+    pose proof (eq_trans (eq_sym Htimer) Hsource) as Hdifferent.
+    discriminate Hdifferent.
+  Qed.
+
+  Lemma cadence_honest_open_timer_step_projects
+      (rest : list SourceEventT)
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) (h : Validator) (fired : SlotT)
+      (source_outputs : list CadenceOutputT)
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (source_commands : list (timer_command CadenceTimerT))
+      (watched_slot_no : nat) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind :=
+          @TimedEventTimer SourceTimedParams
+            h (CTimerOpenSlot fired) source_outputs
+            source_packets source_commands;
+      |} in
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    node_is_honest h = true ->
+    (forall source_local,
+      tn_state source h =
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData source_local) ->
+      (forall scheduled_slot_no,
+        In scheduled_slot_no
+          (acs_scheduled_slots (cls_conductor source_local)) ->
+        slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+        scheduled_slot_no) /\
+      (slot_number fired < watched_slot_no \/
+       (watched_slot_no <= slot_number fired /\
+        scheduled_prefix_reaches_slot watched_slot_no
+          (acs_scheduled_slots (cls_conductor source_local))))) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hwatched Hwatched_number Hhonest Hschedule Hprojects Hstep.
+    destruct
+      (cadence_source_timer_step_inv Hstep)
+      as [source_prefix [source_suffix [scheduled [source_state'
+        [source_sent [source_next'
+          [Htime [Hsource_queue [Howner [Htimer [Hstarted
+            [Hdeadline [Hsource_handler
+              [Hsource_tag Hsource_after]]]]]]]]]]]]]].
+    subst source_after.
+    pose proof (cadence_projected_states Hprojects h) as Hnode.
+    inversion Hnode; subst; try congruence.
+    replace (tn_state source (st_owner scheduled)) with
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData source0)
+      in Hsource_handler by exact H.
+    change
+      (cadence_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay cadence_byzantine_timer_handler
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerOpenSlot fired)
+         (@CadenceHonestNodeState
+            Validator Payload Root Chunk MerkleProof Share Sig
+            CadenceByzantineData source0) =
+       (source_outputs, source_state', source_sent, source_commands))
+      in Hsource_handler.
+    destruct
+      (@cadence_honest_timer_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerOpenSlot fired) source0)
+      as [[[full_outputs full_state] full_sent] full_commands]
+      eqn:Hfull.
+    cbn [cadence_timer_handler] in Hsource_handler.
+    rewrite Hfull in Hsource_handler.
+    inversion Hsource_handler;
+      subst source_outputs source_state' source_sent source_commands;
+      clear Hsource_handler.
+    assert
+      (Hsource_queue_projects :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ scheduled :: source_suffix)
+          (tn_timers target)).
+    {
+      rewrite <- Hsource_queue.
+      exact (cadence_projected_timers Hprojects).
+    }
+    assert
+      (Hrest_timers :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ source_suffix) (tn_timers target)).
+    {
+      eapply cadence_timer_queue_projects_remove_unprojectable.
+      {
+        exact Hsource_queue_projects.
+      }
+      {
+        eapply cadence_open_scheduled_timer_unprojectable.
+        exact Htimer.
+      }
+    }
+    destruct (Hschedule source0 (eq_sym H))
+      as [Hnumbers Hready].
+    destruct Hready as [Hbefore | [Hwithin Hreaches]].
+    {
+      assert
+        (Hstutters :
+          project_cadence_sent watched_slot full_sent = [] /\
+          project_cadence_timer_commands watched_slot full_commands = [] /\
+          cadence_honest_chorus_state_projects
+            watched_slot (cls_chorus full_state) target0).
+      {
+        eapply cadence_honest_open_timer_before_full_stutters.
+        { exact Hwatched. }
+        { reflexivity. }
+        { exact Hnumbers. }
+        { exact Hbefore. }
+        { exact H2. }
+        { exact Hfull. }
+      }
+      destruct Hstutters
+        as [Hsent_projection
+          [Hcommands_projection Hlocal_projection]].
+      eapply cadence_honest_timer_stutter_step_projects.
+      { exact Hhonest. }
+      { exact Hprojects. }
+      { exact Hrest_timers. }
+      { exact Htime. }
+      { symmetry. exact H. }
+      { symmetry. exact H0. }
+      { exact Hsource_tag. }
+      { exact Hsent_projection. }
+      { exact Hcommands_projection. }
+      { exact Hlocal_projection. }
+    }
+    {
+      destruct
+        (slot_opened watched_slot (cls_chorus source0) ||
+         slot_resolved watched_slot (cls_chorus source0))
+        eqn:Hinactive.
+      {
+        assert
+          (Hstutters :
+            project_cadence_sent watched_slot full_sent = [] /\
+            project_cadence_timer_commands watched_slot full_commands = [] /\
+            cadence_honest_chorus_state_projects
+              watched_slot (cls_chorus full_state) target0).
+        {
+          eapply cadence_honest_open_timer_inactive_full_stutters.
+          { exact Hwatched. }
+          { reflexivity. }
+          { exact Hnumbers. }
+          { exact Hinactive. }
+          { exact H2. }
+          { exact Hfull. }
+        }
+        destruct Hstutters
+          as [Hsent_projection
+            [Hcommands_projection Hlocal_projection]].
+        eapply cadence_honest_timer_stutter_step_projects.
+        { exact Hhonest. }
+        { exact Hprojects. }
+        { exact Hrest_timers. }
+        { exact Htime. }
+        { symmetry. exact H. }
+        { symmetry. exact H0. }
+        { exact Hsource_tag. }
+        { exact Hsent_projection. }
+        { exact Hcommands_projection. }
+        { exact Hlocal_projection. }
+      }
+      {
+        destruct
+          (run_honest_input
+             (st_owner scheduled) (MInputOpenSlot watched_slot) target0)
+          as [[target_outputs target_local'] target_sent]
+          eqn:Htarget.
+        assert (Htarget_sent : target_sent = []).
+        {
+          unfold run_honest_input, honest_input_handler in Htarget.
+          destruct
+            (slot_opened watched_slot target0 ||
+             slot_resolved watched_slot target0);
+            inversion Htarget;
+            reflexivity.
+        }
+        subst target_sent.
+        assert
+          (Hopen_projects :
+            project_cadence_sent watched_slot full_sent = [] /\
+            project_cadence_timer_commands watched_slot full_commands =
+              run_honest_input_timer_commands
+                (st_owner scheduled) (MInputOpenSlot watched_slot) target0 /\
+            cadence_honest_chorus_state_projects
+              watched_slot (cls_chorus full_state) target_local' /\
+            (forall pv,
+              In (MOutputFinalized pv) target_outputs ->
+              In (COutputChorus (MOutputFinalized pv)) full_outputs)).
+        {
+          eapply cadence_honest_open_timer_full_projects.
+          { exact Hwatched. }
+          { exact Hnumbers. }
+          { exact Hreaches. }
+          { exact Hwithin. }
+          { exact H2. }
+          { exact Hfull. }
+          { exact Htarget. }
+        }
+        destruct Hopen_projects
+          as [Hsent_projection
+            [Hcommands_projection
+              [Hlocal_projection Houtputs_projection]]].
+        eapply cadence_honest_open_timer_matched_step_projects.
+        { exact Hhonest. }
+        { exact Hprojects. }
+        { exact Hrest_timers. }
+        { exact Htime. }
+        { exact Hstarted. }
+        { symmetry. exact H. }
+        { symmetry. exact H0. }
+        { exact Hsource_tag. }
+        {
+          replace (tn_state target (st_owner scheduled)) with
+            (@McpHonestState
+               Validator Payload Root Chunk MerkleProof Share Sig
+               ReplayState target0) by exact H0.
+          lazymatch goal with
+          | |- _ = ?rhs =>
+              change
+                (@mcp_input_handler
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert ReplayState _
+                   validators sign_fallback_entry sign_commit_entries
+                   valid_mvba_input valid_mvba_certificate
+                   (@cadence_replay_byzantine_input_handler
+                      Validator Payload Root Chunk MerkleProof Share Sig
+                      FastCommitCert MvbaCert)
+                   (st_owner scheduled) (MInputOpenSlot watched_slot)
+                   (@McpHonestState
+                      Validator Payload Root Chunk MerkleProof Share Sig
+                      ReplayState target0) = rhs)
+          end.
+          cbn [mcp_input_handler].
+          fold
+            (run_honest_input
+               (st_owner scheduled) (MInputOpenSlot watched_slot) target0).
+          rewrite Htarget.
+          reflexivity.
+        }
+        {
+          replace (tn_state target (st_owner scheduled)) with
+            (@McpHonestState
+               Validator Payload Root Chunk MerkleProof Share Sig
+               ReplayState target0) by exact H0.
+          lazymatch goal with
+          | |- _ = ?rhs =>
+              change
+                (@mcp_input_timer_commands
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   MvbaCert ReplayState _
+                   network_delta phase_gap clock_epsilon
+                   (st_owner scheduled) (MInputOpenSlot watched_slot)
+                   (@McpHonestState
+                      Validator Payload Root Chunk MerkleProof Share Sig
+                      ReplayState target0) = rhs)
+          end.
+          reflexivity.
+        }
+        { exact Hsent_projection. }
+        {
+          cbn [mcp_input_timer_commands].
+          fold
+            (run_honest_input_timer_commands
+               (st_owner scheduled) (MInputOpenSlot watched_slot) target0).
+          rewrite projection_filter_watched_open_input_timer_commands.
+          exact Hcommands_projection.
+        }
+        { exact Hlocal_projection. }
+        { exact Houtputs_projection. }
+      }
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
