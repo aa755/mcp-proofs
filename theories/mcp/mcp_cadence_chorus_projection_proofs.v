@@ -14770,6 +14770,71 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma projection_active_slot_is_watched
+      (final_source source : @timed_network SourceTimedParams)
+      (prefix suffix : list SourceEventT)
+      (v : Validator) (s : SlotT) (st : CadenceLocalStateT)
+      (watched_slot_no : nat) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    source_trace = prefix ++ suffix ->
+    @initialized_timed_execution SourceTimedParams prefix source ->
+    node_is_honest v = true ->
+    tn_state source v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st) ->
+    active_participating s (cls_chorus st) = true ->
+    slot_number s = slot_number watched_slot ->
+    s = watched_slot.
+  Proof.
+    intros Hexec Henv Hwatched Hwatched_number Htrace Hprefix
+      Hhonest Hstate Hactive Hnumber.
+    destruct
+      (projection_active_participating_opened_output
+         (tr:=prefix) (net:=source) (v:=v) (st:=st)
+         s Hprefix Hhonest Hstate Hactive)
+      as [ev [Hin Hout]].
+    eapply
+      (cadence_exact_opened_same_watched_slot
+         (final_source:=final_source) (v:=v)
+         (watched_slot_no:=watched_slot_no) s).
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      exact Hwatched.
+    }
+    {
+      exact Hwatched_number.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exists ev.
+      split.
+      {
+        rewrite Htrace.
+        apply in_or_app.
+        left.
+        exact Hin.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      exact Hnumber.
+    }
+  Qed.
+
   Lemma cadence_timed_step_projects_from_local_facts
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
@@ -14778,6 +14843,7 @@ Section McpCadenceChorusProjectionProofs.
     watched_slot = acs_slot_at conductor_config watched_slot_no ->
     slot_number watched_slot = watched_slot_no ->
     (forall v source_local s,
+      node_is_honest v = true ->
       tn_state source v =
         (@CadenceHonestNodeState
            Validator Payload Root Chunk MerkleProof Share Sig
