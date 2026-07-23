@@ -5544,6 +5544,12 @@ Section McpCadenceChorusProjectionProofs.
       @event_outputs SourceTimedParams
         v (COutputChorus (MOutputFinalized pv)) source.
 
+  Definition cadence_event_observations_project
+      (source : SourceEventT)
+      (target : @timed_event TargetTimedParams) : Prop :=
+    te_time source = te_time target /\
+    cadence_event_finalizations_project source target.
+
   Lemma cadence_byzantine_state_projects_after_event
       (ev : SourceEventT) (rest : list SourceEventT)
       (v : Validator) (source' : CadenceByzantineData) :
@@ -15577,7 +15583,7 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) [] final_source target_final /\
       List.Forall2
-        cadence_event_finalizations_project source_trace target_trace.
+        cadence_event_observations_project source_trace target_trace.
   Proof.
     intros Hexec Henv Hwatched Hwatched_number Hfinal_schedule.
     assert
@@ -15596,7 +15602,7 @@ Section McpCadenceChorusProjectionProofs.
               (watched_slot:=watched_slot) []
               final_source target_final /\
             List.Forall2
-              cadence_event_finalizations_project rest target_trace).
+              cadence_event_observations_project rest target_trace).
     {
       intros prefix source target rest
         Htrace Hprefix Hremaining Hprojects.
@@ -15830,7 +15836,16 @@ Section McpCadenceChorusProjectionProofs.
         {
           constructor.
           {
-            exact Hevent_projects.
+            split.
+            {
+              pose proof (timed_step_time Hstep) as [_ Hsource_time].
+              pose proof (timed_step_time Htarget_step) as [_ Htarget_time].
+              rewrite Hsource_time, Htarget_time.
+              exact (cadence_projected_time Hprojects1).
+            }
+            {
+              exact Hevent_projects.
+            }
           }
           {
             exact Htrace_projects.
@@ -15878,7 +15893,7 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) [] final_source target_final /\
       List.Forall2
-        cadence_event_finalizations_project source_trace target_trace.
+        cadence_event_observations_project source_trace target_trace.
   Proof.
     intros Hexec Henv Hwatched Hwatched_number Hin.
     eapply cadence_initialized_execution_projects_from_final_schedule.
