@@ -13153,6 +13153,96 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_slot_phase_step_false_to_true_vote_seen
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outs, st', sent) ->
+    mss_own_vote_sent (get_slot_state s st) = false ->
+    mss_own_vote_sent (get_slot_state s st') = true ->
+    vote_seen
+      (vote_message_for decrypt_share sign_entry
+         me s (get_slot_state s st))
+      (mss_votes (get_slot_state s st')) = true.
+  Proof.
+    intros Hstep Hnot_voted Hvoted_after.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step validators decrypt_share sign_entry
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      unfold slot_vote_phase_step in Hvote.
+      destruct
+        (decidable.bool_decide
+           (slot_deadline s <= now /\
+            mss_own_vote_sent (get_slot_state s st) = false))
+        eqn:Hguard.
+      {
+        inversion Hvote; subst; clear Hvote.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        eapply mcp_liveness_slot_mvba_phase_step_preserves_vote_seen.
+        {
+          exact Hmvba.
+        }
+        {
+          eapply mcp_liveness_slot_fallback_phase_step_preserves_vote_seen.
+          {
+            exact Hfallback.
+          }
+          {
+            apply mcp_liveness_vote_seen_cons_same.
+          }
+        }
+      }
+      {
+        inversion Hvote; subst; clear Hvote.
+        rewrite mcp_liveness_get_put_slot_state_eq in Hvoted_after.
+        assert
+          (Hfallback_own :
+            mss_own_vote_sent slot_state2 =
+            mss_own_vote_sent (get_slot_state s st)).
+        {
+          eapply mcp_liveness_slot_fallback_phase_step_preserves_own_vote_sent.
+          exact Hfallback.
+        }
+        assert
+          (Hmvba_own :
+            mss_own_vote_sent slot_state3 =
+            mss_own_vote_sent slot_state2).
+        {
+          eapply mcp_liveness_slot_mvba_phase_step_preserves_own_vote_sent.
+          exact Hmvba.
+        }
+        rewrite Hmvba_own, Hfallback_own, Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      rewrite Hnot_voted in Hvoted_after.
+      discriminate.
+    }
+  Qed.
+
   Lemma mcp_liveness_slot_phase_step_false_to_true_local_deadline
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st st' : McpLocalStateT)
@@ -13248,7 +13338,9 @@ Section McpLivenessProofs.
       vote_message_slot vote = s /\
       vote_message_voter vote = me /\
       In (dst, MMsgVote vote) sent /\
-      slot_deadline s <= now.
+      slot_deadline s <= now /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st')) = true.
   Proof.
     intros Hstep Hdst Hnot_voted Hvoted_after.
     exists (vote_message_for decrypt_share sign_entry me s (get_slot_state s st)).
@@ -13270,8 +13362,13 @@ Section McpLivenessProofs.
       eapply mcp_liveness_slot_phase_step_false_to_true_sends_own_vote;
         eauto.
     }
+    split.
     {
       eapply mcp_liveness_slot_phase_step_false_to_true_local_deadline;
+        eauto.
+    }
+    {
+      eapply mcp_liveness_slot_phase_step_false_to_true_vote_seen;
         eauto.
     }
   Qed.
@@ -25840,7 +25937,11 @@ Section McpLivenessProofs.
          (vote_message_for decrypt_share sign_entry
             me s (get_slot_state s st)))
       sent /\
-    slot_deadline s <= now.
+    slot_deadline s <= now /\
+    vote_seen
+      (vote_message_for decrypt_share sign_entry
+         me s (get_slot_state s st))
+      (mss_votes (get_slot_state s st')) = true.
   Proof.
     intros Hhandler Hdst Hnot_voted Hvoted_after.
     unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
@@ -25874,10 +25975,11 @@ Section McpLivenessProofs.
     all:
       try
         (subst phase_slot;
-         split;
+         repeat split;
          [ try (apply in_or_app; left);
            eapply mcp_liveness_slot_phase_step_false_to_true_sends_own_vote
-         | eapply mcp_liveness_slot_phase_step_false_to_true_local_deadline ];
+         | eapply mcp_liveness_slot_phase_step_false_to_true_local_deadline
+         | eapply mcp_liveness_slot_phase_step_false_to_true_vote_seen ];
          eauto).
     all:
       pose proof
@@ -26395,7 +26497,11 @@ Section McpLivenessProofs.
           (vote_message_for decrypt_share sign_entry
              v s (get_slot_state s st_before)) /\
       tp_sent_at p = te_time ev /\
-      slot_deadline s <= local_clock v (te_time ev).
+      slot_deadline s <= local_clock v (te_time ev) /\
+      vote_seen
+        (vote_message_for decrypt_share sign_entry
+           v s (get_slot_state s st_before))
+        (mss_votes (get_slot_state s st_after)) = true.
   Proof using All.
     intros Hhonest Hstep Hstate_before Hstate_after Htimer Hdst
       Hnot_voted Hvoted_after.
@@ -26417,13 +26523,17 @@ Section McpLivenessProofs.
     assert
       (Htimer_source :
         In (dst, vote_msg) sent /\
-        slot_deadline s <= local_clock v (te_time ev)).
+        slot_deadline s <= local_clock v (te_time ev) /\
+        vote_seen
+          (vote_message_for decrypt_share sign_entry
+             v s (get_slot_state s st_before))
+          (mss_votes (get_slot_state s st_after)) = true).
     {
       unfold vote_msg.
       eapply mcp_liveness_honest_timer_handler_false_to_true_sends_own_vote;
         eauto.
     }
-    destruct Htimer_source as [Hsent Hlocal_deadline].
+    destruct Htimer_source as [Hsent [Hlocal_deadline Hseen]].
     destruct
       (@tag_packets_from_out McpTimedParamsT
          (te_time ev) (tn_next_id net_before) v sent new_packets next_id'
@@ -26460,6 +26570,9 @@ Section McpLivenessProofs.
     }
     {
       exact Hlocal_deadline.
+    }
+    {
+      exact Hseen.
     }
   Qed.
 
@@ -32039,7 +32152,9 @@ Section McpLivenessProofs.
       vote_message_slot vote = s /\
       vote_message_voter vote = me /\
       In (dst, MMsgVote vote) sent /\
-      slot_deadline s <= now.
+      slot_deadline s <= now /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st')) = true.
   Proof.
     intros Hhandler Hdst Hnot_voted Hvoted_after.
     unfold honest_net_handler in Hhandler.
@@ -33987,7 +34102,9 @@ Section McpLivenessProofs.
       vote_message_slot vote = s /\
       vote_message_voter vote = tp_dst p_in /\
       tp_sent_at p_vote = te_time ev /\
-      slot_deadline s <= local_clock (tp_dst p_in) (te_time ev).
+      slot_deadline s <= local_clock (tp_dst p_in) (te_time ev) /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st_after)) = true.
   Proof using All.
     intros Hhonest Hstep Hstate_before Hstate_after Hdeliver Hdst
       Hnot_voted Hvoted_after.
@@ -34008,8 +34125,8 @@ Section McpLivenessProofs.
          (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
          st_before s
          Hhandler Hdst Hnot_voted Hvoted_after)
-      as [vote [slot_state [Hvote_for
-        [Hslot [Hvoter [Hsent Hlocal_deadline]]]]]].
+      as (vote & slot_state & Hvote_for & Hslot & Hvoter
+          & Hsent & Hlocal_deadline & Hseen).
     destruct
       (@tag_packets_from_out McpTimedParamsT
          (te_time ev) (tn_next_id net_before) (tp_dst p_in)
@@ -34054,6 +34171,9 @@ Section McpLivenessProofs.
     }
     {
       exact Hlocal_deadline.
+    }
+    {
+      exact Hseen.
     }
   Qed.
 
@@ -35694,7 +35814,9 @@ Section McpLivenessProofs.
       vote_message_slot vote = s /\
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
-      slot_deadline s <= local_clock v (te_time ev).
+      slot_deadline s <= local_clock v (te_time ev) /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st_after)) = true.
   Proof using All.
     intros Hhonest Hstep Hstate_before Hstate_after Hdst
       Hnot_voted Hvoted_after.
@@ -35876,8 +35998,9 @@ Section McpLivenessProofs.
              Hhonest Hstep_original Hstate_before Hstate_after
              Htimer_event Hdst Hnot_voted Hvoted_after)
           as [p_vote Hvote_packet].
-        destruct Hvote_packet as [Hp_in [Hsender [Hsrc [Hdst_packet
-          [Hbody [Hsent_at Hlocal_deadline]]]]]].
+        destruct Hvote_packet as
+          (Hp_in & Hsender & Hsrc & Hdst_packet & Hbody & Hsent_at
+           & Hlocal_deadline & Hseen).
         exists p_vote,
           (vote_message_for decrypt_share sign_entry
              (st_owner scheduled) s (get_slot_state s st_before)),
@@ -35891,7 +36014,8 @@ Section McpLivenessProofs.
         split; [ reflexivity | ].
         split; [ reflexivity | ].
         split; [ exact Hsent_at | ].
-        exact Hlocal_deadline.
+        split; [ exact Hlocal_deadline | ].
+        exact Hseen.
       }
       {
         autorewrite with timed_network_state in *.
@@ -37737,7 +37861,10 @@ Section McpLivenessProofs.
           left.
           reflexivity.
         }
-        exact Hsource.
+        destruct Hsource as
+          (Hp & Hsender & Hsrc & Hdst_packet & Hbody & Hvote_for
+           & Hslot & Hvoter & Hsent_at & Hdeadline & Hseen).
+        repeat split; assumption.
       }
       {
         destruct
@@ -39179,6 +39306,144 @@ Section McpLivenessProofs.
       {
         exact Hseen.
       }
+    }
+  Qed.
+
+  Lemma mcp_liveness_timed_step_star_own_vote_sent_implies_vote_seen
+      (net net' : McpNetworkT) (tr : list McpEventT)
+      (v : Validator) (s : SlotT)
+      (st st' : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    tn_state net v = McpHonestState st ->
+    tn_state net' v = McpHonestState st' ->
+    mss_own_vote_sent (get_slot_state s st) = false ->
+    mss_own_vote_sent (get_slot_state s st') = true ->
+    exists vote,
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st')) = true.
+  Proof using All.
+    intros Hhonest Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hsuffix IH ];
+      intros st st' Hstate_before Hstate_after Hnot_voted Hvoted_after.
+    {
+      rewrite Hstate_before in Hstate_after.
+      inversion Hstate_after; subst st'.
+      rewrite Hnot_voted in Hvoted_after.
+      discriminate.
+    }
+    {
+      destruct
+        (mcp_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st)
+           v Hstep Hstate_before)
+        as [st_mid Hstate_mid].
+      destruct
+        (mss_own_vote_sent (get_slot_state s st_mid))
+        eqn:Hmid_voted.
+      {
+        destruct
+          (mcp_timed_step_false_to_true_sends_vote_packet
+             (net_before:=net1) (net_after:=net2) (ev:=ev)
+             (v:=v) v s
+             (st_before:=st) (st_after:=st_mid)
+             Hhonest Hstep Hstate_before Hstate_mid
+             (validators_all v) Hnot_voted Hmid_voted)
+          as (p & vote & slot_state & Hp & Hsender & Hsrc & Hdst
+              & Hbody & Hvote_for & Hslot & Hvoter & Hsent_at
+              & Hdeadline & Hseen_mid).
+        destruct
+          (mcp_liveness_timed_step_star_preserves_vote_seen
+             (net:=net2) (net':=net3) (tr:=rest)
+             (v:=v) s vote Hhonest Hsuffix)
+          as [st_final [Hstate_final Hseen_final]].
+        {
+          exists st_mid.
+          split.
+          {
+            exact Hstate_mid.
+          }
+          {
+            exact Hseen_mid.
+          }
+        }
+        rewrite Hstate_after in Hstate_final.
+        inversion Hstate_final; subst st_final.
+        exists vote.
+        repeat split.
+        {
+          exact Hslot.
+        }
+        {
+          exact Hvoter.
+        }
+        {
+          exact Hseen_final.
+        }
+      }
+      {
+        eapply IH.
+        {
+          exact Hstate_mid.
+        }
+        {
+          exact Hstate_after.
+        }
+        {
+          exact Hmid_voted.
+        }
+        {
+          exact Hvoted_after.
+        }
+      }
+    }
+  Qed.
+
+  Lemma mcp_liveness_initialized_own_vote_sent_implies_vote_seen
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (st : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    tn_state net v = McpHonestState st ->
+    mss_own_vote_sent (get_slot_state s st) = true ->
+    exists vote,
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      vote_seen vote
+        (mss_votes (get_slot_state s st)) = true.
+  Proof using All.
+    intros Hhonest Hexec Hstate Hvoted.
+    eapply mcp_liveness_timed_step_star_own_vote_sent_implies_vote_seen.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with (@initial_node_state
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert ByzantineData
+          node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hvoted.
     }
   Qed.
 
