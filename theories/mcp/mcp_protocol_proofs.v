@@ -4459,11 +4459,89 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
+  Lemma partition_slot_start_proposals_sends_due_proposal
+      (me : Validator) (now : LocalTime) (timer_slot : SlotT)
+      (st : McpLocalStateT) (pending : list ProposalT)
+      (remaining : list ProposalT) (sent : list (Validator * McpMessageT))
+      (proposal : ProposalT) (msg : Validator * McpMessageT) :
+    partition_slot_start_proposals
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now timer_slot st pending = (remaining, sent) ->
+    In proposal pending ->
+    proposal_slot proposal = timer_slot ->
+    slot_resolved (proposal_slot proposal) st = false ->
+    own_slot_proposal me proposal = true ->
+    active_participating (proposal_slot proposal) st = true ->
+    slot_start network_delta (proposal_slot proposal) <= now ->
+    In msg
+      (dissemination_messages
+         validators proposal_root proposal_chunk proposal_merkle_proof
+         sign_proposal_root proposal) ->
+    In msg sent.
+  Proof.
+    revert remaining sent proposal msg.
+    induction pending as [|head rest IH];
+      intros remaining sent proposal msg Hpartition Hin Hslot Hresolved
+        Hown Hactive Hstart Hmsg; simpl in Hin.
+    {
+      contradiction.
+    }
+    simpl in Hpartition.
+    destruct
+      (partition_slot_start_proposals
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now timer_slot st rest)
+      as [remaining_rest sent_rest] eqn:Hrest.
+    destruct Hin as [Heq | Hin].
+    {
+      subst head.
+      rewrite bool_decide_eq_true_2 in Hpartition by exact Hslot.
+      rewrite bool_decide_eq_false_2 in Hpartition by congruence.
+      rewrite bool_decide_eq_true_2 in Hpartition
+        by (repeat split; assumption).
+      inversion Hpartition; subst; clear Hpartition.
+      apply in_or_app.
+      left.
+      exact Hmsg.
+    }
+    destruct (bool_decide (proposal_slot head = timer_slot)).
+    {
+      destruct
+        (bool_decide (slot_resolved (proposal_slot head) st = true)).
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        eapply IH; eauto.
+      }
+      destruct
+        (bool_decide
+           (own_slot_proposal me head = true /\
+            active_participating (proposal_slot head) st = true /\
+            slot_start network_delta (proposal_slot head) <= now)).
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        apply in_or_app.
+        right.
+        eapply IH; eauto.
+      }
+      {
+        inversion Hpartition; subst; clear Hpartition.
+        eapply IH; eauto.
+      }
+    }
+    {
+      inversion Hpartition; subst; clear Hpartition.
+      eapply IH; eauto.
+    }
+  Qed.
+
   Lemma slot_start_timer_step_sends_due_pending_proposal
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st : McpLocalStateT)
       (proposal : ProposalT) (msg : Validator * McpMessageT) :
     In proposal (mls_pending_proposals st) ->
+    proposal_slot proposal = s ->
     slot_resolved (proposal_slot proposal) st = false ->
     own_slot_proposal me proposal = true ->
     active_participating (proposal_slot proposal) st = true ->
@@ -4480,16 +4558,16 @@ Section McpTimerHandlerProofs.
         proposal_merkle_proof sign_proposal_root me now s st in
     In msg sent.
   Proof.
-    intros Hin Hresolved Hown Hactive Hstart Hmsg.
+    intros Hin Hslot Hresolved Hown Hactive Hstart Hmsg.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof sign_proposal_root
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent] eqn:Hpartition.
     simpl.
-    eapply partition_due_proposals_sends_due_proposal; eauto.
+    eapply partition_slot_start_proposals_sends_due_proposal; eauto.
   Qed.
 
   Lemma slot_phase_step_preserves_log
@@ -5045,9 +5123,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     reflexivity.
@@ -5067,9 +5145,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_finalized_vectors_wf.
@@ -5127,9 +5205,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     exact (fun Huses => Huses).
@@ -5150,9 +5228,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_uses_slots.
@@ -5173,9 +5251,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_vectors_satisfy.
@@ -5195,9 +5273,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_log_resolution_wf.
@@ -5216,9 +5294,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_completed_slots_source.
@@ -5237,9 +5315,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_opened_slots_source.
@@ -5258,9 +5336,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_completed_slots_preserved.
@@ -5279,9 +5357,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_opened_slots_preserved.
@@ -5300,9 +5378,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_skipped_slots_preserved.
@@ -5321,9 +5399,9 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st)) as [remaining sent].
     simpl.
     apply set_pending_proposals_skipped_slots_source.
@@ -5646,11 +5724,11 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (@partition_due_proposals
+      (@partition_slot_start_proposals
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
          validators network_delta proposal_root proposal_chunk
-         proposal_merkle_proof sign_proposal_root me now st
+         proposal_merkle_proof sign_proposal_root me now s st
          (mls_pending_proposals st))
       as [remaining sent].
     apply set_pending_proposals_exact_opened_slots_source.
@@ -6202,6 +6280,115 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
+  Lemma partition_slot_start_proposals_sent_length_le_due
+      (me : Validator) (now : LocalTime) (timer_slot : SlotT)
+      (st : McpLocalStateT) (pending : list ProposalT)
+      (remaining : list ProposalT) (sent : list (Validator * McpMessageT)) :
+    @partition_slot_start_proposals
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta proposal_root proposal_chunk
+      proposal_merkle_proof sign_proposal_root
+      me now timer_slot st pending = (remaining, sent) ->
+    length sent <=
+    length
+      (List.filter
+         (pending_proposal_due_for_dissemination me now st) pending) *
+    length validators.
+  Proof.
+    revert remaining sent.
+    induction pending as [|proposal rest IH];
+      intros remaining sent Hpartition; simpl in Hpartition.
+    {
+      inversion Hpartition; subst; simpl.
+      lia.
+    }
+    destruct
+      (@partition_slot_start_proposals
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta proposal_root proposal_chunk
+         proposal_merkle_proof sign_proposal_root
+         me now timer_slot st rest)
+      as [remaining_rest sent_rest] eqn:Hrest.
+    pose proof (IH remaining_rest sent_rest eq_refl) as Hrest_bound.
+    destruct
+      (bool_decide (proposal_slot proposal = timer_slot))
+      eqn:Htimer_slot.
+    2: {
+      inversion Hpartition; subst; clear Hpartition.
+      simpl.
+      destruct
+        (pending_proposal_due_for_dissemination me now st proposal);
+        simpl;
+        lia.
+    }
+    unfold pending_proposal_due_for_dissemination at 1.
+    destruct (slot_resolved (proposal_slot proposal) st) eqn:Hresolved.
+    {
+      rewrite bool_decide_eq_true_2 in Hpartition by reflexivity.
+      inversion Hpartition; subst; clear Hpartition.
+      simpl.
+      rewrite Hresolved.
+      simpl.
+      exact Hrest_bound.
+    }
+    rewrite bool_decide_eq_false_2 in Hpartition by discriminate.
+    destruct (own_slot_proposal me proposal) eqn:Hown.
+    {
+      destruct (active_participating (proposal_slot proposal) st) eqn:Hactive.
+      {
+        destruct
+          (bool_decide
+             (slot_start network_delta (proposal_slot proposal) <= now))
+          eqn:Hstart.
+        {
+          rewrite bool_decide_eq_true_2 in Hpartition
+            by (repeat split;
+                try reflexivity;
+                exact (bool_decide_eq_true_1 _ Hstart)).
+          inversion Hpartition; subst; clear Hpartition.
+          simpl.
+          rewrite Hresolved, Hown, Hactive, Hstart.
+          simpl.
+          rewrite List.length_app.
+          rewrite dissemination_messages_length.
+          fold (pending_proposal_due_for_dissemination me now st).
+          apply Nat.add_le_mono_l.
+          exact Hrest_bound.
+        }
+        {
+          rewrite bool_decide_eq_false_2 in Hpartition
+            by (intros [_ [_ Hle]];
+                exact (bool_decide_eq_false_1 _ Hstart Hle)).
+          inversion Hpartition; subst; clear Hpartition.
+          simpl.
+          rewrite Hresolved, Hown, Hactive, Hstart.
+          simpl.
+          exact Hrest_bound.
+        }
+      }
+      {
+        rewrite bool_decide_eq_false_2 in Hpartition
+          by (intros [_ [Hactive_true _]]; congruence).
+        inversion Hpartition; subst; clear Hpartition.
+        simpl.
+        rewrite Hresolved, Hown, Hactive.
+        simpl.
+        exact Hrest_bound.
+      }
+    }
+    {
+      rewrite bool_decide_eq_false_2 in Hpartition
+        by (intros [Hown_true _]; congruence).
+      inversion Hpartition; subst; clear Hpartition.
+      simpl.
+      rewrite Hresolved, Hown.
+      simpl.
+      exact Hrest_bound.
+    }
+  Qed.
+
   Lemma slot_start_timer_step_sent_length_le_due
       (me : Validator) (now : LocalTime) (s : SlotT)
       (st : McpLocalStateT) :
@@ -6220,15 +6407,15 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold slot_start_timer_step.
     destruct
-      (@partition_due_proposals
+      (@partition_slot_start_proposals
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof sign_proposal_root
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent] eqn:Hpartition.
     simpl.
-    eapply partition_due_proposals_sent_length_le_due.
+    eapply partition_slot_start_proposals_sent_length_le_due.
     exact Hpartition.
   Qed.
 
