@@ -311,6 +311,25 @@ Section McpCadenceChorusProjectionProofs.
         rewrite IH; reflexivity.
   Qed.
 
+  Lemma mcp_sent_for_slot_idempotent
+      (sent : list (Validator * McpMessageT)) :
+    mcp_sent_for_slot watched_slot
+      (mcp_sent_for_slot watched_slot sent) =
+    mcp_sent_for_slot watched_slot sent.
+  Proof.
+    unfold mcp_sent_for_slot.
+    set (keep := mcp_sent_item_for_slot watched_slot).
+    change (List.filter keep (List.filter keep sent) = List.filter keep sent).
+    induction sent as [| [dst msg] rest IH].
+    - reflexivity.
+    - cbn [List.filter].
+      destruct (keep (dst, msg)) eqn:Hkeep.
+      + cbn [List.filter].
+        rewrite Hkeep, IH.
+        reflexivity.
+      + exact IH.
+  Qed.
+
   Lemma project_wrap_acs_sent
       (sent : list (Validator * CadenceAcsMessage)) :
     project_cadence_sent
@@ -4402,7 +4421,8 @@ Section McpCadenceChorusProjectionProofs.
       (source_outputs, source_local', source_sent, source_commands) ->
     run_honest_timer now me (MTimerSlotStart watched_slot) target =
       (target_outputs, target', target_sent, target_commands) ->
-    project_cadence_sent watched_slot source_sent = target_sent /\
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent /\
     project_cadence_timer_commands watched_slot source_commands =
       List.filter
         (fun command =>
@@ -4445,7 +4465,9 @@ Section McpCadenceChorusProjectionProofs.
     split.
     - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
       rewrite Hrouted_sent, app_nil_r.
-      exact Hsent.
+      rewrite <- Hsent.
+      symmetry.
+      apply mcp_sent_for_slot_idempotent.
     - split.
       + rewrite project_cadence_timer_commands_app.
         rewrite project_wrap_mcp_timer_commands.
@@ -11461,6 +11483,118 @@ Section McpCadenceChorusProjectionProofs.
       rewrite Hchorus.
       exact Hstate.
     }
+  Qed.
+
+  Lemma cadence_honest_chorus_timer_watched_full_projects
+      (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent
+      source_commands target_commands :
+    mcp_timer_for_slot watched_slot tm = true ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus tm) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_timer now me tm target =
+      (target_outputs, target', target_sent, target_commands) ->
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent /\
+    project_cadence_timer_commands watched_slot source_commands =
+      List.filter
+        (fun command =>
+           match command with
+           | ScheduleTimerAt _ payload =>
+               mcp_timer_for_slot watched_slot payload
+           end)
+        target_commands /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target' /\
+    (forall pv,
+      In (MOutputFinalized pv) target_outputs ->
+      In (COutputChorus (MOutputFinalized pv)) source_outputs).
+  Proof.
+    intros Hwatched Hprojects Hsource Htarget.
+    destruct tm as [s | s | s | s].
+    all: change (bool_decide (s = watched_slot) = true) in Hwatched.
+    all: apply bool_decide_eq_true_1 in Hwatched.
+    all: subst s.
+    - eapply cadence_honest_slot_start_timer_full_projects; eassumption.
+    - eapply cadence_honest_phase_timer_full_projects.
+      + left. reflexivity.
+      + exact Hprojects.
+      + exact Hsource.
+      + exact Htarget.
+    - eapply cadence_honest_phase_timer_full_projects.
+      + right. left. reflexivity.
+      + exact Hprojects.
+      + exact Hsource.
+      + exact Htarget.
+    - eapply cadence_honest_phase_timer_full_projects.
+      + right. right. reflexivity.
+      + exact Hprojects.
+      + exact Hsource.
+      + exact Htarget.
+  Qed.
+
+  Lemma cadence_honest_chorus_timer_other_full_stutters
+      (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target : McpLocalStateT)
+      source_outputs source_sent source_commands :
+    mcp_timer_for_slot watched_slot tm = false ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus tm) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    project_cadence_sent watched_slot source_sent = [] /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target.
+  Proof.
+    intros Hother Hprojects Hsource.
+    destruct tm as [s | s | s | s].
+    all: change (bool_decide (s = watched_slot) = false) in Hother.
+    all: apply bool_decide_eq_false_1 in Hother.
+    - eapply cadence_honest_slot_start_timer_other_full_stutters;
+        eassumption.
+    - eapply cadence_honest_phase_timer_other_full_stutters.
+      + left. reflexivity.
+      + exact Hother.
+      + exact Hprojects.
+      + exact Hsource.
+    - eapply cadence_honest_phase_timer_other_full_stutters.
+      + right. left. reflexivity.
+      + exact Hother.
+      + exact Hprojects.
+      + exact Hsource.
+    - eapply cadence_honest_phase_timer_other_full_stutters.
+      + right. right. reflexivity.
+      + exact Hother.
+      + exact Hprojects.
+      + exact Hsource.
   Qed.
 
   Lemma cadence_honest_acs_timer_full_stutters
