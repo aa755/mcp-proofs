@@ -5464,4 +5464,168 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_drop_step_projects
+      (rest : list SourceEventT)
+      (source : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime)
+      (source_prefix source_suffix :
+        list (@timed_packet SourceTimedParams))
+      (source_packet : @timed_packet SourceTimedParams) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind := TimedEventDrop source_packet;
+      |} in
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    tn_time source < event_time ->
+    tn_packets source =
+      source_prefix ++ source_packet :: source_suffix ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest
+        (source
+           &: _tn_time .= event_time
+           &: _tn_packets .= (source_prefix ++ source_suffix))
+        target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hprojects Htime Hsource_packets.
+    pose proof (cadence_projected_time Hprojects) as Hprojected_time.
+    pose proof (cadence_projected_packets Hprojects) as Hprojected_packets.
+    assert
+      (Hprojected_packets' :
+        cadence_packet_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ source_packet :: source_suffix)
+          (tn_packets target)).
+    {
+      rewrite <- Hsource_packets.
+      exact Hprojected_packets.
+    }
+    destruct
+      (project_cadence_packet_body watched_slot source_packet)
+      as [[dst msg] |] eqn:Hpacket.
+    {
+      destruct
+        (@cadence_packet_queue_projects_extract_projected
+           source_prefix source_suffix source_packet (tn_packets target)
+           dst msg Hprojected_packets' Hpacket)
+        as [target_prefix [target_packet [target_suffix
+            [Htarget_packets [Hpacket_projects Hrest_packets]]]]].
+      exists
+        (target
+           &: _tn_time .= event_time
+           &: _tn_packets .= (target_prefix ++ target_suffix)).
+      exists
+        {|
+          te_time := event_time;
+          te_kind := TimedEventDrop target_packet;
+        |}.
+      split.
+      {
+        eapply TimedStepDrop.
+        {
+          exact
+            (eq_ind
+               (tn_time source) (fun t => t < event_time) Htime
+               (tn_time target) Hprojected_time).
+        }
+        { exact Htarget_packets. }
+      }
+      split.
+      {
+        eapply
+          (@cadence_network_projects_after_unhandled_step
+             {|
+               te_time := event_time;
+               te_kind := TimedEventDrop source_packet;
+             |}
+             rest
+             source
+             (source
+                &: _tn_time .= event_time
+                &: _tn_packets .= (source_prefix ++ source_suffix))
+             target
+             (target
+                &: _tn_time .= event_time
+                &: _tn_packets .= (target_prefix ++ target_suffix))).
+        { reflexivity. }
+        { exact Hprojects. }
+        { rewrite !tn_time_set_tn_packets, !tn_time_set_tn_time.
+          reflexivity. }
+        { rewrite !tn_started_set_tn_packets, !tn_started_set_tn_time.
+          exact (cadence_projected_started Hprojects). }
+        { rewrite !tn_state_set_tn_packets, !tn_state_set_tn_time.
+          reflexivity. }
+        { rewrite !tn_state_set_tn_packets, !tn_state_set_tn_time.
+          reflexivity. }
+        { rewrite !tn_packets_set_tn_packets.
+          exact Hrest_packets. }
+        { rewrite !tn_timers_set_tn_packets, !tn_timers_set_tn_time.
+          exact (cadence_projected_timers Hprojects). }
+      }
+      {
+        intros v pv Houtput.
+        exact Houtput.
+      }
+    }
+    {
+      pose proof
+        (@cadence_packet_queue_projects_remove_unprojected
+           source_prefix source_suffix source_packet (tn_packets target)
+           Hprojected_packets' Hpacket) as Hrest_packets.
+      exists (target &: _tn_time .= event_time).
+      exists
+        {|
+          te_time := event_time;
+          te_kind := TimedEventIdle;
+        |}.
+      split.
+      {
+        apply TimedStepTimeAdvance.
+        exact
+          (eq_ind
+             (tn_time source) (fun t => t < event_time) Htime
+             (tn_time target) Hprojected_time).
+      }
+      split.
+      {
+        eapply
+          (@cadence_network_projects_after_unhandled_step
+             {|
+               te_time := event_time;
+               te_kind := TimedEventDrop source_packet;
+             |}
+             rest
+             source
+             (source
+                &: _tn_time .= event_time
+                &: _tn_packets .= (source_prefix ++ source_suffix))
+             target
+             (target &: _tn_time .= event_time)).
+        { reflexivity. }
+        { exact Hprojects. }
+        { rewrite tn_time_set_tn_packets, !tn_time_set_tn_time.
+          reflexivity. }
+        { rewrite tn_started_set_tn_packets, !tn_started_set_tn_time.
+          exact (cadence_projected_started Hprojects). }
+        { rewrite tn_state_set_tn_packets, !tn_state_set_tn_time.
+          reflexivity. }
+        { rewrite tn_state_set_tn_time.
+          reflexivity. }
+        { rewrite tn_packets_set_tn_packets, tn_packets_set_tn_time.
+          exact Hrest_packets. }
+        { rewrite tn_timers_set_tn_packets, !tn_timers_set_tn_time.
+          exact (cadence_projected_timers Hprojects). }
+      }
+      {
+        intros v pv Houtput.
+        exact Houtput.
+      }
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
