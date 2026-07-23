@@ -1212,13 +1212,14 @@ Section McpCadenceChorusProjectionProofs.
   Qed.
 
   Lemma projection_lookup_slot_state_upsert_eq
+      (target : SlotT)
       (slot_state : @McpSlotState
           Validator Root Chunk MerkleProof Share Sig)
       (states : list
         (SlotT * @McpSlotState
           Validator Root Chunk MerkleProof Share Sig)) :
-    lookup_slot_state watched_slot
-      (upsert_slot_state watched_slot slot_state states) =
+    lookup_slot_state target
+      (upsert_slot_state target slot_state states) =
     Some slot_state.
   Proof.
     induction states as [|[existing old] rest IH].
@@ -1226,7 +1227,7 @@ Section McpCadenceChorusProjectionProofs.
       rewrite bool_decide_eq_true_2 by reflexivity.
       reflexivity.
     - simpl.
-      destruct (decide (existing = watched_slot)) as [Heq | Hneq].
+      destruct (decide (existing = target)) as [Heq | Hneq].
       + subst existing.
         rewrite bool_decide_eq_true_2 by reflexivity.
         simpl.
@@ -1239,12 +1240,13 @@ Section McpCadenceChorusProjectionProofs.
   Qed.
 
   Lemma projection_get_put_slot_state_eq
+      (target : SlotT)
       (slot_state : @McpSlotState
           Validator Root Chunk MerkleProof Share Sig)
       (st : @McpLocalState
         Validator Payload Root Chunk MerkleProof Share Sig) :
-    get_slot_state watched_slot
-      (put_slot_state watched_slot slot_state st) = slot_state.
+    get_slot_state target
+      (put_slot_state target slot_state st) = slot_state.
   Proof.
     unfold get_slot_state, put_slot_state.
     cbn.
@@ -1294,6 +1296,226 @@ Section McpCadenceChorusProjectionProofs.
     simpl.
     rewrite projection_lookup_slot_state_upsert_neq by exact Hneq.
     reflexivity.
+  Qed.
+
+  Lemma projection_get_add_open_slot
+      (target opened : SlotT) (st : McpLocalStateT) :
+    get_slot_state target (add_open_slot opened st) =
+    get_slot_state target st.
+  Proof.
+    unfold add_open_slot.
+    destruct (slot_opened opened st).
+    {
+      reflexivity.
+    }
+    {
+      change
+        (get_slot_state target
+           (put_slot_state opened (get_slot_state opened st) st) =
+         get_slot_state target st).
+      destruct (decide (target = opened)) as [Heq | Hneq].
+      {
+        subst target.
+        rewrite projection_get_put_slot_state_eq.
+        reflexivity.
+      }
+      {
+        apply projection_get_put_slot_state_neq.
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma projection_get_open_slot_and_skip_lower
+      (target opened : SlotT) (st : McpLocalStateT) :
+    get_slot_state target (open_slot_and_skip_lower opened st) =
+    get_slot_state target st.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    apply projection_get_add_open_slot.
+  Qed.
+
+  Lemma projection_open_slot_pending
+      (opened : SlotT) (st : McpLocalStateT) :
+    mls_pending_proposals (open_slot_and_skip_lower opened st) =
+    mls_pending_proposals st.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many, add_open_slot.
+    destruct (slot_opened opened st); reflexivity.
+  Qed.
+
+  Lemma projection_open_slot_completed
+      (opened : SlotT) (st : McpLocalStateT) :
+    mls_completed_slots (open_slot_and_skip_lower opened st) =
+    mls_completed_slots st.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many, add_open_slot.
+    destruct (slot_opened opened st); reflexivity.
+  Qed.
+
+  Lemma projection_slot_opened_open_self
+      (opened : SlotT) (st : McpLocalStateT) :
+    slot_opened opened (open_slot_and_skip_lower opened st) = true.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    unfold add_open_slot.
+    destruct (slot_opened opened st) eqn:Hopened.
+    {
+      exact Hopened.
+    }
+    {
+      unfold slot_opened.
+      simpl.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma projection_slot_opened_open_lower
+      (target opened : SlotT) (st : McpLocalStateT) :
+    target <> opened ->
+    slot_opened target (open_slot_and_skip_lower opened st) =
+    slot_opened target st.
+  Proof.
+    intros Hneq.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    unfold add_open_slot.
+    destruct (slot_opened opened st).
+    {
+      reflexivity.
+    }
+    {
+      unfold slot_opened.
+      simpl.
+      rewrite bool_decide_eq_false_2 by congruence.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma projection_slot_number_skipped_open_not_above
+      (target_slot_no : nat) (opened : SlotT) (st : McpLocalStateT) :
+    slot_number opened <= target_slot_no ->
+    slot_number_skipped target_slot_no
+      (mls_skipped_slots (open_slot_and_skip_lower opened st)) =
+    slot_number_skipped target_slot_no (mls_skipped_slots st).
+  Proof.
+    intros Hnot_above.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    set (st_open := add_open_slot opened st).
+    assert
+      (Hnew :
+        slot_number_skipped target_slot_no
+          (implicit_skipped_numbers
+             opened (mls_open_slots st_open)
+             (mls_completed_slots st_open)) = false).
+    {
+      destruct
+        (slot_number_skipped target_slot_no
+           (implicit_skipped_numbers
+              opened (mls_open_slots st_open)
+              (mls_completed_slots st_open))) eqn:Hskipped.
+      {
+        exfalso.
+        apply slot_number_skipped_true_in in Hskipped.
+        pose proof
+          (implicit_skipped_numbers_lt
+             opened (mls_open_slots st_open)
+             (mls_completed_slots st_open) target_slot_no Hskipped).
+        lia.
+      }
+      {
+        reflexivity.
+      }
+    }
+    assert
+      (Hold : mls_skipped_slots st_open = mls_skipped_slots st).
+    {
+      unfold st_open, add_open_slot.
+      destruct (slot_opened opened st); reflexivity.
+    }
+    unfold slot_number_skipped in Hnew |- *.
+    rewrite List.existsb_app, Hnew, Hold.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_open_watched
+      (source target : McpLocalStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (open_slot_and_skip_lower watched_slot source)
+      (open_slot_and_skip_lower watched_slot target).
+  Proof.
+    intros Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    constructor.
+    {
+      repeat rewrite projection_get_open_slot_and_skip_lower.
+      exact Hslot.
+    }
+    {
+      unfold watched_pending_proposals.
+      repeat rewrite projection_open_slot_pending.
+      exact Hpending.
+    }
+    {
+      repeat rewrite projection_slot_opened_open_self.
+      reflexivity.
+    }
+    {
+      repeat rewrite projection_open_slot_completed.
+      exact Hcompleted.
+    }
+    {
+      repeat rewrite projection_slot_number_skipped_open_not_above by lia.
+      exact Hskipped.
+    }
+    {
+      rewrite projection_open_slot_pending.
+      exact Htarget_pending.
+    }
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_open_lower_source
+      (opened : SlotT) (source target : McpLocalStateT) :
+    slot_number opened < slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (open_slot_and_skip_lower opened source) target.
+  Proof.
+    intros Hlower Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    constructor.
+    {
+      rewrite projection_get_open_slot_and_skip_lower.
+      exact Hslot.
+    }
+    {
+      unfold watched_pending_proposals.
+      rewrite projection_open_slot_pending.
+      exact Hpending.
+    }
+    {
+      rewrite projection_slot_opened_open_lower by
+        (intros Heq; subst opened; lia).
+      exact Hopened.
+    }
+    {
+      rewrite projection_open_slot_completed.
+      exact Hcompleted.
+    }
+    {
+      rewrite projection_slot_number_skipped_open_not_above by lia.
+      exact Hskipped.
+    }
+    {
+      exact Htarget_pending.
+    }
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_put
