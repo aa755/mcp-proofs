@@ -13577,6 +13577,120 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_byzantine_input_step_projects
+      (rest : list SourceEventT)
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) (h : Validator)
+      (source_input : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (source_outputs : list CadenceOutputT)
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (source_commands : list (timer_command CadenceTimerT)) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind :=
+          @TimedEventInput SourceTimedParams
+            h source_input source_outputs source_packets source_commands;
+      |} in
+    node_is_honest h = false ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hbyzantine Hprojects Hstep.
+    destruct
+      (cadence_source_input_step_inv Hstep)
+      as [source_state' [source_sent [source_next'
+        [Htime [Hstarted [Hsource_handler
+          [Hsource_commands [Hsource_tag Hsource_after]]]]]]]].
+    pose proof (cadence_projected_states Hprojects h) as Hnode.
+    inversion Hnode; subst; try congruence.
+    replace (tn_state source h) with
+      (@CadenceByzantineNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData source0)
+      in Hsource_handler by exact H.
+    destruct
+      (cadence_byzantine_input_handler h source_input source0)
+      as [[byzantine_outputs byzantine_state'] byzantine_sent]
+      eqn:Hbyzantine_handler.
+    cbn [input_handlers timed_protocol_params
+      SourceTimedParams CadenceProjectionSourceTimedParams
+      CadenceTimedParams CadenceTimedProtocolParams
+      cadence_input_handler] in Hsource_handler.
+    rewrite Hbyzantine_handler in Hsource_handler.
+    inversion Hsource_handler;
+      subst source_outputs source_state' source_sent;
+      clear Hsource_handler.
+    assert
+      (Hsource_commands_empty :
+        @input_timer_commands SourceTimedParams
+          h source_input (tn_state source h) = []).
+    {
+      replace (tn_state source h) with
+        (@CadenceByzantineNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData source0) by exact H.
+      cbn [input_timer_commands timed_protocol_params
+        SourceTimedParams CadenceProjectionSourceTimedParams
+        CadenceTimedParams CadenceTimedProtocolParams
+        cadence_input_timer_commands].
+      reflexivity.
+    }
+    rewrite Hsource_commands_empty in Hprojects, Hstep |- *.
+    cbn [apply_timer_commands] in Hprojects, Hstep |- *.
+    eapply
+      (cadence_byzantine_started_step_projects
+         (ev:=
+            {|
+              te_time := event_time;
+              te_kind :=
+                @TimedEventInput SourceTimedParams
+                  h source_input byzantine_outputs source_packets [];
+            |})
+         (rest:=rest) (source:=source) (target:=target)
+         (event_time:=event_time) (h:=h)
+         byzantine_state' byzantine_sent
+         (source_packets:=source_packets)
+         (source_base:=tn_packets source)
+         (source_timers:=tn_timers source)
+         (source_next':=source_next')).
+    {
+      reflexivity.
+    }
+    {
+      exact Hbyzantine.
+    }
+    {
+      exact Hprojects.
+    }
+    {
+      exact Htime.
+    }
+    {
+      exact Hstarted.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hsource_tag.
+    }
+    {
+      exact (cadence_projected_packets Hprojects).
+    }
+    {
+      exact (cadence_projected_timers Hprojects).
+    }
+  Qed.
+
   Lemma cadence_timed_step_star_projects_from_step
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
