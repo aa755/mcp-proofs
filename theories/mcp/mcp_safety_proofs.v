@@ -999,9 +999,9 @@ Section McpWrapperSafetyProofs.
     destruct tm as [s|s|s|s]; simpl.
     { unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
-           proposal_merkle_proof sign_proposal_root me now st
+           proposal_merkle_proof sign_proposal_root me now s st
            (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler Hin.
@@ -1055,9 +1055,9 @@ Section McpWrapperSafetyProofs.
     {
       unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
-           proposal_merkle_proof sign_proposal_root me now st
+           proposal_merkle_proof sign_proposal_root me now s st
            (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler Hin.
@@ -1223,9 +1223,9 @@ Section McpWrapperSafetyProofs.
     {
       unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
-           proposal_merkle_proof sign_proposal_root me now st
+           proposal_merkle_proof sign_proposal_root me now s st
            (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler Hin.
@@ -1273,9 +1273,9 @@ Section McpWrapperSafetyProofs.
     {
       unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
-           proposal_merkle_proof sign_proposal_root me now st
+           proposal_merkle_proof sign_proposal_root me now s st
            (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler Hin.
