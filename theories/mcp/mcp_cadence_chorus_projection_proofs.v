@@ -11693,4 +11693,207 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_open_scheduled_prefix_before_watched_stutters
+      (me : Validator) (prefix_limit watched_slot_no : nat)
+      (scheduled_slots : list nat)
+      (source target source' : McpLocalStateT)
+      (source_outputs : list (@McpOutput Validator Payload Root Sig))
+      (source_sent : list (Validator * McpMessageT))
+      (source_commands : list (timer_command (@McpTimer Validator))) :
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no scheduled_slots ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) ->
+    prefix_limit < watched_slot_no ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me prefix_limit scheduled_slots source =
+      (source_outputs, source', source_sent, source_commands) ->
+    source_sent = [] /\
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      source_commands = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hwatched Hwatched_number Hnumbers Hbefore.
+    revert source source_outputs source' source_sent source_commands.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros source source_outputs source' source_sent source_commands
+        Hprojects Hprefix.
+    {
+      inversion Hprefix; subst; clear Hprefix.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      exact Hprojects.
+    }
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      destruct (bool_decide (slot_no <= prefix_limit)) eqn:Hwithin.
+      {
+        apply bool_decide_eq_true_1 in Hwithin.
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) source)
+          as [[[head_outputs head_state] head_sent] head_commands]
+          eqn:Hhead.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me prefix_limit rest head_state)
+          as [[[tail_outputs tail_state] tail_sent] tail_commands]
+          eqn:Htail.
+        inversion Hprefix;
+          subst source_outputs source' source_sent source_commands;
+          clear Hprefix.
+        assert
+          (Hlower :
+            slot_number (acs_slot_at conductor_config slot_no) <
+            slot_number watched_slot).
+        {
+          rewrite Hwatched_number.
+          rewrite Hnumbers by (left; reflexivity).
+          lia.
+        }
+        destruct
+          (cadence_open_chorus_slot_lower_stutters
+             me (acs_slot_at conductor_config slot_no)
+             Hlower Hprojects Hhead)
+          as [Hhead_sent [Hhead_commands Hhead_projects]].
+        destruct
+          (IH
+             (fun scheduled_slot_no Hin =>
+                Hnumbers scheduled_slot_no (or_intror Hin))
+             head_state tail_outputs tail_state tail_sent tail_commands
+             Hhead_projects Htail)
+          as [Htail_sent [Htail_commands Htail_projects]].
+        split.
+        {
+          rewrite Hhead_sent, Htail_sent.
+          reflexivity.
+        }
+        split.
+        {
+          rewrite List.filter_app, Hhead_commands, Htail_commands.
+          reflexivity.
+        }
+        {
+          exact Htail_projects.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me prefix_limit rest source)
+          as [[[tail_outputs tail_state] tail_sent] tail_commands]
+          eqn:Htail.
+        cbn [coalesce_prefix_open_outputs] in Hprefix.
+        inversion Hprefix;
+          subst source_outputs source' source_sent source_commands;
+          clear Hprefix.
+        eapply IH.
+        {
+          intros scheduled_slot_no Hin.
+          apply Hnumbers.
+          right.
+          exact Hin.
+        }
+        {
+          exact Hprojects.
+        }
+        {
+          exact Htail.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_open_timer_before_full_stutters
+      (now : LocalTime) (me : Validator) (fired : SlotT)
+      (watched_slot_no : nat)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target : McpLocalStateT)
+      source_outputs source_sent source_commands :
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor source_local)) ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) ->
+    slot_number fired < watched_slot_no ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerOpenSlot fired) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    project_cadence_sent watched_slot source_sent = [] /\
+    project_cadence_timer_commands watched_slot source_commands = [] /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target.
+  Proof.
+    intros Hwatched Hwatched_number Hnumbers Hbefore Hprojects Hsource.
+    cbn [cadence_honest_timer_handler] in Hsource.
+    destruct
+      (cadence_open_scheduled_prefix
+         network_delta phase_gap clock_epsilon conductor_config
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor source_local))
+         (cls_chorus source_local))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor source_local) (cls_acs source_local))
+      as [[[finished_outputs finished_state] routed_sent] routed_commands]
+      eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_open_scheduled_prefix_before_watched_stutters
+         me (acs_scheduled_slots (cls_conductor source_local))
+         (prefix_limit:=slot_number fired)
+         (watched_slot_no:=watched_slot_no)
+         Hwatched Hwatched_number Hnumbers Hbefore Hprojects Hopen)
+      as [Hmcp_sent [Hmcp_commands Hstate]].
+    destruct (cadence_finish_chorus_step_projects Hfinish)
+      as [Hchorus [Hrouted_sent [Hrouted_commands _]]].
+    split.
+    {
+      rewrite project_cadence_sent_app, project_wrap_mcp_sent.
+      rewrite Hrouted_sent, app_nil_r, Hmcp_sent.
+      reflexivity.
+    }
+    split.
+    {
+      rewrite project_cadence_timer_commands_app.
+      rewrite project_wrap_mcp_timer_commands.
+      rewrite Hrouted_commands, app_nil_r, Hmcp_commands.
+      reflexivity.
+    }
+    {
+      rewrite Hchorus.
+      exact Hstate.
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
