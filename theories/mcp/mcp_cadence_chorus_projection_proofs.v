@@ -5264,7 +5264,7 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
-  Lemma cadence_timer_queue_projects_extract_phase_timer
+  Lemma cadence_timer_queue_projects_extract_watched_timer
       (source_prefix source_suffix :
         list (@scheduled_timer SourceTimedParams))
       (source : @scheduled_timer SourceTimedParams)
@@ -5274,7 +5274,6 @@ Section McpCadenceChorusProjectionProofs.
       (source_prefix ++ source :: source_suffix) target_queue ->
     st_timer source = CTimerChorus tm ->
     mcp_timer_for_slot watched_slot tm = true ->
-    tm <> MTimerSlotStart watched_slot ->
     node_is_honest (st_owner source) = true ->
     exists target_prefix target target_suffix,
       target_queue = target_prefix ++ target :: target_suffix /\
@@ -5284,7 +5283,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     revert target_queue.
     induction source_prefix as [|source_head source_prefix IH];
-      intros target_queue Hprojects Htimer Hwatched Hnot_start Hhonest.
+      intros target_queue Hprojects Htimer Hwatched Hhonest.
     {
       simpl in Hprojects |- *.
       remember (source :: source_suffix) as source_queue eqn:Hsource_queue.
@@ -5353,7 +5352,7 @@ Section McpCadenceChorusProjectionProofs.
       }
       {
         inversion Hsource_queue; subst.
-        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+        destruct (IH _ Hprojects Htimer Hwatched Hhonest)
           as [target_prefix [target' [target_suffix
               [Hqueue [Htarget Hrest]]]]].
         exists target_prefix, target', target_suffix.
@@ -5368,7 +5367,7 @@ Section McpCadenceChorusProjectionProofs.
       }
       {
         inversion Hsource_queue; subst.
-        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+        destruct (IH _ Hprojects Htimer Hwatched Hhonest)
           as [target_prefix [target' [target_suffix
               [Hqueue [Htarget Hrest]]]]].
         exists target_prefix, target', target_suffix.
@@ -5411,7 +5410,7 @@ Section McpCadenceChorusProjectionProofs.
       }
       {
         inversion Hsource_queue; subst.
-        destruct (IH _ Hprojects Htimer Hwatched Hnot_start Hhonest)
+        destruct (IH _ Hprojects Htimer Hwatched Hhonest)
           as [target_prefix [target' [target_suffix
               [Hqueue [Htarget Hrest]]]]].
         exists (target :: target_prefix), target', target_suffix.
