@@ -5757,4 +5757,126 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_liveness_retry_timer_event_sends_vote_packet
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v dst : Validator) (s : SlotT) (cutoff : GlobalTime)
+      (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @cadence_honest_node Validator node_is_honest v ->
+    cadence_slot_opened_by_time tr cutoff v s ->
+    cutoff < te_time ev ->
+    In ev tr ->
+    @event_timer
+      CadenceTimedParamsT v (CTimerChorus (MTimerMvba s)) ev ->
+    ~ cadence_slot_completed_by_time
+        tr (te_time ev) v (slot_number s) ->
+    ~ cadence_slot_skipped_by_time
+        tr (te_time ev) v (slot_number s) ->
+    slot_deadline s <= local_clock v (te_time ev) ->
+    In dst validators ->
+    exists (vote : VoteMessageT)
+           (p : @timed_packet CadenceTimedParamsT),
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      In p (event_sent_packets ev) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = CMsgChorus (MMsgVote vote) /\
+      tp_sent_at p = te_time ev.
+  Proof using Type validators_all.
+    intros Hexec Henv Hhonest Hopened Hafter Hin Htimer
+      Hnot_completed Hnot_skipped Hdeadline Hdst.
+    destruct
+      (cadence_liveness_honest_timer_event_split_with_state
+         (tr:=tr) (net:=net) (v:=v)
+         (CTimerChorus (MTimerMvba s)) ev
+         Hexec Hhonest Hin Htimer)
+      as
+        (pre & post & net_before & net_after & st_before & outputs
+         & st_after & sent & timer_commands & new_packets
+         & next_id & next_id'
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+         & _Hstate_after & Hkind & Hhandler & Htag).
+    assert
+      (Hactive :
+        active_participating s (cls_chorus st_before) = true).
+    {
+      eapply cadence_liveness_open_unresolved_state_active_by_later_time.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Hafter.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hnot_completed.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    pose proof
+      (cadence_liveness_initialized_own_slot_vote_reflected
+         (tr:=pre) (net:=net_before) (v:=v) s (st:=st_before)
+         Hhonest Hprefix Hstate_before)
+      as Hvote_reflected.
+    destruct
+      (cadence_honest_mvba_timer_sends_vote
+         (now:=local_clock v (te_time ev))
+         (me:=v) dst (s:=s) st_before (st':=st_after)
+         (outputs:=outputs) (sent:=sent)
+         (timer_commands:=timer_commands)
+         Hhandler Hactive Hdeadline Hvote_reflected Hdst)
+      as [vote [Hvote_slot [Hvote_voter Hsent]]].
+    destruct
+      (@tag_packets_from_out
+         CadenceTimedParamsT
+         (te_time ev) next_id v sent new_packets next_id'
+         dst (CMsgChorus (MMsgVote vote))
+         Htag Hsent)
+      as [p [Hp_in [Hp_src [Hp_dst [Hp_body Hp_time]]]]].
+    exists vote, p.
+    repeat split; try assumption.
+    {
+      unfold event_sent_packets.
+      rewrite Hkind.
+      exact Hp_in.
+    }
+    {
+      eapply tag_packets_from_sender.
+      {
+        exact Htag.
+      }
+      {
+        exact Hp_in.
+      }
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
