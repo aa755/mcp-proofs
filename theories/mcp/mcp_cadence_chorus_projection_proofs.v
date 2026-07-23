@@ -15010,6 +15010,244 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma projection_open_timer_schedule_facts_from_final_member
+      (final_source source source_after : @timed_network SourceTimedParams)
+      (prefix suffix : list SourceEventT)
+      (source_event : SourceEventT)
+      (v : Validator) (source_local final_local : CadenceLocalStateT)
+      (fired : SlotT) (watched_slot_no : nat) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    source_trace = prefix ++ source_event :: suffix ->
+    @initialized_timed_execution SourceTimedParams prefix source ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    @timed_step_star SourceTimedParams source_after final_source suffix ->
+    node_is_honest v = true ->
+    In v (tn_started source) ->
+    tn_state source v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData source_local) ->
+    tn_state final_source v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData final_local) ->
+    acs_conductor_member
+      watched_slot_no
+      (acs_scheduled_slots (cls_conductor final_local)) = true ->
+    @event_timer SourceTimedParams
+      v (CTimerOpenSlot fired) source_event ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor source_local)) ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) /\
+    (slot_number fired < watched_slot_no \/
+     (watched_slot_no <= slot_number fired /\
+      scheduled_prefix_reaches_slot watched_slot_no
+        (acs_scheduled_slots (cls_conductor source_local)))).
+  Proof.
+    intros Hexec Henv Htrace Hprefix Hstep Hsuffix
+      Hhonest Hstarted Hstate Hfinal_state Hfinal_member Htimer.
+    destruct
+      (projection_local_schedule_facts
+         (final_source:=final_source) (source:=source)
+         (prefix:=prefix)
+         (v:=v) (st:=source_local)
+         (source_event :: suffix)
+         Hexec Henv Htrace Hprefix
+         Hhonest Hstarted Hstate)
+      as [Hnumbers Hreaches].
+    split.
+    {
+      exact Hnumbers.
+    }
+    assert (Hin_event : In source_event source_trace).
+    {
+      rewrite Htrace.
+      apply in_or_app.
+      right.
+      left.
+      reflexivity.
+    }
+    destruct
+      (cadence_open_slot_timer_firing_has_prior_conductor_output
+         (tr:=source_trace) (net:=final_source)
+         source_event v fired Hexec Hhonest Hin_event Htimer)
+      as [deadline [ev_sched
+        [Hin_sched [_Hschedules [Hschedule_output Hsched_before]]]]].
+    assert (Hin_sched_prefix : In ev_sched prefix).
+    {
+      eapply
+        (cadence_event_strictly_before_split_in_prefix
+           (tr:=source_trace) prefix (post:=suffix)
+           (ev_middle:=source_event) ev_sched
+           (net_before_middle:=source) (net_after_middle:=source_after)
+           (net_final:=final_source)).
+      {
+        exact Htrace.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hsched_before.
+      }
+    }
+    assert
+      (Htrace_source :
+        cadence_schedule_trace_source source_trace v fired).
+    {
+      eapply cadence_public_schedule_output_trace_source.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hschedule_output.
+      }
+    }
+    pose proof
+      (projection_schedule_trace_source_slot_positive
+         (tr:=source_trace) (v:=v) (s:=fired)
+         Henv Hhonest Htrace_source)
+      as Hfired_positive.
+    destruct
+      (cadence_schedule_trace_source_slot_number_window_source
+         (tr:=source_trace) (v:=v) (s:=fired)
+         (slot_no:=slot_number fired)
+         Henv Hhonest Htrace_source eq_refl)
+      as [first_slot [_Hin_window Hfired_schedule]].
+    assert
+      (Hschedule_output_at :
+        @event_outputs SourceTimedParams v
+          (COutputConductor
+             (AcsCOutputScheduleOpen
+                (acs_slot_at conductor_config (slot_number fired))
+                deadline))
+          ev_sched).
+    {
+      rewrite <- Hfired_schedule.
+      exact Hschedule_output.
+    }
+    destruct
+      (cadence_public_schedule_output_member_before_event
+         (tr:=source_trace) (pre_event:=prefix) (post_event:=suffix)
+         (net:=final_source) (net_before_event:=source)
+         (net_after_event:=source_after)
+         (v:=v) (ev_event:=source_event)
+         ev_sched (slot_no:=slot_number fired) deadline
+         Hexec Henv Hhonest Htrace Hprefix Hstep Hsuffix
+         Hin_sched_prefix Hschedule_output_at Hfired_positive)
+      as [st_before [Hstate_before Hfired_member]].
+    pose proof
+      (eq_trans (eq_sym Hstate) Hstate_before)
+      as Hlocal_state.
+    inversion Hlocal_state; subst st_before.
+    destruct (decide (slot_number fired < watched_slot_no))
+      as [Hfired_before | Hfired_not_before].
+    {
+      left.
+      exact Hfired_before.
+    }
+    right.
+    split.
+    {
+      lia.
+    }
+    apply Hreaches.
+    apply cadence_acs_conductor_member_true_in_early.
+    destruct (decide (slot_number fired = watched_slot_no))
+      as [Hsame | Hdifferent].
+    {
+      rewrite <- Hsame.
+      exact Hfired_member.
+    }
+    assert (Hwatched_before : watched_slot_no < slot_number fired) by lia.
+    assert
+      (Hcurrent_network_history :
+        cadence_network_public_history source_trace source).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Henv.
+      }
+      {
+        intros ev Hin.
+        rewrite Htrace.
+        apply in_or_app.
+        left.
+        exact Hin.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    pose proof
+      (Hcurrent_network_history
+         v source_local Hhonest Hstarted Hstate)
+      as Hcurrent_history.
+    pose proof
+      (cadence_initialized_network_public_history Hexec Henv)
+      as Hfinal_network_history.
+    pose proof
+      (cadence_timed_step_started_preserved
+         (net:=source) (net':=source_after) (ev:=source_event)
+         v Hstep Hstarted)
+      as Hstarted_after.
+    pose proof
+      (cadence_timed_step_star_started_preserved
+         (net:=source_after) (net':=final_source) (tr:=suffix)
+         v Hsuffix Hstarted_after)
+      as Hstarted_final.
+    pose proof
+      (Hfinal_network_history
+         v final_local Hhonest Hstarted_final Hfinal_state)
+      as Hfinal_history.
+    pose proof
+      (cadence_public_acs_decisions_nonoverlap_holds Hexec Henv)
+      as Hnonoverlap.
+    eapply cadence_public_histories_lower_member.
+    {
+      exact Henv.
+    }
+    {
+      exact Hnonoverlap.
+    }
+    {
+      exact Hfinal_history.
+    }
+    {
+      exact Hcurrent_history.
+    }
+    {
+      exact Hfinal_member.
+    }
+    {
+      exact Hfired_member.
+    }
+    {
+      exact Hwatched_before.
+    }
+  Qed.
+
   Lemma cadence_timed_step_projects_from_local_facts
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
