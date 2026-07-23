@@ -4174,6 +4174,100 @@ Section McpCadenceChorusProjectionProofs.
         exact Hstate.
   Qed.
 
+  Lemma cadence_honest_open_timer_full_projects
+      (now : LocalTime) (me : Validator) (fired : SlotT)
+      (watched_slot_no : nat)
+      (source_local source_local' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig)
+      (target target' : McpLocalStateT)
+      source_outputs target_outputs source_sent target_sent
+      source_commands :
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor source_local)) ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) ->
+    scheduled_prefix_reaches_slot watched_slot_no
+      (acs_scheduled_slots (cls_conductor source_local)) ->
+    watched_slot_no <= slot_number fired ->
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local) target ->
+    @cadence_honest_timer_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerOpenSlot fired) source_local =
+      (source_outputs, source_local', source_sent, source_commands) ->
+    run_honest_input me (MInputOpenSlot watched_slot) target =
+      (target_outputs, target', target_sent) ->
+    project_cadence_sent watched_slot source_sent = target_sent /\
+    project_cadence_timer_commands watched_slot source_commands =
+      run_honest_input_timer_commands
+        me (MInputOpenSlot watched_slot) target /\
+    cadence_honest_chorus_state_projects
+      watched_slot (cls_chorus source_local') target'.
+  Proof.
+    intros Hwatched Hnumbers Hreaches Hwithin Hprojects Hsource Htarget.
+    cbn [cadence_honest_timer_handler] in Hsource.
+    destruct
+      (cadence_open_scheduled_prefix
+         network_delta phase_gap clock_epsilon conductor_config
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor source_local))
+         (cls_chorus source_local))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_commands] eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor source_local) (cls_acs source_local))
+      as [[[finished_outputs finished_state] routed_sent] routed_commands]
+      eqn:Hfinish.
+    inversion Hsource;
+      subst source_outputs source_local' source_sent source_commands;
+      clear Hsource.
+    destruct
+      (cadence_open_scheduled_prefix_projects_watched_open
+         me (acs_scheduled_slots (cls_conductor source_local))
+         (prefix_limit:=slot_number fired)
+         (watched_slot_no:=watched_slot_no)
+         Hwatched Hnumbers Hreaches Hwithin Hprojects Hopen Htarget)
+      as [Hsent [Hcommands Hstate]].
+    destruct (cadence_finish_chorus_step_projects Hfinish)
+      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+    assert (Htarget_sent : target_sent = []).
+    {
+      unfold run_honest_input, honest_input_handler in Htarget.
+      destruct
+        (slot_opened watched_slot target || slot_resolved watched_slot target);
+        inversion Htarget; reflexivity.
+    }
+    split.
+    {
+      rewrite project_cadence_sent_app, project_wrap_mcp_sent.
+      rewrite Hrouted_sent, app_nil_r, Hsent, Htarget_sent.
+      reflexivity.
+    }
+    split.
+    {
+      rewrite project_cadence_timer_commands_app.
+      rewrite project_wrap_mcp_timer_commands.
+      rewrite Hrouted_commands, app_nil_r.
+      exact Hcommands.
+    }
+    {
+      rewrite Hchorus.
+      exact Hstate.
+    }
+  Qed.
+
   Lemma cadence_honest_net_full_projects
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source_local source_local' : @CadenceLocalState
