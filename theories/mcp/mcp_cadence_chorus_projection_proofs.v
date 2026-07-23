@@ -5628,4 +5628,112 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma mcp_sent_for_slot_project_cadence_packets
+      (packets : list (@timed_packet SourceTimedParams)) :
+    mcp_sent_for_slot watched_slot
+      (project_cadence_packets watched_slot packets) =
+    project_cadence_packets watched_slot packets.
+  Proof.
+    induction packets as [|packet packets IH].
+    { reflexivity. }
+    simpl.
+    destruct
+      (project_cadence_packet_body watched_slot packet)
+      as [[dst msg] |] eqn:Hproject.
+    {
+      assert (Hwatched : mcp_message_for_slot watched_slot msg = true).
+      {
+        destruct packet as
+          [packet_id packet_sender packet_src packet_dst body packet_sent_at].
+        unfold project_cadence_packet_body in Hproject.
+        cbn in Hproject.
+        destruct body as [chorus_msg | acs_msg].
+        {
+          simpl in Hproject.
+          destruct (mcp_message_for_slot watched_slot chorus_msg)
+            eqn:Hchorus; inversion Hproject; subst.
+          exact Hchorus.
+        }
+        { discriminate Hproject. }
+      }
+      change
+        ((if mcp_message_for_slot watched_slot msg
+          then
+            (dst, msg) ::
+              mcp_sent_for_slot watched_slot
+                (project_cadence_packets watched_slot packets)
+          else
+            mcp_sent_for_slot watched_slot
+              (project_cadence_packets watched_slot packets)) =
+         (dst, msg) :: project_cadence_packets watched_slot packets).
+      rewrite Hwatched, IH.
+      reflexivity.
+    }
+    { exact IH. }
+  Qed.
+
+  Lemma cadence_replay_tag_packets_projects
+      (now source_next target_next source_next' target_next' : nat)
+      (sender : Validator)
+      (source_sent : list (Validator * CadenceMessageT))
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (target_packets : list (@timed_packet TargetTimedParams)) :
+    @tag_packets_from SourceTimedParams
+      now source_next sender source_sent =
+      (source_packets, source_next') ->
+    @tag_packets_from TargetTimedParams
+      now target_next sender
+      (project_cadence_packets watched_slot source_packets) =
+      (target_packets, target_next') ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      source_packets target_packets.
+  Proof.
+    intros Hsource Htarget.
+    assert
+      (Hsent :
+        project_cadence_sent watched_slot source_sent =
+        mcp_sent_for_slot watched_slot
+          (project_cadence_packets watched_slot source_packets)).
+    {
+      rewrite mcp_sent_for_slot_project_cadence_packets.
+      symmetry.
+      eapply project_cadence_packets_tag_packets_from.
+      exact Hsource.
+    }
+    pose proof
+      (cadence_tag_packets_from_projects
+         now source_next target_next sender
+         source_sent (project_cadence_packets watched_slot source_packets)
+         Hsent) as Hprojects.
+    rewrite Hsource, Htarget in Hprojects.
+    exact Hprojects.
+  Qed.
+
+  Lemma cadence_apply_byzantine_source_timer_commands_projects
+      (owner : Validator)
+      (commands : list (timer_command CadenceTimerT))
+      (source_timers : list (@scheduled_timer SourceTimedParams))
+      (target_timers : list (@scheduled_timer TargetTimedParams)) :
+    node_is_honest owner = false ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      source_timers target_timers ->
+    cadence_timer_queue_projects (watched_slot:=watched_slot)
+      (@apply_timer_commands SourceTimedParams
+         owner commands source_timers)
+      target_timers.
+  Proof.
+    intros Hbyzantine.
+    revert source_timers target_timers.
+    induction commands as [|[deadline tm] commands IH];
+      intros source_timers target_timers Hprojects.
+    { exact Hprojects. }
+    {
+      cbn [apply_timer_commands].
+      apply IH.
+      eapply CadenceTimerQueueProjectsSkipByzantineSource.
+      { exact Hbyzantine. }
+      { exact Hprojects. }
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
