@@ -67,8 +67,11 @@ Section McpCadenceChorusProjectionProofs.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
+  Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let CadenceOutputT : Type := @CadenceOutput Validator Payload Root Sig.
   Let CadenceTimerT : Type := @CadenceTimer Validator.
+  Let CadenceLocalStateT : Type :=
+    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig.
 
   Variable validators : list Validator.
   Hypothesis validators_all : forall v : Validator, In v validators.
@@ -13966,6 +13969,191 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       exact Hsource_tag.
+    }
+  Qed.
+
+  Definition projection_exact_opened_slots_source
+      (st : CadenceLocalStateT) (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT) : Prop :=
+    forall s,
+      In s (mls_open_slots (cls_chorus st')) ->
+      In s (mls_open_slots (cls_chorus st)) \/
+      In (COutputChorus (MOutputOpened s)) outputs.
+
+  Lemma projection_mcp_exact_opened_slots_source_trans_coalesce
+      (st mid st' : McpLocalStateT)
+      (outputs1 outputs2 : list McpOutputT) :
+    exact_opened_slots_source st outputs1 mid ->
+    exact_opened_slots_source mid outputs2 st' ->
+    exact_opened_slots_source
+      st (coalesce_prefix_open_outputs outputs1 outputs2) st'.
+  Proof.
+    intros Hleft Hright s Hopened.
+    destruct (Hright s Hopened) as [Hmid | Hout].
+    {
+      destruct (Hleft s Hmid) as [Hold | Hout].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        unfold coalesce_prefix_open_outputs.
+        destruct (mcp_outputs_have_log outputs2).
+        {
+          apply in_or_app.
+          left.
+          apply mcp_outputs_without_logs_preserves_opened.
+          exact Hout.
+        }
+        {
+          apply in_or_app.
+          left.
+          exact Hout.
+        }
+      }
+    }
+    {
+      right.
+      unfold coalesce_prefix_open_outputs.
+      destruct (mcp_outputs_have_log outputs2);
+        apply in_or_app;
+        right;
+        exact Hout.
+    }
+  Qed.
+
+  Lemma projection_open_chorus_slot_exact_opened_slots_source
+      (me : Validator) (s : SlotT) (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me s chorus =
+      (outputs, chorus', sent, timers) ->
+    exact_opened_slots_source chorus outputs chorus'.
+  Proof.
+    intros Hopen.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus);
+      inversion Hopen; subst; clear Hopen.
+    {
+      intros opened Hopened.
+      left.
+      exact Hopened.
+    }
+    {
+      intros opened Hopened.
+      destruct
+        (open_slot_and_skip_lower_exact_opened_slots_source
+           s chorus opened Hopened) as [Hold | Hout].
+      {
+        left.
+        exact Hold.
+      }
+      {
+        right.
+        simpl in Hout.
+        destruct Hout as [Hout | []].
+        simpl.
+        left.
+        exact Hout.
+      }
+    }
+  Qed.
+
+  Lemma projection_open_scheduled_prefix_exact_opened_slots_source
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      network_delta phase_gap clock_epsilon conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    exact_opened_slots_source chorus outputs chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix.
+    {
+      simpl in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      intros opened Hopened.
+      left.
+      exact Hopened.
+    }
+    {
+      simpl in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply projection_mcp_exact_opened_slots_source_trans_coalesce.
+        {
+          eapply projection_open_chorus_slot_exact_opened_slots_source.
+          exact Hopen.
+        }
+        {
+          eapply IH.
+          exact Hrest.
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left.
+        eapply IH.
+        exact Hrest.
+      }
+    }
+  Qed.
+
+  Lemma projection_finish_chorus_step_exact_opened_slots_source
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus' : McpLocalStateT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus' (cls_conductor st) (cls_acs st) =
+      (outputs, st', sent, timers) ->
+    exact_opened_slots_source (cls_chorus st) mcp_outputs chorus' ->
+    projection_exact_opened_slots_source st outputs st'.
+  Proof.
+    intros Hfinish Hsource s Hopened.
+    pose proof Hfinish as Hfinish_copy.
+    inversion Hfinish; subst; clear Hfinish.
+    simpl in Hopened.
+    destruct (Hsource s Hopened) as [Hold | Hout].
+    {
+      left.
+      exact Hold.
+    }
+    {
+      right.
+      apply in_or_app.
+      left.
+      apply in_map.
+      exact Hout.
     }
   Qed.
 
