@@ -995,6 +995,16 @@ Section McpCadenceTheoremStatements.
     slot_start network_delta s + conductor_open_lag +
       5 * phase_gap + mvba_latency.
 
+  (**
+    Time from the public start of a slot until all honest validators can have
+    completed it in the composed proof.  [conductor_open_lag] accounts for the
+    serialized local-timer openings, and the remaining terms are the Chorus
+    fallback bound.
+  *)
+  Definition cadence_open_to_complete_bound
+      (conductor_open_lag mvba_latency : nat) : nat :=
+    conductor_open_lag + 5 * phase_gap + mvba_latency.
+
   Definition cadence_slot_active_by_time
       (tr : list CadenceEventT) (t : GlobalTime)
       (v : Validator) (s : SlotT) : Prop :=
@@ -1137,6 +1147,62 @@ Section McpCadenceTheoremStatements.
       NoDup byz ->
       (forall v, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3.
+
+  (**
+    Static timing constraints used by the paper's Conductor recovery proof.
+
+    [slot_period] is the paper's [tau].  The first field identifies the public
+    schedule with a fixed-period schedule without exposing Conductor's local
+    state.  The recovery-grace field requires the theorem's [ell] to cover the
+    paper bound [2 * W * tau].
+
+    The four pipeline inequalities are the assumptions stated in the recovery
+    argument: enough of the current window completes before its end, ACS fits
+    before the next window, ACS latency exceeds one network delay, and the
+    readiness prefix leaves enough time for Conductor totality plus ACS.
+    [cadence_public_timer_open_bound] accounts for nonzero clock skew and local
+    scheduler lag in the executable timed semantics.  None of these fields says
+    that Conductor opens, Chorus completes, or ACS decides in the trace.
+  *)
+  Record CadenceRecoveryTimingEnvironment
+      (ell conductor_open_lag timer_lag mvba_latency slot_period : nat)
+      : Prop := {
+    cadence_public_slot_period_positive :
+      0 < slot_period;
+    cadence_public_network_delta_positive :
+      0 < network_delta;
+    cadence_public_periodic_slot_starts :
+      forall slot_no,
+        0 < slot_no ->
+        slot_start network_delta
+          (acs_slot_at conductor_config slot_no) =
+        (slot_no - 1) * slot_period;
+    cadence_public_recovery_grace :
+      2 * acs_conductor_window_size conductor_config * slot_period <= ell;
+    cadence_public_timer_open_bound :
+      cadence_timer_reaction_lag timer_lag <= conductor_open_lag;
+    cadence_public_mvba_latency_lower :
+      2 * network_delta <= mvba_latency;
+    cadence_public_window_pipeline_fits :
+      (acs_conductor_readiness_threshold conductor_config - 1) *
+          slot_period +
+        cadence_open_to_complete_bound
+          conductor_open_lag mvba_latency +
+        acs_decision_delay <=
+      acs_conductor_window_size conductor_config * slot_period;
+    cadence_public_readiness_before_window_end :
+      (acs_conductor_readiness_threshold conductor_config - 1) *
+          slot_period +
+        cadence_open_to_complete_bound
+          conductor_open_lag mvba_latency <=
+      (acs_conductor_window_size conductor_config - 1) * slot_period;
+    cadence_public_acs_slower_than_network :
+      network_delta < acs_decision_delay;
+    cadence_public_readiness_absorbs_totality_and_acs :
+      network_delta + acs_decision_delay <=
+      (acs_conductor_readiness_threshold conductor_config - 1) *
+        slot_period
+  }.
 
   (**
     Internal liveness environment used by the current proof script.  This is not
@@ -1362,11 +1428,14 @@ Section McpCadenceTheoremStatements.
   *)
   Record CadenceLivenessPublicEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
-       queue_capacity : nat)
+       slot_period queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
     cadence_public_liveness_slot_schedule :
       CadencePublicSlotScheduleEnvironment;
+    cadence_public_liveness_recovery_timing :
+      CadenceRecoveryTimingEnvironment
+        ell conductor_open_lag timer_lag mvba_latency slot_period;
     cadence_public_liveness_watched_slots_scheduled :
       forall s,
         In s watched_slots ->
@@ -1491,14 +1560,14 @@ Section McpCadenceTheoremStatements.
   Definition cadence_public_liveness_target : Prop :=
     forall
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
-      (queue_capacity : nat)
+      (slot_period queue_capacity : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT)
       (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
       CadenceLivenessPublicEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
-        queue_capacity
+        slot_period queue_capacity
         watched_slots tr net ->
       cadence_public_liveness_property
         GST ell conductor_open_lag mvba_latency
