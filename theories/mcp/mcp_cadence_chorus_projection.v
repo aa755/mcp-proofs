@@ -449,11 +449,9 @@ Section McpCadenceChorusProjection.
       mcp_timer_for_slot watched_slot tm = true.
 
   (**
-    Filtered correspondence between scheduled timers.  An MCP timer for the
-    watched slot is retained.  The watched slot-start timer may also be absent
-    from the target: [slot_start_timer_step] drains every due proposal, so a
-    delayed earlier slot-start callback can legitimately consume the target's
-    watched timer while producing the same watched-slot action.
+    Filtered correspondence between scheduled timers.  Every honest MCP timer
+    for the watched slot is retained.  Timers for other slots and timers owned
+    by Byzantine validators may be omitted from either side.
   *)
   Inductive cadence_timer_queue_projects :
       list (@scheduled_timer CadenceProjectionSourceTimedParams) ->
@@ -464,13 +462,6 @@ Section McpCadenceChorusProjection.
       (source : @scheduled_timer CadenceProjectionSourceTimedParams)
       source_rest target_rest :
       (forall target, ~ cadence_timer_projects source target) ->
-      cadence_timer_queue_projects source_rest target_rest ->
-      cadence_timer_queue_projects
-        (source :: source_rest) target_rest
-  | CadenceTimerQueueProjectsSkipWatchedStart
-      (source : @scheduled_timer CadenceProjectionSourceTimedParams)
-      source_rest target_rest :
-      st_timer source = CTimerChorus (MTimerSlotStart watched_slot) ->
       cadence_timer_queue_projects source_rest target_rest ->
       cadence_timer_queue_projects
         (source :: source_rest) target_rest
