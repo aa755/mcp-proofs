@@ -18,6 +18,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
@@ -1676,15 +1677,224 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma projection_slot_opened_implies_number_opened
+      (s : SlotT) (st : McpLocalStateT) :
+    slot_opened s st = true ->
+    slot_number_opened (slot_number s) (mls_open_slots st) = true.
+  Proof.
+    unfold slot_opened, slot_number_opened.
+    intros Hopened.
+    apply List.existsb_exists in Hopened.
+    destruct Hopened as [opened [Hin Heq]].
+    apply bool_decide_eq_true_1 in Heq.
+    subst opened.
+    apply List.existsb_exists.
+    exists s.
+    split; [exact Hin |].
+    apply bool_decide_eq_true_2.
+    reflexivity.
+  Qed.
+
+  Lemma projection_slot_number_skipped_open_inactive
+      (opened : SlotT) (st : McpLocalStateT) :
+    (slot_opened watched_slot st || slot_resolved watched_slot st) = true ->
+    slot_number_skipped (slot_number watched_slot)
+      (mls_skipped_slots (open_slot_and_skip_lower opened st)) =
+    slot_number_skipped (slot_number watched_slot) (mls_skipped_slots st).
+  Proof.
+    intros Hinactive.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    set (st_open := add_open_slot opened st).
+    assert
+      (Hold_skipped : mls_skipped_slots st_open = mls_skipped_slots st).
+    {
+      unfold st_open, add_open_slot.
+      destruct (slot_opened opened st); reflexivity.
+    }
+    destruct
+      (slot_number_skipped
+         (slot_number watched_slot) (mls_skipped_slots st))
+      eqn:Hskipped.
+    {
+      apply slot_number_skipped_app_true_r.
+      rewrite Hold_skipped.
+      exact Hskipped.
+    }
+    {
+      assert
+        (Hopened_or_completed :
+          slot_opened watched_slot st = true \/
+          slot_number_completed
+            (slot_number watched_slot) (mls_completed_slots st) = true).
+      {
+        unfold slot_resolved, slot_number_resolved in Hinactive.
+        rewrite Hskipped, Bool.orb_false_r in Hinactive.
+        apply Bool.orb_true_iff in Hinactive.
+        exact Hinactive.
+      }
+      assert
+        (Hnew :
+          slot_number_skipped (slot_number watched_slot)
+            (implicit_skipped_numbers
+               opened (mls_open_slots st_open)
+               (mls_completed_slots st_open)) = false).
+      {
+        destruct
+          (slot_number_skipped (slot_number watched_slot)
+             (implicit_skipped_numbers
+                opened (mls_open_slots st_open)
+                (mls_completed_slots st_open))) eqn:Hnew_skipped.
+        {
+          exfalso.
+          apply slot_number_skipped_true_in in Hnew_skipped.
+          destruct Hopened_or_completed as [Hopened | Hcompleted].
+          {
+            pose proof
+              (implicit_skipped_numbers_not_opened
+                 opened (mls_open_slots st_open)
+                 (mls_completed_slots st_open)
+                 (slot_number watched_slot) Hnew_skipped)
+              as Hnot_opened.
+            assert
+              (Hopened_number :
+                slot_number_opened (slot_number watched_slot)
+                  (mls_open_slots st_open) = true).
+            {
+              unfold st_open.
+              apply add_open_slot_opened_slots_preserved.
+              apply projection_slot_opened_implies_number_opened.
+              exact Hopened.
+            }
+            congruence.
+          }
+          {
+            pose proof
+              (implicit_skipped_numbers_not_completed
+                 opened (mls_open_slots st_open)
+                 (mls_completed_slots st_open)
+                 (slot_number watched_slot) Hnew_skipped)
+              as Hnot_completed.
+            assert
+              (Hcompleted_open :
+                slot_number_completed (slot_number watched_slot)
+                  (mls_completed_slots st_open) = true).
+            {
+              unfold st_open, add_open_slot.
+              destruct (slot_opened opened st); exact Hcompleted.
+            }
+            congruence.
+          }
+        }
+        {
+          reflexivity.
+        }
+      }
+      apply slot_number_skipped_app_false.
+      {
+        exact Hnew.
+      }
+      {
+        rewrite Hold_skipped.
+        exact Hskipped.
+      }
+    }
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_open_other_inactive
+      (opened : SlotT) (source target : McpLocalStateT) :
+    opened <> watched_slot ->
+    (slot_opened watched_slot source || slot_resolved watched_slot source) =
+      true ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (open_slot_and_skip_lower opened source) target.
+  Proof.
+    intros Hother Hinactive Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    constructor.
+    {
+      rewrite projection_get_open_slot_and_skip_lower.
+      exact Hslot.
+    }
+    {
+      unfold watched_pending_proposals.
+      rewrite projection_open_slot_pending.
+      exact Hpending.
+    }
+    {
+      rewrite projection_slot_opened_open_lower by congruence.
+      exact Hopened.
+    }
+    {
+      rewrite projection_open_slot_completed.
+      exact Hcompleted.
+    }
+    {
+      rewrite projection_slot_number_skipped_open_inactive by
+        exact Hinactive.
+      exact Hskipped.
+    }
+    {
+      exact Htarget_pending.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_other_inactive_stutters
+      (me : Validator) (opened : SlotT)
+      (source target source' : McpLocalStateT)
+      (source_outputs : list (@McpOutput Validator Payload Root Sig))
+      (source_sent : list (Validator * McpMessageT))
+      (source_commands : list (timer_command (@McpTimer Validator))) :
+    opened <> watched_slot ->
+    (slot_opened watched_slot source || slot_resolved watched_slot source) =
+      true ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me opened source =
+      (source_outputs, source', source_sent, source_commands) ->
+    source_sent = [] /\
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      source_commands = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hother Hinactive Hprojects Hsource.
+    unfold cadence_open_chorus_slot in Hsource.
+    destruct (slot_opened opened source || slot_resolved opened source).
+    {
+      inversion Hsource; subst; clear Hsource.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+    }
+    {
+      inversion Hsource; subst; clear Hsource.
+      split; [reflexivity |].
+      split.
+      {
+        apply projection_filter_other_slot_phase_timer_commands.
+        exact Hother.
+      }
+      {
+        apply cadence_honest_chorus_state_projects_open_other_inactive;
+          assumption.
+      }
+    }
+  Qed.
+
   Lemma cadence_open_scheduled_prefix_inactive_stutters
-      (me : Validator) (target_slot_no : nat)
+      (me : Validator) (prefix_limit watched_slot_no : nat)
       (scheduled_slots : list nat)
       (source target source' : McpLocalStateT)
       (source_outputs : list (@McpOutput Validator Payload Root Sig))
       (source_sent : list (Validator * McpMessageT))
       (source_commands : list (timer_command (@McpTimer Validator))) :
-    watched_slot = acs_slot_at conductor_config target_slot_no ->
-    slot_number watched_slot = target_slot_no ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
     (forall scheduled_slot_no,
       In scheduled_slot_no scheduled_slots ->
       slot_number (acs_slot_at conductor_config scheduled_slot_no) =
@@ -1694,7 +1904,7 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source target ->
     cadence_open_scheduled_prefix
       network_delta phase_gap clock_epsilon conductor_config
-      me target_slot_no scheduled_slots source =
+      me prefix_limit scheduled_slots source =
       (source_outputs, source', source_sent, source_commands) ->
     source_sent = [] /\
     List.filter
@@ -1717,7 +1927,7 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       cbn [cadence_open_scheduled_prefix] in Hprefix.
-      destruct (bool_decide (slot_no <= target_slot_no)) eqn:Hle.
+      destruct (bool_decide (slot_no <= prefix_limit)) eqn:Hle.
       {
         apply bool_decide_eq_true_1 in Hle.
         destruct
@@ -1728,12 +1938,12 @@ Section McpCadenceChorusProjectionProofs.
         destruct
           (cadence_open_scheduled_prefix
              network_delta phase_gap clock_epsilon conductor_config
-             me target_slot_no rest source1)
+             me prefix_limit rest source1)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
           subst source_outputs source' source_sent source_commands;
           clear Hprefix.
-        destruct (decide (slot_no = target_slot_no))
+        destruct (decide (slot_no = watched_slot_no))
           as [Heq | Hneq].
         {
           subst slot_no.
@@ -1759,7 +1969,6 @@ Section McpCadenceChorusProjectionProofs.
           }
         }
         {
-          assert (Hlower_number : slot_no < target_slot_no) by lia.
           assert
             (Hopened_number :
               slot_number (acs_slot_at conductor_config slot_no) = slot_no).
@@ -1769,17 +1978,19 @@ Section McpCadenceChorusProjectionProofs.
             reflexivity.
           }
           assert
-            (Hlower :
-              slot_number (acs_slot_at conductor_config slot_no) <
-              slot_number watched_slot).
+            (Hother :
+              acs_slot_at conductor_config slot_no <> watched_slot).
           {
-            rewrite Hopened_number, Hwatched_number.
-            exact Hlower_number.
+            intros Heq.
+            apply Hneq.
+            rewrite <- Hopened_number, <- Hwatched_number.
+            f_equal.
+            exact Heq.
           }
           destruct
-            (cadence_open_chorus_slot_lower_stutters
-               me (acs_slot_at conductor_config slot_no)
-               Hlower Hprojects Hopen)
+            (cadence_open_chorus_slot_other_inactive_stutters
+               me (opened:=acs_slot_at conductor_config slot_no)
+               Hother Hinactive Hprojects Hopen)
             as [Hsent1 [Hcommands1 Hprojects1]].
           assert
             (Htarget_inactive :
@@ -1827,7 +2038,7 @@ Section McpCadenceChorusProjectionProofs.
         destruct
           (cadence_open_scheduled_prefix
              network_delta phase_gap clock_epsilon conductor_config
-             me target_slot_no rest source)
+             me prefix_limit rest source)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
           subst source_outputs source' source_sent source_commands;
@@ -1853,23 +2064,24 @@ Section McpCadenceChorusProjectionProofs.
   Qed.
 
   Lemma cadence_open_scheduled_prefix_projects_watched_open
-      (me : Validator) (target_slot_no : nat)
+      (me : Validator) (prefix_limit watched_slot_no : nat)
       (scheduled_slots : list nat)
       (source target source' target' : McpLocalStateT)
       (source_outputs target_outputs :
         list (@McpOutput Validator Payload Root Sig))
       (source_sent target_sent : list (Validator * McpMessageT))
       (source_commands : list (timer_command (@McpTimer Validator))) :
-    watched_slot = acs_slot_at conductor_config target_slot_no ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
     (forall scheduled_slot_no,
       In scheduled_slot_no scheduled_slots ->
       slot_number (acs_slot_at conductor_config scheduled_slot_no) =
       scheduled_slot_no) ->
-    In target_slot_no scheduled_slots ->
+    scheduled_prefix_reaches_slot watched_slot_no scheduled_slots ->
+    watched_slot_no <= prefix_limit ->
     cadence_honest_chorus_state_projects watched_slot source target ->
     cadence_open_scheduled_prefix
       network_delta phase_gap clock_epsilon conductor_config
-      me target_slot_no scheduled_slots source =
+      me prefix_limit scheduled_slots source =
       (source_outputs, source', source_sent, source_commands) ->
     run_honest_input me (MInputOpenSlot watched_slot) target =
       (target_outputs, target', target_sent) ->
@@ -1884,28 +2096,97 @@ Section McpCadenceChorusProjectionProofs.
         me (MInputOpenSlot watched_slot) target /\
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
-    intros Hwatched Hnumbers Hmember.
+    intros Hwatched Hnumbers Hreaches Hwithin.
     assert
-      (Hwatched_number : slot_number watched_slot = target_slot_no).
+      (Hwatched_number : slot_number watched_slot = watched_slot_no).
     {
       rewrite Hwatched.
       apply Hnumbers.
-      exact Hmember.
+      apply scheduled_prefix_reaches_slot_in.
+      exact Hreaches.
     }
     revert source target source_outputs target_outputs source' target'
-      source_sent target_sent source_commands Hmember.
+      source_sent target_sent source_commands Hreaches.
     induction scheduled_slots as [|slot_no rest IH];
       intros source target source_outputs target_outputs source' target'
-        source_sent target_sent source_commands Hmember Hprojects Hprefix
+        source_sent target_sent source_commands Hreaches Hprojects Hprefix
         Htarget.
     {
       contradiction.
     }
     {
+      simpl in Hreaches.
       cbn [cadence_open_scheduled_prefix] in Hprefix.
-      destruct (bool_decide (slot_no <= target_slot_no)) eqn:Hle.
+      destruct Hreaches as [Hhead | [Hhead_lower Hrest_reaches]].
       {
-        apply bool_decide_eq_true_1 in Hle.
+        subst slot_no.
+        rewrite bool_decide_eq_true_2 in Hprefix by exact Hwithin.
+        destruct
+          (cadence_open_chorus_slot
+             network_delta phase_gap clock_epsilon me
+             (acs_slot_at conductor_config watched_slot_no) source)
+          as [[[outputs1 source1] sent1] commands1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             network_delta phase_gap clock_epsilon conductor_config
+             me prefix_limit rest source1)
+          as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
+        inversion Hprefix;
+          subst source_outputs source' source_sent source_commands;
+          clear Hprefix.
+        rewrite <- Hwatched in Hopen.
+        destruct
+          (cadence_open_chorus_slot_watched_projects
+             me Hprojects Hopen Htarget)
+          as [_Houtputs [Hsent1 [Hcommands1 Hprojects1]]].
+        assert
+          (Hsource1_inactive :
+            (slot_opened watched_slot source1 ||
+             slot_resolved watched_slot source1) = true).
+        {
+          unfold cadence_open_chorus_slot in Hopen.
+          destruct
+            (slot_opened watched_slot source ||
+             slot_resolved watched_slot source) eqn:Hguard.
+          {
+            inversion Hopen; subst; clear Hopen.
+            exact Hguard.
+          }
+          {
+            inversion Hopen; subst; clear Hopen.
+            rewrite projection_slot_opened_open_self.
+            reflexivity.
+          }
+        }
+        destruct
+          (cadence_open_scheduled_prefix_inactive_stutters
+             me prefix_limit rest (watched_slot_no:=watched_slot_no)
+             (source:=source1) (target:=target')
+             (source_outputs:=outputs2) (source':=source2)
+             (source_sent:=sent2) (source_commands:=commands2)
+             Hwatched Hwatched_number
+             (fun scheduled_slot_no Hin =>
+                Hnumbers scheduled_slot_no (or_intror Hin))
+             Hsource1_inactive Hprojects1 Hrest)
+          as [Hsent2 [Hcommands2 Hprojects2]].
+        split.
+        {
+          rewrite Hsent1, Hsent2, app_nil_r.
+          reflexivity.
+        }
+        split.
+        {
+          rewrite List.filter_app, Hcommands2, app_nil_r.
+          rewrite Hcommands1.
+          apply projection_filter_watched_open_input_timer_commands.
+        }
+        {
+          exact Hprojects2.
+        }
+      }
+      {
+        assert (Hhead_within : slot_no <= prefix_limit) by lia.
+        rewrite bool_decide_eq_true_2 in Hprefix by exact Hhead_within.
         destruct
           (cadence_open_chorus_slot
              network_delta phase_gap clock_epsilon me
@@ -1914,164 +2195,54 @@ Section McpCadenceChorusProjectionProofs.
         destruct
           (cadence_open_scheduled_prefix
              network_delta phase_gap clock_epsilon conductor_config
-             me target_slot_no rest source1)
+             me prefix_limit rest source1)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
           subst source_outputs source' source_sent source_commands;
           clear Hprefix.
-        destruct (decide (slot_no = target_slot_no))
-          as [Heq | Hneq].
+        assert
+          (Hopened_number :
+            slot_number (acs_slot_at conductor_config slot_no) = slot_no).
         {
-          subst slot_no.
-          rewrite <- Hwatched in Hopen.
-          destruct
-            (cadence_open_chorus_slot_watched_projects
-               me Hprojects Hopen Htarget)
-            as [_Houtputs [Hsent1 [Hcommands1 Hprojects1]]].
-          assert
-            (Hsource1_inactive :
-              (slot_opened watched_slot source1 ||
-               slot_resolved watched_slot source1) = true).
-          {
-            unfold cadence_open_chorus_slot in Hopen.
-            destruct
-              (slot_opened watched_slot source ||
-               slot_resolved watched_slot source) eqn:Hguard.
-            {
-              inversion Hopen; subst; clear Hopen.
-              exact Hguard.
-            }
-            {
-              inversion Hopen; subst; clear Hopen.
-              rewrite projection_slot_opened_open_self.
-              reflexivity.
-            }
-          }
-          destruct
-            (cadence_open_scheduled_prefix_inactive_stutters
-               me rest (target_slot_no:=target_slot_no)
-               (source:=source1) (target:=target')
-               (source_outputs:=outputs2) (source':=source2)
-               (source_sent:=sent2) (source_commands:=commands2)
-               Hwatched Hwatched_number
-               (fun scheduled_slot_no Hin =>
-                  Hnumbers scheduled_slot_no (or_intror Hin))
-               Hsource1_inactive Hprojects1 Hrest)
-            as [Hsent2 [Hcommands2 Hprojects2]].
-          split.
-          {
-            rewrite Hsent1, Hsent2, app_nil_r.
-            reflexivity.
-          }
-          split.
-          {
-            rewrite List.filter_app, Hcommands2, app_nil_r.
-            rewrite Hcommands1.
-            apply projection_filter_watched_open_input_timer_commands.
-          }
-          {
-            exact Hprojects2.
-          }
-        }
-        {
-          assert (Hlower_number : slot_no < target_slot_no) by lia.
-          assert
-            (Hopened_number :
-              slot_number (acs_slot_at conductor_config slot_no) = slot_no).
-          {
-            apply Hnumbers.
-            left.
-            reflexivity.
-          }
-          assert
-            (Hlower :
-              slot_number (acs_slot_at conductor_config slot_no) <
-              slot_number watched_slot).
-          {
-            rewrite Hopened_number, Hwatched_number.
-            exact Hlower_number.
-          }
-          destruct
-            (cadence_open_chorus_slot_lower_stutters
-               me (acs_slot_at conductor_config slot_no)
-               Hlower Hprojects Hopen)
-            as [Hsent1 [Hcommands1 Hprojects1]].
-          assert (Hmember_rest : In target_slot_no rest).
-          {
-            destruct Hmember as [Hhead | Hrest_member].
-            {
-              contradiction.
-            }
-            {
-              exact Hrest_member.
-            }
-          }
-          destruct
-            (IH
-               (fun scheduled_slot_no Hin =>
-                  Hnumbers scheduled_slot_no (or_intror Hin))
-               source1 target outputs2 target_outputs source2 target'
-               sent2 target_sent commands2 Hmember_rest Hprojects1 Hrest
-               Htarget)
-            as [Hsent2 [Hcommands2 Hprojects2]].
-          split.
-          {
-            rewrite Hsent1.
-            simpl.
-            exact Hsent2.
-          }
-          split.
-          {
-            rewrite List.filter_app, Hcommands1.
-            simpl.
-            exact Hcommands2.
-          }
-          {
-            exact Hprojects2.
-          }
-        }
-      }
-      {
-        apply bool_decide_eq_false_1 in Hle.
-        destruct
-          (cadence_open_scheduled_prefix
-             network_delta phase_gap clock_epsilon conductor_config
-             me target_slot_no rest source)
-          as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
-        inversion Hprefix;
-          subst source_outputs source' source_sent source_commands;
-          clear Hprefix.
-        assert (Hmember_rest : In target_slot_no rest).
-        {
-          destruct Hmember as [Hhead | Hrest_member].
-          {
-            subst slot_no.
-            exfalso.
-            apply Hle.
-            lia.
-          }
-          {
-            exact Hrest_member.
-          }
-        }
-        eapply IH.
-        {
-          intros scheduled_slot_no Hin.
           apply Hnumbers.
-          right.
-          exact Hin.
+          left.
+          reflexivity.
+        }
+        assert
+          (Hlower :
+            slot_number (acs_slot_at conductor_config slot_no) <
+            slot_number watched_slot).
+        {
+          rewrite Hopened_number, Hwatched_number.
+          exact Hhead_lower.
+        }
+        destruct
+          (cadence_open_chorus_slot_lower_stutters
+             me (acs_slot_at conductor_config slot_no)
+             Hlower Hprojects Hopen)
+          as [Hsent1 [Hcommands1 Hprojects1]].
+        destruct
+          (IH
+             (fun scheduled_slot_no Hin =>
+                Hnumbers scheduled_slot_no (or_intror Hin))
+             source1 target outputs2 target_outputs source2 target'
+             sent2 target_sent commands2 Hrest_reaches Hprojects1 Hrest
+             Htarget)
+          as [Hsent2 [Hcommands2 Hprojects2]].
+        split.
+        {
+          rewrite Hsent1.
+          simpl.
+          exact Hsent2.
+        }
+        split.
+        {
+          rewrite List.filter_app, Hcommands1.
+          simpl.
+          exact Hcommands2.
         }
         {
-          exact Hmember_rest.
-        }
-        {
-          exact Hprojects.
-        }
-        {
-          exact Hrest.
-        }
-        {
-          exact Htarget.
+          exact Hprojects2.
         }
       }
     }
