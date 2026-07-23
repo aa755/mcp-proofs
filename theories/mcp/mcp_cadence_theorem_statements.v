@@ -1468,9 +1468,15 @@ Section McpCadenceTheoremStatements.
         CadenceTimedParamsT
         GST network_delta
         cadence_reliable_packet tr (tn_time net);
+    (**
+      Honest validators have started by GST.  The paper's recovery argument
+      assumes Conductor is already running when the network stabilizes; allowing
+      startup only at [GST + ell] would be too weak because the conclusion
+      already covers slots starting at that recovery boundary.
+    *)
     cadence_public_liveness_honest_startup :
       @startup_by
-        CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
+        CadenceTimedParamsT cadence_honest_node (fun _ => GST) tr;
     cadence_public_liveness_phase_gap_sufficient :
       network_delta + cadence_timer_reaction_lag timer_lag <= phase_gap;
     cadence_public_liveness_open_lag_within_phase :
