@@ -14835,6 +14835,114 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma projection_local_schedule_facts
+      (final_source source : @timed_network SourceTimedParams)
+      (prefix suffix : list SourceEventT)
+      (v : Validator) (st : CadenceLocalStateT) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    source_trace = prefix ++ suffix ->
+    @initialized_timed_execution SourceTimedParams prefix source ->
+    node_is_honest v = true ->
+    In v (tn_started source) ->
+    tn_state source v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st) ->
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor st)) ->
+      slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+      scheduled_slot_no) /\
+    (forall scheduled_slot_no,
+      In scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor st)) ->
+      scheduled_prefix_reaches_slot
+        scheduled_slot_no
+        (acs_scheduled_slots (cls_conductor st))).
+  Proof.
+    intros Hexec Henv Htrace Hprefix Hhonest Hstarted Hstate.
+    assert
+      (Hnetwork_history :
+        cadence_network_public_history source_trace source).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Henv.
+      }
+      {
+        intros ev Hin.
+        rewrite Htrace.
+        apply in_or_app.
+        left.
+        exact Hin.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    assert
+      (Hhistory :
+        CadenceConductorPublicHistory
+          source_trace (cls_conductor st)).
+    {
+      eapply Hnetwork_history.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstarted.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    pose proof
+      (cadence_public_acs_decisions_nonoverlap_holds Hexec Henv)
+      as Hnonoverlap.
+    split.
+    {
+      intros scheduled_slot_no Hin.
+      pose proof
+        (cadence_acs_conductor_member_in_true
+           scheduled_slot_no
+           (acs_scheduled_slots (cls_conductor st)) Hin)
+        as Hmember.
+      destruct
+        (cadence_public_history_scheduled_slot_window_source
+           (tr:=source_trace) (conductor:=cls_conductor st)
+           scheduled_slot_no Hhistory Hmember)
+        as [window [first_slot [_Hwindow Hsource]]].
+      pose proof
+        (cadence_public_slot_window_source_positive Henv Hsource)
+        as Hpositive.
+      destruct
+        (cadence_conductor_safety_schedule_wf Henv)
+        as [Hslot_numbers _Hschedule].
+      exact (Hslot_numbers scheduled_slot_no Hpositive).
+    }
+    {
+      intros scheduled_slot_no Hin.
+      eapply cadence_public_history_scheduled_slots_reached.
+      {
+        exact Hhistory.
+      }
+      {
+        exact Hnonoverlap.
+      }
+      {
+        apply cadence_acs_conductor_member_in_true.
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma cadence_timed_step_projects_from_local_facts
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
