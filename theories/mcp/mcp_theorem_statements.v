@@ -1781,13 +1781,16 @@ Section McpTheoremStatements.
       queue_capacity;
     (**
       Honest-to-honest packets sent after GST are delivered within the network
-      delay bound when retained by the per-sender bounded queue.  Retention is
-      not assumed here; it is the protocol proof obligation discharged from the
-      bounded-active-slot fact above plus the executable handlers' deduplication
-      and send bounds.
+      delay bound when retained by the per-sender bounded queue.  Delivery
+      identifies packets by their operational contents rather than the ghost
+      [tp_id], so the same theorem can be reused by a composed execution that
+      filters unrelated traffic and therefore allocates different packet ids.
+      Retention is not assumed here; it is the protocol proof obligation
+      discharged from the bounded-active-slot fact above plus the executable
+      handlers' deduplication and send bounds.
     *)
     mcp_liveness_bounded_queue_synchrony :
-      @bounded_queue_delivery_after McpTimedParamsT
+      @bounded_queue_same_contents_delivery_after McpTimedParamsT
         GST network_delta queue_capacity
         mcp_reliable_packet tr (tn_time net);
     (**

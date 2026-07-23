@@ -816,6 +816,33 @@ Section TimedNetwork.
       delivered_in_event p ev /\
       te_time ev <= deadline.
 
+  (**
+    Two timed packets have the same operational contents when they agree on
+    their sender, network endpoints, message body, and physical send time.
+    [tp_id] is deliberately omitted: it is ghost bookkeeping allocated by one
+    execution and is not visible to protocol handlers.
+  *)
+  Definition same_packet_contents
+      (p q : timed_packet) : Prop :=
+    tp_sender p = tp_sender q /\
+    tp_src p = tp_src q /\
+    tp_dst p = tp_dst q /\
+    tp_body p = tp_body q /\
+    tp_sent_at p = tp_sent_at q.
+
+  (**
+    Delivery of [p] up to ghost packet renaming.  This is the appropriate
+    observation for trace projections that filter unrelated traffic: the two
+    executions allocate different [tp_id] values, but deliver the same message
+    from the same sender to the same destination at the same send time.
+  *)
+  Definition delivered_same_contents_in_trace_by
+      (p : timed_packet) (deadline : PhysTimeNano)
+      (tr : list timed_event) : Prop :=
+    exists delivered,
+      same_packet_contents p delivered /\
+      delivered_in_trace_by delivered deadline tr.
+
   Definition dropped_in_trace_after
       (p : timed_packet) (from_time : PhysTimeNano)
       (tr : list timed_event) : Prop :=
@@ -937,6 +964,26 @@ Section TimedNetwork.
         queue_capacity p
         (gst_delivery_deadline GST Delta (tp_sent_at p)) tr ->
       delivered_in_trace_by
+        p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
+
+  (**
+    Bounded-queue delivery up to ghost packet renaming.  This weakens
+    [bounded_queue_delivery_after] only in the unobservable [tp_id] field and is
+    therefore stable under trace projections that remove unrelated packets.
+  *)
+  Definition bounded_queue_same_contents_delivery_after
+      (GST Delta : PhysTimeNano) (queue_capacity : nat)
+      (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
+    forall p,
+      sent_in_trace p tr ->
+      reliable p ->
+      GST <= tp_sent_at p ->
+      gst_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
+      packet_retained_by_bounded_queue
+        queue_capacity p
+        (gst_delivery_deadline GST Delta (tp_sent_at p)) tr ->
+      delivered_same_contents_in_trace_by
         p (gst_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
   Definition post_gst_synchronous_prefix
