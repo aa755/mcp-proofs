@@ -5686,6 +5686,27 @@ Section McpCadenceChorusProjectionProofs.
     te_time source = te_time target /\
     cadence_event_finalizations_project source target.
 
+  (**
+    Step-level witness retained for liveness transfer.  Besides pairing the
+    two real timed steps, it records the simulation invariant immediately
+    before and after them.  The remaining source suffix identifies the
+    Byzantine replay cursor at each boundary.
+  *)
+  Definition cadence_timed_step_projects
+      (source_event : SourceEventT)
+      (target_event : @timed_event TargetTimedParams) : Prop :=
+    exists rest source_before source_after target_before target_after,
+      @timed_step SourceTimedParams
+        source_before source_after source_event /\
+      @timed_step TargetTimedParams
+        target_before target_after target_event /\
+      cadence_network_projects
+        (source_trace:=source_trace) (watched_slot:=watched_slot)
+        (source_event :: rest) source_before target_before /\
+      cadence_network_projects
+        (source_trace:=source_trace) (watched_slot:=watched_slot)
+        rest source_after target_after.
+
   Lemma cadence_byzantine_state_projects_after_event
       (ev : SourceEventT) (rest : list SourceEventT)
       (v : Validator) (source' : CadenceByzantineData) :
@@ -15935,7 +15956,9 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) [] final_source target_final /\
       List.Forall2
-        cadence_event_observations_project source_trace target_trace.
+        cadence_event_observations_project source_trace target_trace /\
+      List.Forall2
+        cadence_timed_step_projects source_trace target_trace.
   Proof.
     intros Hexec Henv Hwatched Hwatched_number Hfinal_schedule.
     assert
@@ -15954,7 +15977,9 @@ Section McpCadenceChorusProjectionProofs.
               (watched_slot:=watched_slot) []
               final_source target_final /\
             List.Forall2
-              cadence_event_observations_project rest target_trace).
+              cadence_event_observations_project rest target_trace /\
+            List.Forall2
+              cadence_timed_step_projects rest target_trace).
     {
       intros prefix source target rest
         Htrace Hprefix Hremaining Hprojects.
@@ -15973,6 +15998,10 @@ Section McpCadenceChorusProjectionProofs.
         split.
         {
           exact Hprojects.
+        }
+        split.
+        {
+          constructor.
         }
         {
           constructor.
@@ -16169,7 +16198,8 @@ Section McpCadenceChorusProjectionProofs.
              (prefix ++ [source_event]) target1
              Htrace1 Hprefix1 Hprojects1)
           as [target2 [target_trace
-            [Htarget_steps [Hfinal_projects Htrace_projects]]]].
+            [Htarget_steps [Hfinal_projects
+              [Htrace_projects Hstep_projects]]]]].
         exists target2, (target_event :: target_trace).
         split.
         {
@@ -16185,6 +16215,7 @@ Section McpCadenceChorusProjectionProofs.
         {
           exact Hfinal_projects.
         }
+        split.
         {
           constructor.
           {
@@ -16203,6 +16234,30 @@ Section McpCadenceChorusProjectionProofs.
             exact Htrace_projects.
           }
         }
+        {
+          constructor.
+          {
+            exists suffix, source0, source1, target, target1.
+            split.
+            {
+              exact Hstep.
+            }
+            split.
+            {
+              exact Htarget_step.
+            }
+            split.
+            {
+              exact Hprojects.
+            }
+            {
+              exact Hprojects1.
+            }
+          }
+          {
+            exact Hstep_projects.
+          }
+        }
       }
     }
     destruct
@@ -16214,7 +16269,8 @@ Section McpCadenceChorusProjectionProofs.
          (ltac:(constructor))
          Hexec cadence_initial_network_projects)
       as [target_final [target_trace
-        [Htarget_steps [Hfinal_projects Htrace_projects]]]].
+        [Htarget_steps [Hfinal_projects
+          [Htrace_projects Hstep_projects]]]]].
     exists target_final, target_trace.
     split.
     {
@@ -16224,8 +16280,12 @@ Section McpCadenceChorusProjectionProofs.
     {
       exact Hfinal_projects.
     }
+    split.
     {
       exact Htrace_projects.
+    }
+    {
+      exact Hstep_projects.
     }
   Qed.
 
@@ -16245,7 +16305,9 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) [] final_source target_final /\
       List.Forall2
-        cadence_event_observations_project source_trace target_trace.
+        cadence_event_observations_project source_trace target_trace /\
+      List.Forall2
+        cadence_timed_step_projects source_trace target_trace.
   Proof.
     intros Hexec Henv Hwatched Hwatched_number Hin.
     eapply cadence_initialized_execution_projects_from_final_schedule.
