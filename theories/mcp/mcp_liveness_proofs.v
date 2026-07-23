@@ -19937,7 +19937,7 @@ Section McpLivenessProofs.
       {
         destruct
           (decide
-             (te_time ev_sched <= ev_time /\ ev_time < due_time))
+             (te_time ev_sched < ev_time /\ ev_time < due_time))
           as [Htime | Hnot_time].
         {
           left.
@@ -19956,7 +19956,13 @@ Section McpLivenessProofs.
             destruct Htime as [Hge Hlt].
             subst h tm'.
             simpl.
-            repeat split; assumption.
+            split.
+            {
+              split; reflexivity.
+            }
+            {
+              exact (conj Hge Hlt).
+            }
           }
         }
         {
@@ -20254,7 +20260,7 @@ Section McpLivenessProofs.
       exists ev_fire.
       split; [ exact Hfire_in | ].
       split; [ exact Htimer | ].
-      split; [ exact Hsched | ].
+      split; [ apply Nat.lt_le_incl; exact Hsched | ].
       split.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
@@ -20552,7 +20558,7 @@ Section McpLivenessProofs.
       split; [ exact Hopened | ].
       split; [ exact Hvote_in | ].
       split; [ exact Htimer | ].
-      split; [ exact Hopen_before | ].
+      split; [ apply Nat.lt_le_incl; exact Hopen_before | ].
       assert
         (Htimer_not_early :
           slot_deadline s + clock_epsilon <=
@@ -20873,7 +20879,7 @@ Section McpLivenessProofs.
       split; [ exact Hopened | ].
       split; [ exact Hfallback_in | ].
       split; [ exact Htimer | ].
-      split; [ exact Hopen_before | ].
+      split; [ apply Nat.lt_le_incl; exact Hopen_before | ].
       assert
         (Htimer_not_early :
           slot_deadline s + phase_gap + clock_epsilon <=

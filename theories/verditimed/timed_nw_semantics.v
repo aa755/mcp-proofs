@@ -465,7 +465,7 @@ Section TimedNetwork.
     exists ev_fire,
       In ev_fire tr /\
       event_timer h tm ev_fire /\
-      te_time ev_sched <= te_time ev_fire /\
+      te_time ev_sched < te_time ev_fire /\
       te_time ev_fire < due_time.
 
   (**
@@ -477,8 +477,11 @@ Section TimedNetwork.
     [~ timer_fired_after_schedule_before ... ev_sched ...] premise is what
     makes this compatible with one-shot timers and long traces: after this
     scheduled instance has fired, later due times no longer demand another
-    firing.  The premise is relative to [ev_sched], so an earlier firing of the
-    same timer payload does not excuse a later re-scheduling.
+    firing.  "After" is strict in physical time.  In particular, when a timer
+    callback schedules the same payload again, that callback is the new
+    schedule event and must not count as the firing of its own successor.
+    The premise is relative to [ev_sched], so an earlier firing of the same
+    timer payload does not excuse a later re-scheduling.
   *)
   Definition bounded_local_timer_fairness
       (timer_lag : GlobalTime)
