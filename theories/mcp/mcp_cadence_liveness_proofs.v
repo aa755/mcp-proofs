@@ -1156,4 +1156,170 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    A slot in Conductor's initial window cannot be classified as skipped by an
+    honest Cadence node.  Initial-window membership remains in every honest
+    Conductor history, and the executable higher-slot timer opens the whole
+    scheduled prefix.  Hence the handler event that would first add the slot
+    to the skipped set would also have to open it.
+  *)
+  Lemma cadence_initial_window_slot_not_skipped
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (t slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    node_is_honest v = true ->
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    ~ cadence_slot_skipped_by_time tr t v slot_no.
+  Proof.
+    intros Hexec Hsafety Hhonest Hinitial Hskipped.
+    assert (Hpositive : 1 <= slot_no).
+    {
+      eapply acs_conductor_window_slots_positive
+        with (first:=1).
+      {
+        lia.
+      }
+      {
+        unfold acs_conductor_initial_window_slots in Hinitial.
+        exact Hinitial.
+      }
+    }
+    pose proof
+      (cadence_public_acs_decisions_nonoverlap_holds Hexec Hsafety)
+      as Hnonoverlap.
+    eapply
+      (cadence_public_skipped_observation_reached_prefix_conflict
+         (tr:=tr) (net:=net) (v:=v)
+         (t_skip:=t) (slot_no:=slot_no)).
+    {
+      exact Hexec.
+    }
+    {
+      exact Hsafety.
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hpositive.
+    }
+    {
+      exact Hskipped.
+    }
+    intros pre_open post_open ev_opened opened
+      net_before_open net_after_open st_before_open st_after_open
+      Htr Hprefix_open Hopen_step _Hsuffix_open
+      Hstate_before_open _Hstate_after_open
+      _Hnot_skipped_before _Hskipped_after _Hlt
+      _Hnot_opened _Hnot_completed Hout_opened.
+    assert
+      (Hnetwork_history :
+        cadence_network_public_history tr net_before_open).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Hsafety.
+      }
+      {
+        intros ev Hin.
+        rewrite Htr.
+        eapply cadence_prefix_events_in_full.
+        exact Hin.
+      }
+      {
+        exact Hprefix_open.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    assert (Hstarted : In v (tn_started net_before_open)).
+    {
+      eapply cadence_timed_step_opened_output_started_before; eauto.
+    }
+    pose proof
+      (Hnetwork_history
+         v st_before_open Hhonest Hstarted Hstate_before_open)
+      as Hhistory.
+    eapply cadence_public_history_scheduled_slots_reached.
+    {
+      exact Hhistory.
+    }
+    {
+      exact Hnonoverlap.
+    }
+    {
+      eapply cadence_public_history_initial_window_scheduled.
+      {
+        exact Hhistory.
+      }
+      {
+        exact Hinitial.
+      }
+    }
+  Qed.
+
+  (**
+    Consequently, by the bounded timer-firing horizon every honest node has
+    either visibly opened an initial-window slot or already completed it.
+    This is the executable base case used to bootstrap the later
+    Conductor--Chorus window induction.
+  *)
+  Lemma cadence_initial_window_slot_opened_or_completed_by_time
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (GST clock_skew timer_lag observation_time : nat)
+      (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @bounded_clock_skew
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest) clock_skew ->
+    @bounded_local_timer_fairness
+      CadenceTimedParamsT timer_lag tr (tn_time net) ->
+    @startup_by
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest)
+      (fun _ => GST) tr ->
+    node_is_honest v = true ->
+    0 < slot_no ->
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    Nat.max GST
+      (acs_conductor_schedule_time conductor_config 0 slot_no) +
+      clock_skew + timer_lag <= observation_time ->
+    observation_time <= tn_time net ->
+    cadence_slot_number_opened_by_time
+      tr observation_time v slot_no \/
+    cadence_slot_completed_by_time
+      tr observation_time v slot_no.
+  Proof.
+    intros Hexec Hsafety Hskew Hfair Hstartup Hhonest Hpositive
+      Hinitial Hbound Hend.
+    destruct
+      (cadence_initial_window_slot_reaches_resolution_by_time
+         (tr:=tr) (net:=net)
+         (GST:=GST) (clock_skew:=clock_skew)
+         (timer_lag:=timer_lag) (observation_time:=observation_time)
+         (v:=v) (slot_no:=slot_no)
+         Hexec Hsafety Hskew Hfair Hstartup Hhonest Hpositive
+         Hinitial Hbound Hend)
+      as [Hopened | [Hcompleted | Hskipped]].
+    {
+      left.
+      exact Hopened.
+    }
+    {
+      right.
+      exact Hcompleted.
+    }
+    {
+      exfalso.
+      eapply cadence_initial_window_slot_not_skipped; eauto.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
