@@ -6746,12 +6746,12 @@ Section McpParametricPublicSafetyProofs.
     intros Hhandler Hlocal.
     unfold slot_start_timer_step in Hhandler.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
     apply mcp_set_pending_proposals_preserves_local_votes_vote_provenance_by_time.
@@ -6777,12 +6777,12 @@ Section McpParametricPublicSafetyProofs.
     intros Hhandler Hlocal.
     unfold slot_start_timer_step in Hhandler.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
     apply mcp_set_pending_proposals_preserves_local_chunks_sigs_safe.
@@ -7604,17 +7604,18 @@ Section McpParametricPublicSafetyProofs.
     all: simpl; reflexivity.
   Qed.
 
-  Lemma mcp_partition_due_proposals_no_sent_fast_block
-      (me : Validator) (now : nat) (st : McpLocalStateT Sig)
+  Lemma mcp_partition_slot_start_proposals_no_sent_fast_block
+      (me : Validator) (now : nat) (timer_slot : SlotT)
+      (st : McpLocalStateT Sig)
       (pending remaining : list ProposalT)
       (sent : list (Validator * McpMessageT Sig))
       (dst : Validator) (s_fast : SlotT) (mb : MetaBlockT Sig) :
-    partition_due_proposals
+    partition_slot_start_proposals
       validators network_delta proposal_root proposal_chunk
       proposal_merkle_proof
       (mcp_validator_sign_proposal_root
          validator_private_key sign_proposal_root_with_key)
-      me now st pending = (remaining, sent) ->
+      me now timer_slot st pending = (remaining, sent) ->
     ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig)) sent.
   Proof.
     revert remaining sent.
@@ -7628,46 +7629,61 @@ Section McpParametricPublicSafetyProofs.
     {
       simpl in Hpartition.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof
            (mcp_validator_sign_proposal_root
               validator_private_key sign_proposal_root_with_key)
-           me now st rest)
+           me now timer_slot st rest)
         as [remaining_rest sent_rest] eqn:Hrest.
       destruct
         (decidable.bool_decide
-           (slot_resolved (proposal_slot proposal) st = true)).
+           (proposal_slot proposal = timer_slot)).
       {
-        inversion Hpartition; subst; clear Hpartition.
-        eapply IH.
+        destruct
+          (decidable.bool_decide
+             (slot_resolved (proposal_slot proposal) st = true)).
         {
-          reflexivity.
-        }
-        {
-          exact Hin.
-        }
-      }
-      destruct
-        (decidable.bool_decide
-           (own_slot_proposal me proposal = true /\
-            active_participating (proposal_slot proposal) st = true /\
-            slot_start network_delta (proposal_slot proposal) <= now)).
-      {
-        inversion Hpartition; subst; clear Hpartition.
-        apply in_app_or in Hin.
-        destruct Hin as [Hin_proposal|Hin_rest].
-        {
-          eapply mcp_no_fast_block_in_dissemination_messages.
-          exact Hin_proposal.
-        }
-        {
+          inversion Hpartition; subst; clear Hpartition.
           eapply IH.
           {
             reflexivity.
           }
           {
-            exact Hin_rest.
+            exact Hin.
+          }
+        }
+        destruct
+          (decidable.bool_decide
+             (own_slot_proposal me proposal = true /\
+              active_participating (proposal_slot proposal) st = true /\
+              slot_start network_delta (proposal_slot proposal) <= now)).
+        {
+          inversion Hpartition; subst; clear Hpartition.
+          apply in_app_or in Hin.
+          destruct Hin as [Hin_proposal|Hin_rest].
+          {
+            eapply mcp_no_fast_block_in_dissemination_messages.
+            exact Hin_proposal.
+          }
+          {
+            eapply IH.
+            {
+              reflexivity.
+            }
+            {
+              exact Hin_rest.
+            }
+          }
+        }
+        {
+          inversion Hpartition; subst; clear Hpartition.
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin.
           }
         }
       }
@@ -7684,19 +7700,20 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
-  Lemma mcp_partition_due_proposals_message_sigs_safe
+  Lemma mcp_partition_slot_start_proposals_message_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (me : Validator) (now : nat) (st : McpLocalStateT Sig)
+      (me : Validator) (now : nat) (timer_slot : SlotT)
+      (st : McpLocalStateT Sig)
       (pending remaining : list ProposalT)
       (sent : list (Validator * McpMessageT Sig)) :
     McpParametricAdversaryEnvironmentT ->
     @honest_node Validator node_is_honest me ->
-    partition_due_proposals
+    partition_slot_start_proposals
       validators network_delta proposal_root proposal_chunk
       proposal_merkle_proof
       (mcp_validator_sign_proposal_root
          validator_private_key sign_proposal_root_with_key)
-      me now st pending = (remaining, sent) ->
+      me now timer_slot st pending = (remaining, sent) ->
     forall dst msg,
       In (dst, msg) sent ->
       mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
@@ -7713,61 +7730,77 @@ Section McpParametricPublicSafetyProofs.
     {
       simpl in Hpartition.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof
            (mcp_validator_sign_proposal_root
               validator_private_key sign_proposal_root_with_key)
-           me now st rest)
+           me now timer_slot st rest)
         as [remaining_rest sent_rest] eqn:Hrest.
       destruct
         (decidable.bool_decide
-           (slot_resolved (proposal_slot proposal) st = true))
-        eqn:Hresolved.
+           (proposal_slot proposal = timer_slot))
+        eqn:Hsame_slot.
       {
-        inversion Hpartition; subst remaining sent; clear Hpartition.
-        eapply IH.
+        destruct
+          (decidable.bool_decide
+             (slot_resolved (proposal_slot proposal) st = true))
+          eqn:Hresolved.
         {
-          reflexivity.
-        }
-        {
-          exact Hin.
-        }
-      }
-      destruct
-        (decidable.bool_decide
-           (own_slot_proposal me proposal = true /\
-            active_participating (proposal_slot proposal) st = true /\
-            slot_start network_delta (proposal_slot proposal) <= now))
-        eqn:Hdue.
-      {
-        apply bool_decide_eq_true_1 in Hdue.
-        destruct Hdue as [Hown [_Hactive _Htime]].
-        inversion Hpartition; subst remaining sent; clear Hpartition.
-        apply in_app_or in Hin.
-        destruct Hin as [Hin_proposal|Hin_rest].
-        {
-          eapply mcp_dissemination_message_sigs_safe.
-          {
-            exact Henv.
-          }
-          {
-            exact Hhonest.
-          }
-          {
-            exact Hown.
-          }
-          {
-            exact Hin_proposal.
-          }
-        }
-        {
+          inversion Hpartition; subst remaining sent; clear Hpartition.
           eapply IH.
           {
             reflexivity.
           }
           {
-            exact Hin_rest.
+            exact Hin.
+          }
+        }
+        destruct
+          (decidable.bool_decide
+             (own_slot_proposal me proposal = true /\
+              active_participating (proposal_slot proposal) st = true /\
+              slot_start network_delta (proposal_slot proposal) <= now))
+          eqn:Hdue.
+        {
+          apply bool_decide_eq_true_1 in Hdue.
+          destruct Hdue as [Hown [_Hactive _Htime]].
+          inversion Hpartition; subst remaining sent; clear Hpartition.
+          apply in_app_or in Hin.
+          destruct Hin as [Hin_proposal|Hin_rest].
+          {
+            eapply mcp_dissemination_message_sigs_safe.
+            {
+              exact Henv.
+            }
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hown.
+            }
+            {
+              exact Hin_proposal.
+            }
+          }
+          {
+            eapply IH.
+            {
+              reflexivity.
+            }
+            {
+              exact Hin_rest.
+            }
+          }
+        }
+        {
+          inversion Hpartition; subst remaining sent; clear Hpartition.
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            exact Hin.
           }
         }
       }
@@ -8812,15 +8845,15 @@ Section McpParametricPublicSafetyProofs.
     intros Hstep Hin.
     unfold slot_start_timer_step in Hstep.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hstep; subst outs st' sent timer_commands; clear Hstep.
-    eapply mcp_partition_due_proposals_no_sent_fast_block.
+    eapply mcp_partition_slot_start_proposals_no_sent_fast_block.
     {
       exact Hpartition.
     }
@@ -8851,15 +8884,15 @@ Section McpParametricPublicSafetyProofs.
     intros Henv Hhonest Hstep dst msg Hin.
     unfold slot_start_timer_step in Hstep.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hstep; subst outs st' sent timer_commands; clear Hstep.
-    eapply mcp_partition_due_proposals_message_sigs_safe.
+    eapply mcp_partition_slot_start_proposals_message_sigs_safe.
     {
       exact Henv.
     }
@@ -15765,12 +15798,12 @@ Section McpParametricPublicSafetyProofs.
     intros Hstep Hlocal.
     unfold slot_start_timer_step in Hstep.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hstep; subst outs st' sent timer_commands; clear Hstep.
     apply mcp_set_pending_proposals_preserves_local_evidence_sigs_safe.
@@ -17362,12 +17395,12 @@ Section McpParametricPublicSafetyProofs.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof
            (mcp_validator_sign_proposal_root
               validator_private_key sign_proposal_root_with_key)
-           me now st (mls_pending_proposals st)).
+           me now s_start st (mls_pending_proposals st)).
       inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
       intros target.
       unfold mcp_local_fallback_commit_votes_sigs_safe in Hlocal.
@@ -20116,12 +20149,12 @@ Section McpParametricPublicSafetyProofs.
     intros Hhandler Hlocal.
     unfold slot_start_timer_step in Hhandler.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof
          (mcp_validator_sign_proposal_root
             validator_private_key sign_proposal_root_with_key)
-         me now st (mls_pending_proposals st))
+         me now s st (mls_pending_proposals st))
       as [remaining sent_proposals] eqn:Hpartition.
     inversion Hhandler; subst outs st' sent timer_commands; clear Hhandler.
     intros target.
