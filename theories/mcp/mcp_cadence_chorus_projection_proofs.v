@@ -8276,4 +8276,218 @@ Section McpCadenceChorusProjectionProofs.
     exact Hcompleted.
   Qed.
 
+  Definition mcp_sent_messages_for_slot
+      (s : SlotT) (sent : list (Validator * McpMessageT)) : Prop :=
+    forall dst msg,
+      In (dst, msg) sent ->
+      mcp_message_slot msg = s.
+
+  Lemma mcp_sent_messages_for_slot_nil (s : SlotT) :
+    mcp_sent_messages_for_slot s [].
+  Proof.
+    intros dst msg Hin.
+    contradiction.
+  Qed.
+
+  Lemma mcp_sent_messages_for_slot_app
+      (s : SlotT) (left right : list (Validator * McpMessageT)) :
+    mcp_sent_messages_for_slot s left ->
+    mcp_sent_messages_for_slot s right ->
+    mcp_sent_messages_for_slot s (left ++ right).
+  Proof.
+    intros Hleft Hright dst msg Hin.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    - exact (Hleft dst msg Hin).
+    - exact (Hright dst msg Hin).
+  Qed.
+
+  Lemma mcp_sent_messages_for_slot_broadcast
+      (s : SlotT) (msg : McpMessageT) :
+    mcp_message_slot msg = s ->
+    mcp_sent_messages_for_slot s (broadcast validators msg).
+  Proof.
+    intros Hslot dst sent_msg Hin.
+    unfold broadcast in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [destination [Hitem _]].
+    inversion Hitem; subst sent_msg.
+    exact Hslot.
+  Qed.
+
+  Lemma mcp_sent_for_slot_other_from_uniform
+      (s : SlotT) (sent : list (Validator * McpMessageT)) :
+    s <> watched_slot ->
+    mcp_sent_messages_for_slot s sent ->
+    mcp_sent_for_slot watched_slot sent = [].
+  Proof.
+    intros Hslot Huniform.
+    induction sent as [|[dst msg] rest IH].
+    - reflexivity.
+    - unfold mcp_sent_messages_for_slot in Huniform.
+      assert (Hmsg : mcp_message_slot msg = s).
+      {
+        apply (Huniform dst msg).
+        simpl.
+        left.
+        reflexivity.
+      }
+      assert
+        (Hrest : mcp_sent_messages_for_slot s rest).
+      {
+        intros dst' msg' Hin.
+        apply (Huniform dst' msg').
+        simpl.
+        right.
+        exact Hin.
+      }
+      simpl.
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      simpl.
+      rewrite Hmsg.
+      rewrite bool_decide_eq_false_2 by exact Hslot.
+      exact (IH Hrest).
+  Qed.
+
+  Lemma fallback_redissemination_messages_for_slot
+      (s : SlotT) (proposer : Validator)
+      (root : Root) (proposer_sig : Sig) :
+    mcp_sent_messages_for_slot s
+      (fallback_redissemination_messages
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof
+         s proposer root proposer_sig).
+  Proof.
+    unfold fallback_redissemination_messages.
+    intros dst msg Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [destination [Hitem _]].
+    inversion Hitem; subst msg.
+    reflexivity.
+  Qed.
+
+  Lemma fallback_signed_evidence_messages_for_slot
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (proposer : Validator)
+      (ev : Validator * @Evidence Validator Root Sig)
+      (sent : list (Validator * McpMessageT)) :
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry me s slot_state proposer = (ev, sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hresult.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hresult.
+    destruct
+      (fallback_decoded_root me s proposer
+         (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_sig] |].
+    - inversion Hresult; subst sent.
+      apply fallback_redissemination_messages_for_slot.
+    - inversion Hresult; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
+  Lemma fallback_evidence_messages_for_slot
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (proposers : list Validator)
+      (evidence : list (Validator * @Evidence Validator Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry me s slot_state proposers = (evidence, sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    revert evidence sent.
+    induction proposers as [|proposer rest IH];
+      intros evidence sent Hresult.
+    - simpl in Hresult.
+      inversion Hresult; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
+    - simpl in Hresult.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry me s slot_state rest)
+        as [rest_evidence rest_sent] eqn:Hrest.
+      pose proof (IH rest_evidence rest_sent eq_refl) as Hrest_sent.
+      destruct
+        (lookup_evidence proposer (mss_evidence slot_state))
+        as [old_evidence |].
+      + destruct old_evidence.
+        * inversion Hresult; subst sent.
+          exact Hrest_sent.
+        * destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               sign_fallback_entry me s slot_state proposer)
+            as [new_evidence new_sent] eqn:Hnew.
+          inversion Hresult; subst sent.
+          apply mcp_sent_messages_for_slot_app.
+          -- eapply fallback_signed_evidence_messages_for_slot.
+             exact Hnew.
+          -- exact Hrest_sent.
+        * destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               sign_fallback_entry me s slot_state proposer)
+            as [new_evidence new_sent] eqn:Hnew.
+          inversion Hresult; subst sent.
+          apply mcp_sent_messages_for_slot_app.
+          -- eapply fallback_signed_evidence_messages_for_slot.
+             exact Hnew.
+          -- exact Hrest_sent.
+        * destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               sign_fallback_entry me s slot_state proposer)
+            as [new_evidence new_sent] eqn:Hnew.
+          inversion Hresult; subst sent.
+          apply mcp_sent_messages_for_slot_app.
+          -- eapply fallback_signed_evidence_messages_for_slot.
+             exact Hnew.
+          -- exact Hrest_sent.
+      + destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof fallback_decoded_root
+             sign_fallback_entry me s slot_state proposer)
+          as [new_evidence new_sent] eqn:Hnew.
+        inversion Hresult; subst sent.
+        apply mcp_sent_messages_for_slot_app.
+        * eapply fallback_signed_evidence_messages_for_slot.
+          exact Hnew.
+        * exact Hrest_sent.
+  Qed.
+
+  Lemma fallback_vote_messages_for_slot
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (vote : FallbackVoteMessageT)
+      (sent : list (Validator * McpMessageT)) :
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me s slot_state = (vote, sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hresult.
+    unfold fallback_vote_and_messages_for in Hresult.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         sign_fallback_entry me s slot_state (slot_proposers s))
+      as [evidence messages] eqn:Hevidence.
+    inversion Hresult; subst sent.
+    eapply fallback_evidence_messages_for_slot.
+    exact Hevidence.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
