@@ -6752,6 +6752,54 @@ Section McpCadenceChorusProjectionProofs.
     repeat split; try assumption; try (destruct net; reflexivity).
   Qed.
 
+  Lemma cadence_source_timer_step_inv
+      (net net' : @timed_network SourceTimedParams)
+      (event_time : GlobalTime) (h : Validator)
+      (tm : CadenceTimerT)
+      (outputs : list CadenceOutputT)
+      (new_packets : list (@timed_packet SourceTimedParams))
+      (commands : list (timer_command CadenceTimerT)) :
+    @timed_step SourceTimedParams net net'
+      {|
+        te_time := event_time;
+        te_kind :=
+          @TimedEventTimer SourceTimedParams
+            h tm outputs new_packets commands;
+      |} ->
+    exists pre post scheduled d sent next_id',
+      tn_time net < event_time /\
+      tn_timers net = pre ++ scheduled :: post /\
+      st_owner scheduled = h /\
+      st_timer scheduled = tm /\
+      In h (tn_started net) /\
+      st_deadline scheduled <= local_clock h event_time /\
+      @handle_timer SourceTimedParams
+        (local_clock h event_time) h tm (tn_state net h) =
+        (outputs, d, sent, commands) /\
+      @tag_packets_from SourceTimedParams
+        event_time (tn_next_id net) h sent =
+        (new_packets, next_id') /\
+      net' =
+        (net
+           &: _tn_time .= event_time
+           &: _tn_state .=
+                (@update_node_state SourceTimedParams
+                   (tn_state net) h d)
+           &: _tn_packets .= (new_packets ++ tn_packets net)
+           &: _tn_timers .=
+                (@apply_timer_commands SourceTimedParams
+                   h commands (pre ++ post))
+           &: _tn_next_id .= next_id').
+  Proof.
+    intros Hstep.
+    inversion Hstep; subst; try discriminate.
+    all: try (destruct timer_commands0; discriminate).
+    exists pre, post, scheduled, d, sent, next_id'.
+    repeat split; try assumption.
+    all: try (destruct net; reflexivity).
+    all: reflexivity.
+  Qed.
+
   Lemma cadence_honest_deliver_matched_step_projects
       (rest : list SourceEventT)
       (source : @timed_network SourceTimedParams)
