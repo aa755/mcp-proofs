@@ -4356,7 +4356,10 @@ Section McpCadenceChorusProjectionProofs.
       run_honest_input_timer_commands
         me (MInputOpenSlot watched_slot) target /\
     cadence_honest_chorus_state_projects
-      watched_slot (cls_chorus source_local') target'.
+      watched_slot (cls_chorus source_local') target' /\
+    (forall pv,
+      In (MOutputFinalized pv) target_outputs ->
+      In (COutputChorus (MOutputFinalized pv)) source_outputs).
   Proof.
     intros Hwatched Hnumbers Hreaches Hwithin Hprojects Hsource Htarget.
     cbn [cadence_honest_timer_handler] in Hsource.
@@ -4407,8 +4410,20 @@ Section McpCadenceChorusProjectionProofs.
       exact Hcommands.
     }
     {
-      rewrite Hchorus.
-      exact Hstate.
+      split.
+      {
+        rewrite Hchorus.
+        exact Hstate.
+      }
+      {
+        intros pv Hin.
+        unfold run_honest_input, honest_input_handler in Htarget.
+        destruct
+          (slot_opened watched_slot target ||
+           slot_resolved watched_slot target);
+          inversion Htarget; subst target_outputs;
+          cbn in Hin; intuition discriminate.
+      }
     }
   Qed.
 
