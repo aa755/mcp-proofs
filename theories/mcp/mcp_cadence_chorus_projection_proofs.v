@@ -19,6 +19,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -14441,6 +14442,331 @@ Section McpCadenceChorusProjectionProofs.
       intros opened Hopened.
       left.
       exact Hopened.
+    }
+  Qed.
+
+  Lemma projection_in_open_slots_slot_opened
+      (s : SlotT) (st : McpLocalStateT) :
+    In s (mls_open_slots st) ->
+    slot_opened s st = true.
+  Proof.
+    intros Hin.
+    unfold slot_opened.
+    apply List.existsb_exists.
+    exists s.
+    split.
+    {
+      exact Hin.
+    }
+    {
+      apply bool_decide_eq_true_2.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma projection_timed_step_exact_opened_slots_source_for_node
+      (net net' : @timed_network SourceTimedParams)
+      (ev : SourceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step SourceTimedParams net net' ev ->
+    tn_state net v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st) ->
+    tn_state net' v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st') ->
+    forall s,
+      In s (mls_open_slots (cls_chorus st')) ->
+      In s (mls_open_slots (cls_chorus st)) \/
+      @event_outputs SourceTimedParams
+        v (COutputChorus (MOutputOpened s)) ev.
+  Proof.
+    intros Hstep Hstate Hstate_after s Hopened.
+    pose proof Hstep as Hsource.
+    eapply cadence_timed_step_slot_source_for_node
+      with
+        (marked := fun st0 _ =>
+          slot_opened s (cls_chorus st0))
+        (source_output := fun _ _ out =>
+          out = COutputChorus (MOutputOpened s))
+        (slot_no := 0)
+      in Hsource.
+    {
+      destruct Hsource as [Hold | [out [Hout Houtputs]]].
+      {
+        left.
+        exact (slot_opened_true_in s (cls_chorus st) Hold).
+      }
+      {
+        subst out.
+        right.
+        exact Houtputs.
+      }
+    }
+    {
+      intros now me src msg st0 st1 outputs sent Hhandler _ Hmark.
+      pose proof (slot_opened_true_in s (cls_chorus st1) Hmark)
+        as Hopened1.
+      destruct
+        (projection_honest_net_handler_exact_opened_slots_source
+           (st':=st1) (outputs:=outputs) (sent:=sent)
+           now me src msg st0 Hhandler s Hopened1)
+        as [Hold | Hout].
+      {
+        left.
+        exact
+          (projection_in_open_slots_slot_opened
+             s (cls_chorus st0) Hold).
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputOpened s)).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+    }
+    {
+      intros me inp st0 st1 outputs sent Hhandler _ Hmark.
+      pose proof (slot_opened_true_in s (cls_chorus st1) Hmark)
+        as Hopened1.
+      destruct
+        (projection_honest_input_handler_exact_opened_slots_source
+           (st':=st1) (outputs:=outputs) (sent:=sent)
+           me inp st0 Hhandler s Hopened1)
+        as [Hold | Hout].
+      {
+        left.
+        exact
+          (projection_in_open_slots_slot_opened
+             s (cls_chorus st0) Hold).
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputOpened s)).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+    }
+    {
+      intros me st0 st1 outputs sent timer_commands Hhandler _ Hmark.
+      pose proof (slot_opened_true_in s (cls_chorus st1) Hmark)
+        as Hopened1.
+      destruct
+        (projection_honest_startup_handler_exact_opened_slots_source
+           (me:=me) (st:=st0) (st':=st1)
+           (outputs:=outputs) (sent:=sent) (timers:=timer_commands)
+           Hhandler s Hopened1)
+        as [Hold | Hout].
+      {
+        left.
+        exact
+          (projection_in_open_slots_slot_opened
+             s (cls_chorus st0) Hold).
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputOpened s)).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+    }
+    {
+      intros now me tm st0 st1 outputs sent timer_commands
+        Hhandler _ Hmark.
+      pose proof (slot_opened_true_in s (cls_chorus st1) Hmark)
+        as Hopened1.
+      destruct
+        (projection_honest_timer_handler_exact_opened_slots_source
+           (st':=st1) (outputs:=outputs) (sent:=sent)
+           (timers:=timer_commands) now me tm st0 Hhandler s Hopened1)
+        as [Hold | Hout].
+      {
+        left.
+        exact
+          (projection_in_open_slots_slot_opened
+             s (cls_chorus st0) Hold).
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputOpened s)).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hstate_after.
+    }
+    {
+      exact
+        (projection_in_open_slots_slot_opened
+           s (cls_chorus st') Hopened).
+    }
+  Qed.
+
+  Lemma projection_timed_step_star_exact_opened_slots_source_for_node
+      (net net' : @timed_network SourceTimedParams)
+      (tr : list SourceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step_star SourceTimedParams net net' tr ->
+    tn_state net v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st) ->
+    tn_state net' v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st') ->
+    forall s,
+      In s (mls_open_slots (cls_chorus st')) ->
+      In s (mls_open_slots (cls_chorus st)) \/
+      exists ev,
+        In ev tr /\
+        @event_outputs SourceTimedParams
+          v (COutputChorus (MOutputOpened s)) ev.
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      |net1 net2 net3 ev tr' Hstep Hstar IH];
+      intros st0 st3 Hstate0 Hstate3 s Hopened.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hopened.
+    }
+    {
+      destruct
+        (cadence_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      destruct (IH st2 st3 Hstate2 Hstate3 s Hopened)
+        as [Hopened_mid | [ev_done [Hin_done Hout_done]]].
+      {
+        destruct
+          (projection_timed_step_exact_opened_slots_source_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) (st':=st2)
+             v Hstep Hstate0 Hstate2 s Hopened_mid)
+          as [Hopened_initial | Hout_step].
+        {
+          left.
+          exact Hopened_initial.
+        }
+        {
+          right.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hout_step.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_done.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_done.
+        }
+        {
+          exact Hout_done.
+        }
+      }
+    }
+  Qed.
+
+  Lemma projection_active_participating_opened_output
+      (tr : list SourceEventT)
+      (net : @timed_network SourceTimedParams)
+      (v : Validator) (s : SlotT) (st : CadenceLocalStateT) :
+    @initialized_timed_execution SourceTimedParams tr net ->
+    node_is_honest v = true ->
+    tn_state net v =
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData st) ->
+    active_participating s (cls_chorus st) = true ->
+    exists ev,
+      In ev tr /\
+      @event_outputs SourceTimedParams
+        v (COutputChorus (MOutputOpened s)) ev.
+  Proof.
+    intros Hexec Hhonest Hstate Hactive.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network SourceTimedParams) v =
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData cadence_initial_local_state)).
+    {
+      replace
+        (tn_state (@timed_init_network SourceTimedParams) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    pose proof
+      (active_participating_opened s (cls_chorus st) Hactive) as Hopened.
+    destruct
+      (@projection_timed_step_star_exact_opened_slots_source_for_node
+         (@timed_init_network SourceTimedParams) net tr v
+         cadence_initial_local_state st
+         Hexec Hinit_state Hstate s Hopened)
+      as [Hinitial_opened | [ev [Hin Hout]]].
+    {
+      simpl in Hinitial_opened.
+      contradiction.
+    }
+    {
+      exists ev.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Hout.
+      }
     }
   Qed.
 
