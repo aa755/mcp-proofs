@@ -1998,6 +1998,115 @@ Section McpProtocol.
        sent_vote ++ sent_fallback)
     else ([], st, []).
 
+  Definition retry_interval : LocalTime :=
+    2 * clock_epsilon + network_delta + 1.
+
+  Definition own_vote_message
+      (me : Validator) (slot_state : McpSlotState)
+      : option VoteMessage :=
+    List.find
+      (fun vote => bool_decide (vote_message_voter vote = me))
+      (mss_votes slot_state).
+
+  Definition own_fallback_vote_message
+      (me : Validator) (slot_state : McpSlotState)
+      : option FallbackVoteMessage :=
+    List.find
+      (fun vote => bool_decide (fallback_vote_voter vote = me))
+      (mss_fallback_votes slot_state).
+
+  Definition own_commit_vote_message
+      (me : Validator) (slot_state : McpSlotState)
+      : option CommitVoteRecord :=
+    List.find
+      (fun vote => bool_decide (commit_vote_voter vote = me))
+      (mss_commit_votes slot_state).
+
+  Definition own_fallback_commit_vote_message
+      (me : Validator) (slot_state : McpSlotState)
+      : option FallbackCommitVoteRecord :=
+    List.find
+      (fun vote => bool_decide (fallback_commit_vote_voter vote = me))
+      (mss_fallback_commit_votes slot_state).
+
+  Fixpoint retry_fast_commit_certificate
+      (s : SlotT)
+      (candidates all_votes : list CommitVoteRecord)
+      : list (Validator * McpMessage) :=
+    match candidates with
+    | [] => []
+    | vote :: rest =>
+        let entries := commit_vote_entries vote in
+        match try_fast_commit_certificate s entries all_votes with
+        | Some cert => broadcast (MMsgFastCommitQC s entries cert)
+        | None => retry_fast_commit_certificate s rest all_votes
+        end
+    end.
+
+  Fixpoint retry_fallback_commit_certificate
+      (s : SlotT)
+      (candidates all_votes : list FallbackCommitVoteRecord)
+      : list (Validator * McpMessage) :=
+    match candidates with
+    | [] => []
+    | vote :: rest =>
+        let entries := fallback_commit_vote_entries vote in
+        match try_fallback_commit_certificate s entries all_votes with
+        | Some cert => broadcast (MMsgFallbackCommitQC s entries cert)
+        | None => retry_fallback_commit_certificate s rest all_votes
+        end
+    end.
+
+  Definition retry_fast_block
+      (s : SlotT) (slot_state : McpSlotState)
+      : list (Validator * McpMessage) :=
+    if mss_fast_block_sent slot_state
+    then
+      match fast_metablock_from_evidence s (mss_evidence slot_state) with
+      | Some mb => broadcast (MMsgFastBlock s mb)
+      | None => []
+      end
+    else [].
+
+  Definition retry_stored_message {Message : Type}
+      (wrap : Message -> McpMessage) (stored : option Message)
+      : list (Validator * McpMessage) :=
+    match stored with
+    | Some msg => broadcast (wrap msg)
+    | None => []
+    end.
+
+  (**
+    Re-send only protocol evidence already produced and retained by this honest
+    validator.  This is the executable retransmission needed when packets sent
+    before GST may be lost: after GST, a retry creates fresh packets covered by
+    the ordinary bounded-delivery contract.
+
+    The helper never creates a new first-round, path, or commit vote.  It
+    re-broadcasts the validator's stored votes, a fast block reconstructed from
+    stored FastQCs, and any commitment certificate reconstructible from the
+    locally stored quorum.  Duplicate deliveries are harmless because the
+    receive handlers deduplicate votes by validator.
+  *)
+  Definition retry_slot_messages
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : list (Validator * McpMessage) :=
+    retry_stored_message MMsgVote
+      (own_vote_message me slot_state) ++
+    retry_stored_message MMsgFallbackVote
+      (own_fallback_vote_message me slot_state) ++
+    retry_fast_block s slot_state ++
+    retry_stored_message MMsgCommitVote
+      (own_commit_vote_message me slot_state) ++
+    retry_stored_message MMsgFallbackCommitVote
+      (own_fallback_commit_vote_message me slot_state) ++
+    retry_fast_commit_certificate
+      s (mss_commit_votes slot_state) (mss_commit_votes slot_state) ++
+    retry_fallback_commit_certificate
+      s
+      (mss_fallback_commit_votes slot_state)
+      (mss_fallback_commit_votes slot_state).
+
   Definition slot_start_timer_step
       (me : Validator) (now : LocalTime) (s : SlotT) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -2026,7 +2135,16 @@ Section McpProtocol.
     | MTimerMvba s =>
         let '(outs, st', sent) :=
           slot_phase_step me now s st in
-        (outs, st', sent, [])
+        let retry_sent :=
+          retry_slot_messages me s (get_slot_state s st') in
+        let retry_timers :=
+          if slot_resolved s st'
+          then []
+          else
+            [ScheduleTimerAt
+               (now + retry_interval)
+               (MTimerMvba s)] in
+        (outs, st', sent ++ retry_sent, retry_timers)
     end.
 
   Definition honest_timer_handler
