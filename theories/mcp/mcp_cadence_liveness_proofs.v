@@ -7143,6 +7143,184 @@ Section McpCadenceLivenessProofs.
     exact Hp_delivered.
   Qed.
 
+  Lemma cadence_public_liveness_no_early_open
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (s : SlotT) (v : Validator) (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    In s watched_slots ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell s ->
+    @cadence_honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_outputs CadenceTimedParamsT
+      v (COutputChorus (MOutputOpened s)) ev ->
+    slot_start network_delta s <= te_time ev.
+  Proof using Type.
+    intros Hexec Henv Hin_watched _Heligible Hhonest Hin_ev Hopened.
+    pose proof Hhonest as Hhonest_bool.
+    unfold cadence_honest_node in Hhonest_bool.
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor.
+    assert
+      (Hopened_by_time :
+        cadence_slot_number_opened_by_time
+          tr (te_time ev) v (slot_number s)).
+    {
+      exists s.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exists ev.
+        repeat split.
+        {
+          exact Hin_ev.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hopened.
+        }
+      }
+    }
+    destruct
+      (cadence_public_opened_observation_timer_source
+         (tr:=tr) (net:=net) (v:=v)
+         (t:=te_time ev) (slot_no:=slot_number s)
+         Hexec Hconductor Hhonest Hopened_by_time)
+      as [opened [ev_open [fired
+        [Hopened_number [Hin_open [Hopen_time
+          [Hopened_output [Htimer Hslot_le]]]]]]]].
+    destruct
+      (cadence_open_slot_timer_firing_has_prior_conductor_output_due
+         (tr:=tr) (net:=net) ev_open (v:=v) fired
+         Hexec Hhonest_bool Hin_open Htimer)
+      as [deadline [ev_sched
+        [Hin_sched [Hscheduled
+          [Hschedule_output [_Hschedule_before Hdeadline_due]]]]]].
+    pose proof
+      (cadence_honest_schedule_output_after_slot_start
+         (tr:=tr) (net:=net) ev_sched (v:=v) fired deadline
+         Hexec Hhonest_bool Hin_sched Hschedule_output)
+      as Hschedule_after_start.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule_env.
+    pose proof
+      (cadence_public_slot_schedule_network_delta_matches Hschedule_env)
+      as Hdelta_matches.
+    pose proof
+      (cadence_public_slot_schedule_clock_epsilon_matches Hschedule_env)
+      as Hepsilon_matches.
+    rewrite Hdelta_matches, Hepsilon_matches in Hschedule_after_start.
+    destruct
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time ev_open) Hhonest)
+      as [Hclock_upper _Hclock_lower].
+    change
+      (local_clock v (te_time ev_open) <=
+        te_time ev_open + clock_epsilon)
+      in Hclock_upper.
+    assert
+      (Hfired_after_start :
+        slot_start network_delta fired <= te_time ev_open).
+    {
+      assert
+        (Hwith_epsilon :
+          slot_start network_delta fired + clock_epsilon <=
+          te_time ev_open + clock_epsilon).
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hschedule_after_start.
+        }
+        eapply Nat.le_trans.
+        {
+          exact Hdeadline_due.
+        }
+        {
+          exact Hclock_upper.
+        }
+      }
+      exact
+        ((proj2
+            (Nat.add_le_mono_r
+               (slot_start network_delta fired)
+               (te_time ev_open) clock_epsilon))
+           Hwith_epsilon).
+    }
+    pose proof
+      (cadence_public_liveness_watched_slots_scheduled
+         Henv s Hin_watched)
+      as Hs_scheduled.
+    pose proof
+      (cadence_scheduled_open_timer_in_schedule_public
+         (tr:=tr) (net:=net) (ev_sched:=ev_sched)
+         (v:=v) (opened:=fired) (deadline:=deadline)
+         Hexec Hconductor Hhonest_bool Hin_sched Hscheduled)
+      as Hfired_scheduled.
+    unfold cadence_slot_in_schedule, slot_in_schedule
+      in Hs_scheduled, Hfired_scheduled.
+    destruct Hs_scheduled as [Hs_positive Hs_canonical].
+    destruct Hfired_scheduled as [Hfired_positive Hfired_canonical].
+    assert
+      (Hstarts_ordered :
+        slot_start network_delta s <=
+        slot_start network_delta fired).
+    {
+      destruct
+        (Nat.eq_dec (slot_number s) (slot_number fired))
+        as [Hnumbers_equal | Hnumbers_differ].
+      {
+        assert (Hs_eq_fired : s = fired).
+        {
+          rewrite <- Hs_canonical, <- Hfired_canonical.
+          rewrite Hnumbers_equal.
+          reflexivity.
+        }
+        subst fired.
+        reflexivity.
+      }
+      {
+        destruct
+          (cadence_public_slot_schedule_wf Hschedule_env)
+          as [_Hnumbers [_Hproposers Hdeadlines]].
+        assert
+          (Hnumbers_lt :
+            slot_number s < slot_number fired)
+          by lia.
+        pose proof
+          (Hdeadlines
+             (slot_number s) (slot_number fired)
+             Hs_positive Hnumbers_lt)
+          as Hdeadline_order.
+        rewrite Hs_canonical, Hfired_canonical in Hdeadline_order.
+        unfold slot_start.
+        lia.
+      }
+    }
+    eapply Nat.le_trans.
+    {
+      exact Hstarts_ordered.
+    }
+    eapply Nat.le_trans.
+    {
+      exact Hfired_after_start.
+    }
+    {
+      exact Hopen_time.
+    }
+  Qed.
+
   Lemma cadence_public_liveness_no_honest_open_skip_conflict
       (GST ell conductor_open_lag timer_lag mvba_latency
        slot_period : nat)
