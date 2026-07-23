@@ -13691,6 +13691,152 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_byzantine_timer_step_projects
+      (rest : list SourceEventT)
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) (h : Validator)
+      (source_timer : CadenceTimerT)
+      (source_outputs : list CadenceOutputT)
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (source_commands : list (timer_command CadenceTimerT)) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind :=
+          @TimedEventTimer SourceTimedParams
+            h source_timer source_outputs source_packets source_commands;
+      |} in
+    node_is_honest h = false ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hbyzantine Hprojects Hstep.
+    destruct
+      (cadence_source_timer_step_inv Hstep)
+      as [source_prefix [source_suffix [scheduled [source_state'
+        [source_sent [source_next'
+          [Htime [Hsource_queue [Howner [Htimer [Hstarted
+            [Hdeadline [Hsource_handler
+              [Hsource_tag Hsource_after]]]]]]]]]]]]]].
+    subst source_after h source_timer.
+    pose proof
+      (cadence_projected_states Hprojects (st_owner scheduled)) as Hnode.
+    inversion Hnode; subst; try congruence.
+    replace (tn_state source (st_owner scheduled)) with
+      (@CadenceByzantineNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData source0)
+      in Hsource_handler by exact H.
+    destruct
+      (cadence_byzantine_timer_handler
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) source0)
+      as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+        byzantine_commands]
+      eqn:Hbyzantine_handler.
+    cbn [handle_timer timed_protocol_params
+      SourceTimedParams CadenceProjectionSourceTimedParams
+      CadenceTimedParams CadenceTimedProtocolParams
+      cadence_timer_handler] in Hsource_handler.
+    rewrite Hbyzantine_handler in Hsource_handler.
+    inversion Hsource_handler;
+      subst source_outputs source_state' source_sent source_commands;
+      clear Hsource_handler.
+    assert
+      (Hsource_queue_projects :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ scheduled :: source_suffix)
+          (tn_timers target)).
+    {
+      rewrite <- Hsource_queue.
+      exact (cadence_projected_timers Hprojects).
+    }
+    assert
+      (Hrest_timers :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ source_suffix) (tn_timers target)).
+    {
+      eapply cadence_timer_queue_projects_remove_byzantine.
+      {
+        exact Hsource_queue_projects.
+      }
+      {
+        exact Hbyzantine.
+      }
+    }
+    assert
+      (Hcommand_timers :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (@apply_timer_commands SourceTimedParams
+             (st_owner scheduled) byzantine_commands
+             (source_prefix ++ source_suffix))
+          (tn_timers target)).
+    {
+      eapply cadence_apply_byzantine_source_timer_commands_projects.
+      {
+        exact Hbyzantine.
+      }
+      {
+        exact Hrest_timers.
+      }
+    }
+    eapply
+      (cadence_byzantine_started_step_projects
+         (ev:=
+            {|
+              te_time := event_time;
+              te_kind :=
+                @TimedEventTimer SourceTimedParams
+                  (st_owner scheduled) (st_timer scheduled)
+                  byzantine_outputs source_packets byzantine_commands;
+            |})
+         (rest:=rest) (source:=source) (target:=target)
+         (event_time:=event_time) (h:=st_owner scheduled)
+         byzantine_state' byzantine_sent
+         (source_packets:=source_packets)
+         (source_base:=tn_packets source)
+         (source_timers:=
+            @apply_timer_commands SourceTimedParams
+              (st_owner scheduled) byzantine_commands
+              (source_prefix ++ source_suffix))
+         (source_next':=source_next')).
+    {
+      reflexivity.
+    }
+    {
+      exact Hbyzantine.
+    }
+    {
+      exact Hprojects.
+    }
+    {
+      exact Htime.
+    }
+    {
+      exact Hstarted.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hsource_tag.
+    }
+    {
+      exact (cadence_projected_packets Hprojects).
+    }
+    {
+      exact Hcommand_timers.
+    }
+  Qed.
+
   Lemma cadence_timed_step_star_projects_from_step
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
