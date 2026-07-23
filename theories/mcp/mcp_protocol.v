@@ -1781,6 +1781,38 @@ Section McpProtocol.
         else (proposal :: remaining, sent)
     end.
 
+  (**
+    Process the pending proposals whose slot-start timer just fired.
+
+    A timer for [timer_slot] must not act as a heartbeat for proposals in
+    other slots.  This mirrors the paper's per-slot
+    [propose(proposal)] action: a proposal is disseminated at its own slot's
+    start, while proposals for other slots remain pending for their respective
+    timers.
+  *)
+  Fixpoint partition_slot_start_proposals
+      (me : Validator) (now : nat) (timer_slot : SlotT)
+      (st : McpLocalState) (pending : list ProposalT)
+      : list ProposalT * list (Validator * McpMessage) :=
+    match pending with
+    | [] => ([], [])
+    | proposal :: rest =>
+        let '(remaining, sent) :=
+          partition_slot_start_proposals me now timer_slot st rest in
+        if bool_decide (proposal_slot proposal = timer_slot)
+        then
+          if bool_decide
+               (slot_resolved (proposal_slot proposal) st = true)
+          then (remaining, sent)
+          else if bool_decide
+               (own_slot_proposal me proposal = true /\
+                active_participating (proposal_slot proposal) st = true /\
+                slot_start network_delta (proposal_slot proposal) <= now)
+          then (remaining, dissemination_messages proposal ++ sent)
+          else (proposal :: remaining, sent)
+        else (proposal :: remaining, sent)
+    end.
+
   Definition chunk_seen
       (chunk : ChunkMessage) (chunks : list ChunkMessage) : bool :=
     existsb (fun old => bool_decide (old = chunk)) chunks.
@@ -1971,8 +2003,8 @@ Section McpProtocol.
       : list McpOutput * McpLocalState *
         list (Validator * McpMessage) * list (timer_command McpTimer) :=
     let '(remaining, sent_proposals) :=
-      partition_due_proposals
-        me now st (mls_pending_proposals st) in
+      partition_slot_start_proposals
+        me now s st (mls_pending_proposals st) in
     let st1 := set_pending_proposals remaining st in
     ([], st1, sent_proposals, []).
 
