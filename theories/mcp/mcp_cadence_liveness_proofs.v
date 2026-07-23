@@ -378,6 +378,136 @@ Section GenericRecurringTimerFairness.
       }
     }
   Qed.
+
+  Lemma timed_step_timer_event_from_pending_due
+      (net net' : @timed_network timed_params)
+      (ev : EventT)
+      (h : name)
+      (tm : timer_payload) :
+    timed_step net net' ev ->
+    event_timer h tm ev ->
+    exists scheduled,
+      In scheduled (tn_timers net) /\
+      st_owner scheduled = h /\
+      st_timer scheduled = tm /\
+      st_deadline scheduled <= local_time h (te_time ev).
+  Proof.
+    intros Hstep Htimer.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+        new_packets next_id' Htime Hpackets Hhandler Htag
+      | net0 event_time h' inp outputs d sent new_packets next_id'
+        Htime Hhandler Htimer_commands_empty Htag
+      | net0 event_time h' inp outputs d sent timer_commands
+        new_packets next_id' Htime Hhandler Htimer_commands Htag
+      | net0 event_time h' outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ].
+    {
+      simpl in Htimer.
+      destruct timer_commands; contradiction.
+    }
+    all: simpl in Htimer; try contradiction.
+    destruct Htimer as [Howner Htm].
+    subst h tm.
+    exists scheduled.
+    split.
+    {
+      rewrite Htimers.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      reflexivity.
+    }
+    {
+      change
+        (st_deadline scheduled <=
+          local_time (st_owner scheduled) event_time).
+      exact Hhandler.
+    }
+  Qed.
+
+  Lemma initialized_timer_event_scheduled_before_due
+      (tr : list EventT)
+      (net : @timed_network timed_params)
+      (ev_fire : EventT)
+      (h : name)
+      (tm : timer_payload) :
+    initialized_timed_execution tr net ->
+    In ev_fire tr ->
+    event_timer h tm ev_fire ->
+    exists deadline ev_sched,
+      In ev_sched tr /\
+      event_schedules_timer h deadline tm ev_sched /\
+      te_time ev_sched < te_time ev_fire /\
+      deadline <= local_time h (te_time ev_fire).
+  Proof.
+    intros Hexec Hin_fire Htimer.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         timed_params
+         (@timed_init_network timed_params) net tr ev_fire
+         Hexec Hin_fire)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep _Hsuffix]]]]]]].
+    destruct
+      (@timed_step_timer_event_from_pending_due
+         net_before net_after ev_fire h tm Hstep Htimer)
+      as [scheduled
+        [Hin_pending [Howner [Htm Hdeadline_due]]]].
+    destruct
+      (@timed_step_star_timers_post_source
+         timed_params
+         (@timed_init_network timed_params) net_before pre
+         scheduled Hprefix Hin_pending)
+      as [Hin_initial | [ev_sched [Hin_sched Hscheduled]]].
+    {
+      unfold timed_init_network in Hin_initial.
+      simpl in Hin_initial.
+      contradiction.
+    }
+    {
+      exists (st_deadline scheduled), ev_sched.
+      repeat split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_sched.
+      }
+      {
+        rewrite Howner in Hscheduled.
+        rewrite Htm in Hscheduled.
+        exact Hscheduled.
+      }
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             timed_params
+             (@timed_init_network timed_params)
+             net_before pre ev_sched Hprefix Hin_sched)
+          as [_ Hschedule_time].
+        destruct (timed_step_time Hstep) as [Hstep_time _].
+        lia.
+      }
+      {
+        exact Hdeadline_due.
+      }
+    }
+  Qed.
 End GenericRecurringTimerFairness.
 
 Section McpCadenceLivenessProofs.
