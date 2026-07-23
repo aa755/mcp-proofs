@@ -80951,6 +80951,261 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_mvba_timer_event_schedules_retry_if_unresolved
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerMvba s) ev ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev) v (slot_number s) ->
+    @event_schedules_timer McpTimedParamsT
+      v
+      (local_clock v (te_time ev) + retry_interval)
+      (MTimerMvba s) ev.
+  Proof using Type.
+    intros Hexec Hhonest Hin Htimer Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_liveness_honest_timer_event_split_with_state
+         (tr:=tr) (net:=net) (v:=v)
+         (MTimerMvba s) ev
+         Hexec Hhonest Hin Htimer)
+      as [pre Hsplit].
+    destruct Hsplit as [post Hsplit].
+    destruct Hsplit as [net_before Hsplit].
+    destruct Hsplit as [net_after Hsplit].
+    destruct Hsplit as [st_before Hsplit].
+    destruct Hsplit as [outputs Hsplit].
+    destruct Hsplit as [st_after Hsplit].
+    destruct Hsplit as [sent Hsplit].
+    destruct Hsplit as [timer_commands Hsplit].
+    destruct Hsplit as [new_packets Hsplit].
+    destruct Hsplit as
+      [Htr [Hprefix [Hstep [Hsuffix [Hstate [Hkind Hhandler]]]]]].
+    assert
+      (Hcompleted_before :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_before) = false).
+    {
+      eapply mcp_liveness_completed_state_false_from_no_completed_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hskipped_before :
+        slot_number_skipped
+          (slot_number s) (mls_skipped_slots st_before) = false).
+    {
+      eapply mcp_liveness_skipped_state_false_from_no_skipped_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hno_completed_output :
+        ~ In (MOutputCompleted (slot_number s)) outputs).
+    {
+      pose proof
+        (@slot_phase_step_no_completed_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           v (local_clock v (te_time ev)) s st_before (slot_number s))
+        as Hno_completed_output.
+      cbn [honest_timer_handler slot_phase_timer_step] in Hhandler.
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           v (local_clock v (te_time ev)) s st_before)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+      cbn in Hhandler, Hno_completed_output.
+      destruct (slot_resolved s phase_state);
+        inversion Hhandler; subst;
+        exact Hno_completed_output.
+    }
+    assert
+      (Hno_opened_output :
+        forall opened, ~ In (MOutputOpened opened) outputs).
+    {
+      intros opened.
+      pose proof
+        (@slot_phase_step_no_opened_output
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           v (local_clock v (te_time ev)) s st_before opened)
+        as Hno_opened_output.
+      cbn [honest_timer_handler slot_phase_timer_step] in Hhandler.
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root sign_entry
+           sign_fallback_entry sign_fallback_slot valid_fast_metablock
+           valid_mvba_input try_fallback_metablock
+           v (local_clock v (te_time ev)) s st_before)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+      cbn in Hhandler, Hno_opened_output.
+      destruct (slot_resolved s phase_state);
+        inversion Hhandler; subst;
+        exact Hno_opened_output.
+    }
+    assert
+      (Hcompleted_after :
+        slot_number_completed
+          (slot_number s) (mls_completed_slots st_after) = false).
+    {
+      destruct
+        (slot_number_completed
+           (slot_number s) (mls_completed_slots st_after))
+        eqn:Hcompleted_after.
+      {
+        pose proof
+          (@honest_timer_handler_completed_slots_source
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _
+             validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot sign_commit_entries
+             valid_fast_metablock valid_mvba_input
+             try_fast_commit_certificate try_fallback_metablock
+             v (local_clock v (te_time ev)) (MTimerMvba s) st_before)
+          as Hsource.
+        rewrite Hhandler in Hsource.
+        cbn in Hsource.
+        destruct
+          (Hsource (slot_number s) Hcompleted_after)
+          as [Hcompleted_before' | Hcompleted_output].
+        {
+          rewrite Hcompleted_before in Hcompleted_before'.
+          discriminate.
+        }
+        {
+          exfalso.
+          exact (Hno_completed_output Hcompleted_output).
+        }
+      }
+      {
+        reflexivity.
+      }
+    }
+    assert
+      (Hskipped_after :
+        slot_number_skipped
+          (slot_number s) (mls_skipped_slots st_after) = false).
+    {
+      destruct
+        (slot_number_skipped
+           (slot_number s) (mls_skipped_slots st_after))
+        eqn:Hskipped_after.
+      {
+        pose proof
+          (@honest_timer_handler_skipped_slots_source
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _
+             validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot sign_commit_entries
+             valid_fast_metablock valid_mvba_input
+             try_fast_commit_certificate try_fallback_metablock
+             v (local_clock v (te_time ev)) (MTimerMvba s) st_before)
+          as Hsource.
+        rewrite Hhandler in Hsource.
+        cbn in Hsource.
+        destruct
+          (Hsource (slot_number s) Hskipped_after)
+          as [Hskipped_before' | [opened [_ [_ [_ Hopened_output]]]]].
+        {
+          rewrite Hskipped_before in Hskipped_before'.
+          discriminate.
+        }
+        {
+          exfalso.
+          exact (Hno_opened_output opened Hopened_output).
+        }
+      }
+      {
+        reflexivity.
+      }
+    }
+    assert (Hresolved_after : slot_resolved s st_after = false).
+    {
+      unfold slot_resolved, slot_number_resolved.
+      rewrite Hcompleted_after, Hskipped_after.
+      reflexivity.
+    }
+    pose proof
+      (mcp_liveness_mvba_timer_schedules_retry_if_unresolved
+         (local_clock v (te_time ev)) v s
+         st_before Hhandler Hresolved_after)
+      as Hretry.
+    unfold event_schedules_timer.
+    exists timer_commands.
+    split.
+    {
+      unfold event_timer_commands.
+      rewrite Hkind.
+      simpl.
+      split; reflexivity.
+    }
+    {
+      exact Hretry.
+    }
+  Qed.
+
   Theorem mcp_liveness_statement_holds_from_fast_block_causality :
     (forall GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity watched_slots tr net,
