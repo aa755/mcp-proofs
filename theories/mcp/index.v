@@ -169,6 +169,12 @@
     availability, ACS, and MVBA interfaces.  The executable Cadence liveness
     target remains separate from this safety result.
 
+  - [monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs] develops the
+    corresponding direct liveness path.  It starts by deriving open-slot timer
+    scheduling from actual Conductor outputs and by converting the generic
+    bounded-skew timer contract into bounded global firing times.  Subsequent
+    lemmas connect Conductor recovery to projected Chorus progress.
+
   ** Adversary And Public Key-Parametric Statements
 
   - [monad.proofs.consensus.mcp.mcp_parametricity] defines the ParamCoq-style
@@ -245,6 +251,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_counterexample_audit.
 Require Import monad.proofs.consensus.mcp.mcp_paper_correspondence.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
