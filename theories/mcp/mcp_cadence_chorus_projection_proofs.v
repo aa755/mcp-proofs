@@ -8963,4 +8963,710 @@ Section McpCadenceChorusProjectionProofs.
       apply mcp_sent_messages_for_slot_nil.
   Qed.
 
+  Lemma honest_net_handler_other_preserves_projection
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (source source' target : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    mcp_message_slot msg <> watched_slot ->
+    slot_number (mcp_message_slot msg) <> slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src msg source = (outputs, source', sent) ->
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof using Type.
+    destruct msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s entries cert];
+      simpl;
+      intros Hslot Hnumber Hprojects Hhandler;
+      unfold run_honest_net, honest_net_handler in Hhandler.
+    - destruct (valid_chunk_message chunk).
+      + destruct
+          (bool_decide
+             (chunk_seen chunk
+                (mss_chunks
+                   (get_slot_state
+                      (chunk_header_slot (chunk_message_header chunk))
+                      source)) = false)).
+        * inversion Hhandler; subst source'.
+          apply cadence_honest_chorus_state_projects_put_other;
+            assumption.
+        * inversion Hhandler; subst source'.
+          exact Hprojects.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            active_participating (vote_message_slot vote) source = true)).
+      + destruct
+          (vote_seen vote
+             (mss_votes
+                (get_slot_state (vote_message_slot vote) source))).
+        all:
+          match type of Hhandler with
+          | context[try_fast_metablock ?message_slot ?votes] =>
+              destruct (try_fast_metablock message_slot votes)
+                as [fast_mb |] eqn:Hfast
+          end.
+        * destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) fast_mb = true /\
+                valid_fast_metablock fast_mb = true)).
+          -- destruct
+               (process_fast_metablock_and_due_mvba
+                  validators phase_gap recover_proposals
+                  sign_commit_entries valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote) fast_mb
+                  (get_slot_state (vote_message_slot vote) source))
+               as [[fast_state fast_outputs] fast_sent].
+             inversion Hhandler; subst source'.
+             apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+          -- destruct
+               (@slot_phase_step
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert _
+                  validators phase_gap
+                  fallback_reencoded_chunk
+                  fallback_reencoded_merkle_proof decrypt_share
+                  fallback_decoded_root sign_entry sign_fallback_entry
+                  sign_fallback_slot valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote)
+                  (put_slot_state
+                     (vote_message_slot vote)
+                     (get_slot_state (vote_message_slot vote) source)
+                     source))
+               as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+             inversion Hhandler; subst source'.
+             eapply
+               (cadence_honest_chorus_state_projects_other_slot_phase
+                  me now
+                  (other_slot:=vote_message_slot vote)
+                  (source:=
+                     put_slot_state
+                       (vote_message_slot vote)
+                       (get_slot_state (vote_message_slot vote) source)
+                       source)
+                  (target:=target)
+                  (source':=phase_state)
+                  (source_outputs:=phase_outputs)
+                  (source_sent:=phase_sent)).
+             ++ congruence.
+             ++ apply cadence_honest_chorus_state_projects_put_other;
+                  assumption.
+             ++ exact Hphase.
+        * destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state
+                  (vote_message_slot vote)
+                  (get_slot_state (vote_message_slot vote) source)
+                  source))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst source'.
+          eapply
+            (cadence_honest_chorus_state_projects_other_slot_phase
+               me now
+               (other_slot:=vote_message_slot vote)
+               (source:=
+                  put_slot_state
+                    (vote_message_slot vote)
+                    (get_slot_state (vote_message_slot vote) source)
+                    source)
+               (target:=target)
+               (source':=phase_state)
+               (source_outputs:=phase_outputs)
+               (source_sent:=phase_sent)).
+          -- congruence.
+          -- apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+          -- exact Hphase.
+        * destruct
+            (bool_decide
+               (metablock_for_slot (vote_message_slot vote) fast_mb = true /\
+                valid_fast_metablock fast_mb = true)).
+          -- destruct
+               (process_fast_metablock_and_due_mvba
+                  validators phase_gap recover_proposals
+                  sign_commit_entries valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote) fast_mb
+                  (record_vote vote
+                     (get_slot_state (vote_message_slot vote) source)))
+               as [[fast_state fast_outputs] fast_sent].
+             inversion Hhandler; subst source'.
+             apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+          -- destruct
+               (@slot_phase_step
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert _
+                  validators phase_gap
+                  fallback_reencoded_chunk
+                  fallback_reencoded_merkle_proof decrypt_share
+                  fallback_decoded_root sign_entry sign_fallback_entry
+                  sign_fallback_slot valid_fast_metablock
+                  valid_mvba_input try_fallback_metablock
+                  me now (vote_message_slot vote)
+                  (put_slot_state
+                     (vote_message_slot vote)
+                     (record_vote vote
+                        (get_slot_state (vote_message_slot vote) source))
+                     source))
+               as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+             inversion Hhandler; subst source'.
+             eapply
+               (cadence_honest_chorus_state_projects_other_slot_phase
+                  me now
+                  (other_slot:=vote_message_slot vote)
+                  (source:=
+                     put_slot_state
+                       (vote_message_slot vote)
+                       (record_vote vote
+                          (get_slot_state (vote_message_slot vote) source))
+                       source)
+                  (target:=target)
+                  (source':=phase_state)
+                  (source_outputs:=phase_outputs)
+                  (source_sent:=phase_sent)).
+             ++ congruence.
+             ++ apply cadence_honest_chorus_state_projects_put_other;
+                  assumption.
+             ++ exact Hphase.
+        * destruct
+            (@slot_phase_step
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root sign_entry
+               sign_fallback_entry sign_fallback_slot valid_fast_metablock
+               valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state
+                  (vote_message_slot vote)
+                  (record_vote vote
+                     (get_slot_state (vote_message_slot vote) source))
+                  source))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst source'.
+          eapply
+            (cadence_honest_chorus_state_projects_other_slot_phase
+               me now
+               (other_slot:=vote_message_slot vote)
+               (source:=
+                  put_slot_state
+                    (vote_message_slot vote)
+                    (record_vote vote
+                       (get_slot_state (vote_message_slot vote) source))
+                    source)
+               (target:=target)
+               (source':=phase_state)
+               (source_outputs:=phase_outputs)
+               (source_sent:=phase_sent)).
+          -- congruence.
+          -- apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+          -- exact Hphase.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (valid_fast_metablock mb = true /\
+            metablock_slot mb = s /\
+            active_participating s source = true)).
+      + destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals sign_commit_entries
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s source))
+          as [[fast_state fast_outputs] fast_sent].
+        inversion Hhandler; subst source'.
+        apply cadence_honest_chorus_state_projects_put_other;
+          assumption.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (validator_member validators (commit_vote_voter vote) = true /\
+            valid_commit_vote (commit_vote_voter vote) vote = true /\
+            active_participating (commit_vote_slot vote) source = true /\
+            commit_vote_seen vote
+              (mss_commit_votes
+                 (get_slot_state (commit_vote_slot vote) source)) = false)).
+      + destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes
+                (record_commit_vote vote
+                   (get_slot_state (commit_vote_slot vote) source))))
+          as [fast_cert |].
+        * destruct
+            (bool_decide
+               (valid_fast_commit_certificate
+                  (commit_vote_slot vote)
+                  (commit_vote_entries vote) fast_cert = true)).
+          -- destruct
+               (@emit_commit_outputs
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  recover_proposals (commit_vote_slot vote)
+                  (mkMetaBlock
+                     (commit_vote_slot vote)
+                     (List.map
+                        (fun entry =>
+                           (entry_proposer entry,
+                            EvidenceFastQC entry []))
+                        (commit_vote_entries vote))
+                     None)
+                  (put_slot_state
+                     (commit_vote_slot vote)
+                     (record_commit_vote vote
+                        (get_slot_state (commit_vote_slot vote) source))
+                     source))
+               as [commit_outputs committed_state] eqn:Hemit.
+             inversion Hhandler; subst source'.
+             assert
+               (Hcommitted :
+                  (emit_commit_outputs
+                     recover_proposals
+                     (commit_vote_slot vote)
+                     (mkMetaBlock
+                        (commit_vote_slot vote)
+                        (List.map
+                           (fun entry =>
+                              (entry_proposer entry,
+                               EvidenceFastQC entry []))
+                           (commit_vote_entries vote))
+                        None)
+                     (put_slot_state
+                        (commit_vote_slot vote)
+                        (record_commit_vote vote
+                           (get_slot_state
+                              (commit_vote_slot vote) source))
+                        source)).2 =
+                  committed_state).
+             {
+               rewrite Hemit.
+               reflexivity.
+             }
+             change
+               (cadence_honest_chorus_state_projects
+                  watched_slot
+                  (update_slot_state
+                     (commit_vote_slot vote)
+                     mark_slot_finalized
+                     (emit_commit_outputs
+                        recover_proposals
+                        (commit_vote_slot vote)
+                        (mkMetaBlock
+                           (commit_vote_slot vote)
+                           (List.map
+                              (fun entry =>
+                                 (entry_proposer entry,
+                                  EvidenceFastQC entry []))
+                              (commit_vote_entries vote))
+                           None)
+                        (put_slot_state
+                           (commit_vote_slot vote)
+                           (record_commit_vote vote
+                              (get_slot_state
+                                 (commit_vote_slot vote) source))
+                           source)).2)
+                  target).
+             rewrite Hcommitted.
+             eapply
+               (cadence_honest_chorus_state_projects_update_other
+                  mark_slot_finalized
+                  (other_slot:=commit_vote_slot vote)
+                  (source:=committed_state)
+                  (target:=target)).
+             ++ exact Hslot.
+             ++ eapply
+                  (cadence_honest_chorus_state_projects_emit_commit_other
+                     (other_slot:=commit_vote_slot vote)
+                     (mb:=
+                        mkMetaBlock
+                          (commit_vote_slot vote)
+                          (List.map
+                             (fun entry =>
+                                (entry_proposer entry,
+                                 EvidenceFastQC entry []))
+                             (commit_vote_entries vote))
+                          None)
+                     (source:=
+                        put_slot_state
+                          (commit_vote_slot vote)
+                          (record_commit_vote vote
+                             (get_slot_state
+                                (commit_vote_slot vote) source))
+                          source)
+                     (source':=committed_state)
+                     (target:=target)
+                     (outputs:=commit_outputs)).
+                ** exact Hnumber.
+                ** apply cadence_honest_chorus_state_projects_put_other;
+                     assumption.
+                ** exact Hemit.
+          -- inversion Hhandler; subst source'.
+             apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+        * inversion Hhandler; subst source'.
+          apply cadence_honest_chorus_state_projects_put_other;
+            assumption.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (valid_fast_commit_certificate s entries cert = true /\
+            slot_finalized s source = false /\
+            slot_skipped s source = false)).
+      + destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry, EvidenceFastQC entry []))
+                   entries)
+                None)
+             source)
+          as [commit_outputs committed_state] eqn:Hemit.
+        inversion Hhandler; subst source'.
+        assert
+          (Hcommitted :
+             (emit_commit_outputs
+                recover_proposals s
+                (mkMetaBlock
+                   s
+                   (List.map
+                      (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                      entries)
+                   None)
+                source).2 =
+             committed_state).
+        {
+          rewrite Hemit.
+          reflexivity.
+        }
+        change
+          (cadence_honest_chorus_state_projects
+             watched_slot
+             (update_slot_state
+                s mark_slot_finalized
+                (emit_commit_outputs
+                   recover_proposals s
+                   (mkMetaBlock
+                      s
+                      (List.map
+                         (fun entry =>
+                            (entry_proposer entry,
+                             EvidenceFastQC entry []))
+                         entries)
+                      None)
+                   source).2)
+             target).
+        rewrite Hcommitted.
+        eapply
+          (cadence_honest_chorus_state_projects_update_other
+             mark_slot_finalized
+             (other_slot:=s)
+             (source:=committed_state)
+             (target:=target)).
+        * exact Hslot.
+        * eapply
+            (cadence_honest_chorus_state_projects_emit_commit_other
+               (other_slot:=s)
+               (mb:=
+                  mkMetaBlock
+                    s
+                    (List.map
+                       (fun entry =>
+                          (entry_proposer entry, EvidenceFastQC entry []))
+                       entries)
+                    None)
+               (source:=source)
+               (source':=committed_state)
+               (target:=target)
+               (outputs:=commit_outputs));
+            eauto.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (validator_member validators (fallback_vote_voter vote) = true /\
+            valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+            active_participating (fallback_vote_slot vote) source = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) source)) = false)).
+      + destruct
+          (@slot_phase_step
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root sign_entry
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock
+             valid_mvba_input try_fallback_metablock
+             me now (fallback_vote_slot vote)
+             (put_slot_state
+                (fallback_vote_slot vote)
+                (record_fallback_vote vote
+                   (get_slot_state (fallback_vote_slot vote) source))
+                source))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst source'.
+        eapply
+          (cadence_honest_chorus_state_projects_other_slot_phase
+             me now
+             (other_slot:=fallback_vote_slot vote)
+             (source:=
+                put_slot_state
+                  (fallback_vote_slot vote)
+                  (record_fallback_vote vote
+                     (get_slot_state (fallback_vote_slot vote) source))
+                  source)
+             (target:=target)
+             (source':=phase_state)
+             (source_outputs:=phase_outputs)
+             (source_sent:=phase_sent)).
+        * congruence.
+        * apply cadence_honest_chorus_state_projects_put_other;
+            assumption.
+        * exact Hphase.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (validator_member validators
+                (fallback_commit_vote_voter vote) = true /\
+            valid_fallback_commit_vote
+              sign_fallback_entry sign_commit_entries
+              (fallback_commit_vote_voter vote) vote = true /\
+            active_participating
+              (fallback_commit_vote_slot vote) source = true)).
+      + destruct
+          (try_fallback_commit_certificate
+             validators sign_fallback_entry sign_commit_entries
+             (fallback_commit_vote_slot vote)
+             (fallback_commit_vote_entries vote)
+             (mss_fallback_commit_votes
+                (record_fallback_commit_vote vote
+                   (get_slot_state
+                      (fallback_commit_vote_slot vote) source))))
+          as [fallback_cert |].
+        * destruct
+            (fallback_commit_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               (fallback_commit_vote_slot vote)
+               (fallback_commit_vote_entries vote) fallback_cert).
+          -- destruct
+               (@emit_commit_outputs
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  recover_proposals (fallback_commit_vote_slot vote)
+                  (mkMetaBlock
+                     (fallback_commit_vote_slot vote)
+                     (List.map
+                        (fun entry =>
+                           (entry_proposer entry,
+                            EvidenceFallbackQC entry []))
+                        (fallback_commit_vote_entries vote))
+                     (Some []))
+                  (put_slot_state
+                     (fallback_commit_vote_slot vote)
+                     (record_fallback_commit_vote vote
+                        (get_slot_state
+                           (fallback_commit_vote_slot vote) source))
+                     source))
+               as [commit_outputs committed_state] eqn:Hemit.
+             inversion Hhandler; subst source'.
+             assert
+               (Hcommitted :
+                  (emit_commit_outputs
+                     recover_proposals
+                     (fallback_commit_vote_slot vote)
+                     (mkMetaBlock
+                        (fallback_commit_vote_slot vote)
+                        (List.map
+                           (fun entry =>
+                              (entry_proposer entry,
+                               EvidenceFallbackQC entry []))
+                           (fallback_commit_vote_entries vote))
+                        (Some []))
+                     (put_slot_state
+                        (fallback_commit_vote_slot vote)
+                        (record_fallback_commit_vote vote
+                           (get_slot_state
+                              (fallback_commit_vote_slot vote) source))
+                        source)).2 =
+                  committed_state).
+             {
+               rewrite Hemit.
+               reflexivity.
+             }
+             change
+               (cadence_honest_chorus_state_projects
+                  watched_slot
+                  (update_slot_state
+                     (fallback_commit_vote_slot vote)
+                     mark_slot_finalized
+                     (emit_commit_outputs
+                        recover_proposals
+                        (fallback_commit_vote_slot vote)
+                        (mkMetaBlock
+                           (fallback_commit_vote_slot vote)
+                           (List.map
+                              (fun entry =>
+                                 (entry_proposer entry,
+                                  EvidenceFallbackQC entry []))
+                              (fallback_commit_vote_entries vote))
+                           (Some []))
+                        (put_slot_state
+                           (fallback_commit_vote_slot vote)
+                           (record_fallback_commit_vote vote
+                              (get_slot_state
+                                 (fallback_commit_vote_slot vote) source))
+                           source)).2)
+                  target).
+             rewrite Hcommitted.
+             eapply
+               (cadence_honest_chorus_state_projects_update_other
+                  mark_slot_finalized
+                  (other_slot:=fallback_commit_vote_slot vote)
+                  (source:=committed_state)
+                  (target:=target)).
+             ++ exact Hslot.
+             ++ eapply
+                  (cadence_honest_chorus_state_projects_emit_commit_other
+                     (other_slot:=fallback_commit_vote_slot vote)
+                     (mb:=
+                        mkMetaBlock
+                          (fallback_commit_vote_slot vote)
+                          (List.map
+                             (fun entry =>
+                                (entry_proposer entry,
+                                 EvidenceFallbackQC entry []))
+                             (fallback_commit_vote_entries vote))
+                          (Some []))
+                     (source:=
+                        put_slot_state
+                          (fallback_commit_vote_slot vote)
+                          (record_fallback_commit_vote vote
+                             (get_slot_state
+                                (fallback_commit_vote_slot vote) source))
+                          source)
+                     (source':=committed_state)
+                     (target:=target)
+                     (outputs:=commit_outputs)).
+                ** exact Hnumber.
+                ** apply cadence_honest_chorus_state_projects_put_other;
+                     assumption.
+                ** exact Hemit.
+          -- inversion Hhandler; subst source'.
+             apply cadence_honest_chorus_state_projects_put_other;
+               assumption.
+        * inversion Hhandler; subst source'.
+          apply cadence_honest_chorus_state_projects_put_other;
+            assumption.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - destruct
+        (bool_decide
+           (fallback_commit_certificate_valid
+              validators sign_fallback_entry sign_commit_entries
+              s entries cert = true /\
+            slot_finalized s source = false /\
+            slot_skipped s source = false)).
+      + destruct
+          (@emit_commit_outputs
+             Validator Payload Root Chunk MerkleProof Share Sig
+             recover_proposals s
+             (mkMetaBlock
+                s
+                (List.map
+                   (fun entry =>
+                      (entry_proposer entry, EvidenceFallbackQC entry []))
+                   entries)
+                (Some []))
+             source)
+          as [commit_outputs committed_state] eqn:Hemit.
+        inversion Hhandler; subst source'.
+        assert
+          (Hcommitted :
+             (emit_commit_outputs
+                recover_proposals s
+                (mkMetaBlock
+                   s
+                   (List.map
+                      (fun entry =>
+                         (entry_proposer entry, EvidenceFallbackQC entry []))
+                      entries)
+                   (Some []))
+                source).2 =
+             committed_state).
+        {
+          rewrite Hemit.
+          reflexivity.
+        }
+        change
+          (cadence_honest_chorus_state_projects
+             watched_slot
+             (update_slot_state
+                s mark_slot_finalized
+                (emit_commit_outputs
+                   recover_proposals s
+                   (mkMetaBlock
+                      s
+                      (List.map
+                         (fun entry =>
+                            (entry_proposer entry,
+                             EvidenceFallbackQC entry []))
+                         entries)
+                      (Some []))
+                   source).2)
+             target).
+        rewrite Hcommitted.
+        eapply
+          (cadence_honest_chorus_state_projects_update_other
+             mark_slot_finalized
+             (other_slot:=s)
+             (source:=committed_state)
+             (target:=target)).
+        * exact Hslot.
+        * eapply
+            (cadence_honest_chorus_state_projects_emit_commit_other
+               (other_slot:=s)
+               (mb:=
+                  mkMetaBlock
+                    s
+                    (List.map
+                       (fun entry =>
+                          (entry_proposer entry, EvidenceFallbackQC entry []))
+                       entries)
+                    (Some []))
+               (source:=source)
+               (source':=committed_state)
+               (target:=target)
+               (outputs:=commit_outputs));
+            eauto.
+      + inversion Hhandler; subst source'.
+        exact Hprojects.
+    - inversion Hhandler; subst source'.
+      exact Hprojects.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
