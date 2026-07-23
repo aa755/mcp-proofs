@@ -13969,6 +13969,182 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_projects_from_local_facts
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (source_event : SourceEventT) (rest : list SourceEventT)
+      (watched_slot_no : nat) :
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    (forall v source_local s,
+      tn_state source v =
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData source_local) ->
+      active_participating s (cls_chorus source_local) = true ->
+      slot_number s = slot_number watched_slot ->
+      s = watched_slot) ->
+    (forall (v : Validator) source_local (fired : SlotT),
+      tn_state source v =
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData source_local) ->
+      (forall scheduled_slot_no,
+        In scheduled_slot_no
+          (acs_scheduled_slots (cls_conductor source_local)) ->
+        slot_number (acs_slot_at conductor_config scheduled_slot_no) =
+        scheduled_slot_no) /\
+      (slot_number fired < watched_slot_no \/
+       (watched_slot_no <= slot_number fired /\
+        scheduled_prefix_reaches_slot watched_slot_no
+          (acs_scheduled_slots (cls_conductor source_local))))) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot)
+      (source_event :: rest) source target ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    intros Hwatched Hwatched_number Hactive_unique Hopen_ready
+      Hprojects Hstep.
+    pose proof Hstep as Hsource_step.
+    destruct Hstep as
+      [ net event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted Hhandler Htag
+      | net event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Hcommands Htag
+      | net event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Hcommands Htag
+      | net event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net event_time pre post p Htime Hpackets
+      | net event_time Htime ].
+    {
+      destruct (node_is_honest (tp_dst p)) eqn:Hhonest.
+      {
+        eapply cadence_honest_deliver_step_projects.
+        {
+          exact Hhonest.
+        }
+        {
+          intros source_local s Hstate Hactive Hnumber.
+          eapply Hactive_unique; eassumption.
+        }
+        {
+          exact Hprojects.
+        }
+        {
+          exact Hsource_step.
+        }
+      }
+      {
+        eapply cadence_byzantine_deliver_step_projects.
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hprojects.
+        }
+        {
+          exact Hsource_step.
+        }
+      }
+    }
+    {
+      destruct (node_is_honest h) eqn:Hhonest.
+      {
+        eapply cadence_honest_input_step_projects; eassumption.
+      }
+      {
+        eapply cadence_byzantine_input_step_projects; eassumption.
+      }
+    }
+    {
+      destruct (node_is_honest h) eqn:Hhonest.
+      {
+        eapply cadence_honest_input_step_projects; eassumption.
+      }
+      {
+        eapply cadence_byzantine_input_step_projects; eassumption.
+      }
+    }
+    {
+      destruct (node_is_honest h) eqn:Hhonest.
+      {
+        eapply cadence_honest_startup_step_projects; eassumption.
+      }
+      {
+        eapply cadence_byzantine_startup_event_projects; eassumption.
+      }
+    }
+    {
+      destruct (node_is_honest (st_owner scheduled)) eqn:Hhonest.
+      {
+        destruct (st_timer scheduled) as [tm | fired | window].
+        {
+          eapply cadence_honest_chorus_timer_step_projects; eassumption.
+        }
+        {
+          eapply
+            (cadence_honest_open_timer_step_projects
+               (watched_slot_no:=watched_slot_no)).
+          {
+            exact Hwatched.
+          }
+          {
+            exact Hwatched_number.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            intros source_local Hstate.
+            eapply Hopen_ready.
+            exact Hstate.
+          }
+          {
+            exact Hprojects.
+          }
+          {
+            exact Hsource_step.
+          }
+        }
+        {
+          eapply cadence_honest_acs_timer_step_projects; eassumption.
+        }
+      }
+      {
+        eapply cadence_byzantine_timer_step_projects; eassumption.
+      }
+    }
+    {
+      eapply cadence_drop_step_projects.
+      {
+        exact Hprojects.
+      }
+      {
+        exact Htime.
+      }
+      {
+        exact Hpackets.
+      }
+    }
+    {
+      eapply cadence_time_advance_step_projects.
+      {
+        exact Hprojects.
+      }
+      {
+        exact Htime.
+      }
+    }
+  Qed.
+
   Lemma cadence_timed_step_star_projects_from_step
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
