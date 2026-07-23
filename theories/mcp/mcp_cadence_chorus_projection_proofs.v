@@ -12961,4 +12961,82 @@ Section McpCadenceChorusProjectionProofs.
     exact Hwatched.
   Qed.
 
+  Lemma cadence_timed_step_star_projects_from_step
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (tr : list SourceEventT) :
+    (forall source0 source1 target0 ev rest,
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) (ev :: rest) source0 target0 ->
+      @timed_step SourceTimedParams source0 source1 ev ->
+      exists target1 target_ev,
+        @timed_step TargetTimedParams target0 target1 target_ev /\
+        cadence_network_projects (source_trace:=source_trace)
+          (watched_slot:=watched_slot) rest source1 target1 /\
+        cadence_event_finalizations_project ev target_ev) ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) tr source target ->
+    @timed_step_star SourceTimedParams source source_after tr ->
+    exists target_after target_trace,
+      @timed_step_star TargetTimedParams target target_after target_trace /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) [] source_after target_after /\
+      List.Forall2 cadence_event_finalizations_project tr target_trace.
+  Proof.
+    intros Hstep_projects Hprojects Hsteps.
+    revert target Hprojects.
+    induction Hsteps as
+      [source0
+      | source0 source1 source2 ev rest Hstep Hrest IH ];
+      intros target0 Hprojects.
+    {
+      exists target0, [].
+      split.
+      {
+        apply TimedStepStarRefl.
+      }
+      split.
+      {
+        exact Hprojects.
+      }
+      {
+        constructor.
+      }
+    }
+    {
+      destruct
+        (Hstep_projects
+           source0 source1 target0 ev rest Hprojects Hstep)
+        as [target1 [target_ev
+          [Htarget_step [Htarget_projects Hevent_projects]]]].
+      destruct (IH target1 Htarget_projects)
+        as [target2 [target_trace
+          [Htarget_steps [Hfinal_projects Htrace_projects]]]].
+      exists target2, (target_ev :: target_trace).
+      split.
+      {
+        eapply TimedStepStarStep.
+        {
+          exact Htarget_step.
+        }
+        {
+          exact Htarget_steps.
+        }
+      }
+      split.
+      {
+        exact Hfinal_projects.
+      }
+      {
+        constructor.
+        {
+          exact Hevent_projects.
+        }
+        {
+          exact Htrace_projects.
+        }
+      }
+    }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
