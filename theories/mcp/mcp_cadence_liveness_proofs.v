@@ -11,7 +11,8 @@
   Most names in these HTML files are hyperlinks to their definitions.
 *)
 
-From Stdlib Require Import Arith Bool Classical List Lia.
+From Stdlib Require Import
+  Arith Bool Classical ClassicalDescription List Lia.
 From stdpp Require Import base decidable numbers.
 
 Require Import monad.proofs.consensus.mcp.core.
@@ -35,6 +36,349 @@ Import ListNotations.
 
 Set Implicit Arguments.
 Set Default Goal Selector "!".
+
+Section GenericRecurringTimerFairness.
+  Context {timed_params : TimedParams}.
+  #[local] Existing Instance timed_protocol_params.
+  #[local] Existing Instance timed_environment_params.
+
+  Let EventT : Type := @timed_event timed_params.
+
+  Lemma timed_event_list_latest
+      (events : list EventT) :
+    events <> [] ->
+    exists latest,
+      In latest events /\
+      forall ev,
+        In ev events ->
+        te_time ev <= te_time latest.
+  Proof.
+    induction events as [|ev rest IH].
+    {
+      intros Hnonempty.
+      exfalso.
+      exact (Hnonempty eq_refl).
+    }
+    destruct rest as [|next rest'].
+    {
+      intros _.
+      exists ev.
+      split.
+      {
+        left.
+        reflexivity.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | []].
+        subst ev'.
+        lia.
+      }
+    }
+    intros _.
+    assert (Hrest_nonempty : next :: rest' <> []) by discriminate.
+    destruct (IH Hrest_nonempty) as [latest [Hlatest_in Hlatest_max]].
+    destruct (Nat.leb (te_time ev) (te_time latest))
+      eqn:Hchoose_rest.
+    {
+      apply Nat.leb_le in Hchoose_rest.
+      exists latest.
+      split.
+      {
+        simpl.
+        right.
+        exact Hlatest_in.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | Hin_rest].
+        {
+          subst ev'.
+          exact Hchoose_rest.
+        }
+        {
+          apply Hlatest_max.
+          exact Hin_rest.
+        }
+      }
+    }
+    {
+      apply Nat.leb_gt in Hchoose_rest.
+      exists ev.
+      split.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        intros ev' Hin.
+        simpl in Hin.
+        destruct Hin as [Heq | Hin_rest].
+        {
+          subst ev'.
+          lia.
+        }
+        {
+          pose proof (Hlatest_max ev' Hin_rest) as Htime.
+          lia.
+        }
+      }
+    }
+  Qed.
+
+  (**
+    A recurring timer cannot stop immediately before an arbitrary cutoff.
+
+    The premises contain only generic clock/scheduler facts and the local
+    recurrence rule: every firing no later than [cutoff] schedules the next
+    instance.  The proof chooses the latest bounded-deadline schedule event at
+    or before [cutoff].  A firing of that instance before the cutoff would
+    itself be a strictly later schedule event, contradicting latestness.
+    Consequently either the instance has already fired after the cutoff or
+    bounded timer fairness supplies such a firing.
+  *)
+  Lemma recurring_timer_fires_strictly_after_cutoff
+      (Eligible : name -> Prop)
+      (tr : list EventT) (end_time : GlobalTime)
+      (clock_skew timer_lag retry_delay cutoff : nat)
+      (v : name) (tm : timer_payload)
+      (initial_deadline : LocalTime) (ev_initial : EventT) :
+    @bounded_clock_skew timed_params Eligible clock_skew ->
+    @bounded_local_timer_fairness
+      timed_params timer_lag tr end_time ->
+    Eligible v ->
+    In ev_initial tr ->
+    @event_schedules_timer timed_params
+      v initial_deadline tm ev_initial ->
+    te_time ev_initial <= cutoff ->
+    initial_deadline <= cutoff + clock_skew + retry_delay ->
+    0 < retry_delay ->
+    (forall ev,
+      In ev tr ->
+      @event_timer timed_params v tm ev ->
+      te_time ev <= cutoff ->
+      @event_schedules_timer timed_params
+        v (local_time v (te_time ev) + retry_delay) tm ev) ->
+    cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag <= end_time ->
+    exists ev_fire,
+      In ev_fire tr /\
+      @event_timer timed_params v tm ev_fire /\
+      cutoff < te_time ev_fire /\
+      te_time ev_fire <=
+        cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag.
+  Proof.
+    intros Hskew Hfair Heligible Hin_initial Hinitial
+      Hinitial_time Hinitial_deadline Hretry_positive Hretry Hend.
+    set
+      (candidate :=
+        fun ev : EventT =>
+          exists deadline,
+            @event_schedules_timer timed_params v deadline tm ev /\
+            te_time ev <= cutoff /\
+            deadline <= cutoff + clock_skew + retry_delay).
+    set
+      (candidate_dec :=
+        fun ev : EventT =>
+          if excluded_middle_informative (candidate ev)
+          then true
+          else false).
+    set (candidates := List.filter candidate_dec tr).
+    assert (Hinitial_candidate : candidate ev_initial).
+    {
+      exists initial_deadline.
+      repeat split; assumption.
+    }
+    assert (Hin_initial_candidates : In ev_initial candidates).
+    {
+      subst candidates.
+      apply List.filter_In.
+      split.
+      {
+        exact Hin_initial.
+      }
+      {
+        unfold candidate_dec.
+        destruct (excluded_middle_informative (candidate ev_initial))
+          as [_ | Hnot_candidate].
+        {
+          reflexivity.
+        }
+        {
+          contradiction.
+        }
+      }
+    }
+    assert (Hcandidates_nonempty : candidates <> []).
+    {
+      intros Hempty.
+      rewrite Hempty in Hin_initial_candidates.
+      contradiction.
+    }
+    destruct
+      (timed_event_list_latest Hcandidates_nonempty)
+      as [ev_latest [Hin_latest Hlatest]].
+    assert (Hin_latest_trace : In ev_latest tr).
+    {
+      subst candidates.
+      apply List.filter_In in Hin_latest.
+      exact (proj1 Hin_latest).
+    }
+    assert (Hlatest_candidate : candidate ev_latest).
+    {
+      subst candidates.
+      apply List.filter_In in Hin_latest.
+      destruct Hin_latest as [_ Hselected].
+      unfold candidate_dec in Hselected.
+      destruct (excluded_middle_informative (candidate ev_latest))
+        as [Hcandidate | Hnot_candidate].
+      {
+        exact Hcandidate.
+      }
+      {
+        discriminate.
+      }
+    }
+    destruct Hlatest_candidate as
+      [latest_deadline [Hlatest_schedule
+        [Hlatest_time Hlatest_deadline]]].
+    assert
+      (Hcandidate_latest :
+        forall ev,
+          In ev tr ->
+          candidate ev ->
+          te_time ev <= te_time ev_latest).
+    {
+      intros ev Hin Hcandidate.
+      apply Hlatest.
+      subst candidates.
+      apply List.filter_In.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        unfold candidate_dec.
+        destruct (excluded_middle_informative (candidate ev))
+          as [_ | Hnot_candidate].
+        {
+          reflexivity.
+        }
+        {
+          contradiction.
+        }
+      }
+    }
+    set
+      (due_time :=
+        Nat.max cutoff latest_deadline + clock_skew + retry_delay).
+    assert (Hlatest_due : te_time ev_latest <= due_time).
+    {
+      subst due_time.
+      lia.
+    }
+    assert (Hdeadline_due : latest_deadline <= local_time v due_time).
+    {
+      destruct (Hskew v due_time Heligible) as [_ Hclock_slow].
+      subst due_time.
+      lia.
+    }
+    assert
+      (Hdue_bound :
+        due_time + timer_lag <=
+        cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag).
+    {
+      subst due_time.
+      lia.
+    }
+    assert (Hdue_end : due_time + timer_lag <= end_time).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hdue_bound.
+      }
+      {
+        exact Hend.
+      }
+    }
+    destruct
+      (classic
+         (@timer_fired_after_schedule_before
+            timed_params v tm due_time ev_latest tr))
+      as [Halready | Hpending].
+    {
+      destruct Halready as
+        [ev_fire [Hin_fire [Htimer [Hafter Hbefore]]]].
+      destruct (le_gt_dec (te_time ev_fire) cutoff) as [Hbefore_cutoff | Hafter_cutoff].
+      {
+        assert (Hfire_candidate : candidate ev_fire).
+        {
+          exists (local_time v (te_time ev_fire) + retry_delay).
+          split.
+          {
+            eapply Hretry; eauto.
+          }
+          split.
+          {
+            exact Hbefore_cutoff.
+          }
+          {
+            destruct (Hskew v (te_time ev_fire) Heligible)
+              as [Hclock_fast _].
+            lia.
+          }
+        }
+        pose proof
+          (Hcandidate_latest ev_fire Hin_fire Hfire_candidate)
+          as Hnot_later.
+        lia.
+      }
+      {
+        exists ev_fire.
+        repeat split; try assumption.
+        eapply Nat.le_trans.
+        {
+          apply Nat.lt_le_incl.
+          exact Hbefore.
+        }
+        {
+          eapply Nat.le_trans.
+          {
+            apply Nat.le_add_r.
+          }
+          {
+            exact Hdue_bound.
+          }
+        }
+      }
+    }
+    {
+      destruct
+        (Hfair
+           v latest_deadline tm ev_latest due_time
+           Hin_latest_trace Hlatest_schedule Hlatest_due Hdeadline_due
+           Hpending Hdue_end)
+        as [ev_fire [Hin_fire [Htimer [Hdue Hupper]]]].
+      exists ev_fire.
+      repeat split; try assumption.
+      {
+        subst due_time.
+        lia.
+      }
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hupper.
+        }
+        {
+          exact Hdue_bound.
+        }
+      }
+    }
+  Qed.
+End GenericRecurringTimerFairness.
 
 Section McpCadenceLivenessProofs.
   Context {Validator Payload Root Chunk MerkleProof Share Sig
