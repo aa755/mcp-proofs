@@ -5707,6 +5707,245 @@ Section McpCadenceChorusProjectionProofs.
         (source_trace:=source_trace) (watched_slot:=watched_slot)
         rest source_after target_after.
 
+  Lemma cadence_step_startup_not_started_before
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params) (v : @name params) :
+    @timed_step params net net' ev ->
+    @event_startup params v ev ->
+    ~ In v (tn_started net).
+  Proof.
+    intros Hstep Hstartup.
+    inversion Hstep; subst;
+      cbn [event_startup] in Hstartup;
+      try contradiction;
+      try (destruct timer_commands; contradiction).
+    destruct Hstartup.
+    exact H0.
+  Qed.
+
+  Lemma cadence_step_startup_started_after
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params) (v : @name params) :
+    @timed_step params net net' ev ->
+    @event_startup params v ev ->
+    In v (tn_started net').
+  Proof.
+    intros Hstep Hstartup.
+    inversion Hstep; subst;
+      cbn [event_startup] in Hstartup;
+      try contradiction;
+      try (destruct timer_commands; contradiction).
+    destruct Hstartup.
+    autorewrite with timed_network_state.
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_projected_step_startup_iff
+      (source_event : SourceEventT)
+      (target_event : @timed_event TargetTimedParams) :
+    cadence_timed_step_projects source_event target_event ->
+    forall v,
+      @event_startup TargetTimedParams v target_event <->
+      @event_startup SourceTimedParams v source_event.
+  Proof.
+    intros
+      (rest & source_before & source_after & target_before & target_after
+       & Hsource_step & Htarget_step & Hbefore & Hafter) v.
+    assert
+      (Hsource_started_before :
+        tn_started source_before = tn_started target_before).
+    {
+      exact (cadence_projected_started Hbefore).
+    }
+    assert
+      (Hsource_started_after :
+        tn_started source_after = tn_started target_after).
+    {
+      exact (cadence_projected_started Hafter).
+    }
+    split.
+    {
+      intros Htarget_startup.
+      assert (Htarget_not_started : ~ In v (tn_started target_before)).
+      {
+        exact
+          (@cadence_step_startup_not_started_before
+             TargetTimedParams target_before target_after target_event v
+             Htarget_step Htarget_startup).
+      }
+      assert (Htarget_started : In v (tn_started target_after)).
+      {
+        exact
+          (@cadence_step_startup_started_after
+             TargetTimedParams target_before target_after target_event v
+             Htarget_step Htarget_startup).
+      }
+      assert (Hsource_started : In v (tn_started source_after)).
+      {
+        rewrite Hsource_started_after.
+        exact Htarget_started.
+      }
+      destruct
+        (@timed_step_started_source
+           SourceTimedParams
+           source_before source_after source_event v
+           Hsource_step Hsource_started)
+        as [Hsource_old | Hsource_startup].
+      {
+        exfalso.
+        apply Htarget_not_started.
+        rewrite <- Hsource_started_before.
+        exact Hsource_old.
+      }
+      {
+        exact Hsource_startup.
+      }
+    }
+    {
+      intros Hsource_startup.
+      assert (Hsource_not_started : ~ In v (tn_started source_before)).
+      {
+        exact
+          (@cadence_step_startup_not_started_before
+             SourceTimedParams source_before source_after source_event v
+             Hsource_step Hsource_startup).
+      }
+      assert (Hsource_started : In v (tn_started source_after)).
+      {
+        exact
+          (@cadence_step_startup_started_after
+             SourceTimedParams source_before source_after source_event v
+             Hsource_step Hsource_startup).
+      }
+      assert (Htarget_started : In v (tn_started target_after)).
+      {
+        rewrite <- Hsource_started_after.
+        exact Hsource_started.
+      }
+      destruct
+        (@timed_step_started_source
+           TargetTimedParams
+           target_before target_after target_event v
+           Htarget_step Htarget_started)
+        as [Htarget_old | Htarget_startup].
+      {
+        exfalso.
+        apply Hsource_not_started.
+        rewrite Hsource_started_before.
+        exact Htarget_old.
+      }
+      {
+        exact Htarget_startup.
+      }
+    }
+  Qed.
+
+  Lemma cadence_projected_step_time
+      (source_event : SourceEventT)
+      (target_event : @timed_event TargetTimedParams) :
+    cadence_timed_step_projects source_event target_event ->
+    te_time source_event = te_time target_event.
+  Proof.
+    intros
+      (rest & source_before & source_after & target_before & target_after
+       & Hsource_step & Htarget_step & _Hbefore & Hafter).
+    destruct (timed_step_time Hsource_step) as [_ Hsource_time].
+    destruct (timed_step_time Htarget_step) as [_ Htarget_time].
+    pose proof (cadence_projected_time Hafter) as Hfinal_time.
+    rewrite Hsource_time, Htarget_time.
+    exact Hfinal_time.
+  Qed.
+
+  Lemma cadence_forall2_projected_step_in_source
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (source_event : SourceEventT) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    In source_event source_events ->
+    exists target_event,
+      In target_event target_events /\
+      cadence_timed_step_projects source_event target_event.
+  Proof.
+    intros Hprojects Hin.
+    induction Hprojects as
+      [|source_event' target_event source_rest target_rest
+          Hhead Htail IH].
+    {
+      inversion Hin.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst source_event'.
+        exists target_event.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hhead.
+        }
+      }
+      {
+        destruct (IH Hin) as [target_event' [Hin' Hprojects']].
+        exists target_event'.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin'.
+        }
+        {
+          exact Hprojects'.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_startup_by_projected_trace
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (Eligible : Validator -> Prop)
+      (deadline : Validator -> GlobalTime) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    @startup_by SourceTimedParams Eligible deadline source_events ->
+    @startup_by TargetTimedParams Eligible deadline target_events.
+  Proof.
+    intros Hprojects Hstartup v Heligible.
+    destruct (Hstartup v Heligible)
+      as [source_event [Hin_source [Hsource_startup Hsource_time]]].
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hprojects Hin_source)
+      as [target_event [Hin_target Hstep_projects]].
+    exists target_event.
+    split.
+    {
+      exact Hin_target.
+    }
+    split.
+    {
+      apply
+        (proj2
+           (cadence_projected_step_startup_iff Hstep_projects v)).
+      exact Hsource_startup.
+    }
+    {
+      rewrite <-
+        (cadence_projected_step_time Hstep_projects).
+      exact Hsource_time.
+    }
+  Qed.
+
   Lemma cadence_byzantine_state_projects_after_event
       (ev : SourceEventT) (rest : list SourceEventT)
       (v : Validator) (source' : CadenceByzantineData) :
