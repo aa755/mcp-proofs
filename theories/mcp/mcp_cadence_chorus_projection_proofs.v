@@ -21,6 +21,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -15914,6 +15915,49 @@ Section McpCadenceChorusProjectionProofs.
       {
         exact Hstate.
       }
+    }
+  Qed.
+
+  Lemma cadence_public_liveness_conductor_safety_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list SourceEventT)
+      (net : @timed_network SourceTimedParams) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period queue_capacity watched_slots tr net ->
+    CadenceConductorSafetyEnvironment tr.
+  Proof.
+    intros Henv.
+    constructor.
+    {
+      exact
+        (cadence_public_slot_schedule_config_wf
+           (cadence_public_liveness_slot_schedule Henv)).
+    }
+    {
+      exact
+        (cadence_public_slot_schedule_wf
+           (cadence_public_liveness_slot_schedule Henv)).
+    }
+    {
+      exact (cadence_public_liveness_acs_decisions_valid Henv).
+    }
+    {
+      exact (cadence_public_liveness_acs_decision_sets_agree Henv).
+    }
+    {
+      intros byz Hnodup Hbyzantine.
+      exact
+        ((cadence_public_liveness_honest_quorum Henv)
+           byz Hnodup Hbyzantine).
+    }
+    {
+      exact (cadence_public_liveness_da_recovery_available Henv).
+    }
+    {
+      exact (cadence_public_liveness_da_recovery_wf Henv).
     }
   Qed.
 

@@ -1144,7 +1144,7 @@ Section McpCadenceTheoremStatements.
 
   Definition cadence_honest_quorum : Prop :=
     forall byz,
-      NoDup byz ->
+      List.NoDup byz ->
       (forall v, In v byz -> node_is_honest v = false) ->
       length byz <= length validators / 3.
 
