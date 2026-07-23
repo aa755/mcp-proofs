@@ -4604,4 +4604,146 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    At an MVBA retry, an active honest node sends a first-round vote to every
+    validator.  If the node had not voted, [slot_phase_step] creates the vote;
+    otherwise [retry_slot_messages] re-broadcasts the exact retained vote.
+  *)
+  Lemma cadence_honest_mvba_timer_sends_vote
+      (now : LocalTime) (me dst : Validator) (s : SlotT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus (MTimerMvba s)) st =
+      (outputs, st', sent, timer_commands) ->
+    active_participating s (cls_chorus st) = true ->
+    slot_deadline s <= now ->
+    own_slot_vote_reflected
+      me s (get_slot_state s (cls_chorus st)) ->
+    In dst validators ->
+    exists vote : VoteMessageT,
+      vote_message_slot vote = s /\
+      vote_message_voter vote = me /\
+      In (dst, CMsgChorus (MMsgVote vote)) sent.
+  Proof using Type validators_all.
+    intros Hhandler Hactive Hdeadline Hreflected Hdst.
+    pose proof Hhandler as Hhandler_original.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (honest_timer_handler
+         validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
+         now me (MTimerMvba s) (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+      eqn:Hchorus.
+    destruct
+      (@cadence_finish_chorus_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs st_final] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct
+      (mss_own_vote_sent (get_slot_state s (cls_chorus st)))
+      eqn:Hvoted.
+    {
+      destruct (Hreflected Hvoted)
+        as (vote & Hslot & Hvoter & Hseen).
+      assert
+        (Hseen_after :
+          vote_seen vote (mss_votes (get_slot_state s chorus')) = true).
+      {
+        eapply mcp_liveness_honest_timer_handler_preserves_vote_seen.
+        {
+          exact Hchorus.
+        }
+        {
+          exact Hseen.
+        }
+      }
+      destruct
+        (cadence_own_vote_message_exists_from_vote_seen
+           (get_slot_state s chorus') vote
+           Hseen_after Hvoter Hslot)
+        as (stored & Hstored).
+      pose proof (mcp_protocol_proofs.own_vote_message_some me s _ Hstored)
+        as (Hstored_voter & Hstored_slot).
+      exists stored.
+      split; [ exact Hstored_slot | ].
+      split; [ exact Hstored_voter | ].
+      eapply cadence_honest_mvba_timer_rebroadcasts_stored_vote.
+      {
+        exact Hhandler_original.
+      }
+      {
+        rewrite (cadence_liveness_finish_chorus_step_chorus Hfinish).
+        exact Hstored.
+      }
+      {
+        exact Hdst.
+      }
+    }
+    {
+      exists
+        (vote_message_for decrypt_share sign_entry
+           me s (get_slot_state s (cls_chorus st))).
+      split; [ reflexivity | ].
+      split; [ reflexivity | ].
+      apply in_or_app.
+      left.
+      unfold wrap_mcp_sent.
+      apply in_map_iff.
+      exists
+        (dst,
+         MMsgVote
+           (vote_message_for decrypt_share sign_entry
+              me s (get_slot_state s (cls_chorus st)))).
+      split.
+      {
+        reflexivity.
+      }
+      eapply mcp_liveness_honest_phase_timer_handler_sends_own_vote.
+      {
+        exact Hchorus.
+      }
+      {
+        right.
+        right.
+        reflexivity.
+      }
+      {
+        exact Hdst.
+      }
+      {
+        exact Hactive.
+      }
+      {
+        exact Hdeadline.
+      }
+      {
+        exact Hvoted.
+      }
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
