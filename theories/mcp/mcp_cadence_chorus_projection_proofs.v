@@ -8490,4 +8490,192 @@ Section McpCadenceChorusProjectionProofs.
     exact Hevidence.
   Qed.
 
+  Lemma fallback_vote_and_messages_vote_slot
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (vote : FallbackVoteMessageT)
+      (sent : list (Validator * McpMessageT)) :
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me s slot_state = (vote, sent) ->
+    fallback_vote_slot vote = s.
+  Proof.
+    intros Hresult.
+    unfold fallback_vote_and_messages_for in Hresult.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         sign_fallback_entry me s slot_state (slot_proposers s)).
+    inversion Hresult.
+    reflexivity.
+  Qed.
+
+  Lemma slot_vote_phase_messages_for_slot
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step
+      validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hstep.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false)).
+    - inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_broadcast.
+      reflexivity.
+    - inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
+  Lemma slot_fallback_phase_messages_for_slot
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root sign_fallback_entry sign_fallback_slot
+      me now s slot_state = (slot_state', sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hstep.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    - destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me s slot_state)
+        as [fallback_vote sent_chunks] eqn:Hfallback.
+      inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_app.
+      + eapply fallback_vote_messages_for_slot.
+        exact Hfallback.
+      + apply mcp_sent_messages_for_slot_broadcast.
+        simpl.
+        eapply fallback_vote_and_messages_vote_slot.
+        exact Hfallback.
+    - inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
+  Lemma slot_phase_messages_for_slot
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (source source' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    @slot_phase_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root sign_entry
+      sign_fallback_entry sign_fallback_slot valid_fast_metablock
+      valid_mvba_input try_fallback_metablock
+      me now s source = (outputs, source', sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hstep.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s source).
+    - destruct
+        (slot_vote_phase_step
+           validators decrypt_share sign_entry
+           me now s (get_slot_state s source))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root sign_fallback_entry sign_fallback_slot
+           me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outputs_mvba].
+      inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_app.
+      + eapply slot_vote_phase_messages_for_slot.
+        exact Hvote.
+      + eapply slot_fallback_phase_messages_for_slot.
+        exact Hfallback.
+    - inversion Hstep; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
+  Lemma process_fast_metablock_messages_for_slot
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    @process_fast_metablock
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hprocess.
+    unfold process_fast_metablock in Hprocess.
+    repeat match type of Hprocess with
+    | context[if ?decision then _ else _] =>
+        destruct decision eqn:?
+    end.
+    all: inversion Hprocess; subst; clear Hprocess.
+    - apply mcp_sent_messages_for_slot_app.
+      + apply mcp_sent_messages_for_slot_broadcast.
+        reflexivity.
+      + apply mcp_sent_messages_for_slot_broadcast.
+        reflexivity.
+    - apply mcp_sent_messages_for_slot_broadcast.
+      reflexivity.
+    - apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
+  Lemma process_fast_metablock_and_due_mvba_messages_for_slot
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' : McpSlotStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    @process_fast_metablock_and_due_mvba
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_sent_messages_for_slot s sent.
+  Proof.
+    intros Hprocess.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (@process_fast_metablock
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[fast_state fast_outputs] fast_sent] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s fast_state)
+      as [mvba_state mvba_outputs].
+    inversion Hprocess; subst sent.
+    eapply process_fast_metablock_messages_for_slot.
+    exact Hfast.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
