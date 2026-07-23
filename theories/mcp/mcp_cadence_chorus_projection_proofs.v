@@ -15267,6 +15267,8 @@ Section McpCadenceChorusProjectionProofs.
     (forall (v : Validator) source_local (fired : SlotT),
       @event_timer SourceTimedParams
         v (CTimerOpenSlot fired) source_event ->
+      node_is_honest v = true ->
+      In v (tn_started source) ->
       tn_state source v =
         (@CadenceHonestNodeState
            Validator Payload Root Chunk MerkleProof Share Sig
@@ -15391,6 +15393,12 @@ Section McpCadenceChorusProjectionProofs.
               cbn [event_timer].
               split; reflexivity.
             }
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hstarted.
+            }
             exact Hstate.
           }
           {
@@ -15506,6 +15514,315 @@ Section McpCadenceChorusProjectionProofs.
           exact Htrace_projects.
         }
       }
+    }
+  Qed.
+
+  Lemma cadence_initialized_execution_projects_from_final_schedule
+      (final_source : @timed_network SourceTimedParams)
+      (watched_slot_no : nat) :
+    @initialized_timed_execution
+      SourceTimedParams source_trace final_source ->
+    CadenceConductorSafetyEnvironment source_trace ->
+    watched_slot = acs_slot_at conductor_config watched_slot_no ->
+    slot_number watched_slot = watched_slot_no ->
+    (forall v final_local,
+      node_is_honest v = true ->
+      In v (tn_started final_source) ->
+      tn_state final_source v =
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           CadenceByzantineData final_local) ->
+      acs_conductor_member
+        watched_slot_no
+        (acs_scheduled_slots (cls_conductor final_local)) = true) ->
+    exists target_final target_trace,
+      @initialized_timed_execution
+        TargetTimedParams target_trace target_final /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) [] final_source target_final /\
+      List.Forall2
+        cadence_event_finalizations_project source_trace target_trace.
+  Proof.
+    intros Hexec Henv Hwatched Hwatched_number Hfinal_schedule.
+    assert
+      (Hproject :
+        forall prefix source target rest,
+          source_trace = prefix ++ rest ->
+          @initialized_timed_execution SourceTimedParams prefix source ->
+          @timed_step_star
+            SourceTimedParams source final_source rest ->
+          cadence_network_projects (source_trace:=source_trace)
+            (watched_slot:=watched_slot) rest source target ->
+          exists target_final target_trace,
+            @timed_step_star
+              TargetTimedParams target target_final target_trace /\
+            cadence_network_projects (source_trace:=source_trace)
+              (watched_slot:=watched_slot) []
+              final_source target_final /\
+            List.Forall2
+              cadence_event_finalizations_project rest target_trace).
+    {
+      intros prefix source target rest
+        Htrace Hprefix Hremaining Hprojects.
+      revert prefix target Htrace Hprefix Hprojects.
+      induction Hremaining as
+        [source0
+        | source0 source1 source2 source_event suffix
+            Hstep Hsuffix IH ];
+        intros prefix target Htrace Hprefix Hprojects.
+      {
+        exists target, [].
+        split.
+        {
+          constructor.
+        }
+        split.
+        {
+          exact Hprojects.
+        }
+        {
+          constructor.
+        }
+      }
+      {
+        assert
+          (Hactive_unique :
+            forall v source_local s,
+              node_is_honest v = true ->
+              tn_state source0 v =
+                (@CadenceHonestNodeState
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   CadenceByzantineData source_local) ->
+              active_participating s (cls_chorus source_local) = true ->
+              slot_number s = slot_number watched_slot ->
+              s = watched_slot).
+        {
+          intros v source_local s Hhonest Hstate Hactive Hnumber.
+          eapply
+            (projection_active_slot_is_watched
+               (final_source:=source2) (source:=source0)
+               (prefix:=prefix) (source_event :: suffix)
+               (v:=v) s (st:=source_local)
+               (watched_slot_no:=watched_slot_no)).
+          {
+            exact Hexec.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Hwatched.
+          }
+          {
+            exact Hwatched_number.
+          }
+          {
+            exact Htrace.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hactive.
+          }
+          {
+            exact Hnumber.
+          }
+        }
+        assert
+          (Hwhole :
+            @timed_step_star SourceTimedParams
+              source0 source2 (source_event :: suffix)).
+        {
+          econstructor.
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+        }
+        assert
+          (Hopen_ready :
+            forall (v : Validator) source_local (fired : SlotT),
+              @event_timer SourceTimedParams
+                v (CTimerOpenSlot fired) source_event ->
+              node_is_honest v = true ->
+              In v (tn_started source0) ->
+              tn_state source0 v =
+                (@CadenceHonestNodeState
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   CadenceByzantineData source_local) ->
+              (forall scheduled_slot_no,
+                In scheduled_slot_no
+                  (acs_scheduled_slots (cls_conductor source_local)) ->
+                slot_number
+                  (acs_slot_at conductor_config scheduled_slot_no) =
+                scheduled_slot_no) /\
+              (slot_number fired < watched_slot_no \/
+               (watched_slot_no <= slot_number fired /\
+                scheduled_prefix_reaches_slot watched_slot_no
+                  (acs_scheduled_slots
+                     (cls_conductor source_local))))).
+        {
+          intros v source_local fired Htimer Hhonest Hstarted Hstate.
+          destruct
+            (cadence_timed_step_star_preserves_honest_state_shape_for_node
+               (net:=source0) (net':=source2)
+               (tr:=source_event :: suffix) (st:=source_local)
+               v Hwhole Hstate)
+            as [final_local Hfinal_state].
+          pose proof
+            (cadence_timed_step_star_started_preserved
+               (net:=source0) (net':=source2)
+               (tr:=source_event :: suffix)
+               v Hwhole Hstarted)
+            as Hstarted_final.
+          eapply
+            (projection_open_timer_schedule_facts_from_final_member
+               (final_source:=source2) (source:=source0)
+               (source_after:=source1)
+               (prefix:=prefix) (suffix:=suffix)
+               (source_event:=source_event)
+               (v:=v) (source_local:=source_local)
+               (final_local:=final_local)
+               fired watched_slot_no).
+          {
+            exact Hexec.
+          }
+          {
+            exact Henv.
+          }
+          {
+            exact Htrace.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hstarted.
+          }
+          {
+            exact Hstate.
+          }
+          {
+            exact Hfinal_state.
+          }
+          {
+            eapply Hfinal_schedule.
+            {
+              exact Hhonest.
+            }
+            {
+              exact Hstarted_final.
+            }
+            {
+              exact Hfinal_state.
+            }
+          }
+          {
+            exact Htimer.
+          }
+        }
+        destruct
+          (cadence_timed_step_projects_from_local_facts
+             (source:=source0) (source_after:=source1)
+             (target:=target) (source_event:=source_event)
+             (rest:=suffix) (watched_slot_no:=watched_slot_no)
+             Hwatched Hwatched_number Hactive_unique Hopen_ready
+             Hprojects Hstep)
+          as [target1 [target_event
+            [Htarget_step [Hprojects1 Hevent_projects]]]].
+        assert
+          (Hprefix1 :
+            @initialized_timed_execution
+              SourceTimedParams (prefix ++ [source_event]) source1).
+        {
+          unfold initialized_timed_execution in Hprefix |- *.
+          eapply cadence_timed_step_star_snoc.
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+        }
+        assert
+          (Htrace1 :
+            source_trace = (prefix ++ [source_event]) ++ suffix).
+        {
+          rewrite Htrace.
+          rewrite <- app_assoc.
+          reflexivity.
+        }
+        destruct
+          (IH Hexec Hfinal_schedule
+             (prefix ++ [source_event]) target1
+             Htrace1 Hprefix1 Hprojects1)
+          as [target2 [target_trace
+            [Htarget_steps [Hfinal_projects Htrace_projects]]]].
+        exists target2, (target_event :: target_trace).
+        split.
+        {
+          econstructor.
+          {
+            exact Htarget_step.
+          }
+          {
+            exact Htarget_steps.
+          }
+        }
+        split.
+        {
+          exact Hfinal_projects.
+        }
+        {
+          constructor.
+          {
+            exact Hevent_projects.
+          }
+          {
+            exact Htrace_projects.
+          }
+        }
+      }
+    }
+    destruct
+      (Hproject
+         [] (@timed_init_network SourceTimedParams)
+         (@timed_init_network TargetTimedParams)
+         source_trace
+         (ltac:(simpl; reflexivity))
+         (ltac:(constructor))
+         Hexec cadence_initial_network_projects)
+      as [target_final [target_trace
+        [Htarget_steps [Hfinal_projects Htrace_projects]]]].
+    exists target_final, target_trace.
+    split.
+    {
+      exact Htarget_steps.
+    }
+    split.
+    {
+      exact Hfinal_projects.
+    }
+    {
+      exact Htrace_projects.
     }
   Qed.
 
