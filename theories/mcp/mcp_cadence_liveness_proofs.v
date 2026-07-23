@@ -1666,4 +1666,796 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    The composed Cadence handler preserves the Chorus MVBA retry command.
+
+    This is a handler equation, not a liveness assumption: when the inner
+    Chorus MVBA timer leaves its slot unresolved, the retry scheduled by
+    [honest_timer_handler] appears in the composed timer-command result as a
+    [CTimerChorus] command.
+  *)
+  Lemma cadence_honest_mvba_timer_schedules_retry_if_unresolved
+      (now : LocalTime) (me : Validator) (s : SlotT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerChorus (MTimerMvba s)) st =
+      (outputs, st', sent, timer_commands) ->
+    slot_resolved s (cls_chorus st') = false ->
+    In
+      (ScheduleTimerAt
+         (now + retry_interval) (CTimerChorus (MTimerMvba s)))
+      timer_commands.
+  Proof.
+    cbn [cadence_honest_timer_handler].
+    destruct
+      (honest_timer_handler
+         validators network_delta phase_gap
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
+         now me (MTimerMvba s) (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
+      eqn:Hchorus.
+    destruct
+      (@cadence_finish_chorus_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs chorus'
+         (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs st_final] routed_sent] routed_timers]
+      eqn:Hfinish.
+    intros Hhandler Hunresolved.
+    inversion Hhandler; subst; clear Hhandler.
+    unfold cadence_finish_chorus_step in Hfinish.
+    inversion Hfinish; subst; clear Hfinish.
+    simpl in Hunresolved.
+    assert
+      (Hretry :
+        In
+          (ScheduleTimerAt
+             (now + retry_interval) (MTimerMvba s))
+          mcp_timer_commands).
+    {
+      eapply mcp_liveness_mvba_timer_schedules_retry_if_unresolved.
+      {
+        exact Hchorus.
+      }
+      {
+        exact Hunresolved.
+      }
+    }
+    apply in_or_app.
+    left.
+    unfold wrap_mcp_timer_commands.
+    change
+      (In
+         (wrap_mcp_timer_command
+            (ScheduleTimerAt
+               (now + retry_interval) (MTimerMvba s)))
+         (List.map wrap_mcp_timer_command mcp_timer_commands)).
+    apply in_map.
+    exact Hretry.
+  Qed.
+
+  Lemma cadence_liveness_honest_timer_event_split_with_state
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (tm : CadenceTimerT) (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    @cadence_honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer CadenceTimedParamsT v tm ev ->
+    exists pre post net_before net_after st_before outputs st_after sent
+           timer_commands new_packets,
+      tr = pre ++ ev :: post /\
+      @timed_step_star
+        CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+        net_before pre /\
+      @timed_step CadenceTimedParamsT net_before net_after ev /\
+      @timed_step_star CadenceTimedParamsT net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      tn_state net_after v = CadenceHonestNodeState st_after /\
+      te_kind ev =
+        @TimedEventTimer CadenceTimedParamsT
+          v tm outputs new_packets timer_commands /\
+      @cadence_honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share fallback_decoded_root
+        sign_proposal_root sign_entry sign_fallback_entry
+        sign_fallback_slot sign_commit_entries
+        valid_fast_metablock valid_mvba_input
+        try_fast_commit_certificate try_fallback_metablock
+        conductor_config acs_decision_delay
+        (local_clock v (te_time ev)) v tm st_before =
+        (outputs, st_after, sent, timer_commands).
+  Proof.
+    intros Hexec Hhonest Hin Htimer.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT) net tr ev
+         Hexec Hin)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    subst tr.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadenceTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      unfold cadence_honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         v (st:=cadence_initial_local_state)
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    pose proof Hstep as Hstep_event.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Htimer.
+    {
+      destruct timer_commands; contradiction.
+    }
+    all: try contradiction.
+    {
+      destruct Htimer as [Howner Htm].
+      subst v tm.
+      replace (tn_state net0 (st_owner scheduled))
+        with
+          (@CadenceHonestNodeState
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert CadenceByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@cadence_honest_timer_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries
+           valid_fast_metablock valid_mvba_input
+           try_fast_commit_certificate try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st_before)
+        as [[[outputs' st_after] sent'] timer_commands']
+        eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists pre, post, net0.
+      eexists.
+      exists st_before, outputs, st_after, sent, timer_commands, new_packets.
+      split; [ reflexivity | ].
+      split; [ exact Hprefix | ].
+      split; [ exact Hstep_event | ].
+      split; [ exact Hsuffix | ].
+      split; [ exact Hstate_before | ].
+      split.
+      {
+        autorewrite with timed_network_state.
+        reflexivity.
+      }
+      split; [ reflexivity | ].
+      exact Hhonest_handler.
+    }
+  Qed.
+
+  Lemma cadence_liveness_completed_state_reflected_by_later_time
+      (tr pre_later post_later : list CadenceEventT)
+      (ev_later : CadenceEventT)
+      (net_before_later net_after_later : CadenceNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : CadenceLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step CadenceTimedParamsT
+      net_before_later net_after_later ev_later ->
+    node_is_honest v = true ->
+    tn_state net_before_later v = CadenceHonestNodeState st_later ->
+    slot_number_completed
+      slot_no (mls_completed_slots (cls_chorus st_later)) = true ->
+    cadence_slot_completed_by_time tr (te_time ev_later) v slot_no.
+  Proof.
+    intros Htr Hprefix Hlater_step Hhonest Hstate Hcompleted.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadenceTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_completed_slots_source_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before_later) (tr:=pre_later)
+         (st:=cadence_initial_local_state) (st':=st_later)
+         v Hprefix Hinit_state Hstate slot_no Hcompleted)
+      as [Hcompleted_initial
+         | [ev_completed [Hin_completed Hout_completed]]].
+    {
+      cbn in Hcompleted_initial.
+      discriminate.
+    }
+    exists ev_completed.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hin_completed.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT)
+           net_before_later pre_later ev_completed
+           Hprefix Hin_completed)
+        as [_ Hcompleted_time].
+      destruct (timed_step_time Hlater_step) as [Hlater_time _].
+      eapply Nat.le_trans.
+      {
+        exact Hcompleted_time.
+      }
+      {
+        apply Nat.lt_le_incl.
+        exact Hlater_time.
+      }
+    }
+    unfold cadence_chorus_event_outputs, cadence_event_outputs.
+    exact Hout_completed.
+  Qed.
+
+  Lemma cadence_liveness_skipped_state_reflected_by_later_time
+      (tr pre_later post_later : list CadenceEventT)
+      (ev_later : CadenceEventT)
+      (net_before_later net_after_later net_final : CadenceNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : CadenceLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step CadenceTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star CadenceTimedParamsT
+      net_after_later net_final post_later ->
+    node_is_honest v = true ->
+    tn_state net_before_later v = CadenceHonestNodeState st_later ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (cls_chorus st_later)) = true ->
+    cadence_slot_skipped_by_time tr (te_time ev_later) v slot_no.
+  Proof.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate Hskipped.
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadenceTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_skipped_slots_source_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before_later) (tr:=pre_later)
+         (st:=cadence_initial_local_state) (st':=st_later)
+         v Hprefix Hinit_state Hstate slot_no Hskipped)
+      as [Hskipped_initial | Hsource].
+    {
+      cbn in Hskipped_initial.
+      discriminate.
+    }
+    destruct Hsource as
+      (pre_open & post_open & ev_open & net_before_open & net_after_open
+       & st_before_open & opened & Hpre_later & Hprefix_open & Hstep_open
+       & Hsuffix_open & Hstate_before_open & _Hnot_skipped_before
+       & st_after_open & Hstate_after_open & Hskipped_after_open
+       & Hlt & Hnot_opened & Hnot_completed & Hout_opened).
+    assert
+      (Htr_open :
+        tr =
+          pre_open ++ ev_open :: (post_open ++ ev_later :: post_later)).
+    {
+      rewrite Htr, Hpre_later.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    assert
+      (Hsuffix_open_final :
+        @timed_step_star CadenceTimedParamsT
+          net_after_open net_final
+          (post_open ++ ev_later :: post_later)).
+    {
+      eapply cadence_timed_step_star_app.
+      {
+        exact Hsuffix_open.
+      }
+      {
+        econstructor.
+        {
+          exact Hlater_step.
+        }
+        {
+          exact Hsuffix.
+        }
+      }
+    }
+    assert (Hin_open_pre : In ev_open pre_later).
+    {
+      rewrite Hpre_later.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    assert (Hopen_time : te_time ev_open <= te_time ev_later).
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT)
+           net_before_later pre_later ev_open
+           Hprefix Hin_open_pre)
+        as [_ Hopen_before].
+      destruct (timed_step_time Hlater_step) as [Hlater_time _].
+      eapply Nat.le_trans.
+      {
+        exact Hopen_before.
+      }
+      {
+        apply Nat.lt_le_incl.
+        exact Hlater_time.
+      }
+    }
+    eapply cadence_skipped_observation_by_time.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Htr_open.
+    }
+    {
+      exact Hprefix_open.
+    }
+    {
+      exact Hstep_open.
+    }
+    {
+      exact Hsuffix_open_final.
+    }
+    {
+      exact Hopen_time.
+    }
+    {
+      exact Hstate_before_open.
+    }
+    {
+      exact Hstate_after_open.
+    }
+    {
+      exact Hskipped_after_open.
+    }
+    {
+      exact Hlt.
+    }
+    {
+      exact Hnot_opened.
+    }
+    {
+      exact Hnot_completed.
+    }
+    {
+      exact Hout_opened.
+    }
+  Qed.
+
+  Lemma cadence_liveness_completed_state_false_from_no_completed_by_later_time
+      (tr pre_later post_later : list CadenceEventT)
+      (ev_later : CadenceEventT)
+      (net_before_later net_after_later : CadenceNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : CadenceLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step CadenceTimedParamsT
+      net_before_later net_after_later ev_later ->
+    node_is_honest v = true ->
+    tn_state net_before_later v = CadenceHonestNodeState st_later ->
+    ~ cadence_slot_completed_by_time tr (te_time ev_later) v slot_no ->
+    slot_number_completed
+      slot_no (mls_completed_slots (cls_chorus st_later)) = false.
+  Proof.
+    intros Htr Hprefix Hlater_step Hhonest Hstate Hno_completed.
+    destruct
+      (slot_number_completed
+         slot_no (mls_completed_slots (cls_chorus st_later)))
+      eqn:Hcompleted.
+    {
+      exfalso.
+      apply Hno_completed.
+      eapply cadence_liveness_completed_state_reflected_by_later_time;
+        eauto.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_liveness_skipped_state_false_from_no_skipped_by_later_time
+      (tr pre_later post_later : list CadenceEventT)
+      (ev_later : CadenceEventT)
+      (net_before_later net_after_later net_final : CadenceNetworkT)
+      (v : Validator) (slot_no : nat) (st_later : CadenceLocalStateT) :
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step CadenceTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star CadenceTimedParamsT
+      net_after_later net_final post_later ->
+    node_is_honest v = true ->
+    tn_state net_before_later v = CadenceHonestNodeState st_later ->
+    ~ cadence_slot_skipped_by_time tr (te_time ev_later) v slot_no ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (cls_chorus st_later)) = false.
+  Proof.
+    intros Htr Hprefix Hlater_step Hsuffix Hhonest Hstate Hno_skipped.
+    destruct
+      (slot_number_skipped
+         slot_no (mls_skipped_slots (cls_chorus st_later)))
+      eqn:Hskipped.
+    {
+      exfalso.
+      apply Hno_skipped.
+      eapply cadence_liveness_skipped_state_reflected_by_later_time;
+        eauto.
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  (**
+    A real composed MVBA-timer event schedules the next retry whenever the slot
+    has not yet completed or been skipped in the public Cadence trace.
+
+    The proof derives the unresolved post-handler state from the executable
+    state's completion/skip provenance lemmas, then applies
+    [cadence_honest_mvba_timer_schedules_retry_if_unresolved].
+  *)
+  Lemma cadence_liveness_mvba_timer_event_schedules_retry_if_unresolved
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (s : SlotT) (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    @cadence_honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_timer
+      CadenceTimedParamsT v (CTimerChorus (MTimerMvba s)) ev ->
+    ~ cadence_slot_completed_by_time
+        tr (te_time ev) v (slot_number s) ->
+    ~ cadence_slot_skipped_by_time
+        tr (te_time ev) v (slot_number s) ->
+    @event_schedules_timer CadenceTimedParamsT
+      v
+      (local_clock v (te_time ev) + retry_interval)
+      (CTimerChorus (MTimerMvba s)) ev.
+  Proof.
+    intros Hexec Hhonest Hin Htimer Hnot_completed Hnot_skipped.
+    destruct
+      (cadence_liveness_honest_timer_event_split_with_state
+         (tr:=tr) (net:=net) (v:=v)
+         (CTimerChorus (MTimerMvba s)) ev
+         Hexec Hhonest Hin Htimer)
+      as
+        (pre & post & net_before & net_after & st_before & outputs
+         & st_after & sent & timer_commands & new_packets
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+         & Hstate_after & Hkind & Hhandler).
+    unfold cadence_honest_node in Hhonest.
+    assert
+      (Hcompleted_before :
+        slot_number_completed
+          (slot_number s)
+          (mls_completed_slots (cls_chorus st_before)) = false).
+    {
+      eapply
+        cadence_liveness_completed_state_false_from_no_completed_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hskipped_before :
+        slot_number_skipped
+          (slot_number s)
+          (mls_skipped_slots (cls_chorus st_before)) = false).
+    {
+      eapply
+        cadence_liveness_skipped_state_false_from_no_skipped_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hcompleted_after :
+        slot_number_completed
+          (slot_number s)
+          (mls_completed_slots (cls_chorus st_after)) = false).
+    {
+      destruct
+        (slot_number_completed
+           (slot_number s)
+           (mls_completed_slots (cls_chorus st_after)))
+      eqn:Hcompleted_after.
+      {
+        assert
+          (Hsource :
+            cadence_completed_slots_source st_before outputs st_after).
+        {
+          eapply cadence_honest_timer_handler_completed_slots_source.
+          exact Hhandler.
+        }
+        destruct
+          (Hsource (slot_number s) Hcompleted_after)
+          as [Hcompleted_before' | Hcompleted_output].
+        {
+          rewrite Hcompleted_before in Hcompleted_before'.
+          discriminate.
+        }
+        {
+          exfalso.
+          apply Hnot_completed.
+          exists ev.
+          repeat split; try assumption.
+          {
+            apply Nat.le_refl.
+          }
+          {
+            destruct ev as [event_time event_kind].
+            cbn in Hkind |- *.
+            subst event_kind.
+            cbn.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              exact Hcompleted_output.
+            }
+          }
+        }
+      }
+      {
+        reflexivity.
+      }
+    }
+    assert
+      (Hskipped_after :
+        slot_number_skipped
+          (slot_number s)
+          (mls_skipped_slots (cls_chorus st_after)) = false).
+    {
+      destruct
+        (slot_number_skipped
+           (slot_number s)
+           (mls_skipped_slots (cls_chorus st_after)))
+      eqn:Hskipped_after.
+      {
+        assert
+          (Hsource :
+            cadence_skipped_slots_source st_before outputs st_after).
+        {
+          eapply cadence_honest_timer_handler_skipped_slots_source.
+          exact Hhandler.
+        }
+        destruct
+          (Hsource (slot_number s) Hskipped_after)
+          as
+            [Hskipped_before'
+            | [opened [Hlt [Hnot_opened
+                [Hnot_completed_before Hopened_output]]]]].
+        {
+          rewrite Hskipped_before in Hskipped_before'.
+          discriminate.
+        }
+        {
+          exfalso.
+          apply Hnot_skipped.
+          eapply cadence_skipped_observation_by_time.
+          {
+            exact Hhonest.
+          }
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            apply Nat.le_refl.
+          }
+          {
+            exact Hstate_before.
+          }
+          {
+            exact Hstate_after.
+          }
+          {
+            exact Hskipped_after.
+          }
+          {
+            exact Hlt.
+          }
+          {
+            exact Hnot_opened.
+          }
+          {
+            exact Hnot_completed_before.
+          }
+          {
+            destruct ev as [event_time event_kind].
+            cbn in Hkind |- *.
+            subst event_kind.
+            cbn.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              exact Hopened_output.
+            }
+          }
+        }
+      }
+      {
+        reflexivity.
+      }
+    }
+    assert (Hresolved_after : slot_resolved s (cls_chorus st_after) = false).
+    {
+      unfold slot_resolved, slot_number_resolved.
+      rewrite Hcompleted_after, Hskipped_after.
+      reflexivity.
+    }
+    assert
+      (Hretry :
+        In
+          (ScheduleTimerAt
+             (local_clock v (te_time ev) + retry_interval)
+             (CTimerChorus (MTimerMvba s)))
+          timer_commands).
+    {
+      eapply cadence_honest_mvba_timer_schedules_retry_if_unresolved.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hresolved_after.
+      }
+    }
+    unfold event_schedules_timer.
+    exists timer_commands.
+    split.
+    {
+      destruct ev as [event_time event_kind].
+      cbn in Hkind |- *.
+      subst event_kind.
+      cbn.
+      split; reflexivity.
+    }
+    {
+      exact Hretry.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
