@@ -66,7 +66,7 @@ Section McpParametricPublicSafetyProofs.
   Let McpSlotStateT (Sig0 : Type) : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig0.
   Let McpLocalStateT (Sig0 : Type) : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig0.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert0 FastCommitCert.
   Let McpMessageT (Sig0 : Type) : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig0
       FastCommitCert MvbaCert.
@@ -512,7 +512,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_parametric_node_state_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               (McpByzantineData PrivateKey Sig)) : Prop :=
     match st with
     | McpHonestState honest_state =>
@@ -535,7 +535,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_parametric_node_state_chunks_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               (McpByzantineData PrivateKey Sig)) : Prop :=
     match st with
     | McpHonestState honest_state =>
@@ -558,7 +558,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_parametric_node_state_evidence_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               (McpByzantineData PrivateKey Sig)) : Prop :=
     match st with
     | McpHonestState honest_state =>
@@ -581,7 +581,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_parametric_node_state_fallback_commit_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               (McpByzantineData PrivateKey Sig)) : Prop :=
     match st with
     | McpHonestState honest_state =>
@@ -604,7 +604,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_parametric_node_state_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (st : @McpNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               (McpByzantineData PrivateKey Sig)) : Prop :=
     match st with
     | McpHonestState honest_state =>
@@ -5315,11 +5315,11 @@ Section McpParametricPublicSafetyProofs.
       (state :
         Validator ->
         @McpNodeState
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           (McpByzantineData PrivateKey Sig))
       (h : Validator)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (McpByzantineData PrivateKey Sig)) :
     (forall v, mcp_parametric_node_state_vote_provenance_by_time
       tr t (state v)) ->
@@ -5351,11 +5351,11 @@ Section McpParametricPublicSafetyProofs.
       (state :
         Validator ->
         @McpNodeState
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           (McpByzantineData PrivateKey Sig))
       (h : Validator)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (McpByzantineData PrivateKey Sig)) :
     (forall v, mcp_parametric_node_state_sigs_safe tr t (state v)) ->
     mcp_parametric_node_state_sigs_safe tr t d ->
@@ -5386,11 +5386,11 @@ Section McpParametricPublicSafetyProofs.
       (state :
         Validator ->
         @McpNodeState
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           (McpByzantineData PrivateKey Sig))
       (h : Validator)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (McpByzantineData PrivateKey Sig)) :
     (forall v, mcp_parametric_node_state_chunks_sigs_safe
       tr t (state v)) ->
@@ -5422,11 +5422,11 @@ Section McpParametricPublicSafetyProofs.
       (state :
         Validator ->
         @McpNodeState
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           (McpByzantineData PrivateKey Sig))
       (h : Validator)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (McpByzantineData PrivateKey Sig)) :
     (forall v, mcp_parametric_node_state_evidence_sigs_safe
       tr t (state v)) ->
@@ -5458,11 +5458,11 @@ Section McpParametricPublicSafetyProofs.
       (state :
         Validator ->
         @McpNodeState
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           (McpByzantineData PrivateKey Sig))
       (h : Validator)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              (McpByzantineData PrivateKey Sig)) :
     (forall v, mcp_parametric_node_state_fallback_commit_sigs_safe
       tr t (state v)) ->
@@ -11706,7 +11706,7 @@ Section McpParametricPublicSafetyProofs.
     rewrite Hbody_sent.
     replace (tn_state net0 (tp_dst p)) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -12394,7 +12394,7 @@ Section McpParametricPublicSafetyProofs.
       (outputs, d, sent)) in Hhandler.
     replace (tn_state net0 (tp_dst p)) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -13009,7 +13009,7 @@ Section McpParametricPublicSafetyProofs.
     rewrite Hbody_sent.
     replace (tn_state net0 (st_owner scheduled)) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -13286,7 +13286,7 @@ Section McpParametricPublicSafetyProofs.
       subst body_sent.
       replace (tn_state net0 h) with
         (@McpHonestState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            (McpByzantineData PrivateKey Sig) st_before)
         in Hhandler by (symmetry; exact Hstate).
       cbn in Hhandler.
@@ -13323,7 +13323,7 @@ Section McpParametricPublicSafetyProofs.
       subst body_sent.
       replace (tn_state net0 h) with
         (@McpHonestState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            (McpByzantineData PrivateKey Sig) st_before)
         in Hhandler by (symmetry; exact Hstate).
       cbn in Hhandler.
@@ -13399,7 +13399,7 @@ Section McpParametricPublicSafetyProofs.
       rewrite Hbody_sent.
       replace (tn_state net0 h) with
         (@McpHonestState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            (McpByzantineData PrivateKey Sig) st_before)
         in Hhandler by (symmetry; exact Hstate).
       cbn in Hhandler.
@@ -13444,7 +13444,7 @@ Section McpParametricPublicSafetyProofs.
       rewrite Hbody_sent.
       replace (tn_state net0 h) with
         (@McpHonestState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            (McpByzantineData PrivateKey Sig) st_before)
         in Hhandler by (symmetry; exact Hstate).
       cbn in Hhandler.
@@ -13526,7 +13526,7 @@ Section McpParametricPublicSafetyProofs.
     subst body_sent.
     replace (tn_state net0 h) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -13581,7 +13581,7 @@ Section McpParametricPublicSafetyProofs.
     rewrite Hbody_sent.
     replace (tn_state net0 h) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -13637,7 +13637,7 @@ Section McpParametricPublicSafetyProofs.
     subst body_sent.
     replace (tn_state net0 (st_owner scheduled)) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -13718,7 +13718,7 @@ Section McpParametricPublicSafetyProofs.
     rewrite Hbody_sent.
     replace (tn_state net0 (st_owner scheduled)) with
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          (McpByzantineData PrivateKey Sig) st_before)
       in Hhandler by (symmetry; exact Hstate).
     cbn in Hhandler.
@@ -16139,7 +16139,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t : nat)
       (me : Validator) (inp : McpInputT Sig)
       (st d : @McpNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 (McpByzantineData PrivateKey Sig))
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -16273,7 +16273,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t : nat)
       (me : Validator)
       (st d : @McpNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 (McpByzantineData PrivateKey Sig))
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig))
@@ -20752,7 +20752,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (tm : McpTimerT)
       (st d : @McpNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 (McpByzantineData PrivateKey Sig))
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig))
@@ -20893,7 +20893,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t now : nat)
       (me : Validator) (tm : McpTimerT)
       (st d : @McpNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 (McpByzantineData PrivateKey Sig))
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig))

@@ -761,7 +761,7 @@ Section CadenceConcreteSafety.
   Definition cadence_local_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-              Share Sig) : Prop :=
+              Share Sig FastCommitCert) : Prop :=
     Forall
       (fun item => cadence_slot_state_signatures_safe tr t (snd item))
       (mls_slots st).
@@ -769,7 +769,7 @@ Section CadenceConcreteSafety.
   Definition cadence_node_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (st : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-              Share Sig CadenceByzantineDataT)
+              Share Sig FastCommitCert CadenceByzantineDataT)
       : Prop :=
     match st with
     | CadenceHonestNodeState honest_state =>
@@ -858,7 +858,7 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_get_slot_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
-      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (s : SlotT) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_slot_state_signatures_safe tr t (get_slot_state s st).
@@ -917,7 +917,7 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_put_slot_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
-      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (s : SlotT)
       (slot_state : @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
     cadence_local_state_signatures_safe tr t st ->
@@ -933,7 +933,7 @@ Section CadenceConcreteSafety.
 
   Lemma cadence_update_slot_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
-      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (s : SlotT)
       (f : @McpSlotState Validator Root Chunk MerkleProof Share Sig ->
            @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
@@ -1709,7 +1709,7 @@ Section CadenceConcreteSafety.
       (phase_gap0 : nat)
       (me : Validator) (s : SlotT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -1800,7 +1800,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_local_state_signatures_safe_of_slots_eq
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     mls_slots st' = mls_slots st ->
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t st'.
@@ -1815,7 +1815,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT) (mb : MetaBlockT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig)) :
     emit_commit_outputs recover_proposals s mb st = (outputs, st') ->
     cadence_local_state_signatures_safe tr t st ->
@@ -1997,7 +1997,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (pending : list ProposalT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t
       (set_pending_proposals pending st).
@@ -2016,7 +2016,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (proposal : ProposalT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t
       (add_pending_proposal proposal st).
@@ -2037,7 +2037,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t (add_open_slot s st).
   Proof.
@@ -2064,7 +2064,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (slot_numbers : list nat)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t
       (mark_skipped_many slot_numbers st).
@@ -2083,7 +2083,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig) :
+        Share Sig FastCommitCert) :
     cadence_local_state_signatures_safe tr t st ->
     cadence_local_state_signatures_safe tr t
       (open_slot_and_skip_lower s st).
@@ -2100,7 +2100,7 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -2161,7 +2161,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (s : SlotT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -2191,7 +2191,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @McpTimer Validator)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -2488,7 +2488,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT) (mb : MetaBlockT)
       (st emitted : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig)) :
     emit_commit_outputs recover_proposals s mb st = (outputs, emitted) ->
     cadence_local_state_signatures_safe tr t st ->
@@ -2513,7 +2513,7 @@ Section CadenceConcreteSafety.
       (msg : @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCertT MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -2993,12 +2993,12 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
       (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (conductor : @AcsConductorState Validator)
       (acs : @CadenceAcsState Validator)
       (outputs : list CadenceOutputT)
       (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_finish_chorus_step
@@ -3022,12 +3022,12 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (acs_outputs : list (@CadenceAcsOutput Validator))
       (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (conductor : @AcsConductorState Validator)
       (acs : @CadenceAcsState Validator)
       (outputs : list CadenceOutputT)
       (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_finish_acs_step
       conductor_config now acs_outputs chorus conductor acs =
@@ -3048,7 +3048,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (s : SlotT)
       (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -3078,7 +3078,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (target : nat) (scheduled : list nat)
       (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -3139,7 +3139,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3247,7 +3247,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3332,7 +3332,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3358,7 +3358,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3464,7 +3464,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_net_handler
@@ -3514,7 +3514,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_input_handler
@@ -3595,7 +3595,7 @@ Section CadenceConcreteSafety.
     cadence_local_state_signatures_safe tr t
       (cls_chorus
         (@cadence_initial_local_state
-          Validator Payload Root Chunk MerkleProof Share Sig)).
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
   Proof.
     unfold cadence_initial_local_state.
     unfold cadence_local_state_signatures_safe.
@@ -3610,7 +3610,7 @@ Section CadenceConcreteSafety.
       (v : Validator) :
     cadence_node_state_signatures_safe tr t
       (@cadence_initial_node_state
-        Validator Payload Root Chunk MerkleProof Share Sig
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
         CadenceByzantineDataT node_is_honest
         cadence_concrete_byzantine_init v).
   Proof.
@@ -3636,7 +3636,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @net_handlers CadenceConcreteTimedParamsT
@@ -3705,7 +3705,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @input_handlers CadenceConcreteTimedParamsT
@@ -3766,7 +3766,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3818,7 +3818,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -3882,10 +3882,10 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (state : Validator ->
         @CadenceNodeState Validator Payload Root Chunk MerkleProof
-          Share Sig CadenceByzantineDataT)
+          Share Sig FastCommitCert CadenceByzantineDataT)
       (updated : Validator)
       (new_state : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT) :
+        Share Sig FastCommitCert CadenceByzantineDataT) :
     (forall v, cadence_node_state_signatures_safe tr t (state v)) ->
     cadence_node_state_signatures_safe tr t new_state ->
     forall v,
@@ -5133,7 +5133,7 @@ Section CadenceConcreteSafety.
       (phase_gap0 : nat)
       (me : Validator) (s : SlotT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -5565,7 +5565,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (timer_slot : SlotT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (pending remaining : list ProposalT)
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -5716,7 +5716,7 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -5996,7 +5996,7 @@ Section CadenceConcreteSafety.
       (msg : @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCertT MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -6463,7 +6463,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @McpTimer Validator)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -6679,12 +6679,12 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
       (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (conductor : @AcsConductorState Validator)
       (acs : @CadenceAcsState Validator)
       (outputs : list CadenceOutputT)
       (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_finish_chorus_step
@@ -6712,7 +6712,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_open_scheduled_prefix_sends_nothing
       (me : Validator) (target : nat) (scheduled : list nat)
       (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -6776,7 +6776,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -6915,7 +6915,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -7032,7 +7032,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -7066,7 +7066,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -7214,7 +7214,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     (forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
@@ -7319,7 +7319,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @input_handlers CadenceConcreteTimedParamsT
@@ -7484,7 +7484,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -7555,7 +7555,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -8471,7 +8471,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (phase_gap0 : nat) (me : Validator) (s : SlotT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -8670,7 +8670,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (s : SlotT) (mb : MetaBlockT)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig)) :
     emit_commit_outputs recover_proposals s mb st = (outputs, st') ->
     Forall
@@ -8691,7 +8691,7 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -8733,7 +8733,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @McpTimer Validator)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -8796,7 +8796,7 @@ Section CadenceConcreteSafety.
       (msg : @McpMessage Validator Root Chunk MerkleProof Share Sig
         FastCommitCertT MvbaCert)
       (st st' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -9459,12 +9459,12 @@ Section CadenceConcreteSafety.
       (me : Validator)
       (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
       (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (conductor : @AcsConductorState Validator)
       (acs : @CadenceAcsState Validator)
       (outputs : list CadenceOutputT)
       (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_finish_chorus_step
@@ -9504,12 +9504,12 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (acs_outputs : list (@CadenceAcsOutput Validator))
       (chorus : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (conductor : @AcsConductorState Validator)
       (acs : @CadenceAcsState Validator)
       (outputs : list CadenceOutputT)
       (st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
     cadence_finish_acs_step conductor_config now acs_outputs
       chorus conductor acs = (outputs, st', timer_commands) ->
@@ -9534,7 +9534,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (s : SlotT)
       (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -9629,7 +9629,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (target : nat) (scheduled : list nat)
       (chorus chorus' : @McpLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -9701,7 +9701,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -9811,7 +9811,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -9870,7 +9870,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -9900,7 +9900,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceLocalState Validator Payload Root Chunk MerkleProof
-        Share Sig)
+        Share Sig FastCommitCert)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -10011,7 +10011,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @net_handlers CadenceConcreteTimedParamsT
@@ -10105,7 +10105,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @input_handlers CadenceConcreteTimedParamsT
@@ -10203,7 +10203,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
       (me : Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -10268,7 +10268,7 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
       (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -10352,7 +10352,7 @@ Section CadenceConcreteSafety.
   Definition cadence_node_state_shape_consistent
       (v : Validator)
       (st : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT) : Prop :=
+        Share Sig FastCommitCert CadenceByzantineDataT) : Prop :=
     match st with
     | CadenceHonestNodeState _ => node_is_honest v = true
     | CadenceByzantineNodeState _ => node_is_honest v = false
@@ -10366,7 +10366,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_concrete_net_handler_preserves_state_shape
       (now : GlobalTime) (me src : Validator) (msg : CadenceMessageT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @net_handlers CadenceConcreteTimedParamsT
@@ -10411,7 +10411,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_concrete_input_handler_preserves_state_shape
       (me : Validator) (inp : CadenceInputT)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     @input_handlers CadenceConcreteTimedParamsT
@@ -10464,7 +10464,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_concrete_startup_handler_preserves_state_shape
       (me : Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -10499,7 +10499,7 @@ Section CadenceConcreteSafety.
   Lemma cadence_concrete_timer_handler_preserves_state_shape
       (now : GlobalTime) (me : Validator) (tm : @CadenceTimer Validator)
       (st st' : @CadenceNodeState Validator Payload Root Chunk MerkleProof
-        Share Sig CadenceByzantineDataT)
+        Share Sig FastCommitCert CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timer_commands : list (timer_command (@CadenceTimer Validator))) :
@@ -11966,7 +11966,7 @@ Section CadenceConcreteSafety.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpInputT : Type :=
     @McpInput Validator Payload Root Sig MvbaCert.
@@ -11975,9 +11975,9 @@ Section CadenceConcreteSafety.
       FastCommitCertT MvbaCert.
   Let McpTimerT : Type := @McpTimer Validator.
   Let CadenceLocalStateT : Type :=
-    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let CadenceNodeStateT : Type :=
-    @CadenceNodeState Validator Payload Root Chunk MerkleProof Share Sig
+    @CadenceNodeState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       CadenceByzantineDataT.
   Let CadenceTimerT : Type := @CadenceTimer Validator.
 
@@ -21628,7 +21628,7 @@ Section CadenceConcreteSafety.
       }
       destruct
         (@cadence_initial_honest_node_state_shape
-          Validator Payload Root Chunk MerkleProof Share Sig
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
           CadenceByzantineDataT
           node_is_honest cadence_concrete_byzantine_init
           (tp_sender packet2) Hhonest2)
@@ -26380,7 +26380,7 @@ Section CadenceConcreteSafety.
         (tn_state (@timed_init_network CadenceConcreteTimedParamsT) v)
         with
           (@cadence_initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineDataT
              node_is_honest cadence_concrete_byzantine_init v)
         by reflexivity.
@@ -26448,7 +26448,7 @@ Section CadenceConcreteSafety.
         (tn_state (@timed_init_network CadenceConcreteTimedParamsT) v)
         with
           (@cadence_initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineDataT
              node_is_honest cadence_concrete_byzantine_init v)
         by reflexivity.
@@ -28441,7 +28441,7 @@ Section CadenceConcreteSafety.
     {
       change
         (@cadence_initial_node_state
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineDataT
            node_is_honest cadence_concrete_byzantine_init v =
          CadenceHonestNodeState cadence_initial_local_state).
@@ -29956,7 +29956,7 @@ Section CadenceConcreteSafety.
     {
       change
         (@cadence_initial_node_state
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineDataT
            node_is_honest cadence_concrete_byzantine_init v =
          CadenceHonestNodeState cadence_initial_local_state).
@@ -30015,7 +30015,7 @@ Section CadenceConcreteSafety.
     {
       change
         (@cadence_initial_node_state
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineDataT
            node_is_honest cadence_concrete_byzantine_init v =
          CadenceHonestNodeState cadence_initial_local_state).
@@ -30568,7 +30568,7 @@ Section CadenceConcreteSafety.
 
   Theorem cadence_public_safety_target_holds :
     @cadence_public_safety_target
-      Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert PrivateKey
       _ _ _ _ _ _ _
       validators validators_all validators_nodup node_is_honest
       network_delta phase_gap clock_epsilon

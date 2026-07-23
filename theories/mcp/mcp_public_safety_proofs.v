@@ -57,7 +57,7 @@ Section McpPublicSafetyProofs.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpLogT : Type := @McpLog Validator Payload.
 
   Variable slot_at : nat -> SlotT.
@@ -432,7 +432,7 @@ Section McpPublicSafetyProofs.
     {
       replace (tn_state (@timed_init_network McpTimedParamsT) v)
         with (@initial_node_state
-          Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert ByzantineData
           node_is_honest byzantine_init v)
         by reflexivity.
       unfold initial_node_state.

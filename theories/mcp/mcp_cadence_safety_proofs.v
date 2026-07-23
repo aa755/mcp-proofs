@@ -66,7 +66,7 @@ Section McpCadenceSafetyProofs.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let AcsConductorConfigT : Type := @AcsConductorConfig Validator.
   Let AcsConductorStateT : Type := @AcsConductorState Validator.
   Let AcsConductorInputT : Type := @AcsConductorInput Validator.
@@ -75,7 +75,7 @@ Section McpCadenceSafetyProofs.
   Let CadenceAcsOutputT : Type := @CadenceAcsOutput Validator.
   Let CadenceLocalStateT : Type :=
     @CadenceLocalState
-      Validator Payload Root Chunk MerkleProof Share Sig.
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -9142,7 +9142,7 @@ Section McpCadenceSafetyProofs.
       (s : SlotT) (mb : MetaBlockT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (pv : ProposalVectorT) :
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals s mb st = (outs, st') ->
     In (MOutputFinalized pv) outs ->
     In pv (mls_finalized_vectors st').
@@ -9285,8 +9285,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     let '(_, outs, _) :=
       @process_fast_metablock
-        Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
         validators recover_proposals sign_commit_entries
         me s mb slot_state in
     In (MOutputFinalized pv) outs ->
@@ -9308,8 +9307,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     let '(_, outs, _) :=
       @process_fast_metablock_and_due_mvba
-        Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
         validators gap recover_proposals sign_commit_entries
         valid_fast_metablock valid_mvba_input try_fallback_metablock
         me now s mb slot_state in
@@ -9323,8 +9321,7 @@ Section McpCadenceSafetyProofs.
       as Hfast_no_finalized.
     destruct
       (@process_fast_metablock
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
          validators recover_proposals sign_commit_entries
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
@@ -10616,7 +10613,7 @@ Section McpCadenceSafetyProofs.
           {
             destruct
               (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  recover_proposals
                  (commit_vote_slot vote)
                  (mkMetaBlock
@@ -10657,7 +10654,7 @@ Section McpCadenceSafetyProofs.
       {
         destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -10764,7 +10761,7 @@ Section McpCadenceSafetyProofs.
           {
             destruct
               (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  recover_proposals (fallback_commit_vote_slot vote)
                  (mkMetaBlock
                     (fallback_commit_vote_slot vote)
@@ -10805,7 +10802,7 @@ Section McpCadenceSafetyProofs.
       {
         destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -14330,7 +14327,7 @@ Section McpCadenceSafetyProofs.
       (timer_commands : list (timer_command CadenceTimerT))
       (lookup_window : nat) (lookup_pairs : list (Validator * nat)) :
     @cadence_finish_acs_step
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       conductor_config now
       acs_outputs chorus conductor acs =
       (outputs, st', timer_commands) ->
@@ -20682,7 +20679,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -22106,12 +22103,12 @@ Section McpCadenceSafetyProofs.
           tn_state (@timed_init_network CadenceTimedParamsT) v =
           CadenceHonestNodeState
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -22190,7 +22187,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -22259,7 +22256,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -23213,7 +23210,7 @@ Section McpCadenceSafetyProofs.
     Lemma cadence_initial_local_state_scheduled_prefix_closed :
       cadence_scheduled_slots_prefix_closed
         (@cadence_initial_local_state
-           Validator Payload Root Chunk MerkleProof Share Sig).
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert).
     Proof.
       unfold cadence_scheduled_slots_prefix_closed.
       unfold acs_conductor_scheduled_slots_prefix_closed.
@@ -24852,7 +24849,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -24864,7 +24861,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -24884,7 +24881,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev Hin =>
               let Hfull := cadence_prefix_events_in_full pre post ev_sched ev Hin in
@@ -24953,7 +24950,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -24965,7 +24962,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -24983,7 +24980,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_scheduled :
           cadence_scheduled_slots_positive
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_scheduled_slots_positive.
         unfold acs_conductor_scheduled_slots_positive.
@@ -24997,7 +24994,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev' Hin' =>
               let Hfull := cadence_prefix_events_in_full pre post ev ev' Hin' in
@@ -25066,7 +25063,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -25078,7 +25075,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -25096,7 +25093,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_scheduled :
           cadence_scheduled_slots_positive
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_scheduled_slots_positive.
         unfold acs_conductor_scheduled_slots_positive.
@@ -25110,7 +25107,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev' Hin' =>
               let Hfull := cadence_prefix_events_in_full pre post ev ev' Hin' in
@@ -25178,7 +25175,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -25190,7 +25187,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -25208,7 +25205,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_scheduled :
           cadence_scheduled_slots_positive
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_scheduled_slots_positive.
         unfold acs_conductor_scheduled_slots_positive.
@@ -25222,7 +25219,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev' Hin' =>
               let Hfull := cadence_prefix_events_in_full pre post ev ev' Hin' in
@@ -25317,7 +25314,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -25329,7 +25326,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -25347,7 +25344,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_scheduled :
           cadence_scheduled_slots_positive
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_scheduled_slots_positive.
         unfold acs_conductor_scheduled_slots_positive.
@@ -25361,7 +25358,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev' Hin' =>
               let Hfull := cadence_prefix_events_in_full pre post ev ev' Hin' in
@@ -28462,7 +28459,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -28539,7 +28536,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32371,7 +32368,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32457,7 +32454,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32551,7 +32548,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32678,7 +32675,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32766,7 +32763,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32846,7 +32843,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -32934,7 +32931,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -33137,7 +33134,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -33450,7 +33447,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -33803,7 +33800,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -34095,7 +34092,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -34216,7 +34213,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -34434,7 +34431,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -34757,7 +34754,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -35307,7 +35304,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -36846,7 +36843,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -36858,7 +36855,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -36878,7 +36875,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before_sched) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev Hin =>
               eq_rect _ (fun tr0 => In ev tr0)
@@ -37008,7 +37005,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -37020,7 +37017,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -37038,7 +37035,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_scheduled :
           cadence_scheduled_slots_positive
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_scheduled_slots_positive.
         unfold acs_conductor_scheduled_slots_positive.
@@ -37052,7 +37049,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before_open) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev Hin =>
               eq_rect _ (fun tr0 => In ev tr0)
@@ -40704,7 +40701,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -40916,7 +40913,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.
@@ -40928,7 +40925,7 @@ Section McpCadenceSafetyProofs.
         (Hinitial_positive :
           cadence_local_state_positive conductor_config
             (@cadence_initial_local_state
-               Validator Payload Root Chunk MerkleProof Share Sig)).
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
       {
         unfold cadence_local_state_positive.
         split.
@@ -40948,7 +40945,7 @@ Section McpCadenceSafetyProofs.
            (net:=@timed_init_network CadenceTimedParamsT)
            (net':=net_before) (v:=v)
            (st:=@cadence_initial_local_state
-                 Validator Payload Root Chunk MerkleProof Share Sig)
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
            Henv
            (fun ev0 Hin0 =>
               eq_rect _ (fun tr0 => In ev0 tr0)
@@ -41422,7 +41419,7 @@ Section McpCadenceSafetyProofs.
         replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
           with
             (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData
                node_is_honest cadence_byzantine_init v)
           by reflexivity.

@@ -312,7 +312,7 @@ Section McpTheoremStatements.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
 
   Definition honest_node (v : Validator) : Prop :=
     node_is_honest v = true.
@@ -984,22 +984,19 @@ Section McpTheoremStatements.
       length (List.filter node_is_honest validators).
 
   (**
-    Conservative per-event send budget used to size the per-sender queue.  With
-    [active_slot_bound] active slots, one phase-timer event can emit at most a
-    constant number of broadcasts per active slot: proposal dissemination, the
-    first vote, a fallback vote, and the fallback path's DA re-dissemination of
-    one assigned chunk per proposer per validator.  The bound uses
-    [length validators] as a conservative bound on the number of proposers in a
-    scheduled slot.  Network/input handlers are smaller than the extra "+1" slot
-    allowance.  The liveness proof derives the generic
+    Conservative per-event send budget used to size the per-sender queue.
+    [active_slot_bound] bounds proposals due for dissemination at a timer
+    event.  [length validators] bounds the proposers in the timer's slot, and
+    the constant allowance covers phase traffic plus retained finalization
+    evidence retried for an unresolved slot.  Each logical broadcast contributes
+    one packet per validator.  The liveness proof derives the generic
     [event_sender_packet_bound_for] fact from this bound and the executable
     handlers, then uses it to prove that needed honest packets are retained by
     the bounded sender queue.
   *)
   Definition mcp_liveness_sender_packet_budget
       (active_slot_bound : nat) : nat :=
-    (length validators + 3) * (active_slot_bound + 1) *
-      length validators.
+    (active_slot_bound + length validators + 9) * length validators.
 
   (**
     A first-round vote is usable for slot [s] when the payload names [s] and

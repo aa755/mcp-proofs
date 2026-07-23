@@ -72,7 +72,7 @@ Section McpCadenceProtocol.
   Let McpTimerT : Type := @McpTimer Validator.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let AcsConductorConfigT : Type := @AcsConductorConfig Validator.
   Let AcsConductorStateT : Type := @AcsConductorState Validator.
   Let AcsConductorInputT : Type := @AcsConductorInput Validator.
@@ -1227,9 +1227,9 @@ Section McpCadenceProtocol.
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share fallback_decoded_root
             sign_proposal_root sign_entry sign_fallback_entry
-            sign_fallback_slot
+            sign_fallback_slot sign_commit_entries
             valid_fast_metablock valid_mvba_input
-            try_fallback_metablock
+            try_fast_commit_certificate try_fallback_metablock
             now me chorus_timer (cls_chorus st) in
         let '(outputs, st', routed_sent, routed_timers) :=
           cadence_finish_chorus_step
@@ -1266,7 +1266,7 @@ Section McpCadenceProtocol.
     {|
       cls_chorus :=
         @initial_mcp_local_state
-          Validator Payload Root Chunk MerkleProof Share Sig;
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert;
       cls_conductor := acs_conductor_init;
       cls_acs := cadence_acs_init;
     |}.

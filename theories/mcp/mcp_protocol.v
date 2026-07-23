@@ -726,6 +726,27 @@ Section McpProtocol.
     then Some cert
     else None.
 
+  Inductive RetainedFinalizationCertificate : Type :=
+  | RetainedFastCommitCertificate
+      (retained_fast_slot : SlotT)
+      (retained_fast_entries : list Entry)
+      (retained_fast_certificate : FastCommitCert)
+  | RetainedFallbackCommitCertificate
+      (retained_fallback_slot : SlotT)
+      (retained_fallback_entries : list Entry)
+      (retained_fallback_certificate : list FallbackCommitVoteRecord).
+
+  #[global] Instance retained_finalization_certificate_eq_decision :
+    EqDecision RetainedFinalizationCertificate.
+  Proof. mcp_decide_equality. Defined.
+
+  Definition retained_finalization_slot
+      (cert : RetainedFinalizationCertificate) : SlotT :=
+    match cert with
+    | RetainedFastCommitCertificate s _ _ => s
+    | RetainedFallbackCommitCertificate s _ _ => s
+    end.
+
   Inductive McpMessage : Type :=
   | MMsgChunk
       (chunk_msg : ChunkMessage)
@@ -755,6 +776,15 @@ Section McpProtocol.
 
   #[global] Instance mcp_message_eq_decision : EqDecision McpMessage.
   Proof. mcp_decide_equality. Defined.
+
+  Definition retained_finalization_message
+      (cert : RetainedFinalizationCertificate) : McpMessage :=
+    match cert with
+    | RetainedFastCommitCertificate s entries fast_cert =>
+        MMsgFastCommitQC s entries fast_cert
+    | RetainedFallbackCommitCertificate s entries fallback_cert =>
+        MMsgFallbackCommitQC s entries fallback_cert
+    end.
 
   Inductive McpInput : Type :=
   | MInputProposal
@@ -858,6 +888,13 @@ Section McpProtocol.
     mls_log : McpLogT;
     (* Finalized vectors waiting for the Conductor completion frontier. *)
     mls_finalized_vectors : list ProposalVectorT;
+    (*
+      Opaque commitment certificates retained for retransmission.  A node that
+      finalized before GST may be the only honest holder of the certificate;
+      retaining the original wire message lets it answer a fresh post-GST vote
+      retry without reconstructing an abstract certificate.
+    *)
+    mls_finalization_certificates : list RetainedFinalizationCertificate;
     (* Slots opened by the conductor layer. *)
     mls_open_slots : list SlotT;
     (* Slot numbers that really finalized and were reported complete. *)
@@ -903,6 +940,7 @@ Section McpProtocol.
       mls_pending_proposals := [];
       mls_log := [];
       mls_finalized_vectors := [];
+      mls_finalization_certificates := [];
       mls_open_slots := [];
       mls_completed_slots := [];
       mls_skipped_slots := [];
@@ -954,6 +992,7 @@ Section McpProtocol.
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := mls_log st;
       mls_finalized_vectors := mls_finalized_vectors st;
+      mls_finalization_certificates := mls_finalization_certificates st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_skipped_slots := mls_skipped_slots st;
@@ -963,6 +1002,32 @@ Section McpProtocol.
       (s : SlotT) (f : McpSlotState -> McpSlotState)
       (st : McpLocalState) : McpLocalState :=
     put_slot_state s (f (get_slot_state s st)) st.
+
+  Fixpoint finalization_certificate_for
+      (s : SlotT) (certificates : list RetainedFinalizationCertificate)
+      : option RetainedFinalizationCertificate :=
+    match certificates with
+    | [] => None
+    | cert :: rest =>
+        if bool_decide (retained_finalization_slot cert = s)
+        then Some cert
+        else finalization_certificate_for s rest
+    end.
+
+  Definition remember_finalization_certificate
+      (cert : RetainedFinalizationCertificate) (st : McpLocalState)
+      : McpLocalState :=
+    {|
+      mls_slots := mls_slots st;
+      mls_pending_proposals := mls_pending_proposals st;
+      mls_log := mls_log st;
+      mls_finalized_vectors := mls_finalized_vectors st;
+      mls_finalization_certificates :=
+        cert :: mls_finalization_certificates st;
+      mls_open_slots := mls_open_slots st;
+      mls_completed_slots := mls_completed_slots st;
+      mls_skipped_slots := mls_skipped_slots st;
+    |}.
 
   Definition slot_opened (s : SlotT) (st : McpLocalState) : bool :=
     existsb
@@ -1012,6 +1077,7 @@ Section McpProtocol.
         mls_pending_proposals := mls_pending_proposals st;
         mls_log := mls_log st;
         mls_finalized_vectors := mls_finalized_vectors st;
+        mls_finalization_certificates := mls_finalization_certificates st;
         mls_open_slots := s :: mls_open_slots st;
         mls_completed_slots := mls_completed_slots st;
         mls_skipped_slots := mls_skipped_slots st;
@@ -1078,6 +1144,7 @@ Section McpProtocol.
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := new_log;
       mls_finalized_vectors := mls_finalized_vectors st;
+      mls_finalization_certificates := mls_finalization_certificates st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := completed;
       mls_skipped_slots := mls_skipped_slots st;
@@ -1121,6 +1188,7 @@ Section McpProtocol.
       mls_pending_proposals := mls_pending_proposals st;
       mls_log := new_log;
       mls_finalized_vectors := mls_finalized_vectors st;
+      mls_finalization_certificates := mls_finalization_certificates st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_skipped_slots := skipped;
@@ -1141,6 +1209,7 @@ Section McpProtocol.
       mls_pending_proposals := pending;
       mls_log := mls_log st;
       mls_finalized_vectors := mls_finalized_vectors st;
+      mls_finalization_certificates := mls_finalization_certificates st;
       mls_open_slots := mls_open_slots st;
       mls_completed_slots := mls_completed_slots st;
       mls_skipped_slots := mls_skipped_slots st;
@@ -1241,6 +1310,7 @@ Section McpProtocol.
         mls_pending_proposals := mls_pending_proposals st;
         mls_log := new_log;
         mls_finalized_vectors := finalized;
+        mls_finalization_certificates := mls_finalization_certificates st;
         mls_open_slots := mls_open_slots st;
         mls_completed_slots := completed;
         mls_skipped_slots := mls_skipped_slots st;
@@ -2008,31 +2078,40 @@ Section McpProtocol.
   Definition retry_interval : LocalTime := 1.
 
   Definition own_vote_message
-      (me : Validator) (slot_state : McpSlotState)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : option VoteMessage :=
     List.find
-      (fun vote => bool_decide (vote_message_voter vote = me))
+      (fun vote =>
+         bool_decide
+           (vote_message_voter vote = me /\ vote_message_slot vote = s))
       (mss_votes slot_state).
 
   Definition own_fallback_vote_message
-      (me : Validator) (slot_state : McpSlotState)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : option FallbackVoteMessage :=
     List.find
-      (fun vote => bool_decide (fallback_vote_voter vote = me))
+      (fun vote =>
+         bool_decide
+           (fallback_vote_voter vote = me /\ fallback_vote_slot vote = s))
       (mss_fallback_votes slot_state).
 
   Definition own_commit_vote_message
-      (me : Validator) (slot_state : McpSlotState)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : option CommitVoteRecord :=
     List.find
-      (fun vote => bool_decide (commit_vote_voter vote = me))
+      (fun vote =>
+         bool_decide
+           (commit_vote_voter vote = me /\ commit_vote_slot vote = s))
       (mss_commit_votes slot_state).
 
   Definition own_fallback_commit_vote_message
-      (me : Validator) (slot_state : McpSlotState)
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : option FallbackCommitVoteRecord :=
     List.find
-      (fun vote => bool_decide (fallback_commit_vote_voter vote = me))
+      (fun vote =>
+         bool_decide
+           (fallback_commit_vote_voter vote = me /\
+            fallback_commit_vote_slot vote = s))
       (mss_fallback_commit_votes slot_state).
 
   Fixpoint retry_fast_commit_certificate
@@ -2082,6 +2161,17 @@ Section McpProtocol.
     | None => []
     end.
 
+  Definition retry_finalization_message
+      (s : SlotT) (st : McpLocalState)
+      : list (Validator * McpMessage) :=
+    match
+      finalization_certificate_for
+        s (mls_finalization_certificates st)
+    with
+    | Some cert => broadcast (retained_finalization_message cert)
+    | None => []
+    end.
+
   (**
     Re-send only protocol evidence already produced and retained by this honest
     validator.  This is the executable retransmission needed when packets sent
@@ -2098,14 +2188,14 @@ Section McpProtocol.
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : list (Validator * McpMessage) :=
     retry_stored_message MMsgVote
-      (own_vote_message me slot_state) ++
+      (own_vote_message me s slot_state) ++
     retry_stored_message MMsgFallbackVote
-      (own_fallback_vote_message me slot_state) ++
+      (own_fallback_vote_message me s slot_state) ++
     retry_fast_block s slot_state ++
     retry_stored_message MMsgCommitVote
-      (own_commit_vote_message me slot_state) ++
+      (own_commit_vote_message me s slot_state) ++
     retry_stored_message MMsgFallbackCommitVote
-      (own_fallback_commit_vote_message me slot_state) ++
+      (own_fallback_commit_vote_message me s slot_state) ++
     retry_fast_commit_certificate
       s (mss_commit_votes slot_state) (mss_commit_votes slot_state) ++
     retry_fallback_commit_certificate
@@ -2419,7 +2509,14 @@ Section McpProtocol.
               let st' := put_slot_state s slot_state st in
               slot_phase_step me now s st'
           end
-        else ([], st, [])
+        else
+          ([], st,
+           if bool_decide
+                (validator_member (vote_message_voter vote) = true /\
+                 valid_vote_message (vote_message_voter vote) vote = true /\
+                 slot_finalized s st = true)
+           then retry_finalization_message s st
+           else [])
     | MMsgFastBlock s mb =>
         if bool_decide
              (valid_fast_metablock mb = true /\
@@ -2460,9 +2557,14 @@ Section McpProtocol.
                      entries)
                   None in
               let '(outs, st'') := emit_commit_outputs s mb st' in
+              let retained :=
+                RetainedFastCommitCertificate s entries cert in
+              let final_msg := retained_finalization_message retained in
               (outs,
-               update_slot_state s mark_slot_finalized st'',
-               broadcast (MMsgFastCommitQC s entries cert))
+               remember_finalization_certificate
+                 retained
+                 (update_slot_state s mark_slot_finalized st''),
+               broadcast final_msg)
             else ([], st', [])
           | None =>
               ([], put_slot_state s slot_state st, [])
@@ -2482,9 +2584,14 @@ Section McpProtocol.
                  entries)
               None in
           let '(outs, st') := emit_commit_outputs s mb st in
+          let retained :=
+            RetainedFastCommitCertificate s entries cert in
+          let final_msg := retained_finalization_message retained in
           (outs,
-           update_slot_state s mark_slot_finalized st',
-           broadcast (MMsgFastCommitQC s entries cert))
+           remember_finalization_certificate
+             retained
+             (update_slot_state s mark_slot_finalized st'),
+           broadcast final_msg)
         else ([], st, [])
     | MMsgFallbackVote vote =>
         let s := fallback_vote_slot vote in
@@ -2534,9 +2641,14 @@ Section McpProtocol.
                        entries)
                     (Some []) in
                 let '(outs, st'') := emit_commit_outputs s mb st' in
+                let retained :=
+                  RetainedFallbackCommitCertificate s entries cert in
+                let final_msg := retained_finalization_message retained in
                 (outs,
-                 update_slot_state s mark_slot_finalized st'',
-                 broadcast (MMsgFallbackCommitQC s entries cert))
+                 remember_finalization_certificate
+                   retained
+                   (update_slot_state s mark_slot_finalized st''),
+                 broadcast final_msg)
               else ([], st', [])
           | None => ([], st', [])
           end
@@ -2556,9 +2668,14 @@ Section McpProtocol.
                  entries)
               (Some []) in
           let '(outs, st') := emit_commit_outputs s mb st in
+          let retained :=
+            RetainedFallbackCommitCertificate s entries cert in
+          let final_msg := retained_finalization_message retained in
           (outs,
-           update_slot_state s mark_slot_finalized st',
-           broadcast (MMsgFallbackCommitQC s entries cert))
+           remember_finalization_certificate
+             retained
+             (update_slot_state s mark_slot_finalized st'),
+           broadcast final_msg)
         else ([], st, [])
     | MMsgCommit _ _ _ => ([], st, [])
     end.

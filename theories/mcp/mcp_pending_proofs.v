@@ -47,7 +47,7 @@ Section McpPendingProofs.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -803,7 +803,7 @@ Section McpPendingProofs.
     pending_proposals_keys_nodup
       (mls_pending_proposals
          (@initial_mcp_local_state
-            Validator Payload Root Chunk MerkleProof Share Sig)).
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)).
   Proof.
     unfold pending_proposals_keys_nodup.
     simpl.
@@ -881,7 +881,7 @@ Section McpPendingProofs.
       (s : SlotT) (mb : @MetaBlock Validator Root Sig)
       (st st' : McpLocalStateT) (outs : list (@McpOutput Validator Payload Root Sig)) :
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig recover_proposals
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert recover_proposals
       s mb st = (outs, st') ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     pending_proposals_keys_nodup (mls_pending_proposals st').
@@ -1085,8 +1085,14 @@ Section McpPendingProofs.
       (sign_entry : Validator -> @Entry Validator Root -> Sig)
       (sign_fallback_entry : Validator -> @Entry Validator Root -> Sig)
       (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (sign_commit_entries :
+         Validator -> SlotT -> list (@Entry Validator Root) -> Sig)
       (valid_fast_metablock : @MetaBlock Validator Root Sig -> bool)
       (valid_mvba_input : @MetaBlock Validator Root Sig -> bool)
+      (try_fast_commit_certificate :
+         SlotT -> list (@Entry Validator Root) ->
+         list (@CommitVoteRecord Validator Root Sig) ->
+         option FastCommitCert)
       (try_fallback_metablock :
          SlotT -> list (@FallbackVoteMessage Validator Root Sig) ->
          option (@MetaBlock Validator Root Sig))
@@ -1097,13 +1103,14 @@ Section McpPendingProofs.
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     @slot_phase_timer_step
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-      sign_fallback_entry sign_fallback_slot valid_fast_metablock
-      valid_mvba_input try_fallback_metablock
+      sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+      try_fallback_metablock
       me now tm st = (outs, st', sent, timer_commands) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     pending_proposals_keys_nodup (mls_pending_proposals st').
@@ -1144,8 +1151,14 @@ Section McpPendingProofs.
       (sign_entry : Validator -> @Entry Validator Root -> Sig)
       (sign_fallback_entry : Validator -> @Entry Validator Root -> Sig)
       (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (sign_commit_entries :
+         Validator -> SlotT -> list (@Entry Validator Root) -> Sig)
       (valid_fast_metablock : @MetaBlock Validator Root Sig -> bool)
       (valid_mvba_input : @MetaBlock Validator Root Sig -> bool)
+      (try_fast_commit_certificate :
+         SlotT -> list (@Entry Validator Root) ->
+         list (@CommitVoteRecord Validator Root Sig) ->
+         option FastCommitCert)
       (try_fallback_metablock :
          SlotT -> list (@FallbackVoteMessage Validator Root Sig) ->
          option (@MetaBlock Validator Root Sig))
@@ -1156,13 +1169,14 @@ Section McpPendingProofs.
       (timer_commands : list (timer_command (@McpTimer Validator))) :
     @honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-      sign_fallback_entry sign_fallback_slot valid_fast_metablock
-      valid_mvba_input try_fallback_metablock
+      sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+      try_fallback_metablock
       now me tm st = (outs, st', sent, timer_commands) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     pending_proposals_keys_nodup (mls_pending_proposals st').
@@ -1348,9 +1362,14 @@ Section McpPendingProofs.
           exact Hnodup.
         }
       }
-      intros Hhandler Hnodup.
-      inversion Hhandler; subst; clear Hhandler.
-      exact Hnodup.
+      destruct
+        (decidable.bool_decide
+           (validator_member validators (vote_message_voter vote) = true /\
+            valid_vote_message (vote_message_voter vote) vote = true /\
+            slot_finalized (vote_message_slot vote) st = true));
+        intros Hhandler Hnodup;
+        inversion Hhandler; subst; clear Hhandler;
+        exact Hnodup.
     }
     {
       destruct
@@ -1406,7 +1425,7 @@ Section McpPendingProofs.
           {
             destruct
               (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  recover_proposals
                  (commit_vote_slot vote)
                  (mkMetaBlock
@@ -1452,7 +1471,7 @@ Section McpPendingProofs.
       {
         destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -1547,7 +1566,7 @@ Section McpPendingProofs.
           {
             destruct
               (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  recover_proposals
                  (fallback_commit_vote_slot vote)
                  (mkMetaBlock
@@ -1596,7 +1615,7 @@ Section McpPendingProofs.
       {
         destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -1639,7 +1658,7 @@ Section McpPendingProofs.
       (st : McpLocalStateT)
       (outs : list McpOutputT)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ByzantineData)
       (sent : list (Validator * McpMessageT)) :
     mcp_input_handler
@@ -1687,7 +1706,7 @@ Section McpPendingProofs.
       (me : Validator) (st : McpLocalStateT)
       (outs : list McpOutputT)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ByzantineData)
       (sent : list (Validator * McpMessageT))
       (timer_commands : list (timer_command McpTimerT)) :
@@ -1761,7 +1780,7 @@ Section McpPendingProofs.
       (st : McpLocalStateT)
       (outs : list McpOutputT)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ByzantineData)
       (sent : list (Validator * McpMessageT)) :
     mcp_net_handler
@@ -1829,8 +1848,12 @@ Section McpPendingProofs.
       (sign_entry : Validator -> EntryT -> Sig)
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_fallback_slot : Validator -> SlotT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
       (valid_fast_metablock : MetaBlockT -> bool)
       (valid_mvba_input : MetaBlockT -> bool)
+      (try_fast_commit_certificate :
+         SlotT -> list EntryT -> list CommitVoteRecordT ->
+         option FastCommitCert)
       (try_fallback_metablock :
          SlotT -> list FallbackVoteMessageT -> option MetaBlockT)
       (byzantine_timer_handler :
@@ -1842,7 +1865,7 @@ Section McpPendingProofs.
       (st : McpLocalStateT)
       (outs : list McpOutputT)
       (d : @McpNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ByzantineData)
       (sent : list (Validator * McpMessageT))
       (timer_commands : list (timer_command McpTimerT)) :
@@ -1851,8 +1874,9 @@ Section McpPendingProofs.
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-      sign_fallback_entry sign_fallback_slot valid_fast_metablock
-      valid_mvba_input try_fallback_metablock byzantine_timer_handler
+      sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+      try_fallback_metablock byzantine_timer_handler
       now me tm (McpHonestState st) =
       (outs, d, sent, timer_commands) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
@@ -1864,13 +1888,14 @@ Section McpPendingProofs.
     destruct
       (@honest_timer_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         FastCommitCert MvbaCert _ _ _
          validators network_delta phase_gap
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-         sign_fallback_entry sign_fallback_slot valid_fast_metablock
-         valid_mvba_input try_fallback_metablock
+         sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+         try_fallback_metablock
          now me tm st)
       as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
     intros Hhandler Hnodup.
@@ -2156,7 +2181,7 @@ Section McpPendingProofs.
         replace (tn_state (@timed_init_network McpTimedParamsT) v)
           with
           (@initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig ByzantineData
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert ByzantineData
              node_is_honest byzantine_init v)
           by reflexivity.
         unfold initial_node_state.

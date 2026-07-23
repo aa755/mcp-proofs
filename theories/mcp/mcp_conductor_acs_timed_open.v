@@ -170,10 +170,10 @@ Section McpConductorAcsTimedOpen.
   Let AcsEventT : Type := @AcsConductorEvent Validator.
   Let ScheduleKeyT : Type := SlotT * LocalTime.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpInitialLocalStateT : McpLocalStateT :=
     @initial_mcp_local_state
-      Validator Payload Root Chunk MerkleProof Share Sig.
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
       Validator Payload Root Sig FastCommitCert MvbaCert

@@ -56,14 +56,14 @@ Section McpCadenceTraceObservations.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let AcsConductorConfigT : Type := @AcsConductorConfig Validator.
   Let CadenceOutputT : Type :=
     @CadenceOutput Validator Payload Root Sig.
   Let CadenceTimerT : Type := @CadenceTimer Validator.
   Let CadenceLocalStateT : Type :=
     @CadenceLocalState
-      Validator Payload Root Chunk MerkleProof Share Sig.
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.

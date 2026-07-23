@@ -59,7 +59,7 @@ Section McpCadenceAcsProofs.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let CadenceAcsStateT : Type := @CadenceAcsState Validator.
   Let CadenceAcsInstanceStateT : Type := @CadenceAcsInstanceState Validator.
@@ -73,10 +73,10 @@ Section McpCadenceAcsProofs.
   Let CadenceTimerT : Type := @CadenceTimer Validator.
   Let CadenceLocalStateT : Type :=
     @CadenceLocalState
-      Validator Payload Root Chunk MerkleProof Share Sig.
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let CadenceNodeStateT : Type :=
     @CadenceNodeState
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       CadenceByzantineData.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
@@ -3809,7 +3809,7 @@ Section McpCadenceAcsProofs.
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (window : nat)
@@ -4000,7 +4000,7 @@ Section McpCadenceAcsProofs.
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (window : nat)
@@ -4070,7 +4070,7 @@ Section McpCadenceAcsProofs.
       (window : nat)
       (pairs : list (Validator * nat))
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (cadence_outputs : list CadenceOutputT)
@@ -4630,7 +4630,7 @@ Section McpCadenceAcsProofs.
         as [[acs_outputs acs'] acs_sent] eqn:Hacs.
       destruct
         (@cadence_finish_acs_step
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            conductor_config now acs_outputs
            (cls_chorus st) (cls_conductor st) acs')
         as [[outputs0 st0] timer_commands] eqn:Hfinish.
@@ -4889,7 +4889,7 @@ Section McpCadenceAcsProofs.
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (cadence_outputs : list CadenceOutputT)
@@ -4916,7 +4916,7 @@ Section McpCadenceAcsProofs.
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (cadence_outputs : list CadenceOutputT)
@@ -4943,7 +4943,7 @@ Section McpCadenceAcsProofs.
       (now : LocalTime)
       (acs_outputs : list CadenceAcsOutputT)
       (chorus : @McpLocalState
-                  Validator Payload Root Chunk MerkleProof Share Sig)
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (conductor : AcsConductorStateT)
       (acs : CadenceAcsStateT)
       (cadence_outputs : list CadenceOutputT)

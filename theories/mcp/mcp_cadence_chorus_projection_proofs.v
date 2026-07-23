@@ -65,7 +65,7 @@ Section McpCadenceChorusProjectionProofs.
   Let McpSlotStateT : Type :=
     @McpSlotState Validator Root Chunk MerkleProof Share Sig.
   Let McpLocalStateT : Type :=
-    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -76,7 +76,7 @@ Section McpCadenceChorusProjectionProofs.
   Let CadenceOutputT : Type := @CadenceOutput Validator Payload Root Sig.
   Let CadenceTimerT : Type := @CadenceTimer Validator.
   Let CadenceLocalStateT : Type :=
-    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig.
+    @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
 
   Variable validators : list Validator.
   Hypothesis validators_all : forall v : Validator, In v validators.
@@ -569,7 +569,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma watched_pending_proposals_initial :
     watched_pending_proposals watched_slot
       (@initial_mcp_local_state
-         Validator Payload Root Chunk MerkleProof Share Sig) = [].
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert) = [].
   Proof.
     reflexivity.
   Qed.
@@ -577,9 +577,9 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_chorus_state_projects_initial :
     cadence_honest_chorus_state_projects watched_slot
       (@initial_mcp_local_state
-         Validator Payload Root Chunk MerkleProof Share Sig)
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (@initial_mcp_local_state
-         Validator Payload Root Chunk MerkleProof Share Sig).
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert).
   Proof.
     constructor; try reflexivity.
     constructor.
@@ -590,10 +590,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot
       source target ->
     @active_participating
-      Validator Payload Root Chunk MerkleProof Share Sig _
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
       watched_slot source =
     @active_participating
-      Validator Payload Root Chunk MerkleProof Share Sig _
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
       watched_slot target.
   Proof.
     intros Hprojects.
@@ -1233,11 +1233,11 @@ Section McpCadenceChorusProjectionProofs.
           (source_trace:=source_trace) (watched_slot:=watched_slot)
           source_trace v
           (@cadence_initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineData
              node_is_honest cadence_byzantine_init v)
           (@initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ReplayState node_is_honest replay_init v)).
       unfold cadence_initial_node_state, initial_node_state.
       destruct (node_is_honest v) eqn:Hhonest.
@@ -1283,7 +1283,7 @@ Section McpCadenceChorusProjectionProofs.
       (slot_state : @McpSlotState
           Validator Root Chunk MerkleProof Share Sig)
       (st : @McpLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig) :
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert) :
     get_slot_state target
       (put_slot_state target slot_state st) = slot_state.
   Proof.
@@ -2638,11 +2638,11 @@ Section McpCadenceChorusProjectionProofs.
       source_outputs target_outputs :
     cadence_honest_chorus_state_projects watched_slot source target ->
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals watched_slot mb source =
       (source_outputs, source') ->
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals watched_slot mb target =
       (target_outputs, target') ->
     cadence_honest_chorus_state_projects watched_slot source' target'.
@@ -2669,11 +2669,11 @@ Section McpCadenceChorusProjectionProofs.
       source_outputs target_outputs :
     cadence_honest_chorus_state_projects watched_slot source target ->
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals watched_slot mb source =
       (source_outputs, source') ->
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals watched_slot mb target =
       (target_outputs, target') ->
     cadence_mcp_outputs_project source_outputs target_outputs /\
@@ -2782,13 +2782,13 @@ Section McpCadenceChorusProjectionProofs.
                     (commit_vote_entries vote)) None : MetaBlockT)).
           destruct
             (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                recover_proposals watched_slot mb
                (put_slot_state watched_slot slot_state source))
             as [source_emitted source_state] eqn:Hemit_source.
           destruct
             (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                recover_proposals watched_slot mb
                (put_slot_state watched_slot slot_state target))
             as [target_emitted target_state] eqn:Hemit_target.
@@ -2868,12 +2868,12 @@ Section McpCadenceChorusProjectionProofs.
                  entries) None : MetaBlockT)).
       destruct
         (@emit_commit_outputs
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            recover_proposals watched_slot mb source)
         as [source_emitted source_state] eqn:Hemit_source.
       destruct
         (@emit_commit_outputs
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            recover_proposals watched_slot mb target)
         as [target_emitted target_state] eqn:Hemit_target.
       destruct
@@ -3000,13 +3000,13 @@ Section McpCadenceChorusProjectionProofs.
                   (Some []) : MetaBlockT)).
           destruct
             (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                recover_proposals watched_slot mb
                (put_slot_state watched_slot slot_state source))
             as [source_emitted source_state] eqn:Hemit_source.
           destruct
             (@emit_commit_outputs
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                recover_proposals watched_slot mb
                (put_slot_state watched_slot slot_state target))
             as [target_emitted target_state] eqn:Hemit_target.
@@ -3087,12 +3087,12 @@ Section McpCadenceChorusProjectionProofs.
                  entries) (Some []) : MetaBlockT)).
       destruct
         (@emit_commit_outputs
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            recover_proposals watched_slot mb source)
         as [source_emitted source_state] eqn:Hemit_source.
       destruct
         (@emit_commit_outputs
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            recover_proposals watched_slot mb target)
         as [target_emitted target_state] eqn:Hemit_target.
       destruct
@@ -3893,9 +3893,9 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_startup_projects
       (me : Validator) (source target : McpLocalStateT)
       (source_local : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (source' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       source_outputs source_sent source_commands :
     cls_chorus source_local = source ->
     cadence_honest_chorus_state_projects watched_slot source target ->
@@ -4091,7 +4091,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_input_proposal_full_projects
       (me : Validator) (proposal : ProposalT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent source_commands :
     proposal_slot proposal = watched_slot ->
@@ -4147,7 +4147,7 @@ Section McpCadenceChorusProjectionProofs.
       (me : Validator) (now : LocalTime) (mb : MetaBlockT)
       (cert : MvbaCert)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent source_commands :
     cadence_honest_chorus_state_projects
@@ -4218,7 +4218,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_input_proposal_other_full_stutters
       (me : Validator) (proposal : ProposalT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     proposal_slot proposal <> watched_slot ->
@@ -4265,7 +4265,7 @@ Section McpCadenceChorusProjectionProofs.
       (me : Validator) (now : LocalTime) (s : SlotT)
       (mb : MetaBlockT) (cert : MvbaCert)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     s <> watched_slot ->
@@ -4328,7 +4328,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_phase_timer_full_projects
       (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent
       source_commands target_commands :
@@ -4409,7 +4409,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_slot_start_timer_full_projects
       (now : LocalTime) (me : Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent
       source_commands target_commands :
@@ -4494,7 +4494,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me : Validator) (fired : SlotT)
       (watched_slot_no : nat)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent
       source_commands :
@@ -4602,7 +4602,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_net_full_projects
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent source_commands :
     mcp_message_slot msg = watched_slot ->
@@ -4680,7 +4680,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me src : Validator)
       (acs_msg : @CadenceAcsMessage Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     cadence_honest_chorus_state_projects
@@ -4740,7 +4740,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_net_inactive_transfer_full_stutters
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     (match msg with
@@ -6451,13 +6451,13 @@ Section McpCadenceChorusProjectionProofs.
         change
           (((@nil (@McpOutput Validator Payload Root Sig)),
              (@McpByzantineState
-                Validator Payload Root Chunk MerkleProof Share Sig ReplayState)
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert ReplayState)
                (cadence_byzantine_replay_actions watched_slot h rest),
              cadence_event_replay_action watched_slot ev,
              (@nil (timer_command (@McpTimer Validator)))) =
            ((@nil (@McpOutput Validator Payload Root Sig)),
              (@McpByzantineState
-                Validator Payload Root Chunk MerkleProof Share Sig ReplayState)
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert ReplayState)
                (cadence_byzantine_replay_actions watched_slot h rest),
              project_cadence_packets watched_slot source_packets,
              (@nil (timer_command (@McpTimer Validator))))).
@@ -6470,7 +6470,7 @@ Section McpCadenceChorusProjectionProofs.
              (fun sent : list (Validator * McpMessageT) =>
                 ((@nil (@McpOutput Validator Payload Root Sig)),
                  (@McpByzantineState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState)
                    (cadence_byzantine_replay_actions watched_slot h rest),
                  sent,
@@ -6615,14 +6615,14 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source h) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0) in H8 by exact H.
     change
       (cadence_startup_handler
          validators conductor_config acs_decision_delay
          cadence_byzantine_startup_handler h
          (@CadenceHonestNodeState
-            Validator Payload Root Chunk MerkleProof Share Sig
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
             CadenceByzantineData source0) =
        (source_outputs, d, sent, source_commands)) in H8.
     cbn [cadence_startup_handler] in H8.
@@ -6695,7 +6695,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         replace (tn_state target h) with
           (@McpHonestState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ReplayState target0) by exact H0.
         cbn [TargetTimedParams CadenceProjectedMcpTimedParams
           McpTimedParams McpTimedProtocolParams mcp_startup_handler
@@ -6977,7 +6977,7 @@ Section McpCadenceChorusProjectionProofs.
       (target_prefix target_suffix :
         list (@timed_packet TargetTimedParams))
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local target_local' : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (target_outputs : list (@McpOutput Validator Payload Root Sig))
@@ -7012,11 +7012,11 @@ Section McpCadenceChorusProjectionProofs.
     In (tp_dst source_packet) (tn_started source) ->
     tn_state source (tp_dst source_packet) =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target (tp_dst target_packet) =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) (tp_dst source_packet) source_sent =
@@ -7027,7 +7027,7 @@ Section McpCadenceChorusProjectionProofs.
       (tn_state target (tp_dst target_packet)) =
       (target_outputs,
        @McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local',
        target_sent) ->
     @net_timer_commands TargetTimedParams
@@ -7052,7 +7052,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) (tp_dst source_packet)
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .=
                 (source_packets ++ source_prefix ++ source_suffix)
@@ -7118,7 +7118,7 @@ Section McpCadenceChorusProjectionProofs.
               (@update_node_state TargetTimedParams
                  (tn_state target) (tp_dst target_packet)
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target_local'))
          &: _tn_packets .=
               (target_packets ++ target_prefix ++ target_suffix)
@@ -7185,7 +7185,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) (tp_dst source_packet)
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .=
                    (source_packets ++ source_prefix ++ source_suffix)
@@ -7201,7 +7201,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state TargetTimedParams
                       (tn_state target) (tp_dst target_packet)
                       (@McpHonestState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          ReplayState target_local'))
               &: _tn_packets .=
                    (target_packets ++ target_prefix ++ target_suffix)
@@ -7211,10 +7211,10 @@ Section McpCadenceChorusProjectionProofs.
                       (tn_timers target))
               &: _tn_next_id .= target_next')
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')
            (@McpHonestState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               ReplayState target_local')).
       { destruct source_commands; reflexivity. }
       { exact Hprojects. }
@@ -7312,7 +7312,7 @@ Section McpCadenceChorusProjectionProofs.
       (source_prefix source_suffix :
         list (@timed_packet SourceTimedParams))
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (source_sent : list (Validator * CadenceMessageT))
@@ -7341,11 +7341,11 @@ Section McpCadenceChorusProjectionProofs.
     tn_packets source = source_prefix ++ source_packet :: source_suffix ->
     tn_state source (tp_dst source_packet) =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target (tp_dst source_packet) =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) (tp_dst source_packet) source_sent =
@@ -7364,7 +7364,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) (tp_dst source_packet)
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .=
                 (source_packets ++ source_prefix ++ source_suffix)
@@ -7424,7 +7424,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) (tp_dst source_packet)
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .=
                    (source_packets ++ source_prefix ++ source_suffix)
@@ -7435,7 +7435,7 @@ Section McpCadenceChorusProjectionProofs.
               &: _tn_next_id .= source_next')
            target (target &: _tn_time .= event_time)
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')).
       { destruct source_commands; reflexivity. }
       { exact Hprojects. }
@@ -7518,7 +7518,7 @@ Section McpCadenceChorusProjectionProofs.
       (source_input : @CadenceInput Validator Payload Root Sig MvbaCert)
       (target_input : @McpInput Validator Payload Root Sig MvbaCert)
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local target_local' : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (target_outputs : list (@McpOutput Validator Payload Root Sig))
@@ -7541,11 +7541,11 @@ Section McpCadenceChorusProjectionProofs.
     In h (tn_started source) ->
     tn_state source h =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target h =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) h source_sent =
@@ -7553,7 +7553,7 @@ Section McpCadenceChorusProjectionProofs.
     @input_handlers TargetTimedParams h target_input (tn_state target h) =
       (target_outputs,
        @McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local',
        target_sent) ->
     @input_timer_commands TargetTimedParams
@@ -7576,7 +7576,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) h
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .= (source_packets ++ tn_packets source)
            &: _tn_timers .=
@@ -7609,7 +7609,7 @@ Section McpCadenceChorusProjectionProofs.
               (@update_node_state TargetTimedParams
                  (tn_state target) h
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target_local'))
          &: _tn_packets .= (target_packets ++ tn_packets target)
          &: _tn_next_id .= target_next').
@@ -7656,7 +7656,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) h
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .= (source_packets ++ tn_packets source)
               &: _tn_timers .=
@@ -7670,15 +7670,15 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state TargetTimedParams
                       (tn_state target) h
                       (@McpHonestState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          ReplayState target_local'))
               &: _tn_packets .= (target_packets ++ tn_packets target)
               &: _tn_next_id .= target_next')
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')
            (@McpHonestState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               ReplayState target_local')).
       { reflexivity. }
       { exact Hprojects. }
@@ -7760,7 +7760,7 @@ Section McpCadenceChorusProjectionProofs.
       (event_time : GlobalTime) (h : Validator)
       (source_input : @CadenceInput Validator Payload Root Sig MvbaCert)
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (source_sent : list (Validator * CadenceMessageT))
@@ -7780,11 +7780,11 @@ Section McpCadenceChorusProjectionProofs.
     tn_time source < event_time ->
     tn_state source h =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target h =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) h source_sent =
@@ -7803,7 +7803,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) h
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .= (source_packets ++ tn_packets source)
            &: _tn_timers .=
@@ -7853,7 +7853,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) h
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .= (source_packets ++ tn_packets source)
               &: _tn_timers .=
@@ -7863,7 +7863,7 @@ Section McpCadenceChorusProjectionProofs.
            target
            (target &: _tn_time .= event_time)
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')).
       { reflexivity. }
       { exact Hprojects. }
@@ -7977,7 +7977,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source h) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     change
@@ -7988,7 +7988,7 @@ Section McpCadenceChorusProjectionProofs.
          cadence_byzantine_input_handler
          h source_input
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source0) =
        (source_outputs, source_state', source_sent)) in Hsource_handler.
     destruct source_input as [proposal | now decided_slot mb cert].
@@ -8012,7 +8012,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         replace (tn_state source h) with
           (@CadenceHonestNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineData source0) by exact H.
         change
           (@cadence_input_timer_commands
@@ -8023,7 +8023,7 @@ Section McpCadenceChorusProjectionProofs.
              conductor_config acs_decision_delay
              h (CInputProposal proposal)
              (@CadenceHonestNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 CadenceByzantineData source0) = []).
         cbn [cadence_input_timer_commands].
         unfold cadence_honest_input_timer_commands.
@@ -8112,7 +8112,7 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target h) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           change
             (@mcp_input_handler
@@ -8125,11 +8125,11 @@ Section McpCadenceChorusProjectionProofs.
                   FastCommitCert MvbaCert)
                h (MInputProposal proposal)
                (@McpHonestState
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   ReplayState target0) =
              (target_outputs,
               @McpHonestState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 ReplayState target',
               target_sent)).
           cbn [mcp_input_handler].
@@ -8141,16 +8141,16 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target h) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           change
             (@mcp_input_timer_commands
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                MvbaCert ReplayState _
                network_delta phase_gap clock_epsilon
                h (MInputProposal proposal)
                (@McpHonestState
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   ReplayState target0) = []).
           cbn [mcp_input_timer_commands honest_input_timer_commands].
           reflexivity.
@@ -8258,7 +8258,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         replace (tn_state source h) with
           (@CadenceHonestNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineData source0) by exact H.
         change
           (@cadence_input_timer_commands
@@ -8269,7 +8269,7 @@ Section McpCadenceChorusProjectionProofs.
              conductor_config acs_decision_delay
              h (CInputMvbaDecision now decided_slot mb cert)
              (@CadenceHonestNodeState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 CadenceByzantineData source0) = routed_commands).
         cbn [cadence_input_timer_commands].
         unfold cadence_honest_input_timer_commands.
@@ -8351,7 +8351,7 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target h) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           change
             (@mcp_input_handler
@@ -8364,11 +8364,11 @@ Section McpCadenceChorusProjectionProofs.
                   FastCommitCert MvbaCert)
                h (MInputMvbaDecision watched_slot mb cert)
                (@McpHonestState
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   ReplayState target0) =
              (target_outputs,
               @McpHonestState
-                Validator Payload Root Chunk MerkleProof Share Sig
+                Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                 ReplayState target',
               target_sent)).
           cbn [mcp_input_handler].
@@ -8381,16 +8381,16 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target h) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           change
             (@mcp_input_timer_commands
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                MvbaCert ReplayState _
                network_delta phase_gap clock_epsilon
                h (MInputMvbaDecision watched_slot mb cert)
                (@McpHonestState
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   ReplayState target0) = []).
           cbn [mcp_input_timer_commands honest_input_timer_commands].
           reflexivity.
@@ -8473,7 +8473,7 @@ Section McpCadenceChorusProjectionProofs.
     slot_number other_slot <> slot_number watched_slot ->
     cadence_honest_chorus_state_projects watched_slot source target ->
     @emit_commit_outputs
-      Validator Payload Root Chunk MerkleProof Share Sig
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
       recover_proposals other_slot mb source = (outputs, source') ->
     cadence_honest_chorus_state_projects watched_slot source' target.
   Proof using Type.
@@ -8836,8 +8836,7 @@ Section McpCadenceChorusProjectionProofs.
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator * McpMessageT)) :
     @process_fast_metablock
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
       validators recover_proposals sign_commit_entries
       me s mb slot_state = (slot_state', outputs, sent) ->
     mcp_sent_messages_for_slot s sent.
@@ -8865,8 +8864,7 @@ Section McpCadenceChorusProjectionProofs.
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator * McpMessageT)) :
     @process_fast_metablock_and_due_mvba
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
       validators phase_gap recover_proposals sign_commit_entries
       valid_fast_metablock valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
@@ -8876,8 +8874,7 @@ Section McpCadenceChorusProjectionProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (@process_fast_metablock
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
          validators recover_proposals sign_commit_entries
          me s mb slot_state)
       as [[fast_state fast_outputs] fast_sent] eqn:Hfast.
@@ -9447,7 +9444,7 @@ Section McpCadenceChorusProjectionProofs.
                   (commit_vote_entries vote) fast_cert = true)).
           -- destruct
                (@emit_commit_outputs
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   recover_proposals (commit_vote_slot vote)
                   (mkMetaBlock
                      (commit_vote_slot vote)
@@ -9564,7 +9561,7 @@ Section McpCadenceChorusProjectionProofs.
             slot_skipped s source = false)).
       + destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -9708,7 +9705,7 @@ Section McpCadenceChorusProjectionProofs.
                (fallback_commit_vote_entries vote) fallback_cert).
           -- destruct
                (@emit_commit_outputs
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   recover_proposals (fallback_commit_vote_slot vote)
                   (mkMetaBlock
                      (fallback_commit_vote_slot vote)
@@ -9828,7 +9825,7 @@ Section McpCadenceChorusProjectionProofs.
             slot_skipped s source = false)).
       + destruct
           (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              recover_proposals s
              (mkMetaBlock
                 s
@@ -9907,7 +9904,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_net_other_full_stutters
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     mcp_message_slot msg <> watched_slot ->
@@ -10023,7 +10020,7 @@ Section McpCadenceChorusProjectionProofs.
     (forall source_local s,
       tn_state source (tp_dst source_packet) =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source_local) ->
       active_participating s (cls_chorus source_local) = true ->
       slot_number s = slot_number watched_slot ->
@@ -10052,7 +10049,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source (tp_dst source_packet)) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     change
@@ -10072,7 +10069,7 @@ Section McpCadenceChorusProjectionProofs.
          (tp_dst source_packet) (tp_src source_packet)
          (tp_body source_packet)
          (@CadenceHonestNodeState
-            Validator Payload Root Chunk MerkleProof Share Sig
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
             CadenceByzantineData source0) =
        (source_outputs, source_state', source_sent))
       in Hsource_handler.
@@ -10109,7 +10106,7 @@ Section McpCadenceChorusProjectionProofs.
     {
       replace (tn_state source (tp_dst source_packet)) with
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source0) by exact H.
       change
         (cadence_net_timer_commands
@@ -10127,7 +10124,7 @@ Section McpCadenceChorusProjectionProofs.
            (tp_dst source_packet) (tp_src source_packet)
            (tp_body source_packet)
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source0) =
          full_commands).
       cbn [cadence_net_timer_commands].
@@ -10294,7 +10291,7 @@ Section McpCadenceChorusProjectionProofs.
               (tp_src source_packet) by (symmetry; exact Hsrc).
             replace (tn_state target (tp_dst source_packet)) with
               (@McpHonestState
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  ReplayState target0) by exact H0.
             change
               (@mcp_net_handler
@@ -10317,11 +10314,11 @@ Section McpCadenceChorusProjectionProofs.
                  (tp_dst source_packet) (tp_src source_packet)
                  (tp_body target_packet)
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target0) =
                (target_outputs,
                 @McpHonestState
-                  Validator Payload Root Chunk MerkleProof Share Sig
+                  Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                   ReplayState target_state',
                 target_sent)).
             cbn [mcp_net_handler].
@@ -10340,7 +10337,7 @@ Section McpCadenceChorusProjectionProofs.
               (tp_src source_packet) by (symmetry; exact Hsrc).
             replace (tn_state target (tp_dst source_packet)) with
               (@McpHonestState
-                 Validator Payload Root Chunk MerkleProof Share Sig
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                  ReplayState target0) by exact H0.
             cbn [TargetTimedParams CadenceProjectedMcpTimedParams
               McpTimedParams McpTimedProtocolParams].
@@ -10438,7 +10435,7 @@ Section McpCadenceChorusProjectionProofs.
                             (tn_state source) (tp_dst source_packet)
                             (@CadenceHonestNodeState
                                Validator Payload Root Chunk MerkleProof
-                               Share Sig CadenceByzantineData source0))
+                               Share Sig FastCommitCert CadenceByzantineData source0))
                     &: _tn_packets .=
                          ([] ++ source_prefix ++ source_suffix)
                     &: _tn_timers .=
@@ -10450,7 +10447,7 @@ Section McpCadenceChorusProjectionProofs.
                     &: _tn_time .= event_time
                     &: _tn_packets .= (target_prefix ++ target_suffix))
                  (@CadenceHonestNodeState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     CadenceByzantineData source0)).
             {
               reflexivity.
@@ -10461,7 +10458,7 @@ Section McpCadenceChorusProjectionProofs.
             {
               replace (tn_state target (tp_dst source_packet)) with
                 (@McpHonestState
-                   Validator Payload Root Chunk MerkleProof Share Sig
+                   Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                    ReplayState target0) by exact H0.
               eapply CadenceHonestNodeStateProjects.
               {
@@ -10822,7 +10819,7 @@ Section McpCadenceChorusProjectionProofs.
       (target_prefix target_suffix :
         list (@scheduled_timer TargetTimedParams))
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local target_local' : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (target_outputs : list (@McpOutput Validator Payload Root Sig))
@@ -10858,11 +10855,11 @@ Section McpCadenceChorusProjectionProofs.
     st_deadline source_scheduled <= local_clock h event_time ->
     tn_state source h =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target h =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) h source_sent =
@@ -10871,7 +10868,7 @@ Section McpCadenceChorusProjectionProofs.
       (local_clock h event_time) h tm (tn_state target h) =
       (target_outputs,
        @McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local',
        target_sent, target_commands) ->
     project_cadence_sent watched_slot source_sent =
@@ -10899,7 +10896,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) h
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .= (source_packets ++ tn_packets source)
            &: _tn_timers .=
@@ -10951,7 +10948,7 @@ Section McpCadenceChorusProjectionProofs.
               (@update_node_state TargetTimedParams
                  (tn_state target) h
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target_local'))
          &: _tn_packets .= (target_packets ++ tn_packets target)
          &: _tn_timers .=
@@ -11022,7 +11019,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) h
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .= (source_packets ++ tn_packets source)
               &: _tn_timers .=
@@ -11037,7 +11034,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state TargetTimedParams
                       (tn_state target) h
                       (@McpHonestState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          ReplayState target_local'))
               &: _tn_packets .= (target_packets ++ tn_packets target)
               &: _tn_timers .=
@@ -11046,10 +11043,10 @@ Section McpCadenceChorusProjectionProofs.
                       (target_prefix ++ target_suffix))
               &: _tn_next_id .= target_next')
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')
            (@McpHonestState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               ReplayState target_local')).
       { reflexivity. }
       { exact Hprojects. }
@@ -11134,7 +11131,7 @@ Section McpCadenceChorusProjectionProofs.
       (source_prefix source_suffix :
         list (@scheduled_timer SourceTimedParams))
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (source_sent : list (Validator * CadenceMessageT))
@@ -11156,11 +11153,11 @@ Section McpCadenceChorusProjectionProofs.
     tn_time source < event_time ->
     tn_state source h =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target h =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) h source_sent =
@@ -11179,7 +11176,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) h
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .= (source_packets ++ tn_packets source)
            &: _tn_timers .=
@@ -11231,7 +11228,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) h
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .= (source_packets ++ tn_packets source)
               &: _tn_timers .=
@@ -11240,7 +11237,7 @@ Section McpCadenceChorusProjectionProofs.
               &: _tn_next_id .= source_next')
            target (target &: _tn_time .= event_time)
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')).
       { reflexivity. }
       { exact Hprojects. }
@@ -11354,7 +11351,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me : Validator) (other_slot : SlotT)
       (tm : @McpTimer Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     (tm = MTimerVote other_slot \/
@@ -11432,7 +11429,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_slot_start_timer_other_full_stutters
       (now : LocalTime) (me : Validator) (other_slot : SlotT)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     other_slot <> watched_slot ->
@@ -11502,7 +11499,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_chorus_timer_watched_full_projects
       (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target target' : McpLocalStateT)
       source_outputs target_outputs source_sent target_sent
       source_commands target_commands :
@@ -11565,7 +11562,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_chorus_timer_other_full_stutters
       (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     mcp_timer_for_slot watched_slot tm = false ->
@@ -11614,7 +11611,7 @@ Section McpCadenceChorusProjectionProofs.
   Lemma cadence_honest_acs_timer_full_stutters
       (now : LocalTime) (me : Validator) (window : nat)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     cadence_honest_chorus_state_projects
@@ -11665,7 +11662,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me : Validator) (fired : SlotT)
       (watched_slot_no : nat)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     watched_slot = acs_slot_at conductor_config watched_slot_no ->
@@ -11751,7 +11748,7 @@ Section McpCadenceChorusProjectionProofs.
       (source_prefix source_suffix :
         list (@scheduled_timer SourceTimedParams))
       (source_local source_local' :
-        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig)
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target_local target_local' : McpLocalStateT)
       (source_outputs : list CadenceOutputT)
       (target_outputs : list (@McpOutput Validator Payload Root Sig))
@@ -11778,11 +11775,11 @@ Section McpCadenceChorusProjectionProofs.
     In h (tn_started source) ->
     tn_state source h =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state target h =
       (@McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local) ->
     @tag_packets_from SourceTimedParams
       event_time (tn_next_id source) h source_sent =
@@ -11791,7 +11788,7 @@ Section McpCadenceChorusProjectionProofs.
       h (MInputOpenSlot watched_slot) (tn_state target h) =
       (target_outputs,
        @McpHonestState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          ReplayState target_local',
        target_sent) ->
     @input_timer_commands TargetTimedParams
@@ -11822,7 +11819,7 @@ Section McpCadenceChorusProjectionProofs.
                 (@update_node_state SourceTimedParams
                    (tn_state source) h
                    (@CadenceHonestNodeState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       CadenceByzantineData source_local'))
            &: _tn_packets .= (source_packets ++ tn_packets source)
            &: _tn_timers .=
@@ -11855,7 +11852,7 @@ Section McpCadenceChorusProjectionProofs.
               (@update_node_state TargetTimedParams
                  (tn_state target) h
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target_local'))
          &: _tn_packets .= (target_packets ++ tn_packets target)
          &: _tn_timers .=
@@ -11907,7 +11904,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state SourceTimedParams
                       (tn_state source) h
                       (@CadenceHonestNodeState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          CadenceByzantineData source_local'))
               &: _tn_packets .= (source_packets ++ tn_packets source)
               &: _tn_timers .=
@@ -11921,7 +11918,7 @@ Section McpCadenceChorusProjectionProofs.
                    (@update_node_state TargetTimedParams
                       (tn_state target) h
                       (@McpHonestState
-                         Validator Payload Root Chunk MerkleProof Share Sig
+                         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                          ReplayState target_local'))
               &: _tn_packets .= (target_packets ++ tn_packets target)
               &: _tn_timers .=
@@ -11929,10 +11926,10 @@ Section McpCadenceChorusProjectionProofs.
                       h target_commands (tn_timers target))
               &: _tn_next_id .= target_next')
            (@CadenceHonestNodeState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               CadenceByzantineData source_local')
            (@McpHonestState
-              Validator Payload Root Chunk MerkleProof Share Sig
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
               ReplayState target_local')).
       { reflexivity. }
       { exact Hprojects. }
@@ -12132,7 +12129,7 @@ Section McpCadenceChorusProjectionProofs.
       (now : LocalTime) (me : Validator) (fired : SlotT)
       (watched_slot_no : nat)
       (source_local source_local' : @CadenceLocalState
-        Validator Payload Root Chunk MerkleProof Share Sig)
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert)
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     watched_slot = acs_slot_at conductor_config watched_slot_no ->
@@ -12246,7 +12243,7 @@ Section McpCadenceChorusProjectionProofs.
     (forall source_local,
       tn_state source h =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source_local) ->
       (forall scheduled_slot_no,
         In scheduled_slot_no
@@ -12280,7 +12277,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source (st_owner scheduled)) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     change
@@ -12295,7 +12292,7 @@ Section McpCadenceChorusProjectionProofs.
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerOpenSlot fired)
          (@CadenceHonestNodeState
-            Validator Payload Root Chunk MerkleProof Share Sig
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
             CadenceByzantineData source0) =
        (source_outputs, source_state', source_sent, source_commands))
       in Hsource_handler.
@@ -12465,7 +12462,7 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target (st_owner scheduled)) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           lazymatch goal with
           | |- _ = ?rhs =>
@@ -12480,7 +12477,7 @@ Section McpCadenceChorusProjectionProofs.
                       FastCommitCert MvbaCert)
                    (st_owner scheduled) (MInputOpenSlot watched_slot)
                    (@McpHonestState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       ReplayState target0) = rhs)
           end.
           cbn [mcp_input_handler].
@@ -12493,18 +12490,18 @@ Section McpCadenceChorusProjectionProofs.
         {
           replace (tn_state target (st_owner scheduled)) with
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target0) by exact H0.
           lazymatch goal with
           | |- _ = ?rhs =>
               change
                 (@mcp_input_timer_commands
-                   Validator Payload Root Chunk MerkleProof Share Sig
+                   Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                    MvbaCert ReplayState _
                    network_delta phase_gap clock_epsilon
                    (st_owner scheduled) (MInputOpenSlot watched_slot)
                    (@McpHonestState
-                      Validator Payload Root Chunk MerkleProof Share Sig
+                      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                       ReplayState target0) = rhs)
           end.
           reflexivity.
@@ -12585,11 +12582,11 @@ Section McpCadenceChorusProjectionProofs.
         exists source_local target_local,
           tn_state source (st_owner scheduled) =
             (@CadenceHonestNodeState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData source_local) /\
           tn_state target (st_owner scheduled) =
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target_local) /\
           cadence_honest_chorus_state_projects
             watched_slot (cls_chorus source_local) target_local).
@@ -12608,7 +12605,7 @@ Section McpCadenceChorusProjectionProofs.
     subst h.
     replace (tn_state source (st_owner scheduled)) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local)
       in Hsource_handler by (symmetry; exact Hsource_state).
     change
@@ -12623,7 +12620,7 @@ Section McpCadenceChorusProjectionProofs.
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerChorus tm)
          (@CadenceHonestNodeState
-            Validator Payload Root Chunk MerkleProof Share Sig
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
             CadenceByzantineData source_local) =
        (source_outputs, source_state', source_sent, source_commands))
       in Hsource_handler.
@@ -12696,7 +12693,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         replace (tn_state target (st_owner scheduled)) with
           (@McpHonestState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              ReplayState target_local)
           by (symmetry; exact Htarget_state).
         lazymatch goal with
@@ -12718,7 +12715,7 @@ Section McpCadenceChorusProjectionProofs.
                  (local_clock (st_owner scheduled) event_time)
                  (st_owner scheduled) tm
                  (@McpHonestState
-                    Validator Payload Root Chunk MerkleProof Share Sig
+                    Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                     ReplayState target_local) = rhs)
         end.
         cbn [mcp_timer_handler].
@@ -12824,11 +12821,11 @@ Section McpCadenceChorusProjectionProofs.
         exists source_local target_local,
           tn_state source (st_owner scheduled) =
             (@CadenceHonestNodeState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                CadenceByzantineData source_local) /\
           tn_state target (st_owner scheduled) =
             (@McpHonestState
-               Validator Payload Root Chunk MerkleProof Share Sig
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                ReplayState target_local) /\
           cadence_honest_chorus_state_projects
             watched_slot (cls_chorus source_local) target_local).
@@ -12847,7 +12844,7 @@ Section McpCadenceChorusProjectionProofs.
     subst h.
     replace (tn_state source (st_owner scheduled)) with
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local)
       in Hsource_handler by (symmetry; exact Hsource_state).
     change
@@ -12862,7 +12859,7 @@ Section McpCadenceChorusProjectionProofs.
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerAcsDecide window)
          (@CadenceHonestNodeState
-            Validator Payload Root Chunk MerkleProof Share Sig
+            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
             CadenceByzantineData source_local) =
        (source_outputs, source_state', source_sent, source_commands))
       in Hsource_handler.
@@ -13384,7 +13381,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source (tp_dst source_packet)) with
       (@CadenceByzantineNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     destruct
@@ -13412,7 +13409,7 @@ Section McpCadenceChorusProjectionProofs.
     {
       replace (tn_state source (tp_dst source_packet)) with
         (@CadenceByzantineNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source0) by exact H.
       cbn [net_timer_commands timed_protocol_params
         SourceTimedParams CadenceProjectionSourceTimedParams
@@ -13433,7 +13430,7 @@ Section McpCadenceChorusProjectionProofs.
                   (@update_node_state SourceTimedParams
                      (tn_state source) (tp_dst source_packet)
                      (@CadenceByzantineNodeState
-                        Validator Payload Root Chunk MerkleProof Share Sig
+                        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                         CadenceByzantineData byzantine_state'))
              &: _tn_packets .=
                   (source_packets ++ source_prefix ++ source_suffix)
@@ -13513,7 +13510,7 @@ Section McpCadenceChorusProjectionProofs.
       {
         replace (tn_state source (tp_dst source_packet)) with
           (@CadenceByzantineNodeState
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineData source0) by exact H.
         cbn [net_handlers timed_protocol_params
           SourceTimedParams CadenceProjectionSourceTimedParams
@@ -13628,7 +13625,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source h) with
       (@CadenceByzantineNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     destruct
@@ -13650,7 +13647,7 @@ Section McpCadenceChorusProjectionProofs.
     {
       replace (tn_state source h) with
         (@CadenceByzantineNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source0) by exact H.
       cbn [input_timer_commands timed_protocol_params
         SourceTimedParams CadenceProjectionSourceTimedParams
@@ -13746,7 +13743,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source (st_owner scheduled)) with
       (@CadenceByzantineNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     destruct
@@ -13930,7 +13927,7 @@ Section McpCadenceChorusProjectionProofs.
     inversion Hnode; subst; try congruence.
     replace (tn_state source h) with
       (@CadenceByzantineNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source0)
       in Hsource_handler by exact H.
     destruct
@@ -14481,11 +14478,11 @@ Section McpCadenceChorusProjectionProofs.
     @timed_step SourceTimedParams net net' ev ->
     tn_state net v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st) ->
     tn_state net' v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st') ->
     forall s,
       In s (mls_open_slots (cls_chorus st')) ->
@@ -14645,11 +14642,11 @@ Section McpCadenceChorusProjectionProofs.
     @timed_step_star SourceTimedParams net net' tr ->
     tn_state net v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st) ->
     tn_state net' v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st') ->
     forall s,
       In s (mls_open_slots (cls_chorus st')) ->
@@ -14728,7 +14725,7 @@ Section McpCadenceChorusProjectionProofs.
     node_is_honest v = true ->
     tn_state net v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st) ->
     active_participating s (cls_chorus st) = true ->
     exists ev,
@@ -14741,14 +14738,14 @@ Section McpCadenceChorusProjectionProofs.
       (Hinit_state :
         tn_state (@timed_init_network SourceTimedParams) v =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData cadence_initial_local_state)).
     {
       replace
         (tn_state (@timed_init_network SourceTimedParams) v)
         with
           (@cadence_initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
+             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
              CadenceByzantineData
              node_is_honest cadence_byzantine_init v)
         by reflexivity.
@@ -14795,7 +14792,7 @@ Section McpCadenceChorusProjectionProofs.
     node_is_honest v = true ->
     tn_state source v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st) ->
     active_participating s (cls_chorus st) = true ->
     slot_number s = slot_number watched_slot ->
@@ -14924,7 +14921,7 @@ Section McpCadenceChorusProjectionProofs.
     In v (tn_started source) ->
     tn_state source v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData st) ->
     (forall scheduled_slot_no,
       In scheduled_slot_no
@@ -15036,11 +15033,11 @@ Section McpCadenceChorusProjectionProofs.
     In v (tn_started source) ->
     tn_state source v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData source_local) ->
     tn_state final_source v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData final_local) ->
     acs_conductor_member
       watched_slot_no
@@ -15268,7 +15265,7 @@ Section McpCadenceChorusProjectionProofs.
       node_is_honest v = true ->
       tn_state source v =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source_local) ->
       active_participating s (cls_chorus source_local) = true ->
       slot_number s = slot_number watched_slot ->
@@ -15280,7 +15277,7 @@ Section McpCadenceChorusProjectionProofs.
       In v (tn_started source) ->
       tn_state source v =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData source_local) ->
       (forall scheduled_slot_no,
         In scheduled_slot_no
@@ -15539,7 +15536,7 @@ Section McpCadenceChorusProjectionProofs.
     In v (tn_started final_source) ->
     tn_state final_source v =
       (@CadenceHonestNodeState
-         Validator Payload Root Chunk MerkleProof Share Sig
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
          CadenceByzantineData final_local) ->
     acs_conductor_member
       watched_slot_no
@@ -15574,7 +15571,7 @@ Section McpCadenceChorusProjectionProofs.
       In v (tn_started final_source) ->
       tn_state final_source v =
         (@CadenceHonestNodeState
-           Validator Payload Root Chunk MerkleProof Share Sig
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
            CadenceByzantineData final_local) ->
       acs_conductor_member
         watched_slot_no
@@ -15635,7 +15632,7 @@ Section McpCadenceChorusProjectionProofs.
               node_is_honest v = true ->
               tn_state source0 v =
                 (@CadenceHonestNodeState
-                   Validator Payload Root Chunk MerkleProof Share Sig
+                   Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                    CadenceByzantineData source_local) ->
               active_participating s (cls_chorus source_local) = true ->
               slot_number s = slot_number watched_slot ->
@@ -15701,7 +15698,7 @@ Section McpCadenceChorusProjectionProofs.
               In v (tn_started source0) ->
               tn_state source0 v =
                 (@CadenceHonestNodeState
-                   Validator Payload Root Chunk MerkleProof Share Sig
+                   Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
                    CadenceByzantineData source_local) ->
               (forall scheduled_slot_no,
                 In scheduled_slot_no
