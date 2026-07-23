@@ -14960,6 +14960,8 @@ Section McpCadenceChorusProjectionProofs.
       slot_number s = slot_number watched_slot ->
       s = watched_slot) ->
     (forall (v : Validator) source_local (fired : SlotT),
+      @event_timer SourceTimedParams
+        v (CTimerOpenSlot fired) source_event ->
       tn_state source v =
         (@CadenceHonestNodeState
            Validator Payload Root Chunk MerkleProof Share Sig
@@ -15080,6 +15082,10 @@ Section McpCadenceChorusProjectionProofs.
           {
             intros source_local Hstate.
             eapply Hopen_ready.
+            {
+              cbn [event_timer].
+              split; reflexivity.
+            }
             exact Hstate.
           }
           {
