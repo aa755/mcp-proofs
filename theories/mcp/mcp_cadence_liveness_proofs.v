@@ -5979,4 +5979,29 @@ Section McpCadenceLivenessProofs.
     exact Hp_delivered.
   Qed.
 
+  Lemma cadence_public_liveness_no_honest_open_skip_conflict
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    forall v_open v_skip t_open t_skip slot_no,
+      @cadence_honest_node Validator node_is_honest v_open ->
+      @cadence_honest_node Validator node_is_honest v_skip ->
+      cadence_slot_number_opened_by_time
+        tr t_open v_open slot_no ->
+      cadence_slot_skipped_by_time tr t_skip v_skip slot_no ->
+      False.
+  Proof using Type.
+    intros Hexec Henv.
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor.
+    eapply cadence_conductor_no_honest_open_skip_conflict;
+      eauto.
+  Qed.
+
 End McpCadenceLivenessProofs.
