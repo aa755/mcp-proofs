@@ -6004,4 +6004,140 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Lemma cadence_public_liveness_opened_slot_in_final_schedule
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (s : SlotT) (t : GlobalTime)
+      (final_local : CadenceLocalStateT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    @cadence_honest_node Validator node_is_honest v ->
+    cadence_slot_opened_by_time tr t v s ->
+    tn_state net v = CadenceHonestNodeState final_local ->
+    acs_conductor_member
+      (slot_number s)
+      (acs_scheduled_slots (cls_conductor final_local)) = true.
+  Proof using Type.
+    intros Hexec Henv Hhonest Hopened Hfinal_state.
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor.
+    assert
+      (Hopened_number :
+        cadence_slot_number_opened_by_time
+          tr t v (slot_number s)).
+    {
+      exists s.
+      split; [reflexivity | exact Hopened].
+    }
+    destruct
+      (cadence_public_opened_observation_exact_schedule_source
+         (tr:=tr) (net:=net) (v:=v) (t:=t)
+         (slot_no:=slot_number s)
+         Hexec Hhonest Hopened_number)
+      as [opened [ev_fire [deadline [ev_sched
+        [Hopened_number'
+          [Hin_fire [_Hfire_time [Hopened_output
+            [Hin_sched [Hschedule_output Hschedule_before]]]]]]]]]].
+    pose proof
+      (cadence_public_schedule_output_trace_source
+         (tr:=tr) (net:=net) (v:=v)
+         ev_sched opened deadline
+         Hexec Hhonest Hin_sched Hschedule_output)
+      as Htrace_source.
+    destruct
+      (cadence_schedule_trace_source_slot_number_window_source
+         (tr:=tr) (v:=v) (s:=opened)
+         (slot_no:=slot_number s)
+         Hconductor Hhonest Htrace_source Hopened_number')
+      as [first_slot [_Hin_window Hopened_eq]].
+    assert (Hopened_same :
+      opened = acs_slot_at conductor_config (slot_number s)).
+    {
+      exact Hopened_eq.
+    }
+    rewrite Hopened_same in Hschedule_output.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr ev_fire Hexec Hin_fire)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert (Hin_sched_pre : In ev_sched pre).
+    {
+      eapply
+        (cadence_event_strictly_before_split_in_prefix
+           (tr:=tr) pre (post:=post)
+           (ev_middle:=ev_fire) ev_sched
+           (net_before_middle:=net_before)
+           (net_after_middle:=net_after)
+           (net_final:=net)).
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_sched.
+      }
+      {
+        exact Hschedule_before.
+      }
+    }
+    pose proof
+      (cadence_public_opened_slot_number_positive
+         (tr:=tr) (net:=net) (v:=v) (t:=t)
+         (slot_no:=slot_number s)
+         Hexec Hconductor Hhonest Hopened_number)
+      as Hslot_positive.
+    destruct
+      (cadence_public_schedule_output_member_before_event
+         (tr:=tr) (pre_event:=pre) (post_event:=post)
+         (net:=net) (net_before_event:=net_before)
+         (net_after_event:=net_after)
+         (v:=v) (ev_event:=ev_fire)
+         ev_sched (slot_no:=slot_number s) deadline
+         Hexec Hconductor Hhonest Htr Hprefix Hstep Hsuffix
+         Hin_sched_pre Hschedule_output Hslot_positive)
+      as [st_before [Hstate_before Hmember_before]].
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      eapply cadence_timed_step_opened_output_started_before; eauto.
+    }
+    assert
+      (Hremaining :
+        @timed_step_star CadenceTimedParamsT
+          net_before net (ev_fire :: post)).
+    {
+      econstructor; eauto.
+    }
+    eapply
+      cadence_timed_step_star_conductor_scheduled_member_preserved_for_started_node.
+    {
+      exact Hremaining.
+    }
+    {
+      exact Hstarted_before.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      exact Hfinal_state.
+    }
+    {
+      exact Hmember_before.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
