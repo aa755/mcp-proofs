@@ -17,11 +17,13 @@ Require Import Lens.Lens.
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_acs_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
@@ -15930,6 +15932,99 @@ Section McpCadenceChorusProjectionProofs.
       {
         exact Hstate.
       }
+    }
+  Qed.
+
+  Lemma cadence_forall2_projected_event_in_target
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (target_event : @timed_event TargetTimedParams) :
+    List.Forall2
+      cadence_event_observations_project source_events target_events ->
+    In target_event target_events ->
+    exists source_event,
+      In source_event source_events /\
+      cadence_event_observations_project source_event target_event.
+  Proof.
+    intros Hprojects Hin.
+    induction Hprojects as
+      [|source_event target_event' source_rest target_rest
+          Hhead Htail IH].
+    {
+      inversion Hin.
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst target_event'.
+        exists source_event.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hhead.
+        }
+      }
+      {
+        destruct (IH Hin) as [source_event' [Hin' Hprojects']].
+        exists source_event'.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin'.
+        }
+        {
+          exact Hprojects'.
+        }
+      }
+    }
+  Qed.
+
+  (**
+    Bounded-time finalization transfers from the projected standalone Chorus
+    trace back to the executable Cadence trace.  The witness event is paired by
+    [List.Forall2]; [cadence_event_observations_project] preserves both its
+    physical timestamp and its wrapped finalization output.
+  *)
+  Lemma cadence_finalized_by_time_from_projected_trace
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (deadline : GlobalTime)
+      (v : Validator)
+      (pv : @ProposalVector Validator Payload) :
+    List.Forall2
+      cadence_event_observations_project source_events target_events ->
+    mcp_finalized_by_time target_events deadline v pv ->
+    cadence_finalized_by_time source_events deadline v pv.
+  Proof.
+    intros Hprojects Hfinalized.
+    unfold mcp_finalized_by_time in Hfinalized.
+    unfold cadence_finalized_by_time.
+    destruct Hfinalized as
+      [target_event [Hin_target [Htime_target Houtput_target]]].
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hprojects Hin_target)
+      as [source_event [Hin_source Hobservations]].
+    destruct Hobservations as [Htime Houtput].
+    exists source_event.
+    split.
+    {
+      exact Hin_source.
+    }
+    split.
+    {
+      change (@te_time SourceTimedParams source_event <= deadline)%nat.
+      rewrite Htime.
+      exact Htime_target.
+    }
+    {
+      exact (Houtput v pv Houtput_target).
     }
   Qed.
 
