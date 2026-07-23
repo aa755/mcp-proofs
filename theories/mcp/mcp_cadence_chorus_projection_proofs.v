@@ -4193,7 +4193,10 @@ Section McpCadenceChorusProjectionProofs.
            end)
         target_commands /\
     cadence_honest_chorus_state_projects
-      watched_slot (cls_chorus source_local') target'.
+      watched_slot (cls_chorus source_local') target' /\
+    (forall pv,
+      In (MOutputFinalized pv) target_outputs ->
+      In (COutputChorus (MOutputFinalized pv)) source_outputs).
   Proof.
     intros Htimer Hprojects Hsource Htarget.
     cbn [cadence_honest_timer_handler] in Hsource.
@@ -4213,9 +4216,9 @@ Section McpCadenceChorusProjectionProofs.
     destruct
       (cadence_honest_phase_timer_watched_projects
          (tm:=tm) now me Htimer Hprojects Hmcp Htarget)
-      as [_Houtputs [Hsent [Hcommands Hstate]]].
+      as [Houtputs [Hsent [Hcommands Hstate]]].
     destruct (cadence_finish_chorus_step_projects Hfinish)
-      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+      as [Hchorus [Hrouted_sent [Hrouted_commands Houtput]]].
     split.
     - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
       rewrite Hrouted_sent, app_nil_r, Hsent.
@@ -4225,8 +4228,13 @@ Section McpCadenceChorusProjectionProofs.
         rewrite project_wrap_mcp_timer_commands.
         rewrite Hrouted_commands, app_nil_r, Hcommands.
         reflexivity.
-      + rewrite Hchorus.
-        exact Hstate.
+      + split.
+        * rewrite Hchorus.
+          exact Hstate.
+        * intros pv Hin.
+          apply Houtput.
+          rewrite Houtputs.
+          exact Hin.
   Qed.
 
   Lemma cadence_honest_slot_start_timer_full_projects
@@ -4262,7 +4270,10 @@ Section McpCadenceChorusProjectionProofs.
            end)
         target_commands /\
     cadence_honest_chorus_state_projects
-      watched_slot (cls_chorus source_local') target'.
+      watched_slot (cls_chorus source_local') target' /\
+    (forall pv,
+      In (MOutputFinalized pv) target_outputs ->
+      In (COutputChorus (MOutputFinalized pv)) source_outputs).
   Proof.
     intros Hprojects Hsource Htarget.
     cbn [cadence_honest_timer_handler] in Hsource.
@@ -4286,9 +4297,9 @@ Section McpCadenceChorusProjectionProofs.
     destruct
       (cadence_honest_slot_start_timer_projects
          now me source_slot Hprojects Hmcp Htarget)
-      as [_Houtputs [Hsent [Hcommands Hstate]]].
+      as [Houtputs [Hsent [Hcommands Hstate]]].
     destruct (cadence_finish_chorus_step_projects Hfinish)
-      as [Hchorus [Hrouted_sent [Hrouted_commands _Houtput]]].
+      as [Hchorus [Hrouted_sent [Hrouted_commands Houtput]]].
     split.
     - rewrite project_cadence_sent_app, project_wrap_mcp_sent.
       rewrite Hrouted_sent, app_nil_r.
@@ -4298,8 +4309,13 @@ Section McpCadenceChorusProjectionProofs.
         rewrite project_wrap_mcp_timer_commands.
         rewrite Hrouted_commands, app_nil_r, Hcommands.
         reflexivity.
-      + rewrite Hchorus.
-        exact Hstate.
+      + split.
+        * rewrite Hchorus.
+          exact Hstate.
+        * intros pv Hin.
+          apply Houtput.
+          rewrite Houtputs.
+          exact Hin.
   Qed.
 
   Lemma cadence_honest_open_timer_full_projects
