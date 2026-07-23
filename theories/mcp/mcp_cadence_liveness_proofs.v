@@ -2829,6 +2829,7 @@ Section McpCadenceLivenessProofs.
     cadence_slot_number_opened_by_time tr t v slot_no ->
     exists opened ev,
       slot_number opened = slot_no /\
+      cadence_slot_opened_by_time tr t v opened /\
       In ev tr /\
       te_time ev <= t /\
       @event_schedules_timer CadenceTimedParamsT
@@ -2876,7 +2877,23 @@ Section McpCadenceLivenessProofs.
       eapply cadence_honest_open_timer_opened_schedules_mvba; eauto.
     }
     exists opened, ev.
-    repeat split; try assumption.
+    split.
+    {
+      exact Hslot.
+    }
+    split.
+    {
+      exists ev.
+      repeat split; assumption.
+    }
+    split.
+    {
+      exact Hin.
+    }
+    split.
+    {
+      exact Htime.
+    }
     unfold event_schedules_timer.
     exists timer_commands.
     split.
@@ -3490,6 +3507,7 @@ Section McpCadenceLivenessProofs.
       tn_time net ->
     exists opened ev_fire,
       slot_number opened = slot_no /\
+      cadence_slot_opened_by_time tr cutoff v opened /\
       In ev_fire tr /\
       @event_timer CadenceTimedParamsT
         v (CTimerChorus (MTimerMvba opened)) ev_fire /\
@@ -3503,7 +3521,7 @@ Section McpCadenceLivenessProofs.
       (cadence_opened_observation_schedules_mvba
          (tr:=tr) (net:=net) (v:=v) (t:=cutoff) (slot_no:=slot_no)
          Hexec Hsafety Hhonest Hopened)
-      as (opened & ev_initial & Hslot & Hin_initial
+      as (opened & ev_initial & Hslot & Hopened_exact & Hin_initial
           & Hinitial_time & Hinitial_schedule).
     assert
       (Hnot_completed_opened :
@@ -5575,6 +5593,168 @@ Section McpCadenceLivenessProofs.
     exact
       (projection_in_open_slots_slot_opened
          s (cls_chorus st_later) Hin_opened).
+  Qed.
+
+  Lemma cadence_liveness_open_unresolved_state_active_by_later_time
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (s : SlotT) (cutoff : GlobalTime)
+      (ev_later : CadenceEventT)
+      (pre_later post_later : list CadenceEventT)
+      (net_before_later net_after_later : CadenceNetworkT)
+      (st_later : CadenceLocalStateT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @cadence_honest_node Validator node_is_honest v ->
+    cadence_slot_opened_by_time tr cutoff v s ->
+    cutoff < te_time ev_later ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      CadenceTimedParamsT (@timed_init_network CadenceTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step CadenceTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star CadenceTimedParamsT
+      net_after_later net post_later ->
+    tn_state net_before_later v = CadenceHonestNodeState st_later ->
+    ~ cadence_slot_completed_by_time
+        tr (te_time ev_later) v (slot_number s) ->
+    ~ cadence_slot_skipped_by_time
+        tr (te_time ev_later) v (slot_number s) ->
+    active_participating s (cls_chorus st_later) = true.
+  Proof using Type.
+    intros Hexec Henv Hhonest Hopened Hcutoff Htr Hprefix
+      Hlater_step Hsuffix Hstate_later Hnot_completed Hnot_skipped.
+    pose proof Hhonest as Hhonest_bool.
+    unfold cadence_honest_node in Hhonest_bool.
+    destruct Hopened as [ev_open [Hopen_in [Hopen_time Hopen_output]]].
+    assert
+      (Hopened_later :
+        slot_opened s (cls_chorus st_later) = true).
+    {
+      eapply cadence_liveness_opened_output_reflected_in_later_state_exact.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hopen_in.
+      }
+      {
+        exact Hopen_output.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate_later.
+      }
+      {
+        exact (Nat.le_lt_trans _ _ _ Hopen_time Hcutoff).
+      }
+    }
+    assert
+      (Hcompleted_later :
+        slot_number_completed
+          (slot_number s)
+          (mls_completed_slots (cls_chorus st_later)) = false).
+    {
+      eapply
+        cadence_liveness_completed_state_false_from_no_completed_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hhonest_bool.
+      }
+      {
+        exact Hstate_later.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hskipped_later :
+        slot_number_skipped
+          (slot_number s)
+          (mls_skipped_slots (cls_chorus st_later)) = false).
+    {
+      eapply
+        cadence_liveness_skipped_state_false_from_no_skipped_by_later_time.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hlater_step.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hhonest_bool.
+      }
+      {
+        exact Hstate_later.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    destruct
+      (cadence_liveness_initialized_finalized_slots_completed_state
+         (tr:=pre_later) (net:=net_before_later) (v:=v)
+         Hhonest Hprefix)
+      as [st_invariant [Hstate_invariant Hfinalized_completed]].
+    rewrite Hstate_later in Hstate_invariant.
+    inversion Hstate_invariant; subst st_invariant.
+    assert
+      (Hnot_finalized :
+        slot_finalized s (cls_chorus st_later) = false).
+    {
+      destruct (slot_finalized s (cls_chorus st_later))
+        eqn:Hfinalized.
+      {
+        pose proof (Hfinalized_completed s Hfinalized) as Hcompleted.
+        rewrite Hcompleted_later in Hcompleted.
+        discriminate.
+      }
+      {
+        reflexivity.
+      }
+    }
+    eapply mcp_liveness_active_participating_from_components.
+    {
+      exact Hopened_later.
+    }
+    {
+      exact Hnot_finalized.
+    }
+    {
+      exact Hskipped_later.
+    }
   Qed.
 
 End McpCadenceLivenessProofs.
