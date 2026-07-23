@@ -12755,4 +12755,162 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_acs_scheduled_timer_unprojectable
+      (scheduled : @scheduled_timer SourceTimedParams) (window : nat) :
+    st_timer scheduled = CTimerAcsDecide window ->
+    forall target_timer : @scheduled_timer TargetTimedParams,
+      ~ cadence_timer_projects scheduled target_timer.
+  Proof.
+    intros Htimer target_timer Hprojects.
+    unfold cadence_timer_projects in Hprojects.
+    destruct Hprojects as [_ [_ [tm [Hsource _]]]].
+    pose proof (eq_trans (eq_sym Htimer) Hsource) as Hdifferent.
+    discriminate Hdifferent.
+  Qed.
+
+  Lemma cadence_honest_acs_timer_step_projects
+      (rest : list SourceEventT)
+      (source source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (event_time : GlobalTime) (h : Validator) (window : nat)
+      (source_outputs : list CadenceOutputT)
+      (source_packets : list (@timed_packet SourceTimedParams))
+      (source_commands : list (timer_command CadenceTimerT)) :
+    let source_event : SourceEventT :=
+      {|
+        te_time := event_time;
+        te_kind :=
+          @TimedEventTimer SourceTimedParams
+            h (CTimerAcsDecide window) source_outputs
+            source_packets source_commands;
+      |} in
+    node_is_honest h = true ->
+    cadence_network_projects (source_trace:=source_trace)
+      (watched_slot:=watched_slot) (source_event :: rest) source target ->
+    @timed_step SourceTimedParams source source_after source_event ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event.
+  Proof.
+    cbn zeta.
+    intros Hhonest Hprojects Hstep.
+    destruct
+      (cadence_source_timer_step_inv Hstep)
+      as [source_prefix [source_suffix [scheduled [source_state'
+        [source_sent [source_next'
+          [Htime [Hsource_queue [Howner [Htimer [Hstarted
+            [Hdeadline [Hsource_handler
+              [Hsource_tag Hsource_after]]]]]]]]]]]]]].
+    subst source_after.
+    pose proof (cadence_projected_states Hprojects h) as Hnode.
+    assert
+      (Hhonest_states :
+        exists source_local target_local,
+          tn_state source (st_owner scheduled) =
+            (@CadenceHonestNodeState
+               Validator Payload Root Chunk MerkleProof Share Sig
+               CadenceByzantineData source_local) /\
+          tn_state target (st_owner scheduled) =
+            (@McpHonestState
+               Validator Payload Root Chunk MerkleProof Share Sig
+               ReplayState target_local) /\
+          cadence_honest_chorus_state_projects
+            watched_slot (cls_chorus source_local) target_local).
+    {
+      inversion Hnode; subst; try congruence.
+      exists source0, target0.
+      split.
+      { symmetry. exact H. }
+      split.
+      { symmetry. exact H0. }
+      { exact H2. }
+    }
+    destruct Hhonest_states
+      as [source_local [target_local
+        [Hsource_state [Htarget_state Hlocal_projects]]]].
+    subst h.
+    replace (tn_state source (st_owner scheduled)) with
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         CadenceByzantineData source_local)
+      in Hsource_handler by (symmetry; exact Hsource_state).
+    change
+      (cadence_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay cadence_byzantine_timer_handler
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerAcsDecide window)
+         (@CadenceHonestNodeState
+            Validator Payload Root Chunk MerkleProof Share Sig
+            CadenceByzantineData source_local) =
+       (source_outputs, source_state', source_sent, source_commands))
+      in Hsource_handler.
+    destruct
+      (@cadence_honest_timer_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerAcsDecide window) source_local)
+      as [[[full_outputs full_state] full_sent] full_commands]
+      eqn:Hfull.
+    cbn [cadence_timer_handler] in Hsource_handler.
+    rewrite Hfull in Hsource_handler.
+    inversion Hsource_handler;
+      subst source_outputs source_state' source_sent source_commands;
+      clear Hsource_handler.
+    assert
+      (Hsource_queue_projects :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ scheduled :: source_suffix)
+          (tn_timers target)).
+    {
+      rewrite <- Hsource_queue.
+      exact (cadence_projected_timers Hprojects).
+    }
+    assert
+      (Hrest_timers :
+        cadence_timer_queue_projects (watched_slot:=watched_slot)
+          (source_prefix ++ source_suffix) (tn_timers target)).
+    {
+      eapply cadence_timer_queue_projects_remove_unprojectable.
+      { exact Hsource_queue_projects. }
+      {
+        eapply cadence_acs_scheduled_timer_unprojectable.
+        exact Htimer.
+      }
+    }
+    destruct
+      (cadence_honest_acs_timer_full_stutters
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) window source_local
+         Hlocal_projects Hfull)
+      as [Hsent_projection
+        [Hcommands_projection Hlocal_projection]].
+    eapply cadence_honest_timer_stutter_step_projects.
+    { exact Hhonest. }
+    { exact Hprojects. }
+    { exact Hrest_timers. }
+    { exact Htime. }
+    { exact Hsource_state. }
+    { exact Htarget_state. }
+    { exact Hsource_tag. }
+    { exact Hsent_projection. }
+    { exact Hcommands_projection. }
+    { exact Hlocal_projection. }
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
