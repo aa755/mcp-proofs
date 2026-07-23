@@ -5687,6 +5687,21 @@ Section McpCadenceChorusProjectionProofs.
     cadence_event_finalizations_project source target.
 
   (**
+    An honest timer callback for the watched Chorus instance remains a timer
+    callback in the projected standalone execution.  Timers for other slots
+    may legitimately project to idle steps and are therefore excluded by
+    [mcp_timer_for_slot].
+  *)
+  Definition cadence_event_chorus_timer_projects
+      (source : SourceEventT)
+      (target : @timed_event TargetTimedParams) : Prop :=
+    forall v tm,
+      node_is_honest v = true ->
+      mcp_timer_for_slot watched_slot tm = true ->
+      @event_timer SourceTimedParams v (CTimerChorus tm) source ->
+      @event_timer TargetTimedParams v tm target.
+
+  (**
     Step-level witness retained for liveness transfer.  Besides pairing the
     two real timed steps, it records the simulation invariant immediately
     before and after them.  The remaining source suffix identifies the
@@ -5705,7 +5720,8 @@ Section McpCadenceChorusProjectionProofs.
         (source_event :: rest) source_before target_before /\
       cadence_network_projects
         (source_trace:=source_trace) (watched_slot:=watched_slot)
-        rest source_after target_after.
+        rest source_after target_after /\
+      cadence_event_chorus_timer_projects source_event target_event.
 
   Lemma cadence_step_startup_not_started_before
       {params : TimedParams}
@@ -5754,7 +5770,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros
       (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & Hbefore & Hafter) v.
+       & Hsource_step & Htarget_step & Hbefore & Hafter & _Htimer) v.
     assert
       (Hsource_started_before :
         tn_started source_before = tn_started target_before).
@@ -5852,7 +5868,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros
       (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & _Hbefore & Hafter).
+       & Hsource_step & Htarget_step & _Hbefore & Hafter & _Htimer).
     destruct (timed_step_time Hsource_step) as [_ Hsource_time].
     destruct (timed_step_time Htarget_step) as [_ Htarget_time].
     pose proof (cadence_projected_time Hafter) as Hfinal_time.
@@ -5943,6 +5959,48 @@ Section McpCadenceChorusProjectionProofs.
       rewrite <-
         (cadence_projected_step_time Hstep_projects).
       exact Hsource_time.
+    }
+  Qed.
+
+  Lemma cadence_chorus_timer_in_projected_trace
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (source_event : SourceEventT)
+      (v : Validator) (tm : @McpTimer Validator) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    node_is_honest v = true ->
+    mcp_timer_for_slot watched_slot tm = true ->
+    In source_event source_events ->
+    @event_timer SourceTimedParams v (CTimerChorus tm) source_event ->
+    exists target_event,
+      In target_event target_events /\
+      @event_timer TargetTimedParams v tm target_event /\
+      te_time source_event = te_time target_event.
+  Proof.
+    intros Hprojects Hhonest Hwatched Hin_source Hsource_timer.
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hprojects Hin_source)
+      as [target_event [Hin_target Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects) as Htime.
+    exists target_event.
+    split.
+    {
+      exact Hin_target.
+    }
+    split.
+    {
+      destruct Hstep_projects as
+        (rest & source_before & source_after & target_before & target_after
+         & Hsource_step & Htarget_step & Hbefore & Hafter & Htimer_projects).
+      exact
+        (Htimer_projects
+           v tm Hhonest Hwatched Hsource_timer).
+    }
+    {
+      exact Htime.
     }
   Qed.
 
@@ -11403,7 +11461,8 @@ Section McpCadenceChorusProjectionProofs.
                    h source_commands (source_prefix ++ source_suffix))
            &: _tn_next_id .= source_next')
         target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_timer_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Htimer_projects Hrest_timers
@@ -11609,6 +11668,7 @@ Section McpCadenceChorusProjectionProofs.
         { exact Hrest_timers. }
       }
     }
+    split.
     {
       intros v pv Houtput.
       change
@@ -11618,6 +11678,19 @@ Section McpCadenceChorusProjectionProofs.
       subst v.
       split; [reflexivity |].
       exact (Houtputs_projection pv Houtput).
+    }
+    {
+      intros v target_tm Hhonest' Hwatched Hsource_timer.
+      cbn [event_timer] in Hsource_timer |- *.
+      destruct Hsource_timer as [Hv Htm].
+      inversion Htm; subst target_tm.
+      split.
+      {
+        exact Hv.
+      }
+      {
+        reflexivity.
+      }
     }
   Qed.
 
@@ -13169,7 +13242,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_timer_projects source_event target_event.
   Proof.
     cbn zeta.
     intros Hhonest Hprojects Hstep.
@@ -13360,17 +13434,42 @@ Section McpCadenceChorusProjectionProofs.
            Hwatched Hlocal_projects Hfull)
         as [Hsent_projection
           [Hcommands_projection Hlocal_projection]].
-      eapply cadence_honest_timer_stutter_step_projects.
-      { exact Hhonest. }
-      { exact Hprojects. }
-      { exact Hrest_timers. }
-      { exact Htime. }
-      { exact Hsource_state. }
-      { exact Htarget_state. }
-      { exact Hsource_tag. }
-      { exact Hsent_projection. }
-      { exact Hcommands_projection. }
-      { exact Hlocal_projection. }
+      destruct
+        (cadence_honest_timer_stutter_step_projects
+           (rest:=rest) (source:=source) (target:=target)
+           (event_time:=event_time) (h:=st_owner scheduled)
+           (source_timer:=CTimerChorus tm)
+           source_prefix source_suffix
+           (source_local:=source_local) full_state
+           (target_local:=target_local)
+           (source_outputs:=full_outputs) full_sent
+           (source_commands:=full_commands)
+           (source_packets:=source_packets) (source_next':=source_next')
+           Hhonest Hprojects Hrest_timers Htime Hsource_state Htarget_state
+           Hsource_tag Hsent_projection Hcommands_projection Hlocal_projection)
+        as [target_after [target_event
+          [Htarget_step [Htarget_projects Hfinalizations]]]].
+      exists target_after, target_event.
+      split.
+      {
+        exact Htarget_step.
+      }
+      split.
+      {
+        exact Htarget_projects.
+      }
+      split.
+      {
+        exact Hfinalizations.
+      }
+      {
+        intros v target_tm Hhonest' Hwatched' Hsource_timer.
+        cbn [event_timer] in Hsource_timer.
+        destruct Hsource_timer as [_ Hsame].
+        inversion Hsame; subst target_tm.
+        rewrite Hwatched in Hwatched'.
+        discriminate.
+      }
     }
   Qed.
 
@@ -15867,6 +15966,49 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_step_projects_add_vacuous_chorus_timer
+      (source_event : SourceEventT) (rest : list SourceEventT)
+      (source_after : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams) :
+    (forall v tm,
+      node_is_honest v = true ->
+      mcp_timer_for_slot watched_slot tm = true ->
+      @event_timer SourceTimedParams v (CTimerChorus tm) source_event ->
+      False) ->
+    (exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event) ->
+    exists target_after target_event,
+      @timed_step TargetTimedParams target target_after target_event /\
+      cadence_network_projects (source_trace:=source_trace)
+        (watched_slot:=watched_slot) rest source_after target_after /\
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_timer_projects source_event target_event.
+  Proof.
+    intros Hvacuous
+      (target_after & target_event & Hstep & Hprojects & Hfinalizations).
+    exists target_after, target_event.
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hprojects.
+    }
+    split.
+    {
+      exact Hfinalizations.
+    }
+    {
+      intros v tm Hhonest Hwatched Htimer.
+      exfalso.
+      exact (Hvacuous v tm Hhonest Hwatched Htimer).
+    }
+  Qed.
+
   Lemma cadence_timed_step_projects_from_local_facts
       (source source_after : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
@@ -15909,7 +16051,8 @@ Section McpCadenceChorusProjectionProofs.
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
         (watched_slot:=watched_slot) rest source_after target_after /\
-      cadence_event_finalizations_project source_event target_event.
+      cadence_event_finalizations_project source_event target_event /\
+      cadence_event_chorus_timer_projects source_event target_event.
   Proof.
     intros Hwatched Hwatched_number Hactive_unique Hopen_ready
       Hprojects Hstep.
@@ -15930,59 +16073,127 @@ Section McpCadenceChorusProjectionProofs.
     {
       destruct (node_is_honest (tp_dst p)) eqn:Hhonest.
       {
-        eapply cadence_honest_deliver_step_projects.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
         {
-          exact Hhonest.
+          intros v tm _Hhonest _Hwatched Htimer.
+          inversion Hsource_step; subst;
+            cbn [event_timer] in Htimer;
+            try contradiction;
+            try (destruct timer_commands; contradiction).
         }
         {
-          intros source_local s Hstate Hactive Hnumber.
-          eapply Hactive_unique; eassumption.
-        }
-        {
-          exact Hprojects.
-        }
-        {
-          exact Hsource_step.
+          eapply cadence_honest_deliver_step_projects.
+          {
+            exact Hhonest.
+          }
+          {
+            intros source_local s Hstate Hactive Hnumber.
+            eapply Hactive_unique; eassumption.
+          }
+          {
+            exact Hprojects.
+          }
+          {
+            exact Hsource_step.
+          }
         }
       }
       {
-        eapply cadence_byzantine_deliver_step_projects.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
         {
-          exact Hhonest.
+          intros v tm _Hhonest _Hwatched Htimer.
+          inversion Hsource_step; subst;
+            cbn [event_timer] in Htimer;
+            try contradiction;
+            try (destruct timer_commands; contradiction).
         }
         {
-          exact Hprojects.
-        }
-        {
-          exact Hsource_step.
+          eapply cadence_byzantine_deliver_step_projects.
+          {
+            exact Hhonest.
+          }
+          {
+            exact Hprojects.
+          }
+          {
+            exact Hsource_step.
+          }
         }
       }
     }
     {
       destruct (node_is_honest h) eqn:Hhonest.
       {
-        eapply cadence_honest_input_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_honest_input_step_projects; eassumption.
+        }
       }
       {
-        eapply cadence_byzantine_input_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_byzantine_input_step_projects; eassumption.
+        }
       }
     }
     {
       destruct (node_is_honest h) eqn:Hhonest.
       {
-        eapply cadence_honest_input_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_honest_input_step_projects; eassumption.
+        }
       }
       {
-        eapply cadence_byzantine_input_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_byzantine_input_step_projects; eassumption.
+        }
       }
     }
     {
       destruct (node_is_honest h) eqn:Hhonest.
       {
-        eapply cadence_honest_startup_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_honest_startup_step_projects; eassumption.
+        }
       }
       {
-        eapply cadence_byzantine_startup_event_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm _Hhonest _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          contradiction.
+        }
+        {
+          eapply cadence_byzantine_startup_event_projects; eassumption.
+        }
       }
     }
     {
@@ -15993,67 +16204,111 @@ Section McpCadenceChorusProjectionProofs.
           eapply cadence_honest_chorus_timer_step_projects; eassumption.
         }
         {
-          eapply
-            (cadence_honest_open_timer_step_projects
-               (watched_slot_no:=watched_slot_no)).
+          eapply cadence_step_projects_add_vacuous_chorus_timer.
           {
-            exact Hwatched.
+            intros v tm _Hhonest _Hwatched Htimer.
+            cbn [event_timer] in Htimer.
+            destruct Htimer as [_ Hsame].
+            discriminate Hsame.
           }
           {
-            exact Hwatched_number.
-          }
-          {
-            exact Hhonest.
-          }
-          {
-            intros source_local Hstate.
-            eapply Hopen_ready.
+            eapply
+              (cadence_honest_open_timer_step_projects
+                 (watched_slot_no:=watched_slot_no)).
             {
-              cbn [event_timer].
-              split; reflexivity.
+              exact Hwatched.
+            }
+            {
+              exact Hwatched_number.
             }
             {
               exact Hhonest.
             }
             {
-              exact Hstarted.
+              intros source_local Hstate.
+              eapply Hopen_ready.
+              {
+                cbn [event_timer].
+                split; reflexivity.
+              }
+              {
+                exact Hhonest.
+              }
+              {
+                exact Hstarted.
+              }
+              exact Hstate.
             }
-            exact Hstate.
-          }
-          {
-            exact Hprojects.
-          }
-          {
-            exact Hsource_step.
+            {
+              exact Hprojects.
+            }
+            {
+              exact Hsource_step.
+            }
           }
         }
         {
-          eapply cadence_honest_acs_timer_step_projects; eassumption.
+          eapply cadence_step_projects_add_vacuous_chorus_timer.
+          {
+            intros v tm _Hhonest _Hwatched Htimer.
+            cbn [event_timer] in Htimer.
+            destruct Htimer as [_ Hsame].
+            discriminate Hsame.
+          }
+          {
+            eapply cadence_honest_acs_timer_step_projects; eassumption.
+          }
         }
       }
       {
-        eapply cadence_byzantine_timer_step_projects; eassumption.
+        eapply cadence_step_projects_add_vacuous_chorus_timer.
+        {
+          intros v tm Hhonest' _Hwatched Htimer.
+          cbn [event_timer] in Htimer.
+          destruct Htimer as [Hv _Hsame].
+          subst v.
+          congruence.
+        }
+        {
+          eapply cadence_byzantine_timer_step_projects; eassumption.
+        }
       }
     }
     {
-      eapply cadence_drop_step_projects.
+      eapply cadence_step_projects_add_vacuous_chorus_timer.
       {
-        exact Hprojects.
+        intros v tm _Hhonest _Hwatched Htimer.
+        cbn [event_timer] in Htimer.
+        contradiction.
       }
       {
-        exact Htime.
-      }
-      {
-        exact Hpackets.
+        eapply cadence_drop_step_projects.
+        {
+          exact Hprojects.
+        }
+        {
+          exact Htime.
+        }
+        {
+          exact Hpackets.
+        }
       }
     }
     {
-      eapply cadence_time_advance_step_projects.
+      eapply cadence_step_projects_add_vacuous_chorus_timer.
       {
-        exact Hprojects.
+        intros v tm _Hhonest _Hwatched Htimer.
+        cbn [event_timer] in Htimer.
+        contradiction.
       }
       {
-        exact Htime.
+        eapply cadence_time_advance_step_projects.
+        {
+          exact Hprojects.
+        }
+        {
+          exact Htime.
+        }
       }
     }
   Qed.
@@ -16409,7 +16664,8 @@ Section McpCadenceChorusProjectionProofs.
              Hwatched Hwatched_number Hactive_unique Hopen_ready
              Hprojects Hstep)
           as [target1 [target_event
-            [Htarget_step [Hprojects1 Hevent_projects]]]].
+            [Htarget_step
+              [Hprojects1 [Hevent_projects Htimer_projects]]]]].
         assert
           (Hprefix1 :
             @initialized_timed_execution
@@ -16490,7 +16746,13 @@ Section McpCadenceChorusProjectionProofs.
               exact Hprojects.
             }
             {
-              exact Hprojects1.
+              split.
+              {
+                exact Hprojects1.
+              }
+              {
+                exact Htimer_projects.
+              }
             }
           }
           {
