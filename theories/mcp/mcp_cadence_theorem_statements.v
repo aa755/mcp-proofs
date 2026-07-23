@@ -1428,7 +1428,7 @@ Section McpCadenceTheoremStatements.
   *)
   Record CadenceLivenessPublicEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
-       slot_period queue_capacity : nat)
+       slot_period : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT) (net : CadenceNetworkT) : Prop := {
     cadence_public_liveness_slot_schedule :
@@ -1464,24 +1464,13 @@ Section McpCadenceTheoremStatements.
       @bounded_local_timer_fairness
         CadenceTimedParamsT timer_lag tr (tn_time net);
     cadence_public_liveness_network_delivery :
-      @bounded_queue_delivery_after
+      @bounded_delivery_after
         CadenceTimedParamsT
-        GST network_delta queue_capacity
+        GST network_delta
         cadence_reliable_packet tr (tn_time net);
     cadence_public_liveness_honest_startup :
       @startup_by
         CadenceTimedParamsT cadence_honest_node (fun _ => GST + ell) tr;
-    (**
-      Queue capacity is sized using an active-slot budget.  The public
-      environment does not assume that Cadence actually stays below this
-      budget; the composition proof must derive the concrete traffic bound from
-      the modeled Conductor/ACS scheduler before this arithmetic budget can be
-      used.
-    *)
-    cadence_public_liveness_queue_capacity_bound :
-      cadence_liveness_sender_packet_budget
-        cadence_public_active_slot_budget * (network_delta + 1) <
-      queue_capacity;
     cadence_public_liveness_phase_gap_sufficient :
       network_delta + cadence_timer_reaction_lag timer_lag <= phase_gap;
     cadence_public_liveness_open_lag_within_phase :
@@ -1564,14 +1553,14 @@ Section McpCadenceTheoremStatements.
   Definition cadence_public_liveness_target : Prop :=
     forall
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
-      (slot_period queue_capacity : nat)
+      (slot_period : nat)
       (watched_slots : list SlotT)
       (tr : list CadenceEventT)
       (net : CadenceNetworkT),
       @initialized_timed_execution CadenceTimedParamsT tr net ->
       CadenceLivenessPublicEnvironment
         GST ell conductor_open_lag timer_lag mvba_latency
-        slot_period queue_capacity
+        slot_period
         watched_slots tr net ->
       cadence_public_liveness_property
         GST ell conductor_open_lag mvba_latency

@@ -227,7 +227,9 @@ Section McpCadenceChorusProjectionProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       now me tm st.
 
   Let run_dissemination (proposal : ProposalT) :=
@@ -598,7 +600,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     unfold active_participating, slot_finalized, slot_skipped.
     rewrite Hslot, Hopened, Hskipped.
     reflexivity.
@@ -1481,6 +1484,17 @@ Section McpCadenceChorusProjectionProofs.
     reflexivity.
   Qed.
 
+  Lemma projection_open_slot_finalization_certificates
+      (opened : SlotT) (st : McpLocalStateT) :
+    mls_finalization_certificates (open_slot_and_skip_lower opened st) =
+    mls_finalization_certificates st.
+  Proof.
+    unfold open_slot_and_skip_lower, mark_skipped_many.
+    cbn.
+    unfold add_open_slot.
+    destruct (slot_opened opened st); reflexivity.
+  Qed.
+
   Lemma cadence_honest_chorus_state_projects_open_watched
       (source target : McpLocalStateT) :
     cadence_honest_chorus_state_projects watched_slot source target ->
@@ -1490,7 +1504,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     constructor.
     {
       repeat rewrite projection_get_open_slot_and_skip_lower.
@@ -1517,6 +1532,10 @@ Section McpCadenceChorusProjectionProofs.
       rewrite projection_open_slot_pending.
       exact Htarget_pending.
     }
+    {
+      repeat rewrite projection_open_slot_finalization_certificates.
+      exact Hcertificate.
+    }
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_open_lower_source
@@ -1528,7 +1547,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hlower Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     constructor.
     {
       rewrite projection_get_open_slot_and_skip_lower.
@@ -1554,6 +1574,10 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       exact Htarget_pending.
+    }
+    {
+      rewrite projection_open_slot_finalization_certificates.
+      exact Hcertificate.
     }
   Qed.
 
@@ -1844,7 +1868,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hother Hinactive Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     constructor.
     {
       rewrite projection_get_open_slot_and_skip_lower.
@@ -1870,6 +1895,10 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       exact Htarget_pending.
+    }
+    {
+      rewrite projection_open_slot_finalization_certificates.
+      exact Hcertificate.
     }
   Qed.
 
@@ -2289,7 +2318,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     constructor.
     - repeat rewrite projection_get_put_slot_state_eq.
       reflexivity.
@@ -2298,6 +2328,7 @@ Section McpCadenceChorusProjectionProofs.
     - exact Hcompleted.
     - exact Hskipped.
     - exact Htarget_pending.
+    - exact Hcertificate.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_update
@@ -2312,6 +2343,62 @@ Section McpCadenceChorusProjectionProofs.
     rewrite (cadence_projected_slot_state Hprojects).
     apply cadence_honest_chorus_state_projects_put.
     exact Hprojects.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_remember_finalization
+      (source target : McpLocalStateT)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (remember_finalization_certificate cert source)
+      (remember_finalization_certificate cert target).
+  Proof.
+    intros Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
+    constructor.
+    - exact Hslot.
+    - exact Hpending.
+    - exact Hopened.
+    - exact Hcompleted.
+    - exact Hskipped.
+    - exact Htarget_pending.
+    - cbn.
+      destruct
+        (bool_decide (retained_finalization_slot cert = watched_slot));
+        [reflexivity | exact Hcertificate].
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_remember_other_finalization
+      (source target : McpLocalStateT)
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert) :
+    retained_finalization_slot cert <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (remember_finalization_certificate cert source)
+      target.
+  Proof.
+    intros Hother Hprojects.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
+    constructor.
+    - exact Hslot.
+    - exact Hpending.
+    - exact Hopened.
+    - exact Hcompleted.
+    - exact Hskipped.
+    - exact Htarget_pending.
+    - cbn.
+      destruct
+        (bool_decide (retained_finalization_slot cert = watched_slot))
+        eqn:Hcert.
+      + apply bool_decide_eq_true_1 in Hcert.
+        contradiction.
+      + exact Hcertificate.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_slot_phase
@@ -2477,6 +2564,8 @@ Section McpCadenceChorusProjectionProofs.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
       in Htarget.
+    rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
+      in Htarget.
     destruct
       (bool_decide
          (validator_member validators (vote_message_voter vote) = true /\
@@ -2625,7 +2714,10 @@ Section McpCadenceChorusProjectionProofs.
           }
         }
       }
-    - inversion Hsource; inversion Htarget;
+    - unfold retry_finalization_message in Hsource, Htarget.
+      rewrite <- (cadence_projected_finalization_certificate Hprojects)
+        in Htarget.
+      inversion Hsource; inversion Htarget;
         subst source_outputs source' source_sent
           target_outputs target' target_sent;
         clear Hsource Htarget.
@@ -2649,7 +2741,8 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects Hsource Htarget.
     destruct Hprojects as
-      [Hslot Hpending Hopened Hcompleted Hskipped Htarget_pending].
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
     unfold emit_commit_outputs in Hsource, Htarget.
     inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
     constructor.
@@ -2662,6 +2755,7 @@ Section McpCadenceChorusProjectionProofs.
       reflexivity.
     - exact Hskipped.
     - exact Htarget_pending.
+    - exact Hcertificate.
   Qed.
 
   Lemma cadence_emit_commit_projects
@@ -2806,6 +2900,7 @@ Section McpCadenceChorusProjectionProofs.
             clear Hsource Htarget.
           split; [exact Houtputs |].
           split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_remember_finalization.
           apply cadence_honest_chorus_state_projects_update.
           exact Hstate.
         * inversion Hsource; inversion Htarget;
@@ -2889,6 +2984,7 @@ Section McpCadenceChorusProjectionProofs.
         clear Hsource Htarget.
       split; [exact Houtputs |].
       split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_remember_finalization.
       apply cadence_honest_chorus_state_projects_update.
       exact Hstate.
     - inversion Hsource; inversion Htarget;
@@ -3024,6 +3120,7 @@ Section McpCadenceChorusProjectionProofs.
             clear Hsource Htarget.
           split; [exact Houtputs |].
           split; [reflexivity |].
+          apply cadence_honest_chorus_state_projects_remember_finalization.
           apply cadence_honest_chorus_state_projects_update.
           exact Hstate.
         * inversion Hsource; inversion Htarget;
@@ -3108,6 +3205,7 @@ Section McpCadenceChorusProjectionProofs.
         clear Hsource Htarget.
       split; [exact Houtputs |].
       split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_remember_finalization.
       apply cadence_honest_chorus_state_projects_update.
       exact Hstate.
     - inversion Hsource; inversion Htarget;
@@ -3701,7 +3799,8 @@ Section McpCadenceChorusProjectionProofs.
     split; [reflexivity |].
     {
       destruct Hprojects as
-        [Hstate Hpending Hopened Hcompleted Hskipped Htarget_only].
+        [Hstate Hpending Hopened Hcompleted Hskipped
+         Htarget_only Hcertificate].
       constructor.
       - etransitivity.
         + reflexivity.
@@ -3717,6 +3816,7 @@ Section McpCadenceChorusProjectionProofs.
       - cbn [set_pending_proposals].
         exact Hskipped.
       - exact Htarget_only.
+      - exact Hcertificate.
     }
   Qed.
 
@@ -3843,10 +3943,25 @@ Section McpCadenceChorusProjectionProofs.
         (cadence_honest_chorus_state_projects_slot_phase
            me now Hprojects Hphase_source Hphase_target)
         as [Houtputs [Hsent Hstate]].
-    all:
-      split; [exact Houtputs |];
-      split; [exact Hsent |];
+    - split; [exact Houtputs |].
+      split; [exact Hsent |].
       split; [reflexivity | exact Hstate].
+    - split; [exact Houtputs |].
+      split; [exact Hsent |].
+      split; [reflexivity | exact Hstate].
+    - split; [exact Houtputs |].
+      split.
+      {
+        rewrite Hsent.
+        rewrite (cadence_projected_slot_state Hstate).
+        reflexivity.
+      }
+      split.
+      {
+        rewrite (cadence_honest_chorus_state_projects_resolved Hstate).
+        reflexivity.
+      }
+      exact Hstate.
   Qed.
 
   Lemma cadence_honest_phase_timer_other_stutters
@@ -3861,7 +3976,13 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source target ->
     run_honest_timer now me tm source =
       (source_outputs, source', source_sent, source_commands) ->
-    source_commands = [] /\
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ payload =>
+             mcp_timer_for_slot watched_slot payload
+         end)
+      source_commands = [] /\
     cadence_honest_chorus_state_projects watched_slot source' target.
   Proof.
     intros Htimer Hslot Hprojects Hsource.
@@ -3884,10 +4005,20 @@ Section McpCadenceChorusProjectionProofs.
         as [[phase_outputs phase_state] phase_sent]
         eqn:Hphase.
     all: inversion Hsource; subst; clear Hsource.
-    all:
-      split; [reflexivity |];
-      eapply cadence_honest_chorus_state_projects_other_slot_phase;
-        eauto.
+    - split; [reflexivity |].
+      eapply cadence_honest_chorus_state_projects_other_slot_phase; eauto.
+    - split; [reflexivity |].
+      eapply cadence_honest_chorus_state_projects_other_slot_phase; eauto.
+    - split.
+      {
+        destruct (slot_resolved other_slot source'); simpl.
+        - reflexivity.
+        - unfold mcp_timer_for_slot, mcp_timer_slot.
+          simpl.
+          rewrite bool_decide_eq_false_2 by congruence.
+          reflexivity.
+      }
+      eapply cadence_honest_chorus_state_projects_other_slot_phase; eauto.
   Qed.
 
   Lemma cadence_honest_startup_projects
@@ -4339,13 +4470,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus tm) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -4417,13 +4549,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus (MTimerSlotStart watched_slot)) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -4511,13 +4644,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot fired) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -8528,6 +8662,47 @@ Section McpCadenceChorusProjectionProofs.
     exact Hslot.
   Qed.
 
+  Lemma finalization_certificate_for_has_slot
+      (s : SlotT)
+      (certificates : list (@RetainedFinalizationCertificate
+                              Validator Root Sig FastCommitCert))
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert) :
+    finalization_certificate_for s certificates = Some cert ->
+    retained_finalization_slot cert = s.
+  Proof.
+    induction certificates as [|candidate rest IH].
+    - discriminate.
+    - simpl.
+      destruct
+        (bool_decide (retained_finalization_slot candidate = s))
+        eqn:Hcandidate.
+      + intros Hfound.
+        inversion Hfound; subst cert.
+        apply bool_decide_eq_true_1 in Hcandidate.
+        exact Hcandidate.
+      + apply IH.
+  Qed.
+
+  Lemma retry_finalization_message_messages_for_slot
+      (s : SlotT) (st : McpLocalStateT) :
+    mcp_sent_messages_for_slot s
+      (retry_finalization_message validators s st).
+  Proof.
+    unfold retry_finalization_message.
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert |] eqn:Hcert.
+    - apply mcp_sent_messages_for_slot_broadcast.
+      assert (Hslot : retained_finalization_slot cert = s).
+      {
+        eapply finalization_certificate_for_has_slot.
+        exact Hcert.
+      }
+      destruct cert; cbn in Hslot |- *; exact Hslot.
+    - apply mcp_sent_messages_for_slot_nil.
+  Qed.
+
   Lemma mcp_sent_for_slot_other_from_uniform
       (s : SlotT) (sent : list (Validator * McpMessageT)) :
     s <> watched_slot ->
@@ -9039,7 +9214,13 @@ Section McpCadenceChorusProjectionProofs.
           eapply slot_phase_messages_for_slot.
           exact Hphase.
       + inversion Hhandler; subst sent.
-        apply mcp_sent_messages_for_slot_nil.
+        destruct
+          (bool_decide
+             (validator_member validators (vote_message_voter vote) = true /\
+              valid_vote_message (vote_message_voter vote) vote = true /\
+              slot_finalized (vote_message_slot vote) source' = true)).
+        * apply retry_finalization_message_messages_for_slot.
+        * apply mcp_sent_messages_for_slot_nil.
     - destruct
         (bool_decide
            (valid_fast_metablock mb = true /\
@@ -9488,64 +9669,83 @@ Section McpCadenceChorusProjectionProofs.
              change
                (cadence_honest_chorus_state_projects
                   watched_slot
-                  (update_slot_state
-                     (commit_vote_slot vote)
-                     mark_slot_finalized
-                     (emit_commit_outputs
-                        recover_proposals
+                  (remember_finalization_certificate
+                     (RetainedFastCommitCertificate
                         (commit_vote_slot vote)
-                        (mkMetaBlock
+                        (commit_vote_entries vote)
+                        fast_cert)
+                     (update_slot_state
+                        (commit_vote_slot vote)
+                        mark_slot_finalized
+                        (emit_commit_outputs
+                           recover_proposals
                            (commit_vote_slot vote)
-                           (List.map
-                              (fun entry =>
-                                 (entry_proposer entry,
-                                  EvidenceFastQC entry []))
-                              (commit_vote_entries vote))
-                           None)
-                        (put_slot_state
-                           (commit_vote_slot vote)
-                           (record_commit_vote vote
-                              (get_slot_state
-                                 (commit_vote_slot vote) source))
-                           source)).2)
+                           (mkMetaBlock
+                              (commit_vote_slot vote)
+                              (List.map
+                                 (fun entry =>
+                                    (entry_proposer entry,
+                                     EvidenceFastQC entry []))
+                                 (commit_vote_entries vote))
+                              None)
+                           (put_slot_state
+                              (commit_vote_slot vote)
+                              (record_commit_vote vote
+                                 (get_slot_state
+                                    (commit_vote_slot vote) source))
+                              source)).2))
                   target).
              rewrite Hcommitted.
              eapply
-               (cadence_honest_chorus_state_projects_update_other
-                  mark_slot_finalized
-                  (other_slot:=commit_vote_slot vote)
-                  (source:=committed_state)
-                  (target:=target)).
-             ++ exact Hslot.
+               cadence_honest_chorus_state_projects_remember_other_finalization.
+             ++ cbn.
+                exact Hslot.
              ++ eapply
-                  (cadence_honest_chorus_state_projects_emit_commit_other
+                  (cadence_honest_chorus_state_projects_update_other
+                     mark_slot_finalized
                      (other_slot:=commit_vote_slot vote)
-                     (mb:=
-                        mkMetaBlock
-                          (commit_vote_slot vote)
-                          (List.map
-                             (fun entry =>
-                                (entry_proposer entry,
-                                 EvidenceFastQC entry []))
-                             (commit_vote_entries vote))
-                          None)
-                     (source:=
-                        put_slot_state
-                          (commit_vote_slot vote)
-                          (record_commit_vote vote
-                             (get_slot_state
-                                (commit_vote_slot vote) source))
-                          source)
-                     (source':=committed_state)
-                     (target:=target)
-                     (outputs:=commit_outputs)).
-                ** apply Hnumber.
-                   apply bool_decide_eq_true_1 in Hguard.
-                   destruct Hguard as [_ [_ [Hactive _]]].
-                   exact Hactive.
-                ** apply cadence_honest_chorus_state_projects_put_other;
-                     assumption.
-                ** exact Hemit.
+                     (source:=committed_state)
+                     (target:=target)).
+                {
+                  exact Hslot.
+                }
+                {
+                  eapply
+                    (cadence_honest_chorus_state_projects_emit_commit_other
+                       (other_slot:=commit_vote_slot vote)
+                       (mb:=
+                          mkMetaBlock
+                            (commit_vote_slot vote)
+                            (List.map
+                               (fun entry =>
+                                  (entry_proposer entry,
+                                   EvidenceFastQC entry []))
+                               (commit_vote_entries vote))
+                            None)
+                       (source:=
+                          put_slot_state
+                            (commit_vote_slot vote)
+                            (record_commit_vote vote
+                               (get_slot_state
+                                  (commit_vote_slot vote) source))
+                            source)
+                       (source':=committed_state)
+                       (target:=target)
+                       (outputs:=commit_outputs)).
+                  {
+                    apply Hnumber.
+                    apply bool_decide_eq_true_1 in Hguard.
+                    destruct Hguard as [_ [_ [Hactive _]]].
+                    exact Hactive.
+                  }
+                  {
+                    apply cadence_honest_chorus_state_projects_put_other;
+                      assumption.
+                  }
+                  {
+                    exact Hemit.
+                  }
+                }
           -- inversion Hhandler; subst source'.
              apply cadence_honest_chorus_state_projects_put_other;
                assumption.
@@ -9593,44 +9793,54 @@ Section McpCadenceChorusProjectionProofs.
         change
           (cadence_honest_chorus_state_projects
              watched_slot
-             (update_slot_state
-                s mark_slot_finalized
-                (emit_commit_outputs
-                   recover_proposals s
-                   (mkMetaBlock
-                      s
-                      (List.map
-                         (fun entry =>
-                            (entry_proposer entry,
-                             EvidenceFastQC entry []))
-                         entries)
-                      None)
-                   source).2)
+             (remember_finalization_certificate
+                (RetainedFastCommitCertificate s entries cert)
+                (update_slot_state
+                   s mark_slot_finalized
+                   (emit_commit_outputs
+                      recover_proposals s
+                      (mkMetaBlock
+                         s
+                         (List.map
+                            (fun entry =>
+                               (entry_proposer entry,
+                                EvidenceFastQC entry []))
+                            entries)
+                         None)
+                      source).2))
              target).
         rewrite Hcommitted.
         eapply
-          (cadence_honest_chorus_state_projects_update_other
-             mark_slot_finalized
-             (other_slot:=s)
-             (source:=committed_state)
-             (target:=target)).
-        * exact Hslot.
+          cadence_honest_chorus_state_projects_remember_other_finalization.
+        * cbn.
+          exact Hslot.
         * eapply
-            (cadence_honest_chorus_state_projects_emit_commit_other
+            (cadence_honest_chorus_state_projects_update_other
+               mark_slot_finalized
                (other_slot:=s)
-               (mb:=
-                  mkMetaBlock
-                    s
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry, EvidenceFastQC entry []))
-                       entries)
-                    None)
-               (source:=source)
-               (source':=committed_state)
-               (target:=target)
-               (outputs:=commit_outputs));
-            eauto.
+               (source:=committed_state)
+               (target:=target)).
+          {
+            exact Hslot.
+          }
+          {
+            eapply
+              (cadence_honest_chorus_state_projects_emit_commit_other
+                 (other_slot:=s)
+                 (mb:=
+                    mkMetaBlock
+                      s
+                      (List.map
+                         (fun entry =>
+                            (entry_proposer entry, EvidenceFastQC entry []))
+                         entries)
+                      None)
+                 (source:=source)
+                 (source':=committed_state)
+                 (target:=target)
+                 (outputs:=commit_outputs));
+              eauto.
+          }
       + inversion Hhandler; subst source'.
         exact Hprojects.
     - destruct
@@ -9750,64 +9960,83 @@ Section McpCadenceChorusProjectionProofs.
              change
                (cadence_honest_chorus_state_projects
                   watched_slot
-                  (update_slot_state
-                     (fallback_commit_vote_slot vote)
-                     mark_slot_finalized
-                     (emit_commit_outputs
-                        recover_proposals
+                  (remember_finalization_certificate
+                     (RetainedFallbackCommitCertificate
                         (fallback_commit_vote_slot vote)
-                        (mkMetaBlock
+                        (fallback_commit_vote_entries vote)
+                        fallback_cert)
+                     (update_slot_state
+                        (fallback_commit_vote_slot vote)
+                        mark_slot_finalized
+                        (emit_commit_outputs
+                           recover_proposals
                            (fallback_commit_vote_slot vote)
-                           (List.map
-                              (fun entry =>
-                                 (entry_proposer entry,
-                                  EvidenceFallbackQC entry []))
-                              (fallback_commit_vote_entries vote))
-                           (Some []))
-                        (put_slot_state
-                           (fallback_commit_vote_slot vote)
-                           (record_fallback_commit_vote vote
-                              (get_slot_state
-                                 (fallback_commit_vote_slot vote) source))
-                           source)).2)
+                           (mkMetaBlock
+                              (fallback_commit_vote_slot vote)
+                              (List.map
+                                 (fun entry =>
+                                    (entry_proposer entry,
+                                     EvidenceFallbackQC entry []))
+                                 (fallback_commit_vote_entries vote))
+                              (Some []))
+                           (put_slot_state
+                              (fallback_commit_vote_slot vote)
+                              (record_fallback_commit_vote vote
+                                 (get_slot_state
+                                    (fallback_commit_vote_slot vote) source))
+                              source)).2))
                   target).
              rewrite Hcommitted.
              eapply
-               (cadence_honest_chorus_state_projects_update_other
-                  mark_slot_finalized
-                  (other_slot:=fallback_commit_vote_slot vote)
-                  (source:=committed_state)
-                  (target:=target)).
-             ++ exact Hslot.
+               cadence_honest_chorus_state_projects_remember_other_finalization.
+             ++ cbn.
+                exact Hslot.
              ++ eapply
-                  (cadence_honest_chorus_state_projects_emit_commit_other
+                  (cadence_honest_chorus_state_projects_update_other
+                     mark_slot_finalized
                      (other_slot:=fallback_commit_vote_slot vote)
-                     (mb:=
-                        mkMetaBlock
-                          (fallback_commit_vote_slot vote)
-                          (List.map
-                             (fun entry =>
-                                (entry_proposer entry,
-                                 EvidenceFallbackQC entry []))
-                             (fallback_commit_vote_entries vote))
-                          (Some []))
-                     (source:=
-                        put_slot_state
-                          (fallback_commit_vote_slot vote)
-                          (record_fallback_commit_vote vote
-                             (get_slot_state
-                                (fallback_commit_vote_slot vote) source))
-                          source)
-                     (source':=committed_state)
-                     (target:=target)
-                     (outputs:=commit_outputs)).
-                ** apply Hnumber.
-                   apply bool_decide_eq_true_1 in Hguard.
-                   destruct Hguard as [_ [_ Hactive]].
-                   exact Hactive.
-                ** apply cadence_honest_chorus_state_projects_put_other;
-                     assumption.
-                ** exact Hemit.
+                     (source:=committed_state)
+                     (target:=target)).
+                {
+                  exact Hslot.
+                }
+                {
+                  eapply
+                    (cadence_honest_chorus_state_projects_emit_commit_other
+                       (other_slot:=fallback_commit_vote_slot vote)
+                       (mb:=
+                          mkMetaBlock
+                            (fallback_commit_vote_slot vote)
+                            (List.map
+                               (fun entry =>
+                                  (entry_proposer entry,
+                                   EvidenceFallbackQC entry []))
+                               (fallback_commit_vote_entries vote))
+                            (Some []))
+                       (source:=
+                          put_slot_state
+                            (fallback_commit_vote_slot vote)
+                            (record_fallback_commit_vote vote
+                               (get_slot_state
+                                  (fallback_commit_vote_slot vote) source))
+                            source)
+                       (source':=committed_state)
+                       (target:=target)
+                       (outputs:=commit_outputs)).
+                  {
+                    apply Hnumber.
+                    apply bool_decide_eq_true_1 in Hguard.
+                    destruct Hguard as [_ [_ Hactive]].
+                    exact Hactive.
+                  }
+                  {
+                    apply cadence_honest_chorus_state_projects_put_other;
+                      assumption.
+                  }
+                  {
+                    exact Hemit.
+                  }
+                }
           -- inversion Hhandler; subst source'.
              apply cadence_honest_chorus_state_projects_put_other;
                assumption.
@@ -9857,44 +10086,54 @@ Section McpCadenceChorusProjectionProofs.
         change
           (cadence_honest_chorus_state_projects
              watched_slot
-             (update_slot_state
-                s mark_slot_finalized
-                (emit_commit_outputs
-                   recover_proposals s
-                   (mkMetaBlock
-                      s
-                      (List.map
-                         (fun entry =>
-                            (entry_proposer entry,
-                             EvidenceFallbackQC entry []))
-                         entries)
-                      (Some []))
-                   source).2)
+             (remember_finalization_certificate
+                (RetainedFallbackCommitCertificate s entries cert)
+                (update_slot_state
+                   s mark_slot_finalized
+                   (emit_commit_outputs
+                      recover_proposals s
+                      (mkMetaBlock
+                         s
+                         (List.map
+                            (fun entry =>
+                               (entry_proposer entry,
+                                EvidenceFallbackQC entry []))
+                            entries)
+                         (Some []))
+                      source).2))
              target).
         rewrite Hcommitted.
         eapply
-          (cadence_honest_chorus_state_projects_update_other
-             mark_slot_finalized
-             (other_slot:=s)
-             (source:=committed_state)
-             (target:=target)).
-        * exact Hslot.
+          cadence_honest_chorus_state_projects_remember_other_finalization.
+        * cbn.
+          exact Hslot.
         * eapply
-            (cadence_honest_chorus_state_projects_emit_commit_other
+            (cadence_honest_chorus_state_projects_update_other
+               mark_slot_finalized
                (other_slot:=s)
-               (mb:=
-                  mkMetaBlock
-                    s
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry, EvidenceFallbackQC entry []))
-                       entries)
-                    (Some []))
-               (source:=source)
-               (source':=committed_state)
-               (target:=target)
-               (outputs:=commit_outputs));
-            eauto.
+               (source:=committed_state)
+               (target:=target)).
+          {
+            exact Hslot.
+          }
+          {
+            eapply
+              (cadence_honest_chorus_state_projects_emit_commit_other
+                 (other_slot:=s)
+                 (mb:=
+                    mkMetaBlock
+                      s
+                      (List.map
+                         (fun entry =>
+                            (entry_proposer entry, EvidenceFallbackQC entry []))
+                         entries)
+                      (Some []))
+                 (source:=source)
+                 (source':=committed_state)
+                 (target:=target)
+                 (outputs:=commit_outputs));
+              eauto.
+          }
       + inversion Hhandler; subst source'.
         exact Hprojects.
     - inversion Hhandler; subst source'.
@@ -11313,6 +11552,98 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma retry_slot_messages_for_slot
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
+    mcp_sent_messages_for_slot s
+      (retry_slot_messages validators sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state).
+  Proof.
+    intros dst body Hin.
+    unfold retry_slot_messages in Hin.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hvote | Hin].
+    2: apply List.in_app_iff in Hin.
+    2: destruct Hin as [Hfallback | Hin].
+    3: apply List.in_app_iff in Hin.
+    3: destruct Hin as [Hfast | Hin].
+    4: apply List.in_app_iff in Hin.
+    4: destruct Hin as [Hcommit | Hin].
+    5: apply List.in_app_iff in Hin.
+    5: destruct Hin as [Hfallback_commit | Hin].
+    6: apply List.in_app_iff in Hin.
+    6: destruct Hin as [Hfast_cert | Hfallback_cert].
+    - destruct
+        (retry_stored_message_body
+           validators MMsgVote (own_vote_message me s slot_state)
+           dst body Hvote)
+        as [vote [Hstored Hbody]].
+      subst body.
+      cbn.
+      apply own_vote_message_some in Hstored.
+      destruct Hstored as [_ Hslot].
+      exact Hslot.
+    - destruct
+        (retry_stored_message_body
+           validators MMsgFallbackVote
+           (own_fallback_vote_message me s slot_state)
+           dst body Hfallback)
+        as [vote [Hstored Hbody]].
+      subst body.
+      cbn.
+      unfold own_fallback_vote_message in Hstored.
+      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
+      apply bool_decide_eq_true_1 in Hmatches.
+      destruct Hmatches as [_ Hslot].
+      exact Hslot.
+    - destruct (retry_fast_block_body validators s slot_state dst body Hfast)
+        as [mb Hbody].
+      subst body.
+      reflexivity.
+    - destruct
+        (retry_stored_message_body
+           validators MMsgCommitVote
+           (own_commit_vote_message me s slot_state)
+           dst body Hcommit)
+        as [vote [Hstored Hbody]].
+      subst body.
+      cbn.
+      unfold own_commit_vote_message in Hstored.
+      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
+      apply bool_decide_eq_true_1 in Hmatches.
+      destruct Hmatches as [_ Hslot].
+      exact Hslot.
+    - destruct
+        (retry_stored_message_body
+           validators MMsgFallbackCommitVote
+           (own_fallback_commit_vote_message me s slot_state)
+           dst body Hfallback_commit)
+        as [vote [Hstored Hbody]].
+      subst body.
+      cbn.
+      unfold own_fallback_commit_vote_message in Hstored.
+      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
+      apply bool_decide_eq_true_1 in Hmatches.
+      destruct Hmatches as [_ Hslot].
+      exact Hslot.
+    - destruct
+        (retry_fast_commit_certificate_body
+           validators try_fast_commit_certificate
+           s (mss_commit_votes slot_state) (mss_commit_votes slot_state)
+           dst body Hfast_cert)
+        as [entries [cert Hbody]].
+      subst body.
+      reflexivity.
+    - destruct
+        (retry_fallback_commit_certificate_body
+           validators sign_fallback_entry sign_commit_entries s
+           (mss_fallback_commit_votes slot_state)
+           (mss_fallback_commit_votes slot_state)
+           dst body Hfallback_cert)
+        as [entries [cert Hbody]].
+      subst body.
+      reflexivity.
+  Qed.
+
   Lemma honest_phase_timer_messages_for_slot
       (now : LocalTime) (me : Validator) (s : SlotT)
       (tm : @McpTimer Validator)
@@ -11326,11 +11657,9 @@ Section McpCadenceChorusProjectionProofs.
     mcp_sent_messages_for_slot s source_sent.
   Proof.
     intros Htimer Hhandler.
-    destruct Htimer as [Htimer | [Htimer | Htimer]]; subst tm.
-    all:
+    destruct Htimer as [Htimer | [Htimer | Htimer]]; subst tm;
       unfold run_honest_timer, honest_timer_handler,
-        slot_phase_timer_step in Hhandler.
-    all:
+        slot_phase_timer_step in Hhandler;
       destruct
         (@slot_phase_step
            Validator Payload Root Chunk MerkleProof Share Sig
@@ -11342,9 +11671,16 @@ Section McpCadenceChorusProjectionProofs.
            valid_mvba_input try_fallback_metablock
            me now s source)
         as [[phase_outputs phase_state] phase_sent]
-        eqn:Hphase.
-    all: inversion Hhandler; subst; clear Hhandler.
-    all: eapply slot_phase_messages_for_slot; exact Hphase.
+        eqn:Hphase;
+      inversion Hhandler; subst; clear Hhandler.
+    - eapply slot_phase_messages_for_slot.
+      exact Hphase.
+    - eapply slot_phase_messages_for_slot.
+      exact Hphase.
+    - apply mcp_sent_messages_for_slot_app.
+      + eapply slot_phase_messages_for_slot.
+        exact Hphase.
+      + apply retry_slot_messages_for_slot.
   Qed.
 
   Lemma cadence_honest_phase_timer_other_full_stutters
@@ -11362,13 +11698,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus tm) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -11437,13 +11774,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus (MTimerSlotStart other_slot)) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -11508,13 +11846,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus tm) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -11570,13 +11909,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus tm) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -11618,13 +11958,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -11678,13 +12019,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot fired) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -12144,13 +12486,14 @@ Section McpCadenceChorusProjectionProofs.
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_timer_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
+      FastCommitCert MvbaCert _ _ _
       validators network_delta phase_gap clock_epsilon
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot fired) source_local =
       (source_outputs, source_local', source_sent, source_commands) ->
@@ -12286,8 +12629,9 @@ Section McpCadenceChorusProjectionProofs.
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay cadence_byzantine_timer_handler
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerOpenSlot fired)
@@ -12299,13 +12643,14 @@ Section McpCadenceChorusProjectionProofs.
     destruct
       (@cadence_honest_timer_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         FastCommitCert MvbaCert _ _ _
          validators network_delta phase_gap clock_epsilon
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerOpenSlot fired) source0)
@@ -12614,8 +12959,9 @@ Section McpCadenceChorusProjectionProofs.
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay cadence_byzantine_timer_handler
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerChorus tm)
@@ -12627,13 +12973,14 @@ Section McpCadenceChorusProjectionProofs.
     destruct
       (@cadence_honest_timer_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         FastCommitCert MvbaCert _ _ _
          validators network_delta phase_gap clock_epsilon
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerChorus tm) source_local)
@@ -12701,14 +13048,15 @@ Section McpCadenceChorusProjectionProofs.
             change
               (@mcp_timer_handler
                  Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert ReplayState _
+                 FastCommitCert MvbaCert ReplayState _ _ _
                  validators network_delta phase_gap
                  proposal_root proposal_chunk proposal_merkle_proof
                  fallback_reencoded_chunk fallback_reencoded_merkle_proof
                  decrypt_share fallback_decoded_root
                  sign_proposal_root sign_entry sign_fallback_entry
-                 sign_fallback_slot valid_fast_metablock valid_mvba_input
-                 try_fallback_metablock
+                 sign_fallback_slot sign_commit_entries
+                 valid_fast_metablock valid_mvba_input
+                 try_fast_commit_certificate try_fallback_metablock
                  (@cadence_replay_byzantine_timer_handler
                     Validator Payload Root Chunk MerkleProof Share Sig
                     FastCommitCert MvbaCert)
@@ -12853,8 +13201,9 @@ Section McpCadenceChorusProjectionProofs.
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay cadence_byzantine_timer_handler
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerAcsDecide window)
@@ -12866,13 +13215,14 @@ Section McpCadenceChorusProjectionProofs.
     destruct
       (@cadence_honest_timer_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
+         FastCommitCert MvbaCert _ _ _
          validators network_delta phase_gap clock_epsilon
          proposal_root proposal_chunk proposal_merkle_proof
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_mvba_input
+         try_fast_commit_certificate try_fallback_metablock
          conductor_config acs_decision_delay
          (local_clock (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerAcsDecide window) source_local)
@@ -14367,8 +14717,9 @@ Section McpCadenceChorusProjectionProofs.
       proposal_root proposal_chunk proposal_merkle_proof
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_mvba_input
+      try_fast_commit_certificate try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     projection_exact_opened_slots_source st outputs st'.
@@ -14384,8 +14735,9 @@ Section McpCadenceChorusProjectionProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           sign_fallback_slot sign_commit_entries
+           valid_fast_metablock valid_mvba_input
+           try_fast_commit_certificate try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
         eqn:Hchorus.
@@ -14399,14 +14751,15 @@ Section McpCadenceChorusProjectionProofs.
       pose proof
         (@honest_timer_handler_exact_opened_slots_source
            Validator Payload Root Chunk MerkleProof Share Sig
-           FastCommitCert MvbaCert _
+           FastCommitCert MvbaCert _ _ _
            validators network_delta phase_gap
            proposal_root proposal_chunk proposal_merkle_proof
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           sign_fallback_slot sign_commit_entries
+           valid_fast_metablock valid_mvba_input
+           try_fast_commit_certificate try_fallback_metablock
            me now chorus_timer (cls_chorus st)) as Hsource.
       rewrite Hchorus in Hsource.
       simpl in Hsource.
@@ -16027,13 +16380,13 @@ Section McpCadenceChorusProjectionProofs.
 
   Lemma cadence_public_liveness_conductor_safety_environment
       (GST ell conductor_open_lag timer_lag mvba_latency
-       slot_period queue_capacity : nat)
+       slot_period : nat)
       (watched_slots : list SlotT)
       (tr : list SourceEventT)
       (net : @timed_network SourceTimedParams) :
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
-      slot_period queue_capacity watched_slots tr net ->
+      slot_period watched_slots tr net ->
     CadenceConductorSafetyEnvironment tr.
   Proof.
     intros Henv.

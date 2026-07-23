@@ -501,7 +501,8 @@ Section McpCadenceChorusProjection.
   Definition watched_pending_proposals (st : McpLocalState) : list ProposalT :=
     List.filter proposal_is_for_watched_slot
       (@mls_pending_proposals
-         Validator Payload Root Chunk MerkleProof Share Sig st).
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert st).
 
   (**
     The part of an honest Chorus state that can affect the watched instance.
@@ -532,6 +533,11 @@ Section McpCadenceChorusProjection.
       List.Forall
         (fun proposal => proposal_slot proposal = watched_slot)
         (mls_pending_proposals target);
+    cadence_projected_finalization_certificate :
+      finalization_certificate_for
+        watched_slot (mls_finalization_certificates source) =
+      finalization_certificate_for
+        watched_slot (mls_finalization_certificates target);
   }.
 
   (** Source and target node states agree on the watched honest instance. *)
