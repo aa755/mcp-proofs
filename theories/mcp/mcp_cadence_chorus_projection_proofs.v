@@ -3554,6 +3554,145 @@ Section McpCadenceChorusProjectionProofs.
         * eapply IH; eauto.
   Qed.
 
+  Lemma partition_slot_start_proposals_other_stutters
+      (me : Validator) (now : LocalTime) (timer_slot : SlotT)
+      (st : McpLocalStateT) (pending : list ProposalT) :
+    timer_slot <> watched_slot ->
+    let '(remaining, sent) :=
+      run_slot_start_partition me now timer_slot st pending in
+    List.filter (proposal_is_for_watched_slot watched_slot) remaining =
+      List.filter (proposal_is_for_watched_slot watched_slot) pending /\
+    mcp_sent_for_slot watched_slot sent = [].
+  Proof.
+    intros Hother.
+    induction pending as [|proposal rest IH].
+    {
+      unfold run_slot_start_partition.
+      cbn [partition_slot_start_proposals].
+      split; reflexivity.
+    }
+    simpl.
+    destruct
+      (run_slot_start_partition me now timer_slot st rest)
+      as [remaining sent] eqn:Hrest.
+    fold
+      (run_slot_start_partition me now timer_slot st rest)
+      in IH.
+    simpl in IH.
+    destruct IH as [Hremaining Hsent].
+    destruct (decide (proposal_slot proposal = timer_slot))
+      as [Htimer | Htimer].
+    {
+      assert (Hwatched : proposal_slot proposal <> watched_slot)
+        by congruence.
+      assert
+        (Hfilter :
+          proposal_is_for_watched_slot watched_slot proposal = false).
+      {
+        unfold proposal_is_for_watched_slot.
+        apply bool_decide_eq_false_2.
+        exact Hwatched.
+      }
+      rewrite bool_decide_eq_true_2 by exact Htimer.
+      destruct
+        (bool_decide
+           (slot_resolved (proposal_slot proposal) st = true)).
+      {
+        cbn [List.filter].
+        rewrite Hfilter.
+        simpl.
+        exact (conj Hremaining Hsent).
+      }
+      destruct
+        (bool_decide
+           (own_slot_proposal me proposal = true /\
+            active_participating (proposal_slot proposal) st = true /\
+            slot_start network_delta (proposal_slot proposal) <= now)).
+      {
+        cbn [List.filter].
+        rewrite Hfilter.
+        simpl.
+        split.
+        { exact Hremaining. }
+        {
+          rewrite mcp_sent_for_slot_app.
+          rewrite mcp_sent_for_slot_dissemination.
+          rewrite bool_decide_eq_false_2 by exact Hwatched.
+          simpl.
+          exact Hsent.
+        }
+      }
+      {
+        cbn [List.filter].
+        rewrite Hfilter.
+        simpl.
+        exact (conj Hremaining Hsent).
+      }
+    }
+    {
+      rewrite bool_decide_eq_false_2 by exact Htimer.
+      simpl.
+      split.
+      { rewrite Hremaining. reflexivity. }
+      { exact Hsent. }
+    }
+  Qed.
+
+  Lemma cadence_honest_slot_start_timer_other_stutters
+      (now : LocalTime) (me : Validator) (other_slot : SlotT)
+      (source target source' : McpLocalStateT)
+      source_outputs source_sent source_commands :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_timer now me (MTimerSlotStart other_slot) source =
+      (source_outputs, source', source_sent, source_commands) ->
+    source_outputs = [] /\
+    mcp_sent_for_slot watched_slot source_sent = [] /\
+    source_commands = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hother Hprojects Hsource.
+    pose proof
+      (partition_slot_start_proposals_other_stutters
+         me now source (mls_pending_proposals source) Hother)
+      as Hpartition.
+    unfold run_honest_timer, honest_timer_handler,
+      slot_phase_timer_step, slot_start_timer_step in Hsource.
+    fold
+      (run_slot_start_partition
+         me now other_slot source (mls_pending_proposals source))
+      in Hsource.
+    destruct
+      (run_slot_start_partition
+         me now other_slot source (mls_pending_proposals source))
+      as [remaining sent] eqn:Hrun.
+    inversion Hsource; subst; clear Hsource.
+    simpl in Hpartition.
+    destruct Hpartition as [Hremaining Hsent].
+    split; [reflexivity |].
+    split; [exact Hsent |].
+    split; [reflexivity |].
+    {
+      destruct Hprojects as
+        [Hstate Hpending Hopened Hcompleted Hskipped Htarget_only].
+      constructor.
+      - etransitivity.
+        + reflexivity.
+        + exact Hstate.
+      - unfold watched_pending_proposals, set_pending_proposals.
+        simpl.
+        rewrite Hremaining.
+        exact Hpending.
+      - cbn [slot_opened set_pending_proposals].
+        exact Hopened.
+      - cbn [set_pending_proposals].
+        exact Hcompleted.
+      - cbn [set_pending_proposals].
+        exact Hskipped.
+      - exact Htarget_only.
+    }
+  Qed.
+
   Lemma cadence_honest_slot_start_timer_projects
       (now : LocalTime) (me : Validator)
       (source target source' target' : McpLocalStateT)
