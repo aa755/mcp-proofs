@@ -5879,4 +5879,104 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_liveness_retry_vote_delivered_by_network_deadline
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (GST clock_skew : nat)
+      (v dst : Validator) (s : SlotT) (cutoff : GlobalTime)
+      (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @bounded_clock_skew
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest)
+      clock_skew ->
+    @bounded_delivery_after
+      CadenceTimedParamsT GST network_delta
+      (fun p =>
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true)
+      tr (tn_time net) ->
+    @cadence_honest_node Validator node_is_honest v ->
+    @cadence_honest_node Validator node_is_honest dst ->
+    cadence_slot_opened_by_time tr cutoff v s ->
+    GST <= cutoff ->
+    slot_deadline s + clock_skew <= cutoff ->
+    cutoff < te_time ev ->
+    In ev tr ->
+    @event_timer
+      CadenceTimedParamsT v (CTimerChorus (MTimerMvba s)) ev ->
+    ~ cadence_slot_completed_by_time
+        tr (te_time ev) v (slot_number s) ->
+    ~ cadence_slot_skipped_by_time
+        tr (te_time ev) v (slot_number s) ->
+    In dst validators ->
+    gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
+    exists (vote : VoteMessageT)
+           (p : @timed_packet CadenceTimedParamsT),
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = CMsgChorus (MMsgVote vote) /\
+      tp_sent_at p = te_time ev /\
+      delivered_in_trace_by
+        p (gst_delivery_deadline GST network_delta (te_time ev)) tr.
+  Proof using Type validators_all.
+    intros Hexec Henv Hskew Hdelivery Hhonest Hdst_honest Hopened
+      Hgst Hslot_deadline Hafter Hin Htimer Hnot_completed
+      Hnot_skipped Hdst Hend.
+    destruct (Hskew v (te_time ev) Hhonest) as [_ Hclock_lower].
+    change
+      (te_time ev <= local_clock v (te_time ev) + clock_skew)
+      in Hclock_lower.
+    assert
+      (Hdeadline :
+        slot_deadline s <= local_clock v (te_time ev)).
+    {
+      lia.
+    }
+    destruct
+      (cadence_liveness_retry_timer_event_sends_vote_packet
+         (tr:=tr) (net:=net) (v:=v) dst (s:=s)
+         (cutoff:=cutoff) ev
+         Hexec Henv Hhonest Hopened Hafter Hin Htimer
+         Hnot_completed Hnot_skipped Hdeadline Hdst)
+      as (vote & p & Hvote_slot & Hvote_voter & Hp_in
+          & Hp_sender & Hp_src & Hp_dst & Hp_body & Hp_time).
+    assert (Hp_sent : sent_in_trace p tr).
+    {
+      exists ev.
+      split; assumption.
+    }
+    assert
+      (Hp_reliable :
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true).
+    {
+      rewrite Hp_sender, Hp_dst.
+      split; assumption.
+    }
+    assert (Hp_after_gst : GST <= tp_sent_at p).
+    {
+      rewrite Hp_time.
+      lia.
+    }
+    assert
+      (Hp_deadline :
+        gst_delivery_deadline GST network_delta (tp_sent_at p) <=
+          tn_time net).
+    {
+      rewrite Hp_time.
+      exact Hend.
+    }
+    pose proof
+      (Hdelivery p Hp_sent Hp_reliable Hp_after_gst Hp_deadline)
+      as Hp_delivered.
+    exists vote, p.
+    repeat split; try assumption.
+    rewrite <- Hp_time.
+    exact Hp_delivered.
+  Qed.
+
 End McpCadenceLivenessProofs.
