@@ -8969,7 +8969,21 @@ Section McpCadenceChorusProjectionProofs.
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator * McpMessageT)) :
     mcp_message_slot msg <> watched_slot ->
-    slot_number (mcp_message_slot msg) <> slot_number watched_slot ->
+    (match msg with
+     | MMsgCommitVote vote =>
+         active_participating (commit_vote_slot vote) source = true ->
+         slot_number (commit_vote_slot vote) <> slot_number watched_slot
+     | MMsgFastCommitQC s _ _ =>
+         slot_number s <> slot_number watched_slot
+     | MMsgFallbackCommitVote vote =>
+         active_participating
+           (fallback_commit_vote_slot vote) source = true ->
+         slot_number (fallback_commit_vote_slot vote) <>
+           slot_number watched_slot
+     | MMsgFallbackCommitQC s _ _ =>
+         slot_number s <> slot_number watched_slot
+     | _ => True
+     end) ->
     cadence_honest_chorus_state_projects watched_slot source target ->
     run_honest_net now me src msg source = (outputs, source', sent) ->
     cadence_honest_chorus_state_projects watched_slot source' target.
@@ -9204,7 +9218,8 @@ Section McpCadenceChorusProjectionProofs.
             active_participating (commit_vote_slot vote) source = true /\
             commit_vote_seen vote
               (mss_commit_votes
-                 (get_slot_state (commit_vote_slot vote) source)) = false)).
+                 (get_slot_state (commit_vote_slot vote) source)) = false))
+        eqn:Hguard.
       + destruct
           (try_fast_commit_certificate
              (commit_vote_slot vote) (commit_vote_entries vote)
@@ -9314,7 +9329,10 @@ Section McpCadenceChorusProjectionProofs.
                      (source':=committed_state)
                      (target:=target)
                      (outputs:=commit_outputs)).
-                ** exact Hnumber.
+                ** apply Hnumber.
+                   apply bool_decide_eq_true_1 in Hguard.
+                   destruct Hguard as [_ [_ [Hactive _]]].
+                   exact Hactive.
                 ** apply cadence_honest_chorus_state_projects_put_other;
                      assumption.
                 ** exact Hemit.
@@ -9458,7 +9476,8 @@ Section McpCadenceChorusProjectionProofs.
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
             active_participating
-              (fallback_commit_vote_slot vote) source = true)).
+              (fallback_commit_vote_slot vote) source = true))
+        eqn:Hguard.
       + destruct
           (try_fallback_commit_certificate
              validators sign_fallback_entry sign_commit_entries
@@ -9572,7 +9591,10 @@ Section McpCadenceChorusProjectionProofs.
                      (source':=committed_state)
                      (target:=target)
                      (outputs:=commit_outputs)).
-                ** exact Hnumber.
+                ** apply Hnumber.
+                   apply bool_decide_eq_true_1 in Hguard.
+                   destruct Hguard as [_ [_ Hactive]].
+                   exact Hactive.
                 ** apply cadence_honest_chorus_state_projects_put_other;
                      assumption.
                 ** exact Hemit.
@@ -9676,7 +9698,22 @@ Section McpCadenceChorusProjectionProofs.
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     mcp_message_slot msg <> watched_slot ->
-    slot_number (mcp_message_slot msg) <> slot_number watched_slot ->
+    (match msg with
+     | MMsgCommitVote vote =>
+         active_participating
+           (commit_vote_slot vote) (cls_chorus source_local) = true ->
+         slot_number (commit_vote_slot vote) <> slot_number watched_slot
+     | MMsgFastCommitQC s _ _ =>
+         slot_number s <> slot_number watched_slot
+     | MMsgFallbackCommitVote vote =>
+         active_participating
+           (fallback_commit_vote_slot vote) (cls_chorus source_local) = true ->
+         slot_number (fallback_commit_vote_slot vote) <>
+           slot_number watched_slot
+     | MMsgFallbackCommitQC s _ _ =>
+         slot_number s <> slot_number watched_slot
+     | _ => True
+     end) ->
     (match msg with
      | MMsgFastCommitQC s _ _ | MMsgFallbackCommitQC s _ _ =>
          active_participating s (cls_chorus source_local)
