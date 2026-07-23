@@ -8223,4 +8223,57 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_honest_chorus_state_projects_put_other
+      (other_slot : SlotT) (slot_state : McpSlotStateT)
+      (source target : McpLocalStateT) :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (put_slot_state other_slot slot_state source) target.
+  Proof.
+    intros Hslot Hprojects.
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    constructor; simpl; try assumption.
+    rewrite projection_get_put_slot_state_neq by congruence.
+    exact Hstate.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_update_other
+      (other_slot : SlotT) (f : McpSlotStateT -> McpSlotStateT)
+      (source target : McpLocalStateT) :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (update_slot_state other_slot f source) target.
+  Proof.
+    intros Hslot Hprojects.
+    unfold update_slot_state.
+    apply cadence_honest_chorus_state_projects_put_other;
+      assumption.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_emit_commit_other
+      (other_slot : SlotT) (mb : MetaBlockT)
+      (source source' target : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig)) :
+    slot_number other_slot <> slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    @emit_commit_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      recover_proposals other_slot mb source = (outputs, source') ->
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof using Type.
+    intros Hnumber Hprojects Hemit.
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped Htarget_pending].
+    unfold emit_commit_outputs in Hemit.
+    inversion Hemit; subst source'; clear Hemit.
+    constructor; simpl; try assumption.
+    unfold slot_number_completed.
+    simpl.
+    rewrite bool_decide_eq_false_2 by congruence.
+    exact Hcompleted.
+  Qed.
+
 End McpCadenceChorusProjectionProofs.
