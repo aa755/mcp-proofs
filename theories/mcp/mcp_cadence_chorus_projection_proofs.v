@@ -785,6 +785,187 @@ Section McpCadenceChorusProjectionProofs.
       + apply IHHleft.
   Qed.
 
+  Lemma cadence_tag_packets_from_projects
+      (now : PhysTimeNano) (source_next target_next : nat)
+      (sender : Validator)
+      (source_sent : list (Validator * CadenceMessageT))
+      (target_sent : list (Validator * McpMessageT)) :
+    project_cadence_sent watched_slot source_sent =
+      mcp_sent_for_slot watched_slot target_sent ->
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      (fst
+         (@tag_packets_from SourceTimedParams
+            now source_next sender source_sent))
+      (fst
+         (@tag_packets_from TargetTimedParams
+            now target_next sender target_sent)).
+  Proof.
+    remember (length source_sent + length target_sent) as fuel eqn:Hfuel.
+    revert source_next target_next source_sent target_sent Hfuel.
+    induction fuel as [fuel IH] using lt_wf_ind.
+    intros source_next target_next source_sent target_sent Hfuel Hproject.
+    destruct source_sent as [|[source_dst source_msg] source_rest];
+      destruct target_sent as [|[target_dst target_msg] target_rest].
+    - constructor.
+    - change
+        ([] =
+          if mcp_sent_item_for_slot watched_slot (target_dst, target_msg)
+          then (target_dst, target_msg) ::
+            mcp_sent_for_slot watched_slot target_rest
+          else mcp_sent_for_slot watched_slot target_rest) in Hproject.
+      destruct
+        (@tag_packets_from TargetTimedParams
+           now (S target_next) sender target_rest)
+        as [target_packets target_next'] eqn:Htag_target.
+      cbn [tag_packets_from].
+      rewrite Htag_target.
+      cbn.
+      destruct (mcp_sent_item_for_slot watched_slot (target_dst, target_msg))
+        eqn:Htarget_watch.
+      + discriminate Hproject.
+      + eapply CadencePacketQueueProjectsSkipTarget.
+        * unfold mcp_sent_item_for_slot in Htarget_watch.
+          exact Htarget_watch.
+        * pose proof
+            (IH (length target_rest) ltac:(simpl in Hfuel; lia)
+               source_next (S target_next)
+               [] target_rest ltac:(simpl; lia) Hproject) as Hrest.
+          rewrite Htag_target in Hrest.
+          exact Hrest.
+    - change
+        ((match project_cadence_sent_item
+                  watched_slot (source_dst, source_msg) with
+          | Some projected =>
+              projected :: project_cadence_sent watched_slot source_rest
+          | None => project_cadence_sent watched_slot source_rest
+          end) = []) in Hproject.
+      destruct
+        (@tag_packets_from SourceTimedParams
+           now (S source_next) sender source_rest)
+        as [source_packets source_next'] eqn:Htag_source.
+      cbn [tag_packets_from].
+      rewrite Htag_source.
+      cbn.
+      destruct
+        (project_cadence_sent_item
+           watched_slot (source_dst, source_msg)) as [[dst msg]|]
+        eqn:Hsource_watch.
+      + discriminate Hproject.
+      + eapply CadencePacketQueueProjectsSkip.
+        * unfold project_cadence_packet_body.
+          unfold project_cadence_sent_item in Hsource_watch.
+          destruct source_msg as [chorus_msg | acs_msg].
+          { simpl in Hsource_watch |- *.
+            destruct (mcp_message_for_slot watched_slot chorus_msg);
+              congruence. }
+          { reflexivity. }
+        * pose proof
+            (IH (length source_rest) ltac:(simpl in Hfuel; lia)
+               (S source_next) target_next
+               source_rest [] ltac:(simpl; lia) Hproject) as Hrest.
+          rewrite Htag_source in Hrest.
+          exact Hrest.
+    - change
+        ((match project_cadence_sent_item
+                  watched_slot (source_dst, source_msg) with
+          | Some projected =>
+              projected :: project_cadence_sent watched_slot source_rest
+          | None => project_cadence_sent watched_slot source_rest
+          end) =
+         if mcp_sent_item_for_slot watched_slot (target_dst, target_msg)
+         then (target_dst, target_msg) ::
+           mcp_sent_for_slot watched_slot target_rest
+         else mcp_sent_for_slot watched_slot target_rest) in Hproject.
+      destruct
+        (@tag_packets_from SourceTimedParams
+           now (S source_next) sender source_rest)
+        as [source_packets source_next'] eqn:Htag_source.
+      destruct
+        (@tag_packets_from TargetTimedParams
+           now (S target_next) sender target_rest)
+        as [target_packets target_next'] eqn:Htag_target.
+      cbn [tag_packets_from].
+      rewrite Htag_source, Htag_target.
+      cbn.
+      destruct
+        (project_cadence_sent_item
+           watched_slot (source_dst, source_msg)) as [[dst msg]|]
+        eqn:Hsource_watch.
+      + destruct
+          (mcp_sent_item_for_slot watched_slot (target_dst, target_msg))
+          eqn:Htarget_watch.
+        * inversion Hproject; subst dst msg; clear Hproject.
+          eapply CadencePacketQueueProjectsKeep.
+          { unfold cadence_packet_projects.
+            assert
+              (Hsource_msg :
+                source_dst = target_dst /\
+                source_msg = CMsgChorus target_msg /\
+                mcp_message_for_slot watched_slot target_msg = true).
+            {
+              unfold project_cadence_sent_item in Hsource_watch.
+              destruct source_msg as [chorus_msg | acs_msg].
+              - simpl in Hsource_watch.
+                destruct (mcp_message_for_slot watched_slot chorus_msg)
+                  eqn:Hwatch; inversion Hsource_watch; subst chorus_msg;
+                  clear Hsource_watch.
+                repeat (split; [reflexivity |]).
+                exact Hwatch.
+              - discriminate Hsource_watch.
+            }
+            destruct Hsource_msg as [Hdst [Hsource_msg Hwatch]].
+            subst source_dst source_msg.
+            cbn.
+            repeat (split; [reflexivity |]).
+            exact Hwatch.
+          }
+          { pose proof
+              (IH (length source_rest + length target_rest)
+                 ltac:(simpl in Hfuel; lia)
+                 (S source_next) (S target_next)
+                 source_rest target_rest ltac:(lia)
+                 ltac:(assumption)) as Hrest.
+            rewrite Htag_source, Htag_target in Hrest.
+            exact Hrest. }
+        * eapply CadencePacketQueueProjectsSkipTarget.
+          { unfold mcp_sent_item_for_slot in Htarget_watch.
+            exact Htarget_watch. }
+          { assert
+              (Hproject' :
+                project_cadence_sent watched_slot
+                  ((source_dst, source_msg) :: source_rest) =
+                mcp_sent_for_slot watched_slot target_rest).
+            { simpl.
+              rewrite Hsource_watch.
+              exact Hproject. }
+            pose proof
+              (IH (S (length source_rest) + length target_rest)
+                 ltac:(simpl in Hfuel; lia)
+                 source_next (S target_next)
+                 ((source_dst, source_msg) :: source_rest) target_rest
+                 ltac:(simpl; lia) Hproject') as Hrest.
+            cbn [tag_packets_from] in Hrest.
+            rewrite Htag_source, Htag_target in Hrest.
+            exact Hrest. }
+      + eapply CadencePacketQueueProjectsSkip.
+        * unfold project_cadence_packet_body.
+          unfold project_cadence_sent_item in Hsource_watch.
+          destruct source_msg as [chorus_msg | acs_msg].
+          { simpl in Hsource_watch |- *.
+            destruct (mcp_message_for_slot watched_slot chorus_msg);
+              congruence. }
+          { reflexivity. }
+        * pose proof
+            (IH (length source_rest + S (length target_rest))
+               ltac:(simpl in Hfuel; lia)
+               (S source_next) target_next
+               source_rest ((target_dst, target_msg) :: target_rest)
+               ltac:(simpl; lia) Hproject) as Hrest.
+          cbn [tag_packets_from] in Hrest.
+          rewrite Htag_source, Htag_target in Hrest.
+          exact Hrest.
+  Qed.
+
   Lemma cadence_initial_network_projects :
     cadence_network_projects source_trace
       (@timed_init_network SourceTimedParams)
