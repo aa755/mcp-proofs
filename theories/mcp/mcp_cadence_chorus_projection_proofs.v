@@ -10773,7 +10773,7 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
-  Lemma cadence_honest_phase_timer_matched_step_projects
+  Lemma cadence_honest_chorus_timer_matched_step_projects
       (rest : list SourceEventT)
       (source : @timed_network SourceTimedParams)
       (target : @timed_network TargetTimedParams)
@@ -10804,9 +10804,6 @@ Section McpCadenceChorusProjectionProofs.
             h (CTimerChorus tm) source_outputs
             source_packets source_commands;
       |} in
-    (tm = MTimerVote watched_slot \/
-     tm = MTimerFallback watched_slot \/
-     tm = MTimerMvba watched_slot) ->
     node_is_honest h = true ->
     cadence_network_projects (source_trace:=source_trace)
       (watched_slot:=watched_slot) (source_event :: rest) source target ->
@@ -10877,7 +10874,7 @@ Section McpCadenceChorusProjectionProofs.
       cadence_event_finalizations_project source_event target_event.
   Proof.
     cbn zeta.
-    intros Hphase Hhonest Hprojects Htimer_projects Hrest_timers
+    intros Hhonest Hprojects Htimer_projects Hrest_timers
       Htime Hsource_timers Htarget_timers Hsource_owner Hsource_timer
       Hstarted Hdeadline Hsource_state Htarget_state Hsource_tag
       Htarget_handler Hsent_projection Hcommands_projection
