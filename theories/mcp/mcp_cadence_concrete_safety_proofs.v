@@ -2177,10 +2177,10 @@ Section CadenceConcreteSafety.
     intros Hhandler Hsafe.
     unfold slot_start_timer_step in Hhandler.
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
         validators network_delta proposal_root proposal_chunk
         proposal_merkle_proof cadence_validator_sign_proposal_root
-        me now st (mls_pending_proposals st))
+        me now s st (mls_pending_proposals st))
       as [remaining sent_proposals].
     inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler.
     apply cadence_set_pending_proposals_preserves_signatures_safe.
@@ -5561,19 +5561,19 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
-  Lemma cadence_partition_due_proposals_sent_signatures_safe
+  Lemma cadence_partition_slot_start_proposals_sent_signatures_safe
       (tr : list CadenceConcreteEventT) (t now : GlobalTime)
-      (me : Validator)
+      (me : Validator) (timer_slot : SlotT)
       (st : @McpLocalState Validator Payload Root Chunk MerkleProof
         Share Sig)
       (pending remaining : list ProposalT)
       (sent : list (Validator *
         @McpMessage Validator Root Chunk MerkleProof Share Sig
           FastCommitCertT MvbaCert)) :
-    partition_due_proposals
+    partition_slot_start_proposals
       validators network_delta proposal_root proposal_chunk
       proposal_merkle_proof cadence_validator_sign_proposal_root
-      me now st pending = (remaining, sent) ->
+      me now timer_slot st pending = (remaining, sent) ->
     (forall dst msg payload signature,
       In (dst, msg) sent ->
       signature = sign (validator_private_key me) payload ->
@@ -5594,75 +5594,102 @@ Section CadenceConcreteSafety.
       contradiction.
     }
     destruct
-      (partition_due_proposals
+      (partition_slot_start_proposals
          validators network_delta proposal_root proposal_chunk
          proposal_merkle_proof cadence_validator_sign_proposal_root
-         me now st pending)
+         me now timer_slot st pending)
       as [remaining0 sent0] eqn:Hrest.
-    case_bool_decide.
+    destruct
+      (bool_decide (proposal_slot proposal = timer_slot))
+      eqn:Hsame_slot.
     {
-      inversion Hpartition; subst remaining sent; clear Hpartition.
-      eapply IH.
+      destruct
+        (bool_decide
+           (slot_resolved (proposal_slot proposal) st = true))
+        eqn:Hresolved.
       {
-        reflexivity.
-      }
-      {
-        exact Hdirect.
-      }
-      {
-        exact Hin.
-      }
-    }
-    case_bool_decide.
-    {
-      inversion Hpartition; subst remaining sent; clear Hpartition.
-      apply in_app_or in Hin as [Hin | Hin].
-      {
-        eapply cadence_dissemination_messages_sent_signatures_safe.
-        {
-          destruct H0 as [Hown _].
-          unfold own_slot_proposal in Hown.
-          apply bool_decide_eq_true_1 in Hown as [Hproposer _].
-          exact Hproposer.
-        }
-        {
-          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
-          eapply (Hdirect dst0 msg0 payload signature).
-          {
-            apply in_or_app.
-            left.
-            exact Hin0.
-          }
-          {
-            exact Hsignature.
-          }
-          {
-            exact Hdirect0.
-          }
-        }
-        {
-          exact Hin.
-        }
-      }
-      {
+        inversion Hpartition; subst remaining sent; clear Hpartition.
         eapply IH.
         {
           reflexivity.
         }
         {
-          intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
-          eapply (Hdirect dst0 msg0 payload signature).
+          exact Hdirect.
+        }
+        {
+          exact Hin.
+        }
+      }
+      destruct
+        (bool_decide
+           (own_slot_proposal me proposal = true /\
+            active_participating (proposal_slot proposal) st = true /\
+            slot_start network_delta (proposal_slot proposal) <= now))
+        eqn:Hsend.
+      {
+        inversion Hpartition; subst remaining sent; clear Hpartition.
+        apply in_app_or in Hin as [Hin | Hin].
+        {
+          eapply cadence_dissemination_messages_sent_signatures_safe.
           {
-            apply in_or_app.
-            right.
-            exact Hin0.
+            apply bool_decide_eq_true_1 in Hsend.
+            destruct Hsend as [Hown _].
+            unfold own_slot_proposal in Hown.
+            apply bool_decide_eq_true_1 in Hown as [Hproposer _].
+            exact Hproposer.
           }
           {
-            exact Hsignature.
+            intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+            eapply (Hdirect dst0 msg0 payload signature).
+            {
+              apply in_or_app.
+              left.
+              exact Hin0.
+            }
+            {
+              exact Hsignature.
+            }
+            {
+              exact Hdirect0.
+            }
           }
           {
-            exact Hdirect0.
+            exact Hin.
           }
+        }
+        {
+          eapply IH.
+          {
+            reflexivity.
+          }
+          {
+            intros dst0 msg0 payload signature Hin0 Hsignature Hdirect0.
+            eapply (Hdirect dst0 msg0 payload signature).
+            {
+              apply in_or_app.
+              right.
+              exact Hin0.
+            }
+            {
+              exact Hsignature.
+            }
+            {
+              exact Hdirect0.
+            }
+          }
+          {
+            exact Hin.
+          }
+        }
+      }
+      {
+        inversion Hpartition; subst remaining sent; clear Hpartition.
+        eapply IH.
+        {
+          reflexivity.
+        }
+        {
+          exact Hdirect.
         }
         {
           exact Hin.
@@ -6482,14 +6509,15 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof cadence_validator_sign_proposal_root
-           me now st (mls_pending_proposals st))
+           me now s st (mls_pending_proposals st))
         as [remaining sent_proposals] eqn:Hpartition.
       inversion Hhandler; subst outputs st' sent timer_commands;
         clear Hhandler.
-      eapply cadence_partition_due_proposals_sent_signatures_safe; eauto.
+      eapply cadence_partition_slot_start_proposals_sent_signatures_safe;
+        eauto.
     }
     all: destruct
       (slot_phase_step
@@ -8741,10 +8769,10 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now s st (mls_pending_proposals st))
         as [remaining sent_proposals].
       inversion Hhandler; subst outputs.
       constructor.
@@ -12515,10 +12543,10 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now phase_slot st (mls_pending_proposals st))
         as [remaining sent_proposals].
       inversion Hhandler; subst st' outputs sent commands; clear Hhandler.
       rewrite cadence_get_slot_state_set_pending_proposals.
@@ -16027,14 +16055,15 @@ Section CadenceConcreteSafety.
     reflexivity.
   Qed.
 
-  Lemma cadence_partition_due_proposals_messages_are_chunks
-      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+  Lemma cadence_partition_slot_start_proposals_messages_are_chunks
+      (me : Validator) (now : LocalTime) (timer_slot : SlotT)
+      (st : McpLocalStateT)
       (pending remaining : list ProposalT)
       (sent : list (Validator * McpMessageT)) :
-    partition_due_proposals
+    partition_slot_start_proposals
       validators network_delta proposal_root proposal_chunk
       proposal_merkle_proof cadence_validator_sign_proposal_root
-      me now st pending = (remaining, sent) ->
+      me now timer_slot st pending = (remaining, sent) ->
     forall dst msg,
       In (dst, msg) sent ->
       exists chunk, msg = MMsgChunk chunk.
@@ -16049,32 +16078,41 @@ Section CadenceConcreteSafety.
     {
       cbn in Hpartition.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st rest)
+          me now timer_slot st rest)
         as [rest_remaining rest_sent] eqn:Hrest.
       destruct
         (bool_decide
-          (slot_resolved (proposal_slot proposal) st = true)).
+          (proposal_slot proposal = timer_slot)).
       {
-        inversion Hpartition; subst.
-        eapply IH; eauto.
-      }
-      destruct
-        (bool_decide
-          (own_slot_proposal me proposal = true /\
-           active_participating (proposal_slot proposal) st = true /\
-           slot_start network_delta (proposal_slot proposal) <= now)).
-      {
-        inversion Hpartition; subst.
-        apply List.in_app_or in Hin.
-        destruct Hin as [Hin | Hin].
+        destruct
+          (bool_decide
+            (slot_resolved (proposal_slot proposal) st = true)).
         {
-          eapply cadence_dissemination_message_is_chunk.
-          exact Hin.
+          inversion Hpartition; subst.
+          eapply IH; eauto.
+        }
+        destruct
+          (bool_decide
+            (own_slot_proposal me proposal = true /\
+             active_participating (proposal_slot proposal) st = true /\
+             slot_start network_delta (proposal_slot proposal) <= now)).
+        {
+          inversion Hpartition; subst.
+          apply List.in_app_or in Hin.
+          destruct Hin as [Hin | Hin].
+          {
+            eapply cadence_dissemination_message_is_chunk.
+            exact Hin.
+          }
+          {
+            eapply IH; eauto.
+          }
         }
         {
+          inversion Hpartition; subst.
           eapply IH; eauto.
         }
       }
@@ -16111,15 +16149,15 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now s st (mls_pending_proposals st))
         as [remaining sent_proposals] eqn:Hpartition.
       inversion Hhandler; subst st' outputs sent commands.
       destruct
-        (cadence_partition_due_proposals_messages_are_chunks
-          me now st (mls_pending_proposals st)
+        (cadence_partition_slot_start_proposals_messages_are_chunks
+          me now s st (mls_pending_proposals st)
           (remaining:=remaining) (sent:=sent_proposals)
           Hpartition dst (MMsgCommitVote vote) Hin)
         as [chunk Heq].
@@ -16170,15 +16208,15 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now s st (mls_pending_proposals st))
         as [remaining sent_proposals] eqn:Hpartition.
       inversion Hhandler; subst st' outputs sent commands.
       destruct
-        (cadence_partition_due_proposals_messages_are_chunks
-          me now st (mls_pending_proposals st)
+        (cadence_partition_slot_start_proposals_messages_are_chunks
+          me now s st (mls_pending_proposals st)
           (remaining:=remaining) (sent:=sent_proposals)
           Hpartition dst (MMsgFallbackVote vote) Hin)
         as [chunk Heq].
@@ -19124,10 +19162,10 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now phase_slot st (mls_pending_proposals st))
         as [remaining sent_proposals].
       inversion Hhandler; subst st' outputs sent commands; clear Hhandler.
       rewrite cadence_get_slot_state_set_pending_proposals.
@@ -20584,16 +20622,16 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now phase_slot st (mls_pending_proposals st))
         as [remaining proposal_messages] eqn:Hpartition.
       inversion Hhandler; subst sent.
       clear Hhandler.
       destruct
-        (cadence_partition_due_proposals_messages_are_chunks
-          me now st (mls_pending_proposals st)
+        (cadence_partition_slot_start_proposals_messages_are_chunks
+          me now phase_slot st (mls_pending_proposals st)
           (remaining:=remaining) (sent:=proposal_messages)
           Hpartition dst (MMsgVote vote) Hin)
         as [chunk Heq].
@@ -21781,15 +21819,15 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now phase_slot st (mls_pending_proposals st))
         as [remaining proposal_messages] eqn:Hpartition.
       inversion Hhandler; subst sent.
       destruct
-        (cadence_partition_due_proposals_messages_are_chunks
-          me now st (mls_pending_proposals st)
+        (cadence_partition_slot_start_proposals_messages_are_chunks
+          me now phase_slot st (mls_pending_proposals st)
           (remaining:=remaining) (sent:=proposal_messages)
           Hpartition dst1 (MMsgVote vote1) Hin1)
         as [chunk Heq].
@@ -23795,15 +23833,15 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step in Hhandler.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
           validators network_delta proposal_root proposal_chunk
           proposal_merkle_proof cadence_validator_sign_proposal_root
-          me now st (mls_pending_proposals st))
+          me now s st (mls_pending_proposals st))
         as [remaining proposal_messages] eqn:Hpartition.
       inversion Hhandler; subst sent.
       destruct
-        (cadence_partition_due_proposals_messages_are_chunks
-          me now st (mls_pending_proposals st)
+        (cadence_partition_slot_start_proposals_messages_are_chunks
+          me now s st (mls_pending_proposals st)
           (remaining:=remaining) (sent:=proposal_messages)
           Hpartition dst (MMsgFallbackCommitVote vote) Hin)
         as [chunk Heq].
@@ -27726,10 +27764,10 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof cadence_validator_sign_proposal_root
-           me now st (mls_pending_proposals st))
+           me now s st (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler.
       inversion Hhandler; subst; clear Hhandler.
@@ -29150,10 +29188,10 @@ Section CadenceConcreteSafety.
     {
       unfold slot_start_timer_step.
       destruct
-        (partition_due_proposals
+        (partition_slot_start_proposals
            validators network_delta proposal_root proposal_chunk
            proposal_merkle_proof cadence_validator_sign_proposal_root
-           me now st (mls_pending_proposals st))
+           me now s st (mls_pending_proposals st))
         as [remaining sent_proposals].
       intros Hhandler Hfinalized.
       inversion Hhandler; subst; clear Hhandler.
