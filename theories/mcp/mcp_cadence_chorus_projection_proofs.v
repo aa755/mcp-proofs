@@ -199,6 +199,12 @@ Section McpCadenceChorusProjectionProofs.
       validators sign_fallback_entry sign_commit_entries
       valid_mvba_input valid_mvba_certificate me inp st.
 
+  Let run_honest_input_timer_commands
+      (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
+      (st : McpLocalStateT) :=
+    honest_input_timer_commands
+      network_delta phase_gap clock_epsilon me inp st.
+
   Let run_honest_timer
       (now : LocalTime) (me : Validator)
       (tm : @McpTimer Validator) (st : McpLocalStateT) :=
@@ -1515,6 +1521,120 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       exact Htarget_pending.
+    }
+  Qed.
+
+  Lemma projection_filter_other_slot_phase_timer_commands
+      (other : SlotT) :
+    other <> watched_slot ->
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      (slot_phase_timer_commands
+         network_delta phase_gap clock_epsilon other) = [].
+  Proof.
+    intros Hother.
+    unfold slot_phase_timer_commands, mcp_timer_for_slot, mcp_timer_slot.
+    simpl.
+    repeat rewrite bool_decide_eq_false_2 by congruence.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_open_chorus_slot_watched_projects
+      (me : Validator) (source target source' target' : McpLocalStateT)
+      source_outputs target_outputs
+      source_sent target_sent source_commands :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me watched_slot source =
+      (source_outputs, source', source_sent, source_commands) ->
+    run_honest_input me (MInputOpenSlot watched_slot) target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    source_commands =
+      run_honest_input_timer_commands
+        me (MInputOpenSlot watched_slot) target /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hprojects Hsource Htarget.
+    pose proof (cadence_honest_chorus_state_projects_resolved Hprojects)
+      as Hresolved.
+    pose proof (cadence_projected_opened Hprojects) as Hopened.
+    assert
+      (Hguard :
+        slot_opened watched_slot source || slot_resolved watched_slot source =
+        slot_opened watched_slot target || slot_resolved watched_slot target).
+    {
+      rewrite Hopened, Hresolved.
+      reflexivity.
+    }
+    unfold cadence_open_chorus_slot in Hsource.
+    unfold run_honest_input, honest_input_handler in Htarget.
+    unfold run_honest_input_timer_commands, honest_input_timer_commands.
+    rewrite <- Hguard in Htarget |- *.
+    destruct
+      (slot_opened watched_slot source || slot_resolved watched_slot source)
+      eqn:Hsource_guard.
+    {
+      inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+    }
+    {
+      inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+      split; [reflexivity |].
+      split; [reflexivity |].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_open_watched; assumption.
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_lower_stutters
+      (me : Validator) (opened : SlotT)
+      (source target source' : McpLocalStateT)
+      (source_outputs : list (@McpOutput Validator Payload Root Sig))
+      (source_sent : list (Validator * McpMessageT))
+      (source_commands : list (timer_command (@McpTimer Validator))) :
+    slot_number opened < slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_open_chorus_slot
+      network_delta phase_gap clock_epsilon me opened source =
+      (source_outputs, source', source_sent, source_commands) ->
+    source_sent = [] /\
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      source_commands = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hlower Hprojects Hsource.
+    unfold cadence_open_chorus_slot in Hsource.
+    destruct (slot_opened opened source || slot_resolved opened source).
+    {
+      inversion Hsource; subst; clear Hsource.
+      split; [reflexivity |].
+      split; [reflexivity | exact Hprojects].
+    }
+    {
+      inversion Hsource; subst; clear Hsource.
+      split; [reflexivity |].
+      split.
+      {
+        apply projection_filter_other_slot_phase_timer_commands.
+        intros Heq.
+        subst opened.
+        lia.
+      }
+      {
+        apply cadence_honest_chorus_state_projects_open_lower_source;
+          assumption.
+      }
     }
   Qed.
 
