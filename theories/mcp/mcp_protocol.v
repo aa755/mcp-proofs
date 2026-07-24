@@ -2250,24 +2250,17 @@ Section McpProtocol.
     before GST may be lost: after GST, a retry creates fresh packets covered by
     the ordinary bounded-delivery contract.
 
-    The helper never creates a new first-round, path, or commit vote.  It
-    re-broadcasts the validator's stored votes, a fast block reconstructed from
-    stored FastQCs, and any commitment certificate reconstructible from the
-    locally stored quorum.  Duplicate deliveries are harmless because the
-    receive handlers deduplicate votes by validator.
+    The helper never creates or re-broadcasts a vote.  It re-broadcasts a fast
+    block reconstructed from stored FastQCs and any commitment certificate
+    reconstructible from the locally stored quorum.  Looking votes up in
+    received vote collections by claimed voter would let a copied signature be
+    reclassified as an honest send.  Duplicate deliveries of the retained
+    evidence are harmless because receive handlers deduplicate them.
   *)
   Definition retry_slot_messages
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : list (Validator * McpMessage) :=
-    retry_stored_message MMsgVote
-      (own_vote_message me s slot_state) ++
-    retry_stored_message MMsgFallbackVote
-      (own_fallback_vote_message me s slot_state) ++
     retry_fast_block s slot_state ++
-    retry_stored_message MMsgCommitVote
-      (own_commit_vote_message me s slot_state) ++
-    retry_stored_message MMsgFallbackCommitVote
-      (own_fallback_commit_vote_message me s slot_state) ++
     retry_fast_commit_certificate
       s (mss_commit_votes slot_state) (mss_commit_votes slot_state) ++
     retry_fallback_commit_certificate

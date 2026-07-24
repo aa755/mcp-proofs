@@ -6520,67 +6520,33 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
-  Lemma retry_slot_messages_vote_source
+  Lemma retry_slot_messages_no_vote
       (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
       (vote : VoteMessageT) :
-    In
+    ~ In
       (dst, MMsgVote vote)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
          _ _ _ validators sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state) ->
-    vote_message_voter vote = me /\
-    vote_message_slot vote = s.
+         try_fast_commit_certificate me s slot_state).
   Proof.
-    unfold retry_slot_messages.
-    repeat rewrite List.in_app_iff.
-    intros
-      [Hvote |
-       [Hfallback |
-        [Hfast |
-         [Hcommit |
-          [Hfallback_commit |
-           [Hfast_cert | Hfallback_cert]]]]]].
-    {
-      destruct
-        (retry_stored_message_body
-           MMsgVote (own_vote_message me s slot_state)
-           dst (MMsgVote vote) Hvote)
-        as [stored [Hstored Hbody]].
-      inversion Hbody; subst stored.
-      eapply own_vote_message_some.
-      exact Hstored.
-    }
-    {
-      destruct
-        (retry_stored_message_body
-           MMsgFallbackVote (own_fallback_vote_message me s slot_state)
-           dst (MMsgVote vote) Hfallback)
-        as [stored [_ Hbody]].
-      discriminate.
-    }
+    intros Hin.
+    unfold retry_slot_messages in Hin.
+    repeat rewrite List.in_app_iff in Hin.
+    destruct Hin as [Hfast | [Hfast_cert | Hfallback_cert]].
     {
       destruct
         (retry_fast_block_body s slot_state dst (MMsgVote vote) Hfast)
         as [mb Hbody].
-      discriminate.
-    }
-    {
-      destruct
-        (retry_stored_message_body
-           MMsgCommitVote (own_commit_vote_message me s slot_state)
-           dst (MMsgVote vote) Hcommit)
-        as [stored [_ Hbody]].
-      discriminate.
-    }
-    {
-      destruct
-        (retry_stored_message_body
-           MMsgFallbackCommitVote
-           (own_fallback_commit_vote_message me s slot_state)
-           dst (MMsgVote vote) Hfallback_commit)
-        as [stored [_ Hbody]].
-      discriminate.
+      pose proof
+        (f_equal
+           (fun msg =>
+              match msg with
+              | MMsgVote _ => true
+              | _ => false
+              end)
+           Hbody) as Htag.
+      discriminate Htag.
     }
     {
       destruct
@@ -6588,7 +6554,15 @@ Section McpTimerHandlerProofs.
            s (mss_commit_votes slot_state) (mss_commit_votes slot_state)
            dst (MMsgVote vote) Hfast_cert)
         as [entries [cert Hbody]].
-      discriminate.
+      pose proof
+        (f_equal
+           (fun msg =>
+              match msg with
+              | MMsgVote _ => true
+              | _ => false
+              end)
+           Hbody) as Htag.
+      discriminate Htag.
     }
     {
       destruct
@@ -6598,8 +6572,136 @@ Section McpTimerHandlerProofs.
            (mss_fallback_commit_votes slot_state)
            dst (MMsgVote vote) Hfallback_cert)
         as [entries [cert Hbody]].
-      discriminate.
+      pose proof
+        (f_equal
+           (fun msg =>
+              match msg with
+              | MMsgVote _ => true
+              | _ => false
+              end)
+           Hbody) as Htag.
+      discriminate Htag.
     }
+  Qed.
+
+  Lemma retry_slot_messages_body
+      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (body : McpMessageT) :
+    In
+      (dst, body)
+      (@retry_slot_messages
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         _ _ _ validators sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state) ->
+    (exists vote, body = MMsgVote vote) \/
+    (exists mb, body = MMsgFastBlock s mb) \/
+    (exists entries cert, body = MMsgFastCommitQC s entries cert) \/
+    (exists entries cert, body = MMsgFallbackCommitQC s entries cert).
+  Proof.
+    unfold retry_slot_messages.
+    intro Hin.
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hfast | Hin].
+    {
+      destruct
+        (retry_fast_block_body s slot_state dst body Hfast)
+        as [mb Hbody].
+      right.
+      left.
+      exists mb.
+      exact Hbody.
+    }
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hfast_cert | Hfallback_cert].
+    {
+      destruct
+        (retry_fast_commit_certificate_body
+           s (mss_commit_votes slot_state) (mss_commit_votes slot_state)
+           dst body Hfast_cert)
+        as [entries [cert Hbody]].
+      right.
+      right.
+      left.
+      exists entries, cert.
+      exact Hbody.
+    }
+    {
+      destruct
+        (retry_fallback_commit_certificate_body
+           s
+           (mss_fallback_commit_votes slot_state)
+           (mss_fallback_commit_votes slot_state)
+           dst body Hfallback_cert)
+        as [entries [cert Hbody]].
+      right.
+      right.
+      right.
+      exists entries, cert.
+      exact Hbody.
+    }
+  Qed.
+
+  Lemma retry_slot_messages_no_commit_vote
+      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (vote : CommitVoteRecordT) :
+    ~ In
+      (dst, MMsgCommitVote vote)
+      (@retry_slot_messages
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         _ _ _ validators sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state).
+  Proof.
+    intros Hin.
+    destruct
+      (retry_slot_messages_body
+         me dst s slot_state (MMsgCommitVote vote) Hin)
+      as [[stored Hbody] |
+          [[mb Hbody] |
+           [[entries [cert Hbody]] |
+            [entries [cert Hbody]]]]];
+      discriminate.
+  Qed.
+
+  Lemma retry_slot_messages_no_fallback_vote
+      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (vote : FallbackVoteMessageT) :
+    ~ In
+      (dst, MMsgFallbackVote vote)
+      (@retry_slot_messages
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         _ _ _ validators sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state).
+  Proof.
+    intros Hin.
+    destruct
+      (retry_slot_messages_body
+         me dst s slot_state (MMsgFallbackVote vote) Hin)
+      as [[stored Hbody] |
+          [[mb Hbody] |
+           [[entries [cert Hbody]] |
+            [entries [cert Hbody]]]]];
+      discriminate.
+  Qed.
+
+  Lemma retry_slot_messages_no_fallback_commit_vote
+      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (vote : @FallbackCommitVoteRecord Validator Root Sig) :
+    ~ In
+      (dst, MMsgFallbackCommitVote vote)
+      (@retry_slot_messages
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         _ _ _ validators sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state).
+  Proof.
+    intros Hin.
+    destruct
+      (retry_slot_messages_body
+         me dst s slot_state (MMsgFallbackCommitVote vote) Hin)
+      as [[stored Hbody] |
+          [[mb Hbody] |
+           [[entries [cert Hbody]] |
+            [entries [cert Hbody]]]]];
+      discriminate.
   Qed.
 
   Lemma dissemination_messages_length (proposal : ProposalT) :
