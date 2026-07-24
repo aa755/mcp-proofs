@@ -9582,8 +9582,13 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
             rewrite mcp_net_broadcast_length.
@@ -9714,8 +9719,13 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
             rewrite mcp_net_broadcast_length.
@@ -10537,8 +10547,13 @@ Section McpNetHandlerProofs.
                          (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
             repeat rewrite update_slot_state_preserves_log.
@@ -10610,8 +10625,13 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
             repeat rewrite update_slot_state_preserves_log.
@@ -11203,8 +11223,6 @@ Section McpNetHandlerProofs.
               as [outs_commit st_commit] eqn:Hemit.
             simpl in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
-            rewrite
-              remember_finalization_certificate_preserves_finalized_vectors.
             rewrite update_slot_state_preserves_finalized_vectors.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
@@ -11237,38 +11255,36 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl in Hhandler.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        rewrite remember_finalization_certificate_preserves_finalized_vectors.
-        rewrite update_slot_state_preserves_finalized_vectors.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        {
-          inversion Hin; subst.
-          simpl.
-          left.
-          reflexivity.
-        }
-        {
-          discriminate.
-        }
-        {
-          discriminate.
-        }
+        destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          rewrite update_slot_state_preserves_finalized_vectors.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { inversion Hin; subst.
+            simpl.
+            left.
+            reflexivity. }
+          { discriminate. }
+          { discriminate. } }
+        inversion Hhandler; subst; simpl in Hin; contradiction.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
@@ -11355,8 +11371,6 @@ Section McpNetHandlerProofs.
                  st_before_commit) as [outs_commit st_commit] eqn:Hemit.
             simpl in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
-            rewrite
-              remember_finalization_certificate_preserves_finalized_vectors.
             rewrite update_slot_state_preserves_finalized_vectors.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
@@ -11368,37 +11382,41 @@ Section McpNetHandlerProofs.
           inversion Hhandler; subst; simpl in Hin; contradiction. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
-    { destruct
-        (bool_decide
+      { destruct
+          (bool_decide
            (fallback_commit_certificate_valid
               validators sign_fallback_entry sign_commit_entries
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
-        simpl in Hhandler.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        rewrite remember_finalization_certificate_preserves_finalized_vectors.
-        rewrite update_slot_state_preserves_finalized_vectors.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { inversion Hin; subst. simpl. left. reflexivity. }
-        { discriminate. }
-        { discriminate. } }
+          simpl in Hhandler.
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          rewrite update_slot_state_preserves_finalized_vectors.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { inversion Hin; subst. simpl. left. reflexivity. }
+          { discriminate. }
+          { discriminate. } }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
@@ -11635,29 +11653,34 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl in Hhandler.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { discriminate. }
-        inversion Hin; subst slot_no.
-        simpl.
-        apply slot_number_completed_cons_true.
+        destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { discriminate. }
+          inversion Hin; subst slot_no.
+          simpl.
+          apply slot_number_completed_cons_true. }
+        inversion Hhandler; subst; simpl in Hin; contradiction.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
@@ -11701,8 +11724,8 @@ Section McpNetHandlerProofs.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
-    { destruct
-        (bool_decide
+      { destruct
+          (bool_decide
            (validator_member
               validators (fallback_commit_vote_voter vote) = true /\
             valid_fallback_commit_vote
@@ -11763,30 +11786,35 @@ Section McpNetHandlerProofs.
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
-        simpl in Hhandler.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { discriminate. }
-        inversion Hin; subst slot_no.
-        simpl.
-        apply slot_number_completed_cons_true. }
+          simpl in Hhandler.
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { discriminate. }
+          inversion Hin; subst slot_no.
+          simpl.
+          apply slot_number_completed_cons_true. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
@@ -12028,28 +12056,33 @@ Section McpNetHandlerProofs.
       {
         apply bool_decide_eq_true_1 in Hguard.
         destruct Hguard as [_ [_ Hnot_skipped]].
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { discriminate. }
-        inversion Hin; subst slot_no.
-        exact Hnot_skipped.
+        destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { discriminate. }
+          inversion Hin; subst slot_no.
+          exact Hnot_skipped. }
+        inversion Hhandler; subst; simpl in Hin; contradiction.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
@@ -12161,28 +12194,33 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       { apply bool_decide_eq_true_1 in Hguard.
         destruct Hguard as [_ [_ Hnot_skipped]].
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { discriminate. }
-        inversion Hin; subst slot_no.
-        exact Hnot_skipped. }
+        destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { discriminate. }
+          inversion Hin; subst slot_no.
+          exact Hnot_skipped. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
@@ -12405,24 +12443,29 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl in Hhandler.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate.
+        destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate. }
+        inversion Hhandler; subst; simpl in Hin; contradiction.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
@@ -12464,8 +12507,8 @@ Section McpNetHandlerProofs.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
-    { destruct
-        (bool_decide
+      { destruct
+          (bool_decide
            (validator_member
               validators (fallback_commit_vote_voter vote) = true /\
             valid_fallback_commit_vote
@@ -12501,8 +12544,13 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             simpl in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
@@ -12520,25 +12568,30 @@ Section McpNetHandlerProofs.
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
-        simpl in Hhandler.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate. }
+          simpl in Hhandler.
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]]; discriminate. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
@@ -12694,16 +12747,30 @@ Section McpNetHandlerProofs.
                          (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             simpl.
             assert
               (Hpre_wf :
                 mcp_local_state_wf
-                  (put_slot_state
-                     (commit_vote_slot vote) slot_state st)).
+                  (remember_finalization_certificate
+                     (RetainedFastCommitCertificate
+                        (commit_vote_slot vote)
+                        (commit_vote_entries vote)
+                        commit_cert)
+                     (put_slot_state
+                        (commit_vote_slot vote) slot_state st))).
             {
+              change
+                (mcp_local_state_wf
+                   (put_slot_state
+                      (commit_vote_slot vote) slot_state st)).
               apply put_slot_state_local_state_wf.
               exact Hwf.
             }
@@ -12714,6 +12781,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_local_state_wf.
+            rewrite metablock_entries_fast_qc_entries in Hcommit_wf.
             exact Hcommit_wf.
           }
           apply put_slot_state_local_state_wf.
@@ -12732,27 +12800,33 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl.
-        pose proof
-          (emit_commit_outputs_local_state_wf
-             (recover_proposals:=recover_proposals)
-             Hemit Hwf (Hrecover _ _)) as Hcommit_wf.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        apply update_slot_state_local_state_wf.
-        exact Hcommit_wf.
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl.
+          pose proof
+            (emit_commit_outputs_local_state_wf
+               (recover_proposals:=recover_proposals)
+               Hemit Hwf (Hrecover _ _)) as Hcommit_wf.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          apply update_slot_state_local_state_wf.
+          rewrite metablock_entries_fast_qc_entries in Hcommit_wf.
+          exact Hcommit_wf. }
+        exact Hwf.
       }
       exact Hwf.
     }
@@ -12810,15 +12884,30 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             assert
               (Hpre_wf :
                 mcp_local_state_wf
-                  (put_slot_state
-                     (fallback_commit_vote_slot vote) slot_state st)).
-            { apply put_slot_state_local_state_wf. exact Hwf. }
+                  (remember_finalization_certificate
+                     (RetainedFallbackCommitCertificate
+                        (fallback_commit_vote_slot vote)
+                        (fallback_commit_vote_entries vote)
+                        fallback_cert)
+                     (put_slot_state
+                        (fallback_commit_vote_slot vote) slot_state st))).
+            { change
+                (mcp_local_state_wf
+                   (put_slot_state
+                      (fallback_commit_vote_slot vote) slot_state st)).
+              apply put_slot_state_local_state_wf.
+              exact Hwf. }
             pose proof
               (emit_commit_outputs_local_state_wf
                  (recover_proposals:=recover_proposals)
@@ -12826,6 +12915,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_local_state_wf.
+            rewrite metablock_entries_fallback_qc_entries in Hcommit_wf.
             exact Hcommit_wf. }
           apply put_slot_state_local_state_wf. exact Hwf. }
         apply put_slot_state_local_state_wf. exact Hwf. }
@@ -12838,26 +12928,32 @@ Section McpNetHandlerProofs.
             slot_finalized s st = false /\
             slot_skipped s st = false));
         simpl.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        pose proof
-          (emit_commit_outputs_local_state_wf
-             (recover_proposals:=recover_proposals)
-             Hemit Hwf (Hrecover _ _)) as Hcommit_wf.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        apply update_slot_state_local_state_wf.
-        exact Hcommit_wf. }
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          pose proof
+            (emit_commit_outputs_local_state_wf
+               (recover_proposals:=recover_proposals)
+               Hemit Hwf (Hrecover _ _)) as Hcommit_wf.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          apply update_slot_state_local_state_wf.
+          rewrite metablock_entries_fallback_qc_entries in Hcommit_wf.
+          exact Hcommit_wf. }
+        exact Hwf. }
       exact Hwf. }
     exact Hwf.
   Qed.
@@ -13022,16 +13118,30 @@ Section McpNetHandlerProofs.
                          (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             simpl.
             assert
               (Hpre_uses :
                 mcp_local_state_uses_slots slot_ok
-                  (put_slot_state
-                     (commit_vote_slot vote) slot_state st)).
+                  (remember_finalization_certificate
+                     (RetainedFastCommitCertificate
+                        (commit_vote_slot vote)
+                        (commit_vote_entries vote)
+                        commit_cert)
+                     (put_slot_state
+                        (commit_vote_slot vote) slot_state st))).
             {
+              change
+                (mcp_local_state_uses_slots slot_ok
+                   (put_slot_state
+                      (commit_vote_slot vote) slot_state st)).
               apply put_slot_state_uses_slots.
               exact Huses.
             }
@@ -13070,6 +13180,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_uses_slots.
+            rewrite metablock_entries_fast_qc_entries in Hcommit_uses.
             exact Hcommit_uses.
           }
           apply put_slot_state_uses_slots.
@@ -13088,6 +13199,9 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       {
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        {
         destruct
           (@emit_commit_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
@@ -13099,7 +13213,9 @@ Section McpNetHandlerProofs.
                      (entry_proposer entry, EvidenceFastQC entry []))
                    entries)
                 None)
-             st) as [outs_commit st_commit] eqn:Hemit.
+             (remember_finalization_certificate
+                (RetainedFastCommitCertificate s entries cert) st))
+          as [outs_commit st_commit] eqn:Hemit.
         simpl.
         pose proof (bool_decide_eq_true_1 _ Hguard)
           as [Hcert [_ _]].
@@ -13132,7 +13248,10 @@ Section McpNetHandlerProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         apply update_slot_state_uses_slots.
+        rewrite metablock_entries_fast_qc_entries in Hcommit_uses.
         exact Hcommit_uses.
+        }
+        exact Huses.
       }
       exact Huses.
     }
@@ -13191,15 +13310,30 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             assert
               (Hpre_uses :
                 mcp_local_state_uses_slots slot_ok
-                  (put_slot_state
-                     (fallback_commit_vote_slot vote) slot_state st)).
-            { apply put_slot_state_uses_slots. exact Huses. }
+                  (remember_finalization_certificate
+                     (RetainedFallbackCommitCertificate
+                        (fallback_commit_vote_slot vote)
+                        (fallback_commit_vote_entries vote)
+                        fallback_cert)
+                     (put_slot_state
+                        (fallback_commit_vote_slot vote) slot_state st))).
+            { change
+                (mcp_local_state_uses_slots slot_ok
+                   (put_slot_state
+                      (fallback_commit_vote_slot vote) slot_state st)).
+              apply put_slot_state_uses_slots.
+              exact Huses. }
             assert
               (Hrecover_commit :
                 pv_slot
@@ -13225,6 +13359,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_uses_slots.
+            rewrite metablock_entries_fallback_qc_entries in Hcommit_uses.
             exact Hcommit_uses. }
           apply put_slot_state_uses_slots. exact Huses. }
         apply put_slot_state_uses_slots. exact Huses. }
@@ -13238,6 +13373,9 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       { pose proof (bool_decide_eq_true_1 _ Hguard) as [Hcert [_ _]].
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        {
         destruct
           (@emit_commit_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
@@ -13249,7 +13387,9 @@ Section McpNetHandlerProofs.
                       (entry_proposer entry, EvidenceFallbackQC entry []))
                    entries)
                 (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
+             (remember_finalization_certificate
+                (RetainedFallbackCommitCertificate s entries cert) st))
+          as [outs_commit st_commit] eqn:Hemit.
         assert
           (Hrecover_commit :
             pv_slot
@@ -13273,7 +13413,9 @@ Section McpNetHandlerProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         apply update_slot_state_uses_slots.
+        rewrite metablock_entries_fallback_qc_entries in Hcommit_uses.
         exact Hcommit_uses. }
+        exact Huses. }
       exact Huses. }
     exact Huses.
   Qed.
@@ -13436,16 +13578,30 @@ Section McpNetHandlerProofs.
                          (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             simpl.
             assert
               (Hpre_satisfy :
                 mcp_local_state_vectors_satisfy P
-                  (put_slot_state
-                     (commit_vote_slot vote) slot_state st)).
+                  (remember_finalization_certificate
+                     (RetainedFastCommitCertificate
+                        (commit_vote_slot vote)
+                        (commit_vote_entries vote)
+                        commit_cert)
+                     (put_slot_state
+                        (commit_vote_slot vote) slot_state st))).
             {
+              change
+                (mcp_local_state_vectors_satisfy P
+                   (put_slot_state
+                      (commit_vote_slot vote) slot_state st)).
               apply put_slot_state_vectors_satisfy.
               exact Hsatisfy.
             }
@@ -13478,6 +13634,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_vectors_satisfy.
+            rewrite metablock_entries_fast_qc_entries in Hcommit_satisfy.
             exact Hcommit_satisfy.
           }
           apply put_slot_state_vectors_satisfy.
@@ -13496,6 +13653,9 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       {
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        {
         destruct
           (@emit_commit_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
@@ -13507,7 +13667,9 @@ Section McpNetHandlerProofs.
                      (entry_proposer entry, EvidenceFastQC entry []))
                    entries)
                 None)
-             st) as [outs_commit st_commit] eqn:Hemit.
+             (remember_finalization_certificate
+                (RetainedFastCommitCertificate s entries cert) st))
+          as [outs_commit st_commit] eqn:Hemit.
         simpl.
         pose proof (bool_decide_eq_true_1 _ Hguard)
           as [Hcert [_ _]].
@@ -13535,7 +13697,10 @@ Section McpNetHandlerProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         apply update_slot_state_vectors_satisfy.
+        rewrite metablock_entries_fast_qc_entries in Hcommit_satisfy.
         exact Hcommit_satisfy.
+        }
+        exact Hsatisfy.
       }
       exact Hsatisfy.
     }
@@ -13594,15 +13759,30 @@ Section McpNetHandlerProofs.
                           (entry_proposer entry, EvidenceFallbackQC entry []))
                        (fallback_commit_vote_entries vote))
                     (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate
+                       (fallback_commit_vote_slot vote)
+                       (fallback_commit_vote_entries vote)
+                       fallback_cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             assert
               (Hpre_satisfy :
                 mcp_local_state_vectors_satisfy P
-                  (put_slot_state
-                     (fallback_commit_vote_slot vote) slot_state st)).
-            { apply put_slot_state_vectors_satisfy. exact Hsatisfy. }
+                  (remember_finalization_certificate
+                     (RetainedFallbackCommitCertificate
+                        (fallback_commit_vote_slot vote)
+                        (fallback_commit_vote_entries vote)
+                        fallback_cert)
+                     (put_slot_state
+                        (fallback_commit_vote_slot vote) slot_state st))).
+            { change
+                (mcp_local_state_vectors_satisfy P
+                   (put_slot_state
+                      (fallback_commit_vote_slot vote) slot_state st)).
+              apply put_slot_state_vectors_satisfy.
+              exact Hsatisfy. }
             assert
               (Hcommit_vector :
                 P
@@ -13626,6 +13806,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_vectors_satisfy.
+            rewrite metablock_entries_fallback_qc_entries in Hcommit_satisfy.
             exact Hcommit_satisfy. }
           apply put_slot_state_vectors_satisfy. exact Hsatisfy. }
         apply put_slot_state_vectors_satisfy. exact Hsatisfy. }
@@ -13639,6 +13820,9 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       { pose proof (bool_decide_eq_true_1 _ Hguard) as [Hcert [_ _]].
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        {
         destruct
           (@emit_commit_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
@@ -13650,7 +13834,9 @@ Section McpNetHandlerProofs.
                       (entry_proposer entry, EvidenceFallbackQC entry []))
                    entries)
                 (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
+             (remember_finalization_certificate
+                (RetainedFallbackCommitCertificate s entries cert) st))
+          as [outs_commit st_commit] eqn:Hemit.
         assert
           (Hcommit_vector :
             P
@@ -13673,7 +13859,9 @@ Section McpNetHandlerProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         apply update_slot_state_vectors_satisfy.
+        rewrite metablock_entries_fallback_qc_entries in Hcommit_satisfy.
         exact Hcommit_satisfy. }
+        exact Hsatisfy. }
       exact Hsatisfy. }
     exact Hsatisfy.
   Qed.
@@ -13829,16 +14017,30 @@ Section McpNetHandlerProofs.
                          (entry_proposer entry, EvidenceFastQC entry []))
                        (commit_vote_entries vote))
                     None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       (commit_vote_slot vote)
+                       (commit_vote_entries vote)
+                       commit_cert)
+                    (put_slot_state
+                       (commit_vote_slot vote) slot_state st)))
               as [outs_commit st_commit] eqn:Hemit.
             simpl.
             assert
               (Hpre_resolution :
                 mcp_local_state_log_resolution_wf
-                  (put_slot_state
-                     (commit_vote_slot vote) slot_state st)).
+                  (remember_finalization_certificate
+                     (RetainedFastCommitCertificate
+                        (commit_vote_slot vote)
+                        (commit_vote_entries vote)
+                        commit_cert)
+                     (put_slot_state
+                        (commit_vote_slot vote) slot_state st))).
             {
+              change
+                (mcp_local_state_log_resolution_wf
+                   (put_slot_state
+                      (commit_vote_slot vote) slot_state st)).
               apply put_slot_state_log_resolution_wf.
               exact Hresolution.
             }
@@ -13868,6 +14070,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_log_resolution_wf.
+            rewrite metablock_entries_fast_qc_entries in Hcommit_resolution.
             exact Hcommit_resolution.
           }
           apply put_slot_state_log_resolution_wf.
@@ -13886,6 +14089,9 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       {
+        destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        {
         destruct
           (@emit_commit_outputs
              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
@@ -13897,7 +14103,9 @@ Section McpNetHandlerProofs.
                      (entry_proposer entry, EvidenceFastQC entry []))
                    entries)
                 None)
-             st) as [outs_commit st_commit] eqn:Hemit.
+             (remember_finalization_certificate
+                (RetainedFastCommitCertificate s entries cert) st))
+          as [outs_commit st_commit] eqn:Hemit.
         simpl.
         assert
           (Hrecover_commit :
@@ -13923,7 +14131,10 @@ Section McpNetHandlerProofs.
         unfold emit_commit_outputs in Hemit.
         inversion Hemit; subst; clear Hemit.
         apply update_slot_state_log_resolution_wf.
+        rewrite metablock_entries_fast_qc_entries in Hcommit_resolution.
         exact Hcommit_resolution.
+        }
+        exact Hresolution.
       }
       exact Hresolution.
     }
@@ -13987,9 +14198,19 @@ Section McpNetHandlerProofs.
             assert
               (Hpre_resolution :
                 mcp_local_state_log_resolution_wf
-                  (put_slot_state
-                     (fallback_commit_vote_slot vote) slot_state st)).
-            { apply put_slot_state_log_resolution_wf. exact Hresolution. }
+                  (remember_finalization_certificate
+                     (RetainedFallbackCommitCertificate
+                        (fallback_commit_vote_slot vote)
+                        (fallback_commit_vote_entries vote)
+                        fallback_cert)
+                     (put_slot_state
+                        (fallback_commit_vote_slot vote) slot_state st))).
+            { change
+                (mcp_local_state_log_resolution_wf
+                   (put_slot_state
+                      (fallback_commit_vote_slot vote) slot_state st)).
+              apply put_slot_state_log_resolution_wf.
+              exact Hresolution. }
             assert
               (Hrecover_commit :
                 pv_slot
@@ -14015,6 +14236,7 @@ Section McpNetHandlerProofs.
             unfold emit_commit_outputs in Hemit.
             inversion Hemit; subst; clear Hemit.
             apply update_slot_state_log_resolution_wf.
+            rewrite metablock_entries_fallback_qc_entries in Hcommit_resolution.
             exact Hcommit_resolution. }
           apply put_slot_state_log_resolution_wf. exact Hresolution. }
         apply put_slot_state_log_resolution_wf. exact Hresolution. }
@@ -14027,41 +14249,47 @@ Section McpNetHandlerProofs.
             slot_finalized s st = false /\
             slot_skipped s st = false));
         simpl.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        assert
-          (Hrecover_commit :
-            pv_slot
-              (recover_proposals s
-                 (@metablock_entries Validator Root Sig
-                    (mkMetaBlock
-                       s
-                       (List.map
-                          (fun entry =>
-                             (entry_proposer entry,
-                              EvidenceFallbackQC entry []))
-                          entries)
-                       (Some [])))) = s).
-        { rewrite metablock_entries_fallback_qc_entries.
-          apply Hrecover_slot. }
-        pose proof
-          (emit_commit_outputs_log_resolution_wf
-             (recover_proposals:=recover_proposals)
-             Hemit Hresolution Hrecover_commit) as Hcommit_resolution.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        apply update_slot_state_log_resolution_wf.
-        exact Hcommit_resolution. }
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          assert
+            (Hrecover_commit :
+              pv_slot
+                (recover_proposals s
+                   (@metablock_entries Validator Root Sig
+                      (mkMetaBlock
+                         s
+                         (List.map
+                            (fun entry =>
+                               (entry_proposer entry,
+                                EvidenceFallbackQC entry []))
+                            entries)
+                         (Some [])))) = s).
+          { rewrite metablock_entries_fallback_qc_entries.
+            apply Hrecover_slot. }
+          pose proof
+            (emit_commit_outputs_log_resolution_wf
+               (recover_proposals:=recover_proposals)
+               Hemit Hresolution Hrecover_commit) as Hcommit_resolution.
+          unfold emit_commit_outputs in Hemit.
+          inversion Hemit; subst; clear Hemit.
+          apply update_slot_state_log_resolution_wf.
+          rewrite metablock_entries_fallback_qc_entries in Hcommit_resolution.
+          exact Hcommit_resolution. }
+        exact Hresolution. }
       exact Hresolution. }
     exact Hresolution.
   Qed.
@@ -14314,61 +14542,55 @@ Section McpNetHandlerProofs.
       }
       intros slot_no Hcompleted; left; exact Hcompleted.
     }
-    {
-      destruct
-        (bool_decide
-           (valid_fast_commit_certificate s entries cert = true /\
-            slot_finalized s st = false /\
-            slot_skipped s st = false)) eqn:Hguard;
-        simpl.
       {
         destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl.
-        pose proof
-          (@emit_commit_outputs_completed_slots_source
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st st_commit outs_commit Hemit) as Hemit_source.
-        eapply completed_slots_source_update_after.
-        unfold completed_slots_source.
-        intros slot_no Hcompleted.
-        simpl in Hcompleted.
-        apply slot_number_completed_cons_inv in Hcompleted.
-        destruct Hcompleted as [Hnew | Hold].
-        {
-          subst slot_no.
-          right.
+          (bool_decide
+             (valid_fast_commit_certificate s entries cert = true /\
+              slot_finalized s st = false /\
+              slot_skipped s st = false)) eqn:Hguard;
           simpl.
-          right.
-          right.
-          left.
-          reflexivity.
-        }
         {
-          left.
-          exact Hold.
+          destruct (active_participating s st) eqn:Hactive; simpl.
+          {
+            destruct
+              (@emit_commit_outputs
+                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+                 recover_proposals s
+                 (mkMetaBlock
+                    s
+                    (List.map
+                       (fun entry =>
+                         (entry_proposer entry, EvidenceFastQC entry []))
+                       entries)
+                    None)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate s entries cert) st))
+              as [outs_commit st_commit] eqn:Hemit.
+            simpl.
+            eapply completed_slots_source_update_after.
+            unfold completed_slots_source.
+            intros slot_no Hcompleted.
+            simpl in Hcompleted.
+            apply slot_number_completed_cons_inv in Hcompleted.
+            destruct Hcompleted as [Hnew | Hold].
+            {
+              subst slot_no.
+              right.
+              simpl.
+              right.
+              right.
+              left.
+              reflexivity.
+            }
+            {
+              left.
+              exact Hold.
+            }
+          }
+          intros slot_no Hcompleted; left; exact Hcompleted.
         }
+        intros slot_no Hcompleted; left; exact Hcompleted.
       }
-      intros slot_no Hcompleted; left; exact Hcompleted.
-    }
     {
       destruct
         (bool_decide
@@ -14469,33 +14691,38 @@ Section McpNetHandlerProofs.
           apply put_slot_state_completed_slots_source. }
         apply put_slot_state_completed_slots_source. }
       intros slot_no Hcompleted; left; exact Hcompleted. }
-    { destruct
-        (bool_decide
-           (fallback_commit_certificate_valid
-              validators sign_fallback_entry sign_commit_entries
-              s entries cert = true /\
-            slot_finalized s st = false /\
-            slot_skipped s st = false));
-        simpl.
       { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit].
-        unfold completed_slots_source.
-        intros slot_no Hcompleted.
-        simpl in Hcompleted.
-        apply slot_number_completed_cons_inv in Hcompleted.
-        destruct Hcompleted as [Hnew | Hold].
-        { subst slot_no. right. simpl. right. right. left. reflexivity. }
-        { left. exact Hold. } }
+          (bool_decide
+             (fallback_commit_certificate_valid
+                validators sign_fallback_entry sign_commit_entries
+                s entries cert = true /\
+              slot_finalized s st = false /\
+              slot_skipped s st = false));
+          simpl.
+      { destruct (active_participating s st) eqn:Hactive; simpl.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          eapply completed_slots_source_update_after.
+          unfold completed_slots_source.
+          intros slot_no Hcompleted.
+          simpl in Hcompleted.
+          apply slot_number_completed_cons_inv in Hcompleted.
+          destruct Hcompleted as [Hnew | Hold].
+          { subst slot_no. right. simpl. right. right. left. reflexivity. }
+          { left. exact Hold. } }
+        intros slot_no Hcompleted; left; exact Hcompleted. }
       intros slot_no Hcompleted; left; exact Hcompleted. }
     intros slot_no Hcompleted; left; exact Hcompleted.
   Qed.
@@ -14741,40 +14968,11 @@ Section McpNetHandlerProofs.
            (valid_fast_commit_certificate s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false)) eqn:Hguard;
-        simpl.
-      {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl.
-        pose proof
-          (@emit_commit_outputs_opened_slots_source
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st st_commit outs_commit Hemit) as Hemit_source.
-        eapply opened_slots_source_update_after.
-        unfold opened_slots_source.
-        intros slot_no Hopened.
-        simpl in Hopened |- *.
-        left.
-        exact Hopened.
-      }
+          simpl.
+        {
+          destruct (active_participating s st); simpl;
+            intros slot_no Hopened; left; exact Hopened.
+        }
       intros slot_no Hopened; left; exact Hopened.
     }
     {
@@ -14881,23 +15079,9 @@ Section McpNetHandlerProofs.
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
-        simpl.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit].
-        unfold opened_slots_source.
-        intros slot_no Hopened.
-        simpl in Hopened |- *.
-        left. exact Hopened. }
+          simpl.
+      { destruct (active_participating s st); simpl;
+          intros slot_no Hopened; left; exact Hopened. }
       intros slot_no Hopened; left; exact Hopened. }
     intros slot_no Hopened; left; exact Hopened.
   Qed.
@@ -15084,42 +15268,13 @@ Section McpNetHandlerProofs.
                   commit_cert = true)) eqn:Hcert_valid;
             simpl.
           {
-            destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (commit_vote_slot vote)
-                 (mkMetaBlock
-                    (commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry, EvidenceFastQC entry []))
-                       (commit_vote_entries vote))
-                    None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit] eqn:Hemit.
-            assert
-              (Hemit_preserved :
-                completed_slots_preserved
-                  (put_slot_state (commit_vote_slot vote) slot_state st)
-                  st_commit).
-            {
-              eapply emit_commit_outputs_completed_slots_preserved.
-              exact Hemit.
-            }
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
+            unfold completed_slots_preserved.
+            intros slot_no Hcompleted.
+            unfold slot_number_completed in *.
             simpl.
-            eapply completed_slots_preserved_trans.
-            {
-              apply put_slot_state_completed_slots_preserved.
-            }
-            eapply completed_slots_preserved_trans.
-            {
-              exact Hemit_preserved.
-            }
-            apply update_slot_state_completed_slots_preserved.
+            rewrite Hcompleted.
+            rewrite Bool.orb_true_r.
+            reflexivity.
           }
           apply put_slot_state_completed_slots_preserved.
         }
@@ -15133,35 +15288,21 @@ Section McpNetHandlerProofs.
            (valid_fast_commit_certificate s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false)) eqn:Hguard;
-        simpl.
+          simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        assert
-          (Hemit_preserved :
-            completed_slots_preserved st st_commit).
+        destruct (active_participating s st); simpl.
         {
-          eapply emit_commit_outputs_completed_slots_preserved.
-          exact Hemit.
+          unfold completed_slots_preserved.
+          intros slot_no Hcompleted.
+          unfold slot_number_completed in *.
+          simpl.
+          rewrite Hcompleted.
+          rewrite Bool.orb_true_r.
+          reflexivity.
         }
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl.
-        eapply completed_slots_preserved_trans.
-        {
-          exact Hemit_preserved.
-        }
-        apply update_slot_state_completed_slots_preserved.
+        unfold completed_slots_preserved.
+        intros slot_no Hcompleted.
+        exact Hcompleted.
       }
       apply completed_slots_preserved_refl.
     }
@@ -15272,26 +15413,18 @@ Section McpNetHandlerProofs.
               s entries cert = true /\
             slot_finalized s st = false /\
             slot_skipped s st = false));
-        simpl.
-      { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit].
+          simpl.
+      { destruct (active_participating s st); simpl.
+        { unfold completed_slots_preserved.
+          intros slot_no Hcompleted.
+          unfold slot_number_completed in *.
+          simpl.
+          rewrite Hcompleted.
+          rewrite Bool.orb_true_r.
+          reflexivity. }
         unfold completed_slots_preserved.
         intros slot_no Hcompleted.
-        unfold slot_number_completed in *.
-        simpl.
-        rewrite Hcompleted.
-        rewrite Bool.orb_true_r.
-        reflexivity. }
+        exact Hcompleted. }
       apply completed_slots_preserved_refl. }
     apply completed_slots_preserved_refl.
   Qed.
