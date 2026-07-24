@@ -208,14 +208,38 @@ Section McpCadenceChorusProjectionProofs.
       (st : McpLocalStateT) :=
     honest_input_handler
       (FastCommitCert:=FastCommitCert)
-      validators sign_fallback_entry sign_commit_entries
-      valid_mvba_input valid_mvba_certificate me inp st.
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
+      valid_mvba_certificate me inp st.
 
   Let run_honest_input_timer_commands
       (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st : McpLocalStateT) :=
     honest_input_timer_commands
       network_delta phase_gap clock_epsilon me inp st.
+
+  Let run_open_chorus_slot
+      (me : Validator) (opened : SlotT) (st : McpLocalStateT) :=
+    cadence_open_chorus_slot
+      (Payload:=Payload) (Chunk:=Chunk) (MerkleProof:=MerkleProof)
+      (Share:=Share) (Sig:=Sig)
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate me opened st.
+
+  Let run_open_scheduled_prefix
+      (me : Validator) (prefix_limit : nat)
+      (scheduled_slots : list nat) (st : McpLocalStateT) :=
+    cadence_open_scheduled_prefix
+      (Payload:=Payload) (Chunk:=Chunk) (MerkleProof:=MerkleProof)
+      (Share:=Share) (Sig:=Sig)
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate conductor_config
+      me prefix_limit scheduled_slots st.
 
   Let run_honest_timer
       (now : LocalTime) (me : Validator)
@@ -338,6 +362,70 @@ Section McpCadenceChorusProjectionProofs.
         rewrite Hkeep, IH.
         reflexivity.
       + exact IH.
+  Qed.
+
+  Lemma mcp_sent_for_slot_app
+      (left right : list (Validator * McpMessageT)) :
+    mcp_sent_for_slot watched_slot (left ++ right) =
+    mcp_sent_for_slot watched_slot left ++
+    mcp_sent_for_slot watched_slot right.
+  Proof.
+    unfold mcp_sent_for_slot.
+    apply List.filter_app.
+  Qed.
+
+  Lemma mcp_sent_for_slot_broadcast_same
+      (msg : McpMessageT) :
+    mcp_message_slot msg = watched_slot ->
+    mcp_sent_for_slot watched_slot (broadcast validators msg) =
+      broadcast validators msg.
+  Proof.
+    intros Hslot.
+    unfold broadcast, mcp_sent_for_slot.
+    rewrite
+      (filter_ext_in
+         (mcp_sent_item_for_slot watched_slot)
+         (fun _ => true)).
+    {
+      apply filter_true.
+    }
+    {
+      intros [dst sent_msg] Hin.
+      apply in_map_iff in Hin.
+      destruct Hin as [destination [Hitem _]].
+      inversion Hitem; subst sent_msg.
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      simpl.
+      rewrite Hslot.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_sent_for_slot_broadcast_other
+      (msg : McpMessageT) :
+    mcp_message_slot msg <> watched_slot ->
+    mcp_sent_for_slot watched_slot (broadcast validators msg) = [].
+  Proof.
+    intros Hslot.
+    unfold broadcast, mcp_sent_for_slot.
+    rewrite
+      (filter_ext_in
+         (mcp_sent_item_for_slot watched_slot)
+         (fun _ => false)).
+    {
+      apply filter_false.
+    }
+    {
+      intros [dst sent_msg] Hin.
+      apply in_map_iff in Hin.
+      destruct Hin as [destination [Hitem _]].
+      inversion Hitem; subst sent_msg.
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      simpl.
+      rewrite bool_decide_eq_false_2 by exact Hslot.
+      reflexivity.
+    }
   Qed.
 
   Lemma project_wrap_acs_sent
@@ -1687,18 +1775,198 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma finalization_certificate_for_has_slot
+      (s : SlotT)
+      (certificates : list (@RetainedFinalizationCertificate
+                              Validator Root Sig FastCommitCert))
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert) :
+    finalization_certificate_for s certificates = Some cert ->
+    retained_finalization_slot cert = s.
+  Proof.
+    induction certificates as [|candidate rest IH].
+    {
+      discriminate.
+    }
+    {
+      simpl.
+      destruct
+        (bool_decide (retained_finalization_slot candidate = s))
+        eqn:Hcandidate.
+      {
+        intros Hfound.
+        inversion Hfound; subst cert.
+        apply bool_decide_eq_true_1 in Hcandidate.
+        exact Hcandidate.
+      }
+      {
+        apply IH.
+      }
+    }
+  Qed.
+
+  Lemma retained_finalization_message_has_certificate_slot
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert) :
+    @mcp_message_slot
+      Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      (@retained_finalization_message
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+         cert) =
+      retained_finalization_slot cert.
+  Proof.
+    destruct cert; reflexivity.
+  Qed.
+
+  Lemma finalize_retained_certificate_sent
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    finalize_retained_certificate
+      validators recover_proposals cert st = (outputs, st', sent) ->
+    sent =
+      @broadcast
+        Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+        validators
+        (@retained_finalization_message
+           Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+           cert).
+  Proof.
+    unfold finalize_retained_certificate, emit_finalization_outputs.
+    intros Hfinal.
+    inversion Hfinal.
+    reflexivity.
+  Qed.
+
+  Lemma cadence_finalize_retained_certificate_watched_projects
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert)
+      (source target source' target' : McpLocalStateT)
+      (source_outputs target_outputs : list McpOutputT)
+      (source_sent target_sent : list (Validator * McpMessageT)) :
+    retained_finalization_slot cert = watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    finalize_retained_certificate
+      validators recover_proposals cert source =
+      (source_outputs, source', source_sent) ->
+    finalize_retained_certificate
+      validators recover_proposals cert target =
+      (target_outputs, target', target_sent) ->
+    cadence_mcp_outputs_project source_outputs target_outputs /\
+    source_sent = target_sent /\
+    cadence_honest_chorus_state_projects watched_slot source' target'.
+  Proof.
+    intros Hcert_slot Hprojects Hsource Htarget.
+    destruct Hprojects as
+      [Hslot Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
+    unfold finalize_retained_certificate in Hsource, Htarget.
+    rewrite Hcert_slot in Hsource, Htarget.
+    unfold emit_finalization_outputs in Hsource, Htarget.
+    inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      reflexivity.
+    }
+    constructor.
+    {
+      unfold update_slot_state.
+      repeat rewrite projection_get_put_slot_state_eq.
+      change
+        (mark_slot_finalized
+           (get_slot_state (retained_finalization_slot cert) source) =
+         mark_slot_finalized
+           (get_slot_state (retained_finalization_slot cert) target)).
+      exact (f_equal mark_slot_finalized Hslot).
+    }
+    {
+      exact Hpending.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      unfold slot_number_completed.
+      simpl.
+      repeat rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+    {
+      exact Hskipped.
+    }
+    {
+      exact Htarget_pending.
+    }
+    {
+      exact Hcertificate.
+    }
+  Qed.
+
+  Lemma cadence_finalize_retained_certificate_other_projects
+      (cert : @RetainedFinalizationCertificate
+                Validator Root Sig FastCommitCert)
+      (source target source' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_number (retained_finalization_slot cert) <>
+      slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    finalize_retained_certificate
+      validators recover_proposals cert source = (outputs, source', sent) ->
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hnumber Hprojects Hfinal.
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
+    unfold finalize_retained_certificate, emit_finalization_outputs in Hfinal.
+    inversion Hfinal; subst; clear Hfinal.
+    constructor.
+    {
+      unfold update_slot_state.
+      rewrite projection_get_put_slot_state_neq by congruence.
+      exact Hstate.
+    }
+    {
+      exact Hpending.
+    }
+    {
+      exact Hopened.
+    }
+    {
+      unfold slot_number_completed.
+      simpl.
+      rewrite bool_decide_eq_false_2 by exact Hnumber.
+      exact Hcompleted.
+    }
+    {
+      exact Hskipped.
+    }
+    {
+      exact Htarget_pending.
+    }
+    {
+      exact Hcertificate.
+    }
+  Qed.
+
   Lemma cadence_open_chorus_slot_watched_projects
       (me : Validator) (source target source' target' : McpLocalStateT)
       source_outputs target_outputs
       source_sent target_sent source_commands :
     cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_open_chorus_slot
-      network_delta phase_gap clock_epsilon me watched_slot source =
+    run_open_chorus_slot me watched_slot source =
       (source_outputs, source', source_sent, source_commands) ->
     run_honest_input me (MInputOpenSlot watched_slot) target =
       (target_outputs, target', target_sent) ->
     cadence_mcp_outputs_project source_outputs target_outputs /\
-    source_sent = target_sent /\
+    mcp_sent_for_slot watched_slot source_sent = target_sent /\
     source_commands =
       run_honest_input_timer_commands
         me (MInputOpenSlot watched_slot) target /\
@@ -1716,7 +1984,7 @@ Section McpCadenceChorusProjectionProofs.
       rewrite Hopened, Hresolved.
       reflexivity.
     }
-    unfold cadence_open_chorus_slot in Hsource.
+    unfold run_open_chorus_slot, cadence_open_chorus_slot in Hsource.
     unfold run_honest_input, honest_input_handler in Htarget.
     unfold run_honest_input_timer_commands, honest_input_timer_commands.
     rewrite <- Hguard in Htarget |- *.
@@ -1730,11 +1998,265 @@ Section McpCadenceChorusProjectionProofs.
       split; [reflexivity | exact Hprojects].
     }
     {
-      inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
-      split; [reflexivity |].
-      split; [reflexivity |].
-      split; [reflexivity |].
-      apply cadence_honest_chorus_state_projects_open_watched; assumption.
+      pose proof
+        (cadence_honest_chorus_state_projects_open_watched Hprojects)
+        as Hopen_projects.
+      pose proof
+        (cadence_projected_finalization_certificate Hopen_projects)
+        as Hcertificate.
+      rewrite <- Hcertificate in Htarget.
+      destruct
+        (finalization_certificate_for
+           watched_slot
+        (mls_finalization_certificates
+              (open_slot_and_skip_lower watched_slot source)))
+        as [cert |] eqn:Hcert.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate cert)
+          eqn:Hvalid.
+        {
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals cert
+               (open_slot_and_skip_lower watched_slot source))
+            as [[final_source_outputs final_source] final_source_sent]
+            eqn:Hfinal_source.
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals cert
+               (open_slot_and_skip_lower watched_slot target))
+            as [[final_target_outputs final_target] final_target_sent]
+            eqn:Hfinal_target.
+          assert
+            (Hcert_slot : retained_finalization_slot cert = watched_slot).
+          {
+            eapply finalization_certificate_for_has_slot.
+            exact Hcert.
+          }
+          pose proof
+            (cadence_finalize_retained_certificate_watched_projects
+               Hcert_slot Hopen_projects Hfinal_source Hfinal_target)
+            as Hfinal_projects.
+          destruct Hfinal_projects as
+            [Hfinal_outputs [Hfinal_sent Hfinal_state]].
+          assert
+            (Hsent_filtered :
+              mcp_sent_for_slot watched_slot final_source_sent =
+              final_target_sent).
+          {
+            rewrite
+              (finalize_retained_certificate_sent
+                 Hfinal_source).
+            rewrite
+              (finalize_retained_certificate_sent
+                 Hfinal_target).
+            apply mcp_sent_for_slot_broadcast_same.
+            rewrite retained_finalization_message_has_certificate_slot.
+            exact Hcert_slot.
+          }
+          inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+          split.
+          {
+            unfold cadence_mcp_outputs_project in *.
+            simpl.
+            rewrite Hfinal_outputs.
+            reflexivity.
+          }
+          split.
+          {
+            exact Hsent_filtered.
+          }
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hfinal_state.
+          }
+        }
+        {
+          inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+          split.
+          {
+            reflexivity.
+          }
+          split.
+          {
+            reflexivity.
+          }
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hopen_projects.
+          }
+        }
+      }
+      {
+        inversion Hsource; inversion Htarget; subst; clear Hsource Htarget.
+        split.
+        {
+          reflexivity.
+        }
+        split.
+        {
+          reflexivity.
+        }
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hopen_projects.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_open_chorus_slot_other_projects
+      (me : Validator) (opened : SlotT)
+      (source target source' : McpLocalStateT)
+      (source_outputs : list McpOutputT)
+      (source_sent : list (Validator * McpMessageT))
+      (source_commands : list (timer_command (@McpTimer Validator))) :
+    slot_number opened <> slot_number watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (open_slot_and_skip_lower opened source) target ->
+    run_open_chorus_slot me opened source =
+      (source_outputs, source', source_sent, source_commands) ->
+    mcp_sent_for_slot watched_slot source_sent = [] /\
+    List.filter
+      (fun command =>
+         match command with
+         | ScheduleTimerAt _ tm => mcp_timer_for_slot watched_slot tm
+         end)
+      source_commands = [] /\
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hnumber Hprojects Hopen_projects Hsource.
+    unfold run_open_chorus_slot, cadence_open_chorus_slot in Hsource.
+    destruct
+      (slot_opened opened source || slot_resolved opened source)
+      eqn:Hguard.
+    {
+      inversion Hsource; subst; clear Hsource.
+      split.
+      {
+        reflexivity.
+      }
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hprojects.
+      }
+    }
+    {
+      destruct
+        (finalization_certificate_for
+           opened
+           (mls_finalization_certificates
+              (open_slot_and_skip_lower opened source)))
+        as [cert |] eqn:Hcert.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate cert)
+          eqn:Hvalid.
+        {
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals cert
+               (open_slot_and_skip_lower opened source))
+            as [[final_outputs final_state] final_sent]
+            eqn:Hfinal.
+          inversion Hsource; subst; clear Hsource.
+          assert
+            (Hcert_slot : retained_finalization_slot cert = opened).
+          {
+            eapply finalization_certificate_for_has_slot.
+            exact Hcert.
+          }
+          assert
+            (Hcert_number :
+              slot_number (retained_finalization_slot cert) <>
+              slot_number watched_slot).
+          {
+            rewrite Hcert_slot.
+            exact Hnumber.
+          }
+          split.
+          {
+            rewrite (finalize_retained_certificate_sent Hfinal).
+            apply mcp_sent_for_slot_broadcast_other.
+            rewrite retained_finalization_message_has_certificate_slot.
+            congruence.
+          }
+          split.
+          {
+            apply projection_filter_other_slot_phase_timer_commands.
+            intros Heq.
+            apply Hnumber.
+            f_equal.
+            exact Heq.
+          }
+          {
+            eapply cadence_finalize_retained_certificate_other_projects.
+            {
+              exact Hcert_number.
+            }
+            {
+              exact Hopen_projects.
+            }
+            {
+              exact Hfinal.
+            }
+          }
+        }
+        {
+          inversion Hsource; subst; clear Hsource.
+          split.
+          {
+            reflexivity.
+          }
+          split.
+          {
+            apply projection_filter_other_slot_phase_timer_commands.
+            intros Heq.
+            apply Hnumber.
+            f_equal.
+            exact Heq.
+          }
+          {
+            exact Hopen_projects.
+          }
+        }
+      }
+      {
+        inversion Hsource; subst; clear Hsource.
+        split.
+        {
+          reflexivity.
+        }
+        split.
+        {
+          apply projection_filter_other_slot_phase_timer_commands.
+          intros Heq.
+          apply Hnumber.
+          f_equal.
+          exact Heq.
+        }
+        {
+          exact Hopen_projects.
+        }
+      }
     }
   Qed.
 
@@ -1746,10 +2268,9 @@ Section McpCadenceChorusProjectionProofs.
       (source_commands : list (timer_command (@McpTimer Validator))) :
     slot_number opened < slot_number watched_slot ->
     cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_open_chorus_slot
-      network_delta phase_gap clock_epsilon me opened source =
+    run_open_chorus_slot me opened source =
       (source_outputs, source', source_sent, source_commands) ->
-    source_sent = [] /\
+    mcp_sent_for_slot watched_slot source_sent = [] /\
     List.filter
       (fun command =>
          match command with
@@ -1759,27 +2280,22 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target.
   Proof.
     intros Hlower Hprojects Hsource.
-    unfold cadence_open_chorus_slot in Hsource.
-    destruct (slot_opened opened source || slot_resolved opened source).
+    eapply
+      (@cadence_open_chorus_slot_other_projects
+         me opened source target source' source_outputs
+         source_sent source_commands).
     {
-      inversion Hsource; subst; clear Hsource.
-      split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      lia.
     }
     {
-      inversion Hsource; subst; clear Hsource.
-      split; [reflexivity |].
-      split.
-      {
-        apply projection_filter_other_slot_phase_timer_commands.
-        intros Heq.
-        subst opened.
-        lia.
-      }
-      {
-        apply cadence_honest_chorus_state_projects_open_lower_source;
-          assumption.
-      }
+      exact Hprojects.
+    }
+    {
+      apply cadence_honest_chorus_state_projects_open_lower_source;
+        assumption.
+    }
+    {
+      exact Hsource.
     }
   Qed.
 
@@ -1958,14 +2474,13 @@ Section McpCadenceChorusProjectionProofs.
       (source_outputs : list (@McpOutput Validator Payload Root Sig))
       (source_sent : list (Validator * McpMessageT))
       (source_commands : list (timer_command (@McpTimer Validator))) :
-    opened <> watched_slot ->
+    slot_number opened <> slot_number watched_slot ->
     (slot_opened watched_slot source || slot_resolved watched_slot source) =
       true ->
     cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_open_chorus_slot
-      network_delta phase_gap clock_epsilon me opened source =
+    run_open_chorus_slot me opened source =
       (source_outputs, source', source_sent, source_commands) ->
-    source_sent = [] /\
+    mcp_sent_for_slot watched_slot source_sent = [] /\
     List.filter
       (fun command =>
          match command with
@@ -1974,26 +2489,31 @@ Section McpCadenceChorusProjectionProofs.
       source_commands = [] /\
     cadence_honest_chorus_state_projects watched_slot source' target.
   Proof.
-    intros Hother Hinactive Hprojects Hsource.
-    unfold cadence_open_chorus_slot in Hsource.
-    destruct (slot_opened opened source || slot_resolved opened source).
+    intros Hnumber Hinactive Hprojects Hsource.
+    eapply
+      (@cadence_open_chorus_slot_other_projects
+         me opened source target source' source_outputs
+         source_sent source_commands).
     {
-      inversion Hsource; subst; clear Hsource.
-      split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      exact Hnumber.
     }
     {
-      inversion Hsource; subst; clear Hsource.
-      split; [reflexivity |].
-      split.
+      exact Hprojects.
+    }
+    {
+      apply cadence_honest_chorus_state_projects_open_other_inactive.
       {
-        apply projection_filter_other_slot_phase_timer_commands.
-        exact Hother.
+        congruence.
       }
       {
-        apply cadence_honest_chorus_state_projects_open_other_inactive;
-          assumption.
+        exact Hinactive.
       }
+      {
+        exact Hprojects.
+      }
+    }
+    {
+      exact Hsource.
     }
   Qed.
 
@@ -2013,11 +2533,10 @@ Section McpCadenceChorusProjectionProofs.
     (slot_opened watched_slot source || slot_resolved watched_slot source) =
       true ->
     cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_open_scheduled_prefix
-      network_delta phase_gap clock_epsilon conductor_config
+    run_open_scheduled_prefix
       me prefix_limit scheduled_slots source =
       (source_outputs, source', source_sent, source_commands) ->
-    source_sent = [] /\
+    mcp_sent_for_slot watched_slot source_sent = [] /\
     List.filter
       (fun command =>
          match command with
@@ -2037,18 +2556,31 @@ Section McpCadenceChorusProjectionProofs.
       split; [reflexivity | exact Hprojects].
     }
     {
-      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      change
+        ((let '(mcp_outputs, chorus', mcp_sent, mcp_timer_commands) :=
+            if bool_decide (slot_no <= prefix_limit)
+            then
+              run_open_chorus_slot me
+                (acs_slot_at conductor_config slot_no) source
+            else ([], source, [], []) in
+          let '(rest_outputs, chorus'', rest_sent, rest_timer_commands) :=
+            run_open_scheduled_prefix
+              me prefix_limit rest chorus' in
+          (coalesce_prefix_open_outputs mcp_outputs rest_outputs,
+           chorus'',
+           mcp_sent ++ rest_sent,
+           mcp_timer_commands ++ rest_timer_commands)) =
+         (source_outputs, source', source_sent, source_commands))
+        in Hprefix.
       destruct (bool_decide (slot_no <= prefix_limit)) eqn:Hle.
       {
         apply bool_decide_eq_true_1 in Hle.
         destruct
-          (cadence_open_chorus_slot
-             network_delta phase_gap clock_epsilon me
+          (run_open_chorus_slot me
              (acs_slot_at conductor_config slot_no) source)
           as [[[outputs1 source1] sent1] commands1] eqn:Hopen.
         destruct
-          (cadence_open_scheduled_prefix
-             network_delta phase_gap clock_epsilon conductor_config
+          (run_open_scheduled_prefix
              me prefix_limit rest source1)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
@@ -2059,7 +2591,7 @@ Section McpCadenceChorusProjectionProofs.
         {
           subst slot_no.
           rewrite <- Hwatched in Hopen.
-          unfold cadence_open_chorus_slot in Hopen.
+          unfold run_open_chorus_slot, cadence_open_chorus_slot in Hopen.
           rewrite Hinactive in Hopen.
           inversion Hopen; subst; clear Hopen.
           eapply IH.
@@ -2089,19 +2621,18 @@ Section McpCadenceChorusProjectionProofs.
             reflexivity.
           }
           assert
-            (Hother :
-              acs_slot_at conductor_config slot_no <> watched_slot).
+            (Hother_number :
+              slot_number (acs_slot_at conductor_config slot_no) <>
+              slot_number watched_slot).
           {
-            intros Heq.
-            apply Hneq.
-            rewrite <- Hopened_number, <- Hwatched_number.
-            f_equal.
-            exact Heq.
+            rewrite Hopened_number, Hwatched_number.
+            exact Hneq.
           }
           destruct
-            (cadence_open_chorus_slot_other_inactive_stutters
-               me (opened:=acs_slot_at conductor_config slot_no)
-               Hother Hinactive Hprojects Hopen)
+            (@cadence_open_chorus_slot_other_inactive_stutters
+               me (acs_slot_at conductor_config slot_no)
+               source target source1 outputs1 sent1 commands1
+               Hother_number Hinactive Hprojects Hopen)
             as [Hsent1 [Hcommands1 Hprojects1]].
           assert
             (Htarget_inactive :
@@ -2132,7 +2663,7 @@ Section McpCadenceChorusProjectionProofs.
             as [Hsent2 [Hcommands2 Hprojects2]].
           split.
           {
-            rewrite Hsent1, Hsent2.
+            rewrite mcp_sent_for_slot_app, Hsent1, Hsent2.
             reflexivity.
           }
           split.
@@ -2147,8 +2678,7 @@ Section McpCadenceChorusProjectionProofs.
       }
       {
         destruct
-          (cadence_open_scheduled_prefix
-             network_delta phase_gap clock_epsilon conductor_config
+          (run_open_scheduled_prefix
              me prefix_limit rest source)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
@@ -2190,13 +2720,12 @@ Section McpCadenceChorusProjectionProofs.
     scheduled_prefix_reaches_slot watched_slot_no scheduled_slots ->
     watched_slot_no <= prefix_limit ->
     cadence_honest_chorus_state_projects watched_slot source target ->
-    cadence_open_scheduled_prefix
-      network_delta phase_gap clock_epsilon conductor_config
+    run_open_scheduled_prefix
       me prefix_limit scheduled_slots source =
       (source_outputs, source', source_sent, source_commands) ->
     run_honest_input me (MInputOpenSlot watched_slot) target =
       (target_outputs, target', target_sent) ->
-    source_sent = target_sent /\
+    mcp_sent_for_slot watched_slot source_sent = target_sent /\
     List.filter
       (fun command =>
          match command with
@@ -2227,19 +2756,32 @@ Section McpCadenceChorusProjectionProofs.
     }
     {
       simpl in Hreaches.
-      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      change
+        ((let '(mcp_outputs, chorus', mcp_sent, mcp_timer_commands) :=
+            if bool_decide (slot_no <= prefix_limit)
+            then
+              run_open_chorus_slot me
+                (acs_slot_at conductor_config slot_no) source
+            else ([], source, [], []) in
+          let '(rest_outputs, chorus'', rest_sent, rest_timer_commands) :=
+            run_open_scheduled_prefix
+              me prefix_limit rest chorus' in
+          (coalesce_prefix_open_outputs mcp_outputs rest_outputs,
+           chorus'',
+           mcp_sent ++ rest_sent,
+           mcp_timer_commands ++ rest_timer_commands)) =
+         (source_outputs, source', source_sent, source_commands))
+        in Hprefix.
       destruct Hreaches as [Hhead | [Hhead_lower Hrest_reaches]].
       {
         subst slot_no.
         rewrite bool_decide_eq_true_2 in Hprefix by exact Hwithin.
         destruct
-          (cadence_open_chorus_slot
-             network_delta phase_gap clock_epsilon me
+          (run_open_chorus_slot me
              (acs_slot_at conductor_config watched_slot_no) source)
           as [[[outputs1 source1] sent1] commands1] eqn:Hopen.
         destruct
-          (cadence_open_scheduled_prefix
-             network_delta phase_gap clock_epsilon conductor_config
+          (run_open_scheduled_prefix
              me prefix_limit rest source1)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
@@ -2255,7 +2797,7 @@ Section McpCadenceChorusProjectionProofs.
             (slot_opened watched_slot source1 ||
              slot_resolved watched_slot source1) = true).
         {
-          unfold cadence_open_chorus_slot in Hopen.
+          unfold run_open_chorus_slot, cadence_open_chorus_slot in Hopen.
           destruct
             (slot_opened watched_slot source ||
              slot_resolved watched_slot source) eqn:Hguard.
@@ -2264,9 +2806,50 @@ Section McpCadenceChorusProjectionProofs.
             exact Hguard.
           }
           {
-            inversion Hopen; subst; clear Hopen.
-            rewrite projection_slot_opened_open_self.
-            reflexivity.
+            destruct
+              (finalization_certificate_for
+                 watched_slot
+                 (mls_finalization_certificates
+                    (open_slot_and_skip_lower watched_slot source)))
+              as [cert |] eqn:Hcert.
+            {
+              destruct
+                (retained_finalization_certificate_valid
+                   validators sign_fallback_entry sign_commit_entries
+                   valid_fast_commit_certificate cert)
+                eqn:Hvalid.
+              {
+                pose proof
+                  (@finalization_certificate_for_has_slot
+                     watched_slot
+                     (mls_finalization_certificates
+                        (open_slot_and_skip_lower watched_slot source))
+                     cert Hcert)
+                  as Hcert_slot.
+                unfold
+                  finalize_retained_certificate, emit_finalization_outputs
+                  in Hopen.
+                inversion Hopen; subst; clear Hopen.
+                apply Bool.orb_true_iff.
+                right.
+                unfold slot_resolved, slot_number_resolved.
+                apply Bool.orb_true_iff.
+                left.
+                simpl.
+                rewrite Hcert_slot.
+                apply slot_number_completed_cons_true.
+              }
+              {
+                inversion Hopen; subst; clear Hopen.
+                rewrite projection_slot_opened_open_self.
+                reflexivity.
+              }
+            }
+            {
+              inversion Hopen; subst; clear Hopen.
+              rewrite projection_slot_opened_open_self.
+              reflexivity.
+            }
           }
         }
         destruct
@@ -2282,7 +2865,7 @@ Section McpCadenceChorusProjectionProofs.
           as [Hsent2 [Hcommands2 Hprojects2]].
         split.
         {
-          rewrite Hsent1, Hsent2, app_nil_r.
+          rewrite mcp_sent_for_slot_app, Hsent1, Hsent2, app_nil_r.
           reflexivity.
         }
         split.
@@ -2299,13 +2882,11 @@ Section McpCadenceChorusProjectionProofs.
         assert (Hhead_within : slot_no <= prefix_limit) by lia.
         rewrite bool_decide_eq_true_2 in Hprefix by exact Hhead_within.
         destruct
-          (cadence_open_chorus_slot
-             network_delta phase_gap clock_epsilon me
+          (run_open_chorus_slot me
              (acs_slot_at conductor_config slot_no) source)
           as [[[outputs1 source1] sent1] commands1] eqn:Hopen.
         destruct
-          (cadence_open_scheduled_prefix
-             network_delta phase_gap clock_epsilon conductor_config
+          (run_open_scheduled_prefix
              me prefix_limit rest source1)
           as [[[outputs2 source2] sent2] commands2] eqn:Hrest.
         inversion Hprefix;
@@ -2342,7 +2923,7 @@ Section McpCadenceChorusProjectionProofs.
           as [Hsent2 [Hcommands2 Hprojects2]].
         split.
         {
-          rewrite Hsent1.
+          rewrite mcp_sent_for_slot_app, Hsent1.
           simpl.
           exact Hsent2.
         }
@@ -3546,16 +4127,6 @@ Section McpCadenceChorusProjectionProofs.
     reflexivity.
   Qed.
 
-  Lemma mcp_sent_for_slot_app
-      (left right : list (Validator * McpMessageT)) :
-    mcp_sent_for_slot watched_slot (left ++ right) =
-    mcp_sent_for_slot watched_slot left ++
-    mcp_sent_for_slot watched_slot right.
-  Proof.
-    unfold mcp_sent_for_slot.
-    apply List.filter_app.
-  Qed.
-
   Lemma partition_slot_start_proposals_projects
       (me : Validator) (now : LocalTime)
       (source target : McpLocalStateT) (pending : list ProposalT) :
@@ -4720,8 +5291,7 @@ Section McpCadenceChorusProjectionProofs.
     intros Hwatched Hnumbers Hreaches Hwithin Hprojects Hsource Htarget.
     cbn [cadence_honest_timer_handler] in Hsource.
     destruct
-      (cadence_open_scheduled_prefix
-         network_delta phase_gap clock_epsilon conductor_config
+      (run_open_scheduled_prefix
          me (slot_number fired)
          (acs_scheduled_slots (cls_conductor source_local))
          (cls_chorus source_local))
