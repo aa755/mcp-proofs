@@ -211,6 +211,35 @@ Section McpPublicSafetyProofs.
       (@event_outputs McpTimedParamsT v (MOutputLog log) ev)
       in Hout.
     unfold honest_node in Hhonest.
+    assert
+      (Hopen_inputs :
+        forall ev' s,
+          In ev' tr ->
+          @event_input McpTimedParamsT v (MInputOpenSlot s) ev' ->
+          @event_outputs McpTimedParamsT v (MOutputOpened s) ev' ->
+          mcp_slot_in_schedule slot_at s).
+    {
+      intros ev' s Hin' _Hinput Hopened.
+      eapply
+        (mcp_conductor_honest_openings_scheduled
+           Henv (t := te_time ev')).
+      {
+        exact Hhonest.
+      }
+      {
+        exists ev'.
+        repeat split.
+        {
+          exact Hin'.
+        }
+        {
+          reflexivity.
+        }
+        {
+          exact Hopened.
+        }
+      }
+    }
     split.
     {
       exact
@@ -258,7 +287,7 @@ Section McpPublicSafetyProofs.
            byzantine_startup_handler byzantine_timer_handler local_clock
            (mcp_slot_in_schedule slot_at) tr net v ev log Hexec Hhonest
            Hrecover_slot Hfast_scheduled Hfallback_scheduled Hmvba_scheduled
-           Hin Hout).
+           Hopen_inputs Hin Hout).
     }
   Qed.
 

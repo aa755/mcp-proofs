@@ -1979,6 +1979,7 @@ Section McpWrapperSafetyProofs.
       slot_ok (metablock_slot mb)) ->
     (forall s,
       inp = MInputOpenSlot s ->
+      slot_opened s st || slot_resolved s st = false ->
       slot_ok s) ->
     mcp_local_state_uses_slots slot_ok st ->
     mcp_input_handler
@@ -2006,6 +2007,52 @@ Section McpWrapperSafetyProofs.
     rewrite Hhonest in Huses'.
     simpl in Huses'.
     exact Huses'.
+  Qed.
+
+  Lemma mcp_input_handler_honest_open_guard_outputs_opened
+      (me : Validator) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    slot_opened s st || slot_resolved s st = false ->
+    mcp_input_handler
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler me (MInputOpenSlot s) (McpHonestState st) =
+      (outs, McpHonestState st', sent) ->
+    In (MOutputOpened s) outs.
+  Proof.
+    intros Hopen_guard Hhandler.
+    cbn [mcp_input_handler honest_input_handler] in Hhandler.
+    rewrite Hopen_guard in Hhandler.
+    destruct
+      (finalization_certificate_for
+         s
+         (mls_finalization_certificates
+            (open_slot_and_skip_lower s st))) as [retained |] eqn:Hretained.
+    {
+      destruct
+        (retained_finalization_certificate_valid
+           validators sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate retained).
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        inversion Hhandler; subst outs st' sent; clear Hhandler.
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+    {
+      inversion Hhandler; subst outs st' sent; clear Hhandler.
+      simpl.
+      left.
+      reflexivity.
+    }
   Qed.
 
   Lemma mcp_net_handler_honest_local_state_uses_slots
@@ -6060,6 +6107,7 @@ Section McpTimedStepSafetyProofs.
       slot_ok (metablock_slot mb)) ->
     (forall s,
       @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+      @event_outputs McpTimedParamsT v (MOutputOpened s) ev ->
       slot_ok s) ->
     @timed_step McpTimedParamsT net net' ev ->
     tn_state net v = McpHonestState st ->
@@ -6166,14 +6214,42 @@ Section McpTimedStepSafetyProofs.
                sign_commit_entries valid_fast_commit_certificate valid_mvba_input
                valid_mvba_certificate byzantine_input_handler
                slot_ok h inp st st' outputs sent); eauto.
-          intros opened Hinput.
-          apply (Hopen_inputs opened).
-          simpl.
-          split.
+          intros opened Hinput Hopen_guard.
+          eapply Hopen_inputs.
           {
-            reflexivity.
+            simpl.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              exact Hinput.
+            }
           }
-          exact Hinput.
+          {
+            simpl.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              eapply
+                (@mcp_input_handler_honest_open_guard_outputs_opened
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert ByzantineData _ _ _
+                   validators recover_proposals sign_fallback_entry
+                   sign_commit_entries valid_fast_commit_certificate
+                   valid_mvba_input valid_mvba_certificate
+                   byzantine_input_handler h opened st st' outputs sent).
+              {
+                exact Hopen_guard.
+              }
+              {
+                rewrite Hinput in Hhandler.
+                exact Hhandler.
+              }
+            }
+          }
         }
       }
       {
@@ -6209,14 +6285,42 @@ Section McpTimedStepSafetyProofs.
                sign_commit_entries valid_fast_commit_certificate valid_mvba_input
                valid_mvba_certificate byzantine_input_handler
                slot_ok h inp st st' outputs sent); eauto.
-          intros opened Hinput.
-          apply (Hopen_inputs opened).
-          simpl.
-          split.
+          intros opened Hinput Hopen_guard.
+          eapply Hopen_inputs.
           {
-            reflexivity.
+            simpl.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              exact Hinput.
+            }
           }
-          exact Hinput.
+          {
+            simpl.
+            split.
+            {
+              reflexivity.
+            }
+            {
+              eapply
+                (@mcp_input_handler_honest_open_guard_outputs_opened
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert ByzantineData _ _ _
+                   validators recover_proposals sign_fallback_entry
+                   sign_commit_entries valid_fast_commit_certificate
+                   valid_mvba_input valid_mvba_certificate
+                   byzantine_input_handler h opened st st' outputs sent).
+              {
+                exact Hopen_guard.
+              }
+              {
+                rewrite Hinput in Hhandler.
+                exact Hhandler.
+              }
+            }
+          }
         }
       }
       {
@@ -6333,6 +6437,7 @@ Section McpTimedStepSafetyProofs.
     (forall ev s,
       In ev tr ->
       @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+      @event_outputs McpTimedParamsT v (MOutputOpened s) ev ->
       slot_ok s) ->
     @timed_step_star McpTimedParamsT net net' tr ->
     tn_state net v = McpHonestState st ->
@@ -6358,19 +6463,24 @@ Section McpTimedStepSafetyProofs.
            (slot_ok:=slot_ok)
            (net:=net1) (net':=net2) (ev:=ev) (st:=st)
            v Hrecover_slot Hfast_slot Hfallback_slot Hmvba_slot
-           (fun s Hinput =>
-              Hopen_inputs ev s (or_introl eq_refl) Hinput)
+           (fun s Hinput Houtput =>
+              Hopen_inputs ev s (or_introl eq_refl) Hinput Houtput)
            Hstep Hstate Huses)
         as [st2 [Hstate2 Huses2]].
       eapply IH.
       {
-        intros ev' s Hin Hinput.
+        intros ev' s Hin Hinput Houtput.
         eapply Hopen_inputs.
         {
           right.
           exact Hin.
         }
-        exact Hinput.
+        {
+          exact Hinput.
+        }
+        {
+          exact Houtput.
+        }
       }
       {
         exact Hstate2.
@@ -7227,6 +7337,7 @@ Section McpTimedStepSafetyProofs.
     (forall ev s,
       In ev tr ->
       @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
+      @event_outputs McpTimedParamsT v (MOutputOpened s) ev ->
       slot_ok s) ->
     In ev tr ->
     @event_outputs McpTimedParamsT v (MOutputLog log) ev ->
@@ -7264,11 +7375,11 @@ Section McpTimedStepSafetyProofs.
          (net':=net_before) (tr:=pre)
          (st:=initial_mcp_local_state) v Hrecover_slot Hfast_slot
          Hfallback_slot Hmvba_slot
-         (fun ev' s Hin' Hinput =>
+         (fun ev' s Hin' Hinput Houtput =>
             Hopen_inputs ev' s
               (in_or_app pre (ev :: post) ev'
                  (or_introl Hin'))
-              Hinput)
+              Hinput Houtput)
          Hprefix Hinit_state
          (initial_mcp_local_state_uses_slots slot_ok))
       as [st_before [Hstate_before Huses_before]].
@@ -7282,7 +7393,8 @@ Section McpTimedStepSafetyProofs.
          (net:=net_before) (net':=net_after) (ev:=ev)
          (st:=st_before) v Hrecover_slot Hfast_slot Hfallback_slot
          Hmvba_slot
-         (fun s Hinput => Hopen_inputs ev s Hin Hinput)
+         (fun s Hinput Houtput =>
+            Hopen_inputs ev s Hin Hinput Houtput)
          Hstep Hstate_before Huses_before)
       as [st_after [Hstate_after Huses_after]].
     destruct

@@ -8686,7 +8686,10 @@ Section McpInputHandlerProofs.
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       slot_ok (metablock_slot mb)) ->
-    (forall s, inp = MInputOpenSlot s -> slot_ok s) ->
+    (forall s,
+      inp = MInputOpenSlot s ->
+      slot_opened s st || slot_resolved s st = false ->
+      slot_ok s) ->
     mcp_local_state_uses_slots slot_ok st ->
     let '(_, st', _) :=
       @honest_input_handler
@@ -8710,7 +8713,8 @@ Section McpInputHandlerProofs.
       exact Huses.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st); simpl.
+      destruct (slot_opened s st || slot_resolved s st)
+        eqn:Hopen_guard; simpl.
       { exact Huses. }
       destruct
         (finalization_certificate_for
@@ -8739,8 +8743,15 @@ Section McpInputHandlerProofs.
              (retained_finalization_slot retained)
              (retained_finalization_entries retained)) as Hpv_slot.
         assert (Hslot_ok : slot_ok s).
-        { apply Hopen_slot with (s:=s).
-          reflexivity. }
+        {
+          eapply Hopen_slot.
+          {
+            reflexivity.
+          }
+          {
+            exact Hopen_guard.
+          }
+        }
         split.
         {
           apply flush_completed_log_uses_slots.
