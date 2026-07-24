@@ -8323,6 +8323,358 @@ Section McpCadenceLivenessProofs.
   Qed.
 
   (**
+    The executable Conductor completion handler consumes a pending ACS
+    decision as soon as recording the completed slot makes the current window
+    ready.  This is the local handler fact behind the reordered branch where
+    ACS decides before Chorus reaches the readiness prefix.
+  *)
+  Lemma cadence_ready_completion_schedules_pending_window
+      (now : LocalTime)
+      (completed_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (scheduled_slot_no : nat) :
+    acs_conductor_ready
+      conductor_config
+      {|
+        acs_current_window := acs_current_window conductor;
+        acs_scheduled_slots := acs_scheduled_slots conductor;
+        acs_completed_slots :=
+          acs_conductor_add_slot
+            completed_slot (acs_completed_slots conductor);
+        acs_last_slots := acs_last_slots conductor;
+        acs_proposed_windows := acs_proposed_windows conductor;
+        acs_pending_decisions := acs_pending_decisions conductor;
+      |} = true ->
+    acs_conductor_lookup_decision
+      (S (acs_current_window conductor))
+      (acs_pending_decisions conductor) = Some pairs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (conductor_outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config scheduled_slot_no) deadline)
+        conductor_outputs.
+  Proof.
+    intros Hready Hpending Hin_slot Hcompletion.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |})
+      in *.
+    change
+      (acs_conductor_ready conductor_config marked = true)
+      in Hready.
+    change
+      (acs_conductor_lookup_decision
+         (S (acs_current_window marked))
+         (acs_pending_decisions marked) = Some pairs)
+      in Hpending.
+    assert
+      (Hpending_conductor :
+        acs_conductor_lookup_decision
+          (S (acs_current_window conductor))
+          (acs_pending_decisions conductor) = Some pairs).
+    {
+      exact Hpending.
+    }
+    assert
+      (Hready_after_proposal :
+        acs_conductor_ready
+          conductor_config
+          {|
+            acs_current_window := acs_current_window conductor;
+            acs_scheduled_slots := acs_scheduled_slots conductor;
+            acs_completed_slots :=
+              acs_conductor_add_slot
+                completed_slot (acs_completed_slots conductor);
+            acs_last_slots := acs_last_slots conductor;
+            acs_proposed_windows :=
+              acs_conductor_add_slot
+                (S (acs_current_window conductor))
+                (acs_proposed_windows conductor);
+            acs_pending_decisions := acs_pending_decisions conductor;
+          |} = true).
+    {
+      exact Hready.
+    }
+    unfold acs_conductor_maybe_propose in Hcompletion.
+    destruct
+      (acs_conductor_ready conductor_config marked &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window marked))
+            (acs_proposed_windows marked)))
+      eqn:Hpropose.
+    {
+      simpl in Hcompletion.
+      set
+        (proposal :=
+          @AcsCOutputAcsPropose Validator
+            (S (acs_current_window marked))
+            (acs_conductor_next_estimate
+               conductor_config marked now)).
+      unfold acs_conductor_maybe_enter_pending in Hcompletion.
+      simpl in Hcompletion.
+      rewrite Hpending_conductor in Hcompletion.
+      unfold acs_conductor_maybe_enter_decided_window in Hcompletion.
+      case_bool_decide as Hwindow.
+      {
+        simpl in Hcompletion.
+        rewrite Hready_after_proposal in Hcompletion.
+        simpl in Hcompletion.
+        inversion Hcompletion; subst conductor_outputs conductor';
+          clear Hcompletion.
+        exists
+          (acs_conductor_schedule_time
+             conductor_config now scheduled_slot_no).
+        simpl.
+        right.
+        unfold acs_conductor_enter_window.
+        simpl.
+        unfold acs_conductor_schedule_window_outputs.
+        change
+          (In
+             (acs_conductor_schedule_open_output
+                conductor_config now scheduled_slot_no)
+             (List.map
+                (acs_conductor_schedule_open_output conductor_config now)
+                (acs_conductor_window_slots
+                   conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs)))).
+        apply in_map.
+        exact Hin_slot.
+      }
+      {
+        exfalso.
+        apply Hwindow.
+        simpl.
+        reflexivity.
+      }
+    }
+    {
+      unfold acs_conductor_maybe_enter_pending in Hcompletion.
+      rewrite Hpending in Hcompletion.
+      unfold acs_conductor_maybe_enter_decided_window in Hcompletion.
+      case_bool_decide as Hwindow.
+      {
+        simpl in Hcompletion.
+        rewrite Hready in Hcompletion.
+        simpl in Hcompletion.
+        inversion Hcompletion; subst conductor_outputs conductor';
+          clear Hcompletion.
+        exists
+          (acs_conductor_schedule_time
+             conductor_config now scheduled_slot_no).
+        unfold acs_conductor_enter_window.
+        simpl.
+        unfold acs_conductor_schedule_window_outputs.
+        change
+          (In
+             (acs_conductor_schedule_open_output
+                conductor_config now scheduled_slot_no)
+             (List.map
+                (acs_conductor_schedule_open_output conductor_config now)
+                (acs_conductor_window_slots
+                   conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs)))).
+        apply in_map.
+        exact Hin_slot.
+      }
+      {
+        exfalso.
+        apply Hwindow.
+        simpl.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  (**
+    Non-completion Chorus outputs do not affect Conductor.  Therefore, when
+    the first completion in a composed handler's output list makes Conductor
+    ready, a previously buffered ACS decision produces its complete schedule
+    output and matching timer in the same composed transition.
+  *)
+  Lemma cadence_buffered_acs_decision_scheduled_by_completion
+      (now : LocalTime)
+      (me : Validator)
+      (prefix rest : list McpOutputT)
+      (completed_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (routed :
+        @CadenceRoutingState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert)
+      (scheduled_slot_no : nat) :
+    mcp_completed_output_count prefix = 0 ->
+    acs_conductor_ready
+      conductor_config
+      {|
+        acs_current_window := acs_current_window conductor;
+        acs_scheduled_slots := acs_scheduled_slots conductor;
+        acs_completed_slots :=
+          acs_conductor_add_slot
+            completed_slot (acs_completed_slots conductor);
+        acs_last_slots := acs_last_slots conductor;
+        acs_proposed_windows := acs_proposed_windows conductor;
+        acs_pending_decisions := acs_pending_decisions conductor;
+      |} = true ->
+    acs_conductor_lookup_decision
+      (S (acs_current_window conductor))
+      (acs_pending_decisions conductor) = Some pairs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    @cadence_feed_chorus_completions
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
+      validators conductor_config acs_decision_delay me now
+      (prefix ++ MOutputCompleted completed_slot :: rest)
+      conductor acs = routed ->
+    exists deadline,
+      In
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config scheduled_slot_no) deadline))
+        (cr_outputs routed) /\
+      In
+        (ScheduleTimerAt
+           deadline
+           (CTimerOpenSlot
+              (acs_slot_at conductor_config scheduled_slot_no)))
+        (cr_timer_commands routed).
+  Proof.
+    revert conductor acs routed.
+    induction prefix as [|output prefix IH];
+      intros conductor acs routed Hcount Hready Hpending Hin_slot Hfeed.
+    {
+      simpl in Hfeed.
+      cbn [cadence_feed_chorus_completions] in Hfeed.
+      destruct
+        (acs_conductor_after_completion
+           conductor_config completed_slot now conductor)
+        as [conductor_outputs conductor_after] eqn:Hcompletion.
+      destruct
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           conductor_outputs conductor_after acs)
+        as
+          [routed_outputs routed_conductor routed_acs
+           routed_sent routed_timers]
+        eqn:Hrouted.
+      destruct
+        (@cadence_feed_chorus_completions
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           rest routed_conductor routed_acs)
+        as
+          [rest_outputs rest_conductor rest_acs rest_sent rest_timers]
+        eqn:Hrest.
+      inversion Hfeed; subst routed.
+      destruct
+        (@cadence_ready_completion_schedules_pending_window
+           now completed_slot pairs conductor conductor_after
+           conductor_outputs scheduled_slot_no
+           Hready Hpending Hin_slot Hcompletion)
+        as [deadline Hin_conductor].
+      destruct
+        (@cadence_route_conductor_outputs_contains_schedule_open
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           now me conductor_outputs conductor_after acs
+           {|
+             cr_outputs := routed_outputs;
+             cr_conductor := routed_conductor;
+             cr_acs := routed_acs;
+             cr_sent := routed_sent;
+             cr_timer_commands := routed_timers;
+           |}
+           (acs_slot_at conductor_config scheduled_slot_no)
+           deadline
+           Hrouted Hin_conductor)
+        as [Houtput Htimer].
+      exists deadline.
+      split.
+      {
+        apply in_or_app.
+        left.
+        exact Houtput.
+      }
+      {
+        apply in_or_app.
+        left.
+        exact Htimer.
+      }
+    }
+    {
+      destruct output as
+        [finalized_vector
+        | current_log
+        | speculative_vector
+        | opened_slot
+        | earlier_completed_slot
+        | mvba_slot mvba_block];
+        cbn
+          [mcp_completed_output_count cadence_feed_chorus_completions]
+          in Hcount, Hfeed.
+      {
+        exact
+          (@IH conductor acs routed
+             Hcount Hready Hpending Hin_slot Hfeed).
+      }
+      {
+        exact
+          (@IH conductor acs routed
+             Hcount Hready Hpending Hin_slot Hfeed).
+      }
+      {
+        exact
+          (@IH conductor acs routed
+             Hcount Hready Hpending Hin_slot Hfeed).
+      }
+      {
+        exact
+          (@IH conductor acs routed
+             Hcount Hready Hpending Hin_slot Hfeed).
+      }
+      {
+        lia.
+      }
+      {
+        exact
+          (@IH conductor acs routed
+             Hcount Hready Hpending Hin_slot Hfeed).
+      }
+    }
+  Qed.
+
+  (**
     An ACS decision that arrives after Conductor is ready schedules every slot
     in the decided window.  The conclusion exposes both observable parts of
     the composed handler transition: the Conductor schedule output and the
