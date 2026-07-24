@@ -4979,6 +4979,96 @@ Section McpCadenceChorusProjectionProofs.
     reflexivity.
   Qed.
 
+  Lemma cadence_packet_queue_projects_target_watched_source
+      (source_queue : list (@timed_packet SourceTimedParams))
+      (target_queue : list (@timed_packet TargetTimedParams))
+      (target : @timed_packet TargetTimedParams) :
+    cadence_packet_queue_projects (watched_slot:=watched_slot)
+      source_queue target_queue ->
+    In target target_queue ->
+    mcp_message_for_slot watched_slot (tp_body target) = true ->
+    exists source,
+      In source source_queue /\
+      cadence_packet_projects source target.
+  Proof.
+    intros Hprojects.
+    induction Hprojects as
+      [
+      | source_head source_rest target_rest
+          Hsource_unprojected Hrest IH
+      | target_head source_rest target_rest
+          Htarget_unwatched Hrest IH
+      | source_head target_head source_rest target_rest
+          Hhead Hrest IH ];
+      intros Hin Htarget_watched.
+    {
+      contradiction.
+    }
+    {
+      destruct (IH Hin Htarget_watched)
+        as [source [Hin_source Hsource_projects]].
+      exists source.
+      split.
+      {
+        simpl.
+        right.
+        exact Hin_source.
+      }
+      {
+        exact Hsource_projects.
+      }
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst target_head.
+        assert (false = true).
+        {
+          exact
+            (eq_trans
+               (eq_sym Htarget_unwatched)
+               Htarget_watched).
+        }
+        discriminate.
+      }
+      {
+        exact (IH Hin Htarget_watched).
+      }
+    }
+    {
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst target_head.
+        exists source_head.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hhead.
+        }
+      }
+      {
+        destruct (IH Hin Htarget_watched)
+          as [source [Hin_source Hsource_projects]].
+        exists source.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_source.
+        }
+        {
+          exact Hsource_projects.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_packet_queue_projects_remove_unprojected
       (source_prefix source_suffix : list (@timed_packet SourceTimedParams))
       (source : @timed_packet SourceTimedParams)
@@ -5768,6 +5858,150 @@ Section McpCadenceChorusProjectionProofs.
       @event_schedules_timer SourceTimedParams
         v deadline (CTimerChorus tm) source.
 
+  Lemma cadence_timed_step_event_sent_packet_in_post_queue
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params)
+      (p : @timed_packet params) :
+    @timed_step params net net' ev ->
+    In p (event_sent_packets ev) ->
+    In p (tn_packets net').
+  Proof.
+    intros Hstep Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+          new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state;
+      cbn [event_sent_packets] in Hin;
+      try contradiction.
+    {
+      destruct
+        (net_timer_commands
+           (local_time (tp_dst delivered) event_time)
+           (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+           (tn_state net0 (tp_dst delivered)));
+        simpl in Hin.
+      all: apply in_app_iff; left; exact Hin.
+    }
+    all: apply in_app_iff; left; exact Hin.
+  Qed.
+
+  Lemma cadence_timed_step_post_packet_at_event_was_sent
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params)
+      (p : @timed_packet params) :
+    packets_sent_by_time net ->
+    @timed_step params net net' ev ->
+    In p (tn_packets net') ->
+    tp_sent_at p = te_time ev ->
+    In p (event_sent_packets ev).
+  Proof.
+    intros Hsent_by_time Hstep Hin Hsent_at.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+          new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin;
+      cbn [te_time] in Hsent_at.
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        destruct
+          (net_timer_commands
+             (local_time (tp_dst delivered) event_time)
+             (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+             (tn_state net0 (tp_dst delivered)));
+          simpl;
+          exact Hin.
+      }
+      {
+        exfalso.
+        assert (Hin_old : In p (tn_packets net0)).
+        {
+          rewrite Hpackets.
+          apply in_app_iff in Hin.
+          apply in_app_iff.
+          destruct Hin as [Hin | Hin].
+          {
+            left.
+            exact Hin.
+          }
+          {
+            right.
+            simpl.
+            right.
+            exact Hin.
+          }
+        }
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+    }
+    all:
+      try (
+        apply in_app_iff in Hin;
+        destruct Hin as [Hin | Hin];
+        [ exact Hin
+        | exfalso;
+          specialize (Hsent_by_time p Hin);
+          lia ]).
+    {
+      exfalso.
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        assert (Hin_old : In p (tn_packets net0)).
+        {
+          rewrite Hpackets.
+          apply in_app_iff.
+          left.
+          exact Hin.
+        }
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+      {
+        assert (Hin_old : In p (tn_packets net0)).
+        {
+          rewrite Hpackets.
+          apply in_app_iff.
+          right.
+          simpl.
+          right.
+            exact Hin.
+        }
+        specialize (Hsent_by_time p Hin_old).
+        lia.
+      }
+    }
+    {
+      exfalso.
+      specialize (Hsent_by_time p Hin).
+      lia.
+    }
+  Qed.
+
   (**
     Step-level witness retained for liveness transfer.  Besides pairing the
     two real timed steps, it records the simulation invariant immediately
@@ -5788,6 +6022,7 @@ Section McpCadenceChorusProjectionProofs.
       cadence_network_projects
         (source_trace:=source_trace) (watched_slot:=watched_slot)
         rest source_after target_after /\
+      packets_sent_by_time source_before /\
       cadence_event_chorus_timer_projects source_event target_event /\
       cadence_event_chorus_schedule_projects source_event target_event.
 
@@ -5942,6 +6177,94 @@ Section McpCadenceChorusProjectionProofs.
     pose proof (cadence_projected_time Hafter) as Hfinal_time.
     rewrite Hsource_time, Htarget_time.
     exact Hfinal_time.
+  Qed.
+
+  Lemma cadence_projected_step_target_sent_packet
+      (source_event : SourceEventT)
+      (target_event : @timed_event TargetTimedParams)
+      (target_packet : @timed_packet TargetTimedParams) :
+    cadence_timed_step_projects source_event target_event ->
+    In target_packet (event_sent_packets target_event) ->
+    mcp_message_for_slot
+      watched_slot (tp_body target_packet) = true ->
+    exists source_packet,
+      In source_packet (event_sent_packets source_event) /\
+      cadence_packet_projects source_packet target_packet.
+  Proof.
+    intros Hprojects Htarget_sent Htarget_watched.
+    destruct Hprojects as
+      (rest & source_before & source_after & target_before & target_after
+       & Hsource_step & Htarget_step & Hbefore & Hafter
+       & Hsource_sent_by_time & Htimer_projects & Hschedule_projects).
+    assert
+      (Htarget_after :
+        In target_packet (tn_packets target_after)).
+    {
+      eapply cadence_timed_step_event_sent_packet_in_post_queue.
+      {
+        exact Htarget_step.
+      }
+      {
+        exact Htarget_sent.
+      }
+    }
+    destruct
+      (@cadence_packet_queue_projects_target_watched_source
+         (tn_packets source_after)
+         (tn_packets target_after)
+         target_packet
+         (cadence_projected_packets Hafter)
+         Htarget_after Htarget_watched)
+      as [source_packet [Hsource_after Hpacket_projects]].
+    assert
+      (Hsource_sent_at :
+        tp_sent_at source_packet = te_time source_event).
+    {
+      destruct Hpacket_projects as
+        [Hsender [Hsrc [Hdst [Hsent_at [Hbody Hwatched]]]]].
+      pose proof
+        (@timed_step_event_sent_at
+           TargetTimedParams
+           target_before target_after target_event target_packet
+           Htarget_step Htarget_sent)
+        as Htarget_sent_at.
+      destruct (timed_step_time Hsource_step)
+        as [_ Hsource_time].
+      destruct (timed_step_time Htarget_step)
+        as [_ Htarget_time].
+      pose proof (cadence_projected_time Hafter) as Hafter_time.
+      assert
+        (Hevent_time :
+          te_time source_event = te_time target_event).
+      {
+        rewrite Hsource_time, Htarget_time.
+        exact Hafter_time.
+      }
+      exact
+        (eq_trans
+           (eq_sym Hsent_at)
+           (eq_trans Htarget_sent_at (eq_sym Hevent_time))).
+    }
+    exists source_packet.
+    split.
+    {
+      eapply cadence_timed_step_post_packet_at_event_was_sent.
+      {
+        exact Hsource_sent_by_time.
+      }
+      {
+        exact Hsource_step.
+      }
+      {
+        exact Hsource_after.
+      }
+      {
+        exact Hsource_sent_at.
+      }
+    }
+    {
+      exact Hpacket_projects.
+    }
   Qed.
 
   Lemma cadence_forall2_projected_step_in_source
@@ -6113,6 +6436,7 @@ Section McpCadenceChorusProjectionProofs.
       destruct Hstep_projects as
         (rest & source_before & source_after & target_before & target_after
          & Hsource_step & Htarget_step & Hbefore & Hafter
+         & _Hsource_sent_by_time
          & Htimer_projects & _Hschedule_projects).
       exact
         (Htimer_projects
@@ -6159,6 +6483,7 @@ Section McpCadenceChorusProjectionProofs.
       destruct Hstep_projects as
         (rest & source_before & source_after & target_before & target_after
          & Hsource_step & Htarget_step & Hbefore & Hafter
+         & _Hsource_sent_by_time
          & Htimer_projects & Hschedule_projects).
       exact
         (Hschedule_projects
@@ -17181,6 +17506,19 @@ Section McpCadenceChorusProjectionProofs.
               [Hevent_projects
                 [Htimer_projects Hschedule_projects]]]].
         assert
+          (Hsource_sent_by_time :
+            packets_sent_by_time source0).
+        {
+          unfold initialized_timed_execution in Hprefix.
+          eapply timed_step_star_packets_sent_by_time.
+          {
+            exact timed_init_packets_sent_by_time.
+          }
+          {
+            exact Hprefix.
+          }
+        }
+        assert
           (Hprefix1 :
             @initialized_timed_execution
               SourceTimedParams (prefix ++ [source_event]) source1).
@@ -17263,6 +17601,10 @@ Section McpCadenceChorusProjectionProofs.
               split.
               {
                 exact Hprojects1.
+              }
+              split.
+              {
+                exact Hsource_sent_by_time.
               }
               split.
               {
