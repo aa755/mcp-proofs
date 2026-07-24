@@ -1432,6 +1432,91 @@ Section McpTheoremStatements.
     deliberately do not assert that votes, certificates, finalizations, or log
     entries already occur.
   *)
+  Definition mcp_liveness_timer_watched
+      (watched_slots : list SlotT) (tm : McpTimerT) : Prop :=
+    match tm with
+    | MTimerSlotStart s
+    | MTimerVote s
+    | MTimerFallback s
+    | MTimerMvba s => In s watched_slots
+    end.
+
+  (**
+    Clock and scheduler facts used by the finite-slot Chorus proof.
+
+    The projection theorem retains only one watched Chorus instance.  It
+    therefore needs timer facts only for honest validators and timer payloads
+    belonging to watched slots.  In particular, this record does not constrain
+    Byzantine timers, off-slot timers, or the order in which simultaneously
+    overdue timers fire.
+  *)
+  Record McpLocalTimerClockEnvironment
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (end_time : GlobalTime) : Prop := {
+    mcp_local_clock_skew :
+      @bounded_clock_skew
+        McpTimedParamsT honest_node clock_epsilon;
+    mcp_local_clock_timer_not_early :
+      forall h tm ev,
+        honest_node h ->
+        mcp_liveness_timer_watched watched_slots tm ->
+        In ev tr ->
+        @event_timer McpTimedParamsT h tm ev ->
+        mcp_timer_deadline tm <= local_clock h (te_time ev);
+    mcp_local_clock_timer_fairness :
+      @bounded_local_timer_fairness_for
+        McpTimedParamsT
+        honest_node
+        (mcp_liveness_timer_watched watched_slots)
+        timer_lag tr end_time;
+  }.
+
+  Definition mcp_timer_clock_skew
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (end_time : GlobalTime)
+      (Hclock :
+        McpLocalTimerClockEnvironment
+          timer_lag watched_slots tr end_time) :
+      @bounded_clock_skew
+        McpTimedParamsT honest_node clock_epsilon.
+  Proof.
+    destruct Hclock as [Hskew _ _].
+    exact Hskew.
+  Defined.
+
+  Definition mcp_timer_clock_not_early
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (end_time : GlobalTime)
+      (Hclock :
+        McpLocalTimerClockEnvironment
+          timer_lag watched_slots tr end_time) :
+      forall h tm ev,
+        honest_node h ->
+        mcp_liveness_timer_watched watched_slots tm ->
+        In ev tr ->
+        @event_timer McpTimedParamsT h tm ev ->
+        mcp_timer_deadline tm <= local_clock h (te_time ev).
+  Proof.
+    destruct Hclock as [_ Hnot_early _].
+    exact Hnot_early.
+  Defined.
+
+  Definition mcp_timer_clock_fairness
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (end_time : GlobalTime)
+      (Hclock :
+        McpLocalTimerClockEnvironment
+          timer_lag watched_slots tr end_time) :
+      @bounded_local_timer_fairness_for
+        McpTimedParamsT
+        honest_node
+        (mcp_liveness_timer_watched watched_slots)
+        timer_lag tr end_time.
+  Proof.
+    destruct Hclock as [_ _ Hfairness].
+    exact Hfairness.
+  Defined.
+
   Record McpLivenessEnvironment
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -1747,17 +1832,17 @@ Section McpTheoremStatements.
     mcp_liveness_honest_startup :
       @startup_by McpTimedParamsT honest_node (fun _ => GST + ell) tr;
     (**
-      Honest local timers obey bounded clock skew, bounded scheduler lag, and
-      deadline order up to the observed horizon.  The [clock_epsilon] and
+      Honest watched-slot timers obey bounded clock skew and bounded scheduler
+      lag up to the observed horizon.  The [clock_epsilon] and
       [timer_lag] parameters are public because the phase-spacing assumptions
       require each configured [phase_gap] to absorb [mcp_timer_reaction_lag].
       The observation horizon pays for those configured phase gaps rather than
-      adding a separate timer-lag term.
+      adding a separate timer-lag term.  Off-slot and Byzantine timers are not
+      constrained, and overdue timers need not fire in deadline order.
     *)
     mcp_liveness_timer_clock :
-      @local_timer_clock_environment McpTimedParamsT
-        honest_node mcp_timer_deadline clock_epsilon timer_lag tr
-        (tn_time net);
+      McpLocalTimerClockEnvironment
+        timer_lag watched_slots tr (tn_time net);
     (**
       The Conductor keeps each honest validator's number of active slot
       consensus instances bounded by [active_slot_bound].  This is the paper's

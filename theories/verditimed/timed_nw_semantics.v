@@ -499,6 +499,31 @@ Section TimedNetwork.
         due_time <= te_time ev_fire /\
         te_time ev_fire <= due_time + timer_lag.
 
+  (**
+    The restriction of [bounded_local_timer_fairness] to selected nodes and
+    timer payloads.  This is useful for a protocol projection: liveness of one
+    projected instance needs fairness only for that instance's honest timers,
+    while unrelated timers may be omitted from the projected trace.
+  *)
+  Definition bounded_local_timer_fairness_for
+      (Eligible : name -> Prop) (Tracked : timer_payload -> Prop)
+      (timer_lag : GlobalTime)
+      (tr : list timed_event) (end_time : GlobalTime) : Prop :=
+    forall h deadline tm ev_sched due_time,
+      Eligible h ->
+      Tracked tm ->
+      In ev_sched tr ->
+      event_schedules_timer h deadline tm ev_sched ->
+      te_time ev_sched <= due_time ->
+      deadline <= local_time h due_time ->
+      ~ timer_fired_after_schedule_before h tm due_time ev_sched tr ->
+      due_time + timer_lag <= end_time ->
+      exists ev_fire,
+        In ev_fire tr /\
+        event_timer h tm ev_fire /\
+        due_time <= te_time ev_fire /\
+        te_time ev_fire <= due_time + timer_lag.
+
   Record local_timer_clock_environment
       (Eligible : name -> Prop)
       (timer_deadline : timer_payload -> LocalTime)

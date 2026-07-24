@@ -1932,18 +1932,19 @@ Section McpConductorInterface.
       @startup_by McpTimedParamsT
         (honest_node node_is_honest) (fun _ => GST + ell) tr;
     mcp_liveness_module_timer_clock :
-      @local_timer_clock_environment McpTimedParamsT
-        (honest_node node_is_honest)
-        (mcp_timer_deadline network_delta phase_gap clock_epsilon)
-        clock_epsilon timer_lag tr (tn_time net);
+      McpLocalTimerClockEnvironment
+        timer_lag watched_slots tr (tn_time net);
     mcp_liveness_module_queue_capacity_bound :
       mcp_liveness_sender_packet_budget
         validators active_slot_bound * (network_delta + 1) <
       queue_capacity;
     mcp_liveness_module_bounded_queue_synchrony :
-      @bounded_queue_delivery_after McpTimedParamsT
+      @bounded_queue_same_contents_delivery_after McpTimedParamsT
         GST network_delta queue_capacity
-        mcp_reliable_packet_inst tr (tn_time net);
+        (fun p =>
+          mcp_reliable_packet_inst p /\
+          In (mcp_message_slot (tp_body p)) watched_slots)
+        tr (tn_time net);
     mcp_liveness_module_external_input_sigs_safe :
       mcp_trace_external_input_sigs_safe
         (node_is_honest:=node_is_honest) tr;

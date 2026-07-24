@@ -19781,7 +19781,8 @@ Section McpLivenessProofs.
     intros Henv Hin Helig Hhonest Hlocal_deadline.
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
     pose proof
-      (local_clock_skew Hclock v t Hhonest)
+      (mcp_timer_clock_skew
+         (end_time:=tn_time net) Hclock (h:=v) t Hhonest)
       as [Hclock_upper _].
     unfold local_time in Hclock_upper.
     simpl in Hclock_upper.
@@ -19856,7 +19857,8 @@ Section McpLivenessProofs.
     intros Henv Hhonest Hlocal_fallback.
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
     pose proof
-      (local_clock_skew Hclock v t Hhonest)
+      (mcp_timer_clock_skew
+         (end_time:=tn_time net) Hclock (h:=v) t Hhonest)
       as [Hclock_upper _].
     unfold local_time in Hclock_upper.
     simpl in Hclock_upper.
@@ -20207,6 +20209,16 @@ Section McpLivenessProofs.
         subst tm; assumption.
     }
     assert
+      (Htimer_watched :
+        mcp_liveness_timer_watched watched_slots tm).
+    {
+      unfold mcp_slot_phase_timer_for in Hphase_timer.
+      destruct Hphase_timer as
+        [Htimer | [Htimer | [Htimer | Htimer]]];
+        subst tm;
+      exact Hin.
+    }
+    assert
       (Hdeadline_start :
         slot_deadline s <= slot_start network_delta s + network_delta).
     {
@@ -20241,17 +20253,19 @@ Section McpLivenessProofs.
     }
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
     pose proof
-      (local_clock_skew Hclock v due_time Hhonest)
+      (mcp_timer_clock_skew
+         (end_time:=tn_time net) Hclock (h:=v) due_time Hhonest)
       as [_ Hclock_lower].
-    pose proof (local_clock_timer_fairness Hclock) as Hfairness.
-    unfold bounded_local_timer_fairness in Hfairness.
+    pose proof (mcp_timer_clock_fairness (end_time:=tn_time net) Hclock) as Hfairness.
+    unfold bounded_local_timer_fairness_for in Hfairness.
     specialize
       (Hfairness
          v
          (mcp_timer_deadline
             network_delta phase_gap clock_epsilon tm)
          tm
-         ev_open due_time Hev_in Htimer_scheduled).
+         ev_open due_time Hhonest Htimer_watched
+         Hev_in Htimer_scheduled).
     apply Hfairness.
     {
       unfold due_time.
@@ -20270,12 +20284,15 @@ Section McpLivenessProofs.
     {
       unfold mcp_timer_deadline.
       unfold due_time, mcp_phase_timer_due_time in *.
+      unfold local_time in Hclock_lower.
+      simpl in Hclock_lower.
       pose proof (mcp_liveness_phase_gap_sufficient Henv) as Hphase_gap.
       unfold mcp_timer_reaction_lag in Hphase_gap.
       destruct Hphase_timer as
         [Htimer | [Htimer | [Htimer | Htimer]]];
         subst tm;
-      lia.
+      cbn;
+      nia.
     }
     {
       exact Hpending.
@@ -20289,10 +20306,87 @@ Section McpLivenessProofs.
       unfold mcp_phase_timer_due_time.
       unfold mcp_liveness_observation_deadline in Htrace_end.
       unfold mcp_timer_reaction_lag in Hphase_gap.
+      assert (Htimer_lag_le_phase : timer_lag <= phase_gap) by lia.
+      assert
+        (Hslot_start_timer_budget :
+          2 * clock_epsilon + timer_lag <= phase_gap) by lia.
       destruct Hphase_timer as
-        [Htimer | [Htimer | [Htimer | Htimer]]];
-        subst tm;
-      lia.
+        [Htimer | [Htimer | [Htimer | Htimer]]].
+      {
+        subst tm.
+        cbn.
+        transitivity
+          (slot_start network_delta s + conductor_open_lag + phase_gap).
+        {
+          lia.
+        }
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           5 * phase_gap + mvba_latency).
+        {
+          lia.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
+      {
+        subst tm.
+        cbn.
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           2 * phase_gap).
+        {
+          lia.
+        }
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           5 * phase_gap + mvba_latency).
+        {
+          lia.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
+      {
+        subst tm.
+        cbn.
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           3 * phase_gap).
+        {
+          lia.
+        }
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           5 * phase_gap + mvba_latency).
+        {
+          lia.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
+      {
+        subst tm.
+        cbn.
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           4 * phase_gap).
+        {
+          lia.
+        }
+        transitivity
+          (slot_start network_delta s + conductor_open_lag +
+           5 * phase_gap + mvba_latency).
+        {
+          lia.
+        }
+        {
+          exact Htrace_end.
+        }
+      }
     }
   Qed.
 
@@ -20325,6 +20419,16 @@ Section McpLivenessProofs.
   Proof.
     intros Hexec Henv Hin Helig Hhonest Hev_in Hinput Hopened Hopen_time
       Hphase_timer.
+    assert
+      (Htimer_watched :
+        mcp_liveness_timer_watched watched_slots tm).
+    {
+      unfold mcp_slot_phase_timer_for in Hphase_timer.
+      destruct Hphase_timer as
+        [Htimer | [Htimer | [Htimer | Htimer]]];
+        subst tm;
+      exact Hin.
+    }
     set
       (due_time :=
         mcp_phase_timer_due_time conductor_open_lag s tm).
@@ -20342,11 +20446,15 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_timer_not_early
-             Hclock v tm ev_fire Hhonest Hfire_in Htimer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=v) tm ev_fire
+             Hhonest Htimer_watched Hfire_in Htimer)
           as Hnot_early.
         pose proof
-          (local_clock_skew Hclock v (te_time ev_fire) Hhonest)
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock
+             (h:=v) (te_time ev_fire) Hhonest)
           as [Hclock_upper _].
         unfold mcp_timer_deadline in Hnot_early.
         unfold mcp_phase_timer_guard_time.
@@ -20558,9 +20666,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock v (MTimerVote s) ev_vote_timer
-           Hhonest Hvote_in Htimer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=v) (MTimerVote s) ev_vote_timer
+           Hhonest Hin Hvote_in Htimer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -20643,9 +20752,10 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_timer_not_early
-             Hclock v (MTimerVote s) ev_vote_timer
-             Hhonest Hvote_in Htimer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=v) (MTimerVote s) ev_vote_timer
+             Hhonest Hin Hvote_in Htimer)
           as Hnot_early.
         unfold mcp_timer_deadline in Hnot_early.
         simpl in Hnot_early.
@@ -20655,7 +20765,9 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_skew Hclock v (te_time ev_vote_timer) Hhonest)
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock
+             (h:=v) (te_time ev_vote_timer) Hhonest)
           as [Hclock_upper _].
         unfold local_time in Hclock_upper.
         simpl in Hclock_upper.
@@ -20689,15 +20801,15 @@ Section McpLivenessProofs.
         lia.
       }
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
-      pose proof (local_clock_timer_fairness Hclock) as Hfairness.
-      unfold bounded_local_timer_fairness in Hfairness.
+      pose proof (mcp_timer_clock_fairness (end_time:=tn_time net) Hclock) as Hfairness.
+      unfold bounded_local_timer_fairness_for in Hfairness.
       specialize
         (Hfairness
            v
            (mcp_timer_deadline
               network_delta phase_gap clock_epsilon (MTimerVote s))
            (MTimerVote s) ev_open due_time
-           Hopen_in Hvote_timer).
+           Hhonest Hin Hopen_in Hvote_timer).
       destruct Hfairness as [ev_vote_timer
         [Hvote_in [Htimer [Hdue Hfire_time]]]].
       {
@@ -20714,7 +20826,9 @@ Section McpLivenessProofs.
         }
       }
       {
-        pose proof (local_clock_skew Hclock v due_time Hhonest)
+        pose proof
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock (h:=v) due_time Hhonest)
           as [_ Hclock_lower].
         unfold mcp_timer_deadline.
         simpl.
@@ -20782,9 +20896,10 @@ Section McpLivenessProofs.
       split.
       {
         pose proof
-          (local_clock_timer_not_early
-             Hclock v (MTimerVote s) ev_vote_timer
-             Hhonest Hvote_in Htimer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=v) (MTimerVote s) ev_vote_timer
+             Hhonest Hin Hvote_in Htimer)
           as Hnot_early.
         unfold mcp_timer_deadline in Hnot_early.
         simpl in Hnot_early.
@@ -20877,9 +20992,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock v (MTimerFallback s) ev_fallback_timer
-           Hhonest Hfallback_in Htimer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=v) (MTimerFallback s) ev_fallback_timer
+           Hhonest Hin Hfallback_in Htimer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -20964,9 +21080,10 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_timer_not_early
-             Hclock v (MTimerFallback s) ev_fallback_timer
-             Hhonest Hfallback_in Htimer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=v) (MTimerFallback s) ev_fallback_timer
+             Hhonest Hin Hfallback_in Htimer)
           as Hnot_early.
         unfold mcp_timer_deadline in Hnot_early.
         simpl in Hnot_early.
@@ -20976,8 +21093,9 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_skew
-             Hclock v (te_time ev_fallback_timer) Hhonest)
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock
+             (h:=v) (te_time ev_fallback_timer) Hhonest)
           as [Hclock_upper _].
         unfold local_time in Hclock_upper.
         simpl in Hclock_upper.
@@ -21011,15 +21129,15 @@ Section McpLivenessProofs.
         lia.
       }
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
-      pose proof (local_clock_timer_fairness Hclock) as Hfairness.
-      unfold bounded_local_timer_fairness in Hfairness.
+      pose proof (mcp_timer_clock_fairness (end_time:=tn_time net) Hclock) as Hfairness.
+      unfold bounded_local_timer_fairness_for in Hfairness.
       specialize
         (Hfairness
            v
            (mcp_timer_deadline
               network_delta phase_gap clock_epsilon (MTimerFallback s))
            (MTimerFallback s) ev_open due_time
-           Hopen_in Hfallback_timer).
+           Hhonest Hin Hopen_in Hfallback_timer).
       destruct Hfairness as [ev_fallback_timer
         [Hfallback_in [Htimer [Hdue Hfire_time]]]].
       {
@@ -21036,7 +21154,9 @@ Section McpLivenessProofs.
         }
       }
       {
-        pose proof (local_clock_skew Hclock v due_time Hhonest)
+        pose proof
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock (h:=v) due_time Hhonest)
           as [_ Hclock_lower].
         unfold mcp_timer_deadline.
         simpl.
@@ -21106,9 +21226,10 @@ Section McpLivenessProofs.
       split.
       {
         pose proof
-          (local_clock_timer_not_early
-             Hclock v (MTimerFallback s) ev_fallback_timer
-             Hhonest Hfallback_in Htimer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=v) (MTimerFallback s) ev_fallback_timer
+             Hhonest Hin Hfallback_in Htimer)
           as Hnot_early.
         unfold mcp_timer_deadline in Hnot_early.
         simpl in Hnot_early.
@@ -21201,9 +21322,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock v (MTimerMvba s) ev_mvba_timer
-           Hhonest Hmvba_in Htimer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=v) (MTimerMvba s) ev_mvba_timer
+           Hhonest Hin Hmvba_in Htimer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -33995,12 +34117,13 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     forall s t signed0,
+      In s watched_slots ->
       @honest_node Validator node_is_honest
         (signed_entry_voter signed0) ->
       mcp_signed_entry_sent_by_signer_by_time tr t s signed0 ->
       slot_deadline s <= t + clock_epsilon.
   Proof.
-    intros Hexec Henv s t signed0 Hhonest_signed Hsent_by_time.
+    intros Hexec Henv s t signed0 Hin Hhonest_signed Hsent_by_time.
     destruct Hsent_by_time as [vote [Hcarries Hsent]].
     destruct Hcarries as [Hvote_slot [_Hin_signed Hsigned_voter]].
     destruct Hsent as [Hvoter Hsent].
@@ -34023,12 +34146,21 @@ Section McpLivenessProofs.
       }
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
+        assert
+          (Hvote_watched :
+            mcp_liveness_timer_watched watched_slots
+              (MTimerMvba (vote_message_slot vote))).
+        {
+          simpl.
+          rewrite Hvote_slot.
+          exact Hin.
+        }
         pose proof
-          (local_clock_timer_not_early
-             Hclock
-             (signed_entry_voter signed0)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=signed_entry_voter signed0)
              (MTimerMvba (vote_message_slot vote))
-             ev Hhonest_signed Hev Hretry_timer)
+             ev Hhonest_signed Hvote_watched Hev Hretry_timer)
           as Hnot_early.
         unfold mcp_timer_deadline in Hnot_early.
         change
@@ -34043,8 +34175,8 @@ Section McpLivenessProofs.
     rewrite Hvote_slot in Hlocal_deadline.
     pose proof (mcp_liveness_timer_clock Henv) as Hclock.
     pose proof
-      (local_clock_skew Hclock
-         (signed_entry_voter signed0) (te_time ev) Hhonest_signed)
+      (mcp_timer_clock_skew (end_time:=tn_time net) Hclock
+         (h:=signed_entry_voter signed0) (te_time ev) Hhonest_signed)
       as [Hclock_upper _Hclock_lower].
     eapply Nat.le_trans.
     {
@@ -61022,9 +61154,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock v (MTimerFallback s) ev_fallback_timer
-           Hhonest Hfallback_in Htimer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=v) (MTimerFallback s) ev_fallback_timer
+           Hhonest Hin Hfallback_in Htimer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -64821,7 +64954,9 @@ Section McpLivenessProofs.
         as Hfast_clock.
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_skew Hclock sender (te_time ev_source) Hhonest_sender)
+        (mcp_timer_clock_skew
+           (end_time:=tn_time net) Hclock
+           (h:=sender) (te_time ev_source) Hhonest_sender)
         as [Hclock_upper _].
       unfold local_time in Hclock_upper.
       simpl in Hclock_upper.
@@ -65035,9 +65170,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock sender (MTimerVote s) ev_vote_timer
-           Hhonest_sender Hvote_in Hvote_timer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=sender) (MTimerVote s) ev_vote_timer
+           Hhonest_sender Hin Hvote_in Hvote_timer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -66374,6 +66510,9 @@ Section McpLivenessProofs.
           exact Henv.
         }
         {
+          exact Hin.
+        }
+        {
           exact Hhonest_signed.
         }
         {
@@ -66605,6 +66744,9 @@ Section McpLivenessProofs.
         }
         {
           exact Henv.
+        }
+        {
+          exact Hin.
         }
         {
           exact Hhonest_signed.
@@ -67779,9 +67921,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock sender (MTimerFallback s) ev_fallback_timer
-           Hhonest_sender Hfallback_in Hfallback_timer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=sender) (MTimerFallback s) ev_fallback_timer
+           Hhonest_sender Hin Hfallback_in Hfallback_timer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -68650,9 +68793,10 @@ Section McpLivenessProofs.
     {
       pose proof (mcp_liveness_timer_clock Henv) as Hclock.
       pose proof
-        (local_clock_timer_not_early
-           Hclock sender (MTimerFallback s) ev_fallback_timer
-           Hhonest_sender Hfallback_in Hfallback_timer)
+        (mcp_timer_clock_not_early
+           (end_time:=tn_time net) Hclock
+           (h:=sender) (MTimerFallback s) ev_fallback_timer
+           Hhonest_sender Hin Hfallback_in Hfallback_timer)
         as Hnot_early.
       unfold mcp_timer_deadline in Hnot_early.
       simpl in Hnot_early.
@@ -75243,13 +75387,15 @@ Section McpLivenessProofs.
       {
         pose proof (mcp_liveness_timer_clock Henv) as Hclock.
         pose proof
-          (local_clock_timer_not_early
-             Hclock sender (MTimerFallback s) ev_fallback_timer
-             Hsender_honest Hfallback_in Hfallback_timer)
+          (mcp_timer_clock_not_early
+             (end_time:=tn_time net) Hclock
+             (h:=sender) (MTimerFallback s) ev_fallback_timer
+             Hsender_honest Hin Hfallback_in Hfallback_timer)
           as Hnot_early.
         pose proof
-          (local_clock_skew
-             Hclock sender (te_time ev_fallback_timer) Hsender_honest)
+          (mcp_timer_clock_skew
+             (end_time:=tn_time net) Hclock
+             (h:=sender) (te_time ev_fallback_timer) Hsender_honest)
           as [Hclock_upper _].
         unfold mcp_timer_deadline in Hnot_early.
         simpl in Hnot_early.
