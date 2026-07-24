@@ -731,12 +731,10 @@ Section McpProtocol.
       (retained_fast_slot : SlotT)
       (retained_fast_entries : list Entry)
       (retained_fast_certificate : FastCommitCert)
-      (retained_fast_proposals : ProposalVectorT)
   | RetainedFallbackCommitCertificate
       (retained_fallback_slot : SlotT)
       (retained_fallback_entries : list Entry)
-      (retained_fallback_certificate : list FallbackCommitVoteRecord)
-      (retained_fallback_proposals : ProposalVectorT).
+      (retained_fallback_certificate : list FallbackCommitVoteRecord).
 
   #[global] Instance retained_finalization_certificate_eq_decision :
     EqDecision RetainedFinalizationCertificate.
@@ -745,15 +743,15 @@ Section McpProtocol.
   Definition retained_finalization_slot
       (cert : RetainedFinalizationCertificate) : SlotT :=
     match cert with
-    | RetainedFastCommitCertificate s _ _ _ => s
-    | RetainedFallbackCommitCertificate s _ _ _ => s
+    | RetainedFastCommitCertificate s _ _ => s
+    | RetainedFallbackCommitCertificate s _ _ => s
     end.
 
-  Definition retained_finalization_proposals
-      (cert : RetainedFinalizationCertificate) : ProposalVectorT :=
+  Definition retained_finalization_entries
+      (cert : RetainedFinalizationCertificate) : list Entry :=
     match cert with
-    | RetainedFastCommitCertificate _ _ _ proposals => proposals
-    | RetainedFallbackCommitCertificate _ _ _ proposals => proposals
+    | RetainedFastCommitCertificate _ entries _ => entries
+    | RetainedFallbackCommitCertificate _ entries _ => entries
     end.
 
   Inductive McpMessage : Type :=
@@ -803,10 +801,19 @@ Section McpProtocol.
   Definition retained_finalization_message
       (cert : RetainedFinalizationCertificate) : McpMessage :=
     match cert with
-    | RetainedFastCommitCertificate s entries fast_cert _ =>
+    | RetainedFastCommitCertificate s entries fast_cert =>
         MMsgFastCommitQC s entries fast_cert
-    | RetainedFallbackCommitCertificate s entries fallback_cert _ =>
+    | RetainedFallbackCommitCertificate s entries fallback_cert =>
         MMsgFallbackCommitQC s entries fallback_cert
+    end.
+
+  Definition retained_finalization_certificate_valid
+      (cert : RetainedFinalizationCertificate) : bool :=
+    match cert with
+    | RetainedFastCommitCertificate s entries fast_cert =>
+        valid_fast_commit_certificate s entries fast_cert
+    | RetainedFallbackCommitCertificate s entries fallback_cert =>
+        fallback_commit_certificate_valid s entries fallback_cert
     end.
 
   Inductive McpInput : Type :=
@@ -1356,7 +1363,7 @@ Section McpProtocol.
     let s := retained_finalization_slot cert in
     let '(outputs, st') :=
       emit_finalization_outputs
-        s (retained_finalization_proposals cert) st in
+        s (recover_proposals s (retained_finalization_entries cert)) st in
     (outputs,
      update_slot_state s mark_slot_finalized st',
      broadcast (retained_finalization_message cert)).
@@ -1387,9 +1394,15 @@ Section McpProtocol.
               s (mls_finalization_certificates st')
           with
           | Some cert =>
-              let '(outputs, st'', sent) :=
-                finalize_retained_certificate cert st' in
-              (MOutputOpened s :: outputs, st'', sent)
+              if retained_finalization_certificate_valid cert
+              then
+                let '(outputs, st'', sent) :=
+                  finalize_retained_certificate cert st' in
+                (MOutputOpened s :: outputs, st'', sent)
+              else
+                ([MOutputOpened s; MOutputLog (mls_log st')],
+                 st',
+                 [])
           | None =>
               ([MOutputOpened s; MOutputLog (mls_log st')],
                st',
@@ -2609,7 +2622,7 @@ Section McpProtocol.
             then
               let retained :=
                 RetainedFastCommitCertificate
-                  s entries cert (recover_proposals s entries) in
+                  s entries cert in
               finalize_retained_certificate
                 retained (remember_finalization_certificate retained st')
             else ([], st', [])
@@ -2625,7 +2638,7 @@ Section McpProtocol.
         then
           let retained :=
             RetainedFastCommitCertificate
-              s entries cert (recover_proposals s entries) in
+              s entries cert in
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st
@@ -2672,7 +2685,7 @@ Section McpProtocol.
               then
                 let retained :=
                   RetainedFallbackCommitCertificate
-                    s entries cert (recover_proposals s entries) in
+                    s entries cert in
                 finalize_retained_certificate
                   retained (remember_finalization_certificate retained st')
               else ([], st', [])
@@ -2687,7 +2700,7 @@ Section McpProtocol.
         then
           let retained :=
             RetainedFallbackCommitCertificate
-              s entries cert (recover_proposals s entries) in
+              s entries cert in
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st

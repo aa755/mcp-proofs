@@ -696,7 +696,8 @@ Section McpLocalStateProofs.
 
   Lemma remember_finalization_certificate_preserves_log
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate
+          Validator Root Sig FastCommitCert)
       (st : McpLocalStateT) :
     mls_log (remember_finalization_certificate cert st) = mls_log st.
   Proof.
@@ -705,7 +706,8 @@ Section McpLocalStateProofs.
 
   Lemma remember_finalization_certificate_preserves_finalized_vectors
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate
+          Validator Root Sig FastCommitCert)
       (st : McpLocalStateT) :
     mls_finalized_vectors (remember_finalization_certificate cert st) =
     mls_finalized_vectors st.
@@ -1182,6 +1184,27 @@ Section McpLocalStateProofs.
       right.
       exact Hcompleted.
     }
+  Qed.
+
+  Lemma finalization_certificate_for_slot
+      (s : SlotT)
+      (certificates :
+        list
+          (@RetainedFinalizationCertificate
+             Validator Root Sig FastCommitCert))
+      (cert :
+        @RetainedFinalizationCertificate
+          Validator Root Sig FastCommitCert) :
+    finalization_certificate_for s certificates = Some cert ->
+    retained_finalization_slot cert = s.
+  Proof.
+    induction certificates as [|head rest IH]; simpl.
+    { discriminate. }
+    case_bool_decide.
+    { intros Hlookup.
+      inversion Hlookup; subst cert.
+      assumption. }
+    apply IH.
   Qed.
 
   Lemma slot_number_opened_cons_inv
@@ -7400,6 +7423,8 @@ Section McpInputHandlerProofs.
            MvbaCert : Type}.
   Context `{!EqDecision Validator}.
   Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Sig}.
 
   Let SlotT : Type := Slot Validator.
   Let EntryT : Type := @Entry Validator Root.
@@ -7421,6 +7446,8 @@ Section McpInputHandlerProofs.
     Validator -> SlotT -> list EntryT -> Sig.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
@@ -7430,8 +7457,9 @@ Section McpInputHandlerProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me (MInputProposal proposal) st =
       (outs, st', sent) ->
     outs = [] /\ sent = [].
@@ -7449,8 +7477,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     log_extends (mls_log st) (mls_log st').
   Proof.
@@ -7466,6 +7495,27 @@ Section McpInputHandlerProofs.
       apply log_extends_refl. }
     { destruct (slot_opened s st || slot_resolved s st); simpl.
       { apply log_extends_refl. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [cert|] eqn:Hcert;
+        simpl.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate cert);
+          simpl.
+        {
+        eapply log_extends_trans.
+        { apply open_slot_and_skip_lower_log_extends. }
+        unfold finalize_retained_certificate, emit_finalization_outputs.
+        simpl.
+        apply flush_completed_log_extends.
+        }
+        apply open_slot_and_skip_lower_log_extends.
+      }
       apply open_slot_and_skip_lower_log_extends. }
     destruct
       (bool_decide
@@ -7485,8 +7535,9 @@ Section McpInputHandlerProofs.
       (log : McpLogT) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputLog log) outs ->
     log = mls_log st'.
@@ -7496,9 +7547,32 @@ Section McpInputHandlerProofs.
         (own_slot_proposal me proposal &&
          negb (slot_resolved (proposal_slot proposal) st));
         inversion Hhandler; subst; simpl in Hin; contradiction. }
-    { destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
-      { contradiction. }
+    { destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        { discriminate. }
+        { discriminate. }
+        { inversion Hin; reflexivity. }
+        discriminate.
+        }
+        destruct Hin as [Hin | [Hin | []]].
+        { discriminate. }
+        inversion Hin.
+        reflexivity.
+      }
+      inversion Hhandler; subst; simpl in Hin.
       destruct Hin as [Hin | [Hin | []]].
       { discriminate. }
       inversion Hin.
@@ -7522,8 +7596,9 @@ Section McpInputHandlerProofs.
       (log : McpLogT) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me (MInputMvbaDecision s mb cert) st =
       (outs, st', sent) ->
     valid_mvba_input mb = true ->
@@ -7556,8 +7631,9 @@ Section McpInputHandlerProofs.
       (opened : SlotT) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputOpened opened) outs ->
     slot_number_opened
@@ -7571,14 +7647,34 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
-      { contradiction. }
-      destruct Hin as [Hin | [Hin | []]].
+      destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
       {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        2-4: discriminate.
         inversion Hin; subst opened.
         apply slot_number_opened_open_slot_and_skip_lower.
+        }
+        destruct Hin as [Hin | [Hin | []]].
+        { inversion Hin; subst opened.
+          apply slot_number_opened_open_slot_and_skip_lower. }
+        discriminate.
       }
+      inversion Hhandler; subst; simpl in Hin.
+      destruct Hin as [Hin | [Hin | []]].
+      { inversion Hin; subst opened.
+        apply slot_number_opened_open_slot_and_skip_lower. }
       discriminate.
     }
     destruct
@@ -7599,8 +7695,9 @@ Section McpInputHandlerProofs.
       (pv : ProposalVectorT) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputFinalized pv) outs ->
     In pv (mls_finalized_vectors st').
@@ -7613,13 +7710,29 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
+      destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
       {
-        contradiction.
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        { discriminate. }
+        { inversion Hin; subst; simpl; auto. }
+        all: discriminate.
+        }
+        destruct Hin as [Hin | [Hin | []]]; discriminate.
       }
-      destruct Hin as [Hin | [Hin | []]];
-        discriminate.
+      inversion Hhandler; subst; simpl in Hin.
+      destruct Hin as [Hin | [Hin | []]]; discriminate.
     }
     destruct
       (bool_decide
@@ -7639,8 +7752,9 @@ Section McpInputHandlerProofs.
       (opened : SlotT) (slot_no : nat) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputOpened opened) outs ->
     1 <= slot_no ->
@@ -7658,17 +7772,37 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
+      destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
       {
-        contradiction.
-      }
-      destruct Hin as [Hin | [Hin | []]].
-      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        2-4: discriminate.
         inversion Hin; subst opened.
         eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
           eauto.
+        }
+        destruct Hin as [Hin | [Hin | []]].
+        { inversion Hin; subst opened.
+          eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
+            eauto. }
+        discriminate.
       }
+      inversion Hhandler; subst; simpl in Hin.
+      destruct Hin as [Hin | [Hin | []]].
+      { inversion Hin; subst opened.
+        eapply open_slot_and_skip_lower_skips_lower_unopened_uncompleted;
+          eauto. }
       discriminate.
     }
     destruct
@@ -7688,8 +7822,9 @@ Section McpInputHandlerProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     opened_slots_source st outs st'.
   Proof.
@@ -7718,30 +7853,43 @@ Section McpInputHandlerProofs.
         exact Hopened.
       }
       {
-        inversion Hhandler; subst; clear Hhandler.
-        intros slot_no Hopened.
-        pose proof
-          (open_slot_and_skip_lower_opened_slots_source
-             s st slot_no Hopened) as [Hopened_old | [opened [Hslot Hin]]].
+        assert (Hopen_source :
+          forall (outputs : list McpOutputT) (next : McpLocalStateT),
+            In (MOutputOpened s) outputs ->
+            mls_open_slots next =
+              mls_open_slots (open_slot_and_skip_lower s st) ->
+            opened_slots_source st outputs next).
         {
-          left.
-          exact Hopened_old.
-        }
-        {
+          intros outputs next Houtput Hslots slot_no Hopened.
+          rewrite Hslots in Hopened.
+          pose proof
+            (open_slot_and_skip_lower_opened_slots_source
+               s st slot_no Hopened) as [Hopened_old | [opened [Hslot Hin]]].
+          { left. exact Hopened_old. }
           right.
           exists opened.
           split.
-          {
-            exact Hslot.
-          }
-          {
-            simpl in Hin.
-            destruct Hin as [Hin | []].
-            simpl.
-            left.
-            exact Hin.
-          }
+          { exact Hslot. }
+          simpl in Hin.
+          destruct Hin as [Hin | []].
+          inversion Hin; subst opened.
+          exact Houtput.
         }
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained).
+          all: inversion Hhandler; subst; clear Hhandler.
+          all: apply Hopen_source; simpl; auto.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        apply Hopen_source; simpl; auto.
       }
     }
     {
@@ -7774,8 +7922,9 @@ Section McpInputHandlerProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     exact_opened_slots_source st outs st'.
   Proof.
@@ -7804,22 +7953,40 @@ Section McpInputHandlerProofs.
         exact Hopened.
       }
       {
-        inversion Hhandler; subst; clear Hhandler.
-        intros opened Hopened.
-        destruct
-          (open_slot_and_skip_lower_exact_opened_slots_source
-             s st opened Hopened) as [Hopened_old | Hopened_out].
+        assert (Hopen_source :
+          forall (outputs : list McpOutputT) (next : McpLocalStateT),
+            In (MOutputOpened s) outputs ->
+            mls_open_slots next =
+              mls_open_slots (open_slot_and_skip_lower s st) ->
+            exact_opened_slots_source st outputs next).
         {
-          left.
-          exact Hopened_old.
-        }
-        {
+          intros outputs next Houtput Hslots opened Hopened.
+          rewrite Hslots in Hopened.
+          destruct
+            (open_slot_and_skip_lower_exact_opened_slots_source
+               s st opened Hopened) as [Hopened_old | Hopened_out].
+          { left. exact Hopened_old. }
           right.
-          simpl in Hopened_out |- *.
+          simpl in Hopened_out.
           destruct Hopened_out as [Hopened_out | []].
-          left.
-          exact Hopened_out.
+          inversion Hopened_out; subst opened.
+          exact Houtput.
         }
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained).
+          all: inversion Hhandler; subst; clear Hhandler.
+          all: apply Hopen_source; simpl; auto.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        apply Hopen_source; simpl; auto.
       }
     }
     {
@@ -7853,8 +8020,9 @@ Section McpInputHandlerProofs.
       (slot_no : nat) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     slot_number_completed slot_no (mls_completed_slots st') = true.
@@ -7867,9 +8035,28 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
-      { contradiction. }
+      destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        1-3: discriminate.
+        inversion Hin; subst slot_no.
+        apply slot_number_completed_cons_true.
+        }
+        destruct Hin as [Hin | [Hin | []]]; discriminate.
+      }
+      inversion Hhandler; subst; simpl in Hin.
       destruct Hin as [Hin | [Hin | []]]; discriminate.
     }
     destruct
@@ -7884,17 +8071,21 @@ Section McpInputHandlerProofs.
     all: inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
 
-  Lemma honest_input_handler_completed_output_opened_before
+  Lemma honest_input_handler_completed_output_opened_or_opened_now
       (me : Validator) (inp : McpInputT) (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       (slot_no : nat) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
-    slot_number_opened slot_no (mls_open_slots st) = true.
+    slot_number_opened slot_no (mls_open_slots st) = true \/
+    exists opened,
+      slot_number opened = slot_no /\
+      In (MOutputOpened opened) outs.
   Proof.
     destruct inp as [proposal|s|s mb cert]; simpl; intros Hhandler Hin.
     {
@@ -7904,9 +8095,39 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
-      { contradiction. }
+      destruct (slot_opened s st || slot_resolved s st).
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        1-3: discriminate.
+        inversion Hin; subst slot_no.
+        right.
+        exists s.
+        split.
+        { pose proof
+          (finalization_certificate_for_slot
+               s
+               (mls_finalization_certificates (add_open_slot s st))
+               (cert:=retained)
+               Hretained) as Hslot.
+          rewrite Hslot.
+          reflexivity. }
+        simpl; auto.
+        }
+        destruct Hin as [Hin | [Hin | []]]; discriminate.
+      }
+      inversion Hhandler; subst; simpl in Hin.
       destruct Hin as [Hin | [Hin | []]]; discriminate.
     }
     destruct
@@ -7927,8 +8148,9 @@ Section McpInputHandlerProofs.
       (slot_no : nat) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     slot_number_skipped slot_no (mls_skipped_slots st) = false.
@@ -7941,9 +8163,38 @@ Section McpInputHandlerProofs.
         inversion Hhandler; subst; simpl in Hin; contradiction.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        inversion Hhandler; subst; simpl in Hin.
-      { contradiction. }
+      destruct (slot_opened s st || slot_resolved s st) eqn:Hguard.
+      { inversion Hhandler; subst; simpl in Hin; contradiction. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          inversion Hhandler; subst; simpl in Hin.
+        {
+        destruct Hin as [Hin | [Hin | [Hin | [Hin | []]]]].
+        1-3: discriminate.
+        inversion Hin; subst slot_no.
+        pose proof
+          (finalization_certificate_for_slot
+             s
+             (mls_finalization_certificates (add_open_slot s st))
+             (cert:=retained)
+             Hretained) as Hslot.
+        rewrite Hslot.
+        apply Bool.orb_false_iff in Hguard as [_ Hresolved].
+        unfold slot_resolved, slot_number_resolved in Hresolved.
+        apply Bool.orb_false_iff in Hresolved as [_ Hnot_skipped].
+        exact Hnot_skipped.
+        }
+        destruct Hin as [Hin | [Hin | []]]; discriminate.
+      }
+      inversion Hhandler; subst; simpl in Hin.
       destruct Hin as [Hin | [Hin | []]]; discriminate.
     }
     destruct
@@ -7963,8 +8214,9 @@ Section McpInputHandlerProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     completed_slots_source st outs st'.
   Proof.
@@ -7992,12 +8244,48 @@ Section McpInputHandlerProofs.
         left.
         exact Hcompleted.
       }
-      inversion Hhandler; subst; clear Hhandler.
-      pose proof
-        (open_slot_and_skip_lower_completed_slots_source
-           s st slot_no Hcompleted) as [Hold | []].
-      left.
-      exact Hold.
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained).
+        {
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hcompleted.
+        apply slot_number_completed_cons_inv in Hcompleted as [Hnew | Hold].
+        {
+          right.
+          simpl.
+          right; right; right; left.
+          f_equal.
+          exact Hnew.
+        }
+        pose proof
+          (open_slot_and_skip_lower_completed_slots_source
+             s st slot_no Hold) as [Hold' | []].
+        left.
+        exact Hold'.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        pose proof
+          (open_slot_and_skip_lower_completed_slots_source
+             s st slot_no Hcompleted) as [Hold | []].
+        left.
+        exact Hold.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        pose proof
+          (open_slot_and_skip_lower_completed_slots_source
+             s st slot_no Hcompleted) as [Hold | []].
+        left.
+        exact Hold.
+      }
     }
     destruct
       (bool_decide
@@ -8017,8 +8305,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     completed_slots_preserved st st'.
   Proof.
@@ -8040,6 +8329,30 @@ Section McpInputHandlerProofs.
         apply completed_slots_preserved_refl.
       }
       {
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained);
+            simpl.
+          {
+          intros slot_no Hcompleted.
+          pose proof
+            (add_open_slot_completed_slots_preserved
+               s st slot_no Hcompleted) as Hcompleted'.
+          unfold slot_number_completed in *.
+          simpl.
+          rewrite Hcompleted'.
+          apply Bool.orb_true_r.
+          }
+          apply open_slot_and_skip_lower_completed_slots_preserved.
+        }
+        simpl.
         apply open_slot_and_skip_lower_completed_slots_preserved.
       }
     }
@@ -8065,8 +8378,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     opened_slots_preserved st st'.
   Proof.
@@ -8088,6 +8402,20 @@ Section McpInputHandlerProofs.
         apply opened_slots_preserved_refl.
       }
       {
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained);
+            simpl;
+            apply open_slot_and_skip_lower_opened_slots_preserved.
+        }
+        simpl.
         apply open_slot_and_skip_lower_opened_slots_preserved.
       }
     }
@@ -8113,8 +8441,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     skipped_slots_preserved st st'.
   Proof.
@@ -8136,6 +8465,20 @@ Section McpInputHandlerProofs.
         apply skipped_slots_preserved_refl.
       }
       {
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained);
+            simpl;
+            apply open_slot_and_skip_lower_skipped_slots_preserved.
+        }
+        simpl.
         apply open_slot_and_skip_lower_skipped_slots_preserved.
       }
     }
@@ -8161,8 +8504,9 @@ Section McpInputHandlerProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me inp st = (outs, st', sent) ->
     skipped_slots_source st outs st'.
   Proof.
@@ -8191,18 +8535,44 @@ Section McpInputHandlerProofs.
         exact Hskipped.
       }
       {
-        inversion Hhandler; subst; clear Hhandler.
-        eapply skipped_slots_source_weaken_outputs_incl
-          with (outs := [MOutputOpened s]).
+        assert (Hskip_source :
+          forall (outputs : list McpOutputT) (next : McpLocalStateT),
+            In (MOutputOpened s) outputs ->
+            mls_skipped_slots next =
+              mls_skipped_slots (open_slot_and_skip_lower s st) ->
+            skipped_slots_source st outputs next).
         {
-          intros out Hin.
+          intros outputs next Houtput Hslots slot_no Hskipped.
+          rewrite Hslots in Hskipped.
+          destruct
+            (open_slot_and_skip_lower_skipped_slots_source
+               s st slot_no Hskipped)
+            as [Hskipped_old |
+                [opened [Hlt [Hnot_opened [Hnot_completed Hin]]]]].
+          { left. exact Hskipped_old. }
+          right.
+          exists opened.
+          repeat split; try assumption.
           simpl in Hin.
           destruct Hin as [Hin | []].
-          simpl.
-          left.
-          exact Hin.
+          inversion Hin; subst opened.
+          exact Houtput.
         }
-        apply open_slot_and_skip_lower_skipped_slots_source.
+        destruct
+          (finalization_certificate_for
+             s
+             (mls_finalization_certificates
+                (add_open_slot s st))) as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained).
+          all: inversion Hhandler; subst; clear Hhandler.
+          all: apply Hskip_source; simpl; auto.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        apply Hskip_source; simpl; auto.
       }
     }
     destruct
@@ -8226,8 +8596,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     mcp_local_state_wf st'.
   Proof.
@@ -8254,6 +8625,44 @@ Section McpInputHandlerProofs.
     {
       destruct (slot_opened s st || slot_resolved s st); simpl.
       { exact Hwf. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          simpl.
+        {
+        pose proof
+          (open_slot_and_skip_lower_local_state_wf
+             s (st:=st) Hwf)
+          as [Hlog Hfinalized].
+        split.
+        {
+          apply flush_completed_log_wf.
+          { exact Hlog. }
+          intros pv Hin.
+          destruct Hin as [Hin | Hin].
+          { subst pv.
+            apply Hrecover. }
+          apply Hfinalized.
+          exact Hin.
+        }
+        intros pv Hin.
+        destruct Hin as [Hin | Hin].
+        { subst pv.
+          apply Hrecover. }
+        apply Hfinalized.
+        exact Hin.
+        }
+        apply open_slot_and_skip_lower_local_state_wf.
+        exact Hwf.
+      }
+      simpl.
       apply open_slot_and_skip_lower_local_state_wf.
       exact Hwf.
     }
@@ -8277,16 +8686,18 @@ Section McpInputHandlerProofs.
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       slot_ok (metablock_slot mb)) ->
+    (forall s, inp = MInputOpenSlot s -> slot_ok s) ->
     mcp_local_state_uses_slots slot_ok st ->
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     mcp_local_state_uses_slots slot_ok st'.
   Proof.
-    intros Hrecover_slot Hmvba_slot Huses.
+    intros Hrecover_slot Hmvba_slot Hopen_slot Huses.
     destruct inp as [proposal|s|s mb cert]; simpl.
     {
       destruct
@@ -8301,6 +8712,61 @@ Section McpInputHandlerProofs.
     {
       destruct (slot_opened s st || slot_resolved s st); simpl.
       { exact Huses. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          simpl.
+        {
+        pose proof
+          (open_slot_and_skip_lower_uses_slots
+             (slot_ok:=slot_ok) s (st:=st) Huses)
+          as [Hlog Hfinalized].
+        pose proof
+          (finalization_certificate_for_slot
+             s
+             (mls_finalization_certificates (add_open_slot s st))
+             (cert:=retained)
+             Hretained) as Hcert_slot.
+        pose proof
+          (Hrecover_slot
+             (retained_finalization_slot retained)
+             (retained_finalization_entries retained)) as Hpv_slot.
+        assert (Hslot_ok : slot_ok s).
+        { apply Hopen_slot with (s:=s).
+          reflexivity. }
+        split.
+        {
+          apply flush_completed_log_uses_slots.
+          { exact Hlog. }
+          unfold finalized_vectors_use_slots, vectors_use_slots in *.
+          intros pv Hin.
+          destruct Hin as [Hin | Hin].
+          { subst pv.
+            rewrite Hpv_slot, Hcert_slot.
+            exact Hslot_ok. }
+          apply Hfinalized.
+          exact Hin.
+        }
+        unfold finalized_vectors_use_slots, vectors_use_slots in *.
+        intros pv Hin.
+        destruct Hin as [Hin | Hin].
+        { subst pv.
+          rewrite Hpv_slot, Hcert_slot.
+          exact Hslot_ok. }
+        apply Hfinalized.
+        exact Hin.
+        }
+        apply open_slot_and_skip_lower_uses_slots.
+        exact Huses.
+      }
+      simpl.
       apply open_slot_and_skip_lower_uses_slots.
       exact Huses.
     }
@@ -8319,6 +8785,15 @@ Section McpInputHandlerProofs.
   Lemma honest_input_handler_vectors_satisfy
       (P : ProposalVectorT -> Prop)
       (me : Validator) (inp : McpInputT) (st : McpLocalStateT) :
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      P (recover_proposals s entries)) ->
+    (forall s entries
+       (cert : list (@FallbackCommitVoteRecord Validator Root Sig)),
+      fallback_commit_certificate_valid
+        validators sign_fallback_entry sign_commit_entries
+        s entries cert = true ->
+      P (recover_proposals s entries)) ->
     (forall mb cert,
       valid_mvba_certificate mb cert = true ->
       P (recover_proposals (metablock_slot mb) (metablock_entries mb))) ->
@@ -8326,12 +8801,13 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     mcp_local_state_vectors_satisfy P st'.
   Proof.
-    intros Hmvba_vector Hsatisfy.
+    intros Hfast_vector Hfallback_vector Hmvba_vector Hsatisfy.
     destruct inp as [proposal|s|s mb cert]; simpl.
     {
       destruct
@@ -8346,6 +8822,54 @@ Section McpInputHandlerProofs.
     {
       destruct (slot_opened s st || slot_resolved s st); simpl.
       { exact Hsatisfy. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained) eqn:Hvalid;
+          simpl.
+        {
+          assert (Hnew :
+            P
+              (recover_proposals
+                 (retained_finalization_slot retained)
+                 (retained_finalization_entries retained))).
+          {
+            destruct retained as
+              [retained_slot entries fast_cert |
+               retained_slot entries fallback_cert];
+              simpl in Hvalid |- *.
+            { eapply Hfast_vector. exact Hvalid. }
+            eapply Hfallback_vector.
+            exact Hvalid.
+          }
+          pose proof
+            (open_slot_and_skip_lower_vectors_satisfy
+               (P:=P) s Hsatisfy) as [Hlog Hfinalized].
+          split.
+          {
+            apply flush_completed_log_vectors_satisfy.
+            { exact Hlog. }
+            intros pv Hin.
+            destruct Hin as [Hin | Hin].
+            { subst pv. exact Hnew. }
+            apply Hfinalized.
+            exact Hin.
+          }
+          intros pv Hin.
+          destruct Hin as [Hin | Hin].
+          { subst pv. exact Hnew. }
+          apply Hfinalized.
+          exact Hin.
+        }
+        apply open_slot_and_skip_lower_vectors_satisfy.
+        exact Hsatisfy.
+      }
       apply open_slot_and_skip_lower_vectors_satisfy.
       exact Hsatisfy.
     }
@@ -8369,8 +8893,9 @@ Section McpInputHandlerProofs.
     let '(_, st', _) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     mcp_local_state_log_resolution_wf st'.
   Proof.
@@ -8389,6 +8914,47 @@ Section McpInputHandlerProofs.
     {
       destruct (slot_opened s st || slot_resolved s st); simpl.
       { exact Hresolution. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          simpl.
+        {
+          pose proof
+            (open_slot_and_skip_lower_log_resolution_wf
+               s (st:=st) Hresolution)
+            as [Hlog_resolved Hcompleted_finalized].
+          apply update_slot_state_log_resolution_wf.
+          split.
+          {
+            apply flush_completed_log_slots_resolved.
+            {
+              apply log_slots_resolved_completed_cons.
+              exact Hlog_resolved.
+            }
+            apply completed_slots_have_finalized_vectors_cons.
+            {
+              rewrite Hrecover_slot.
+              reflexivity.
+            }
+            exact Hcompleted_finalized.
+          }
+          apply completed_slots_have_finalized_vectors_cons.
+          {
+            rewrite Hrecover_slot.
+            reflexivity.
+          }
+          exact Hcompleted_finalized.
+        }
+        apply open_slot_and_skip_lower_log_resolution_wf.
+        exact Hresolution.
+      }
       apply open_slot_and_skip_lower_log_resolution_wf.
       exact Hresolution.
     }
@@ -8409,8 +8975,9 @@ Section McpInputHandlerProofs.
     let '(_, _, sent) :=
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _
-        validators sign_fallback_entry sign_commit_entries valid_mvba_input
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     length sent <= length validators.
   Proof.
@@ -8422,8 +8989,28 @@ Section McpInputHandlerProofs.
         simpl; lia.
     }
     {
-      destruct (slot_opened s st || slot_resolved s st);
-        simpl; lia.
+      destruct (slot_opened s st || slot_resolved s st); simpl.
+      { lia. }
+      destruct
+        (finalization_certificate_for
+           s
+           (mls_finalization_certificates
+              (add_open_slot s st))) as [retained|].
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate retained);
+          simpl.
+        {
+          unfold broadcast.
+          rewrite List.length_map.
+          lia.
+        }
+        lia.
+      }
+      simpl.
+      lia.
     }
     destruct
       (bool_decide
@@ -8450,6 +9037,8 @@ Section McpInputTimerCommandProofs.
            MvbaCert : Type}.
   Context `{!EqDecision Validator}.
   Context `{!EqDecision Payload}.
+  Context `{!EqDecision Root}.
+  Context `{!EqDecision Sig}.
 
   Let SlotT : Type := Slot Validator.
   Let EntryT : Type := @Entry Validator Root.
@@ -8472,6 +9061,8 @@ Section McpInputTimerCommandProofs.
     Validator -> SlotT -> list EntryT -> Sig.
   Variable recover_proposals :
     SlotT -> list EntryT -> ProposalVectorT.
+  Variable valid_fast_commit_certificate :
+    SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
@@ -8490,8 +9081,9 @@ Section McpInputTimerCommandProofs.
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate me (MInputOpenSlot s) st =
       (outs, st', sent) ->
     In (MOutputOpened s) outs ->
@@ -9017,20 +9609,11 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false));
         simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs st_commit].
-        simpl.
-        rewrite mcp_net_broadcast_length.
+        destruct (active_participating s st); simpl.
+        {
+          rewrite mcp_net_broadcast_length.
+          lia.
+        }
         lia.
       }
       {
@@ -9154,20 +9737,11 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false));
         simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs st_commit].
-        simpl.
-        rewrite mcp_net_broadcast_length.
+        destruct (active_participating s st); simpl.
+        {
+          rewrite mcp_net_broadcast_length.
+          lia.
+        }
         lia.
       }
       lia.
@@ -9981,20 +10555,11 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false)) eqn:Hguard;
         simpl.
       { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs st_commit].
-        simpl.
-        repeat rewrite update_slot_state_preserves_log.
-        apply flush_completed_log_extends. }
+          (active_participating s st);
+          simpl.
+        { repeat rewrite update_slot_state_preserves_log.
+          apply flush_completed_log_extends. }
+        apply log_extends_refl. }
       apply log_extends_refl. }
     { destruct
         (bool_decide
@@ -10065,20 +10630,11 @@ Section McpNetHandlerProofs.
             slot_skipped s st = false));
         simpl.
       { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs st_commit].
-        simpl.
-        repeat rewrite update_slot_state_preserves_log.
-        apply flush_completed_log_extends. }
+          (active_participating s st);
+          simpl.
+        { repeat rewrite update_slot_state_preserves_log.
+          apply flush_completed_log_extends. }
+        apply log_extends_refl. }
       apply log_extends_refl. }
     apply log_extends_refl.
   Qed.
@@ -10269,7 +10825,6 @@ Section McpNetHandlerProofs.
               as [outs_commit st_commit] eqn:Hemit.
             simpl in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
-            rewrite remember_finalization_certificate_preserves_log.
             rewrite update_slot_state_preserves_log.
             simpl in Hin.
             destruct Hin as [Hin | [Hin | [Hin | []]]].
@@ -10282,34 +10837,38 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
-    { destruct
-        (bool_decide
-           (valid_fast_commit_certificate s entries cert = true /\
-            slot_finalized s st = false /\
-            slot_skipped s st = false)) eqn:Hguard;
-        simpl in Hhandler.
       { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        rewrite remember_finalization_certificate_preserves_log.
-        rewrite update_slot_state_preserves_log.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { inversion Hin.
-          reflexivity. }
-        { discriminate. } }
+          (bool_decide
+             (valid_fast_commit_certificate s entries cert = true /\
+              slot_finalized s st = false /\
+              slot_skipped s st = false)) eqn:Hguard;
+          simpl in Hhandler.
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                       (entry_proposer entry, EvidenceFastQC entry []))
+                     entries)
+                  None)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert) st))
+            as [outs_commit st_commit] eqn:Hemit.
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          rewrite update_slot_state_preserves_log.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { inversion Hin.
+            reflexivity. }
+          { discriminate. } }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     { destruct
         (bool_decide
@@ -10390,7 +10949,6 @@ Section McpNetHandlerProofs.
                  st_before_commit) as [outs_commit st_commit].
             simpl in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
-            rewrite remember_finalization_certificate_preserves_log.
             rewrite update_slot_state_preserves_log.
             simpl in Hin.
             destruct Hin as [Hin | [Hin | [Hin | []]]].
@@ -10400,35 +10958,39 @@ Section McpNetHandlerProofs.
           inversion Hhandler; subst; simpl in Hin; contradiction. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
-    { destruct
-        (bool_decide
-           (fallback_commit_certificate_valid
-              validators sign_fallback_entry sign_commit_entries
-              s entries cert = true /\
-            slot_finalized s st = false /\
-            slot_skipped s st = false));
-        simpl in Hhandler.
       { destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                      (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit].
-        simpl in Hhandler.
-        inversion Hhandler; subst; clear Hhandler.
-        rewrite remember_finalization_certificate_preserves_log.
-        rewrite update_slot_state_preserves_log.
-        simpl in Hin.
-        destruct Hin as [Hin | [Hin | [Hin | []]]].
-        { discriminate. }
-        { inversion Hin. reflexivity. }
-        { discriminate. } }
+          (bool_decide
+             (fallback_commit_certificate_valid
+                validators sign_fallback_entry sign_commit_entries
+                s entries cert = true /\
+              slot_finalized s st = false /\
+              slot_skipped s st = false));
+          simpl in Hhandler.
+      { destruct (active_participating s st) eqn:Hactive;
+          simpl in Hhandler.
+        { destruct
+            (@emit_commit_outputs
+               Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+               recover_proposals s
+               (mkMetaBlock
+                  s
+                  (List.map
+                     (fun entry =>
+                        (entry_proposer entry, EvidenceFallbackQC entry []))
+                     entries)
+                  (Some []))
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert) st))
+            as [outs_commit st_commit].
+          simpl in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          rewrite update_slot_state_preserves_log.
+          simpl in Hin.
+          destruct Hin as [Hin | [Hin | [Hin | []]]].
+          { discriminate. }
+          { inversion Hin. reflexivity. }
+          { discriminate. } }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
