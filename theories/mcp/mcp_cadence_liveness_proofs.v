@@ -7725,4 +7725,263 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma timed_step_post_packet_sent_or_pre
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params)
+      (p : @timed_packet params) :
+    @timed_step params net net' ev ->
+    In p (tn_packets net') ->
+    In p (event_sent_packets ev) \/ In p (tn_packets net).
+  Proof.
+    intros Hstep Hin.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+          new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in Hin |- *.
+    {
+      apply in_app_iff in Hin.
+      destruct Hin as [Hin_new | Hin_old].
+      {
+        left.
+        destruct
+          (net_timer_commands
+             (local_time (tp_dst delivered) event_time)
+             (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+             (tn_state net0 (tp_dst delivered)));
+          simpl;
+          exact Hin_new.
+      }
+      {
+        right.
+        rewrite Hpackets.
+        apply in_app_iff in Hin_old.
+        apply in_app_iff.
+        destruct Hin_old as [Hin_pre | Hin_post].
+        {
+          left.
+          exact Hin_pre.
+        }
+        {
+          right.
+          simpl.
+          right.
+          exact Hin_post.
+        }
+      }
+    }
+    all:
+      try (
+        apply in_app_iff in Hin;
+        destruct Hin as [Hin_new | Hin_old];
+        [ left; exact Hin_new
+        | right; exact Hin_old ]).
+    {
+      right.
+      rewrite Hpackets.
+      apply in_app_iff in Hin.
+      apply in_app_iff.
+      destruct Hin as [Hin_pre | Hin_post].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl.
+        right.
+        exact Hin_post.
+      }
+    }
+    {
+      right.
+      exact Hin.
+    }
+  Qed.
+
+  (**
+    A watched Chorus packet emitted by a composed step is emitted by the paired
+    projected step.  The queue simulation supplies a target packet with the
+    same operational contents.  It cannot be an old target packet: an old
+    watched target packet would project back to an old source packet, whose
+    send time is strictly before the current event.
+  *)
+  Lemma cadence_projected_step_source_sent_packet
+      (source_trace : list CadenceEventT)
+      (watched_slot : SlotT)
+      (source_event : CadenceEventT)
+      (target_event :
+        @timed_event
+          (CadenceProjectedMcpTimedParams source_trace watched_slot))
+      (source_packet : @timed_packet CadenceTimedParamsT)
+      (dst : Validator) (msg : McpMessageT) :
+    cadence_timed_step_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      source_event target_event ->
+    In source_packet (event_sent_packets source_event) ->
+    project_cadence_packet_body watched_slot source_packet =
+      Some (dst, msg) ->
+    exists target_packet,
+      In target_packet (event_sent_packets target_event) /\
+      cadence_packet_projects
+        (source_trace:=source_trace) (watched_slot:=watched_slot)
+        source_packet target_packet.
+  Proof using Type.
+    intros Hprojects Hsource_sent Hsource_body.
+    destruct Hprojects as
+      (rest & source_before & source_after & target_before & target_after
+       & Hsource_step & Htarget_step & Hbefore & Hafter
+       & Hsource_sent_by_time & _Htimer_projects & _Hschedule_projects).
+    assert
+      (Hsource_after :
+        In source_packet (tn_packets source_after)).
+    {
+      eapply cadence_timed_step_event_sent_packet_in_post_queue.
+      {
+        exact Hsource_step.
+      }
+      {
+        exact Hsource_sent.
+      }
+    }
+    apply in_split in Hsource_after.
+    destruct Hsource_after as
+      [source_prefix [source_suffix Hsource_queue]].
+    pose proof (cadence_projected_packets Hafter) as Hqueue_projects.
+    rewrite Hsource_queue in Hqueue_projects.
+    destruct
+      (cadence_packet_queue_projects_extract_projected
+         (target_queue:=tn_packets target_after)
+         (dst:=dst) (msg:=msg)
+         source_prefix source_suffix source_packet
+         Hqueue_projects Hsource_body)
+      as
+        (target_prefix & target_packet & target_suffix
+         & Htarget_queue & Hpacket_projects & _Hrest_projects).
+    assert
+      (Htarget_after :
+        In target_packet (tn_packets target_after)).
+    {
+      rewrite Htarget_queue.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    destruct
+      (timed_step_post_packet_sent_or_pre
+         target_packet Htarget_step Htarget_after)
+      as [Htarget_sent | Htarget_before].
+    {
+      exists target_packet.
+      split; assumption.
+    }
+    {
+      exfalso.
+      pose proof Hpacket_projects as Hpacket_fields.
+      destruct Hpacket_fields as
+        [_Hsender [_Hsrc [_Hdst [Hsent_at
+          [_Hbody Htarget_watched]]]]].
+      destruct
+        (cadence_packet_queue_projects_target_watched_source
+           (source_queue:=tn_packets source_before)
+           (target_queue:=tn_packets target_before)
+           target_packet
+           (cadence_projected_packets Hbefore)
+           Htarget_before Htarget_watched)
+        as [source_old [Hsource_old Hsource_old_projects]].
+      pose proof
+        (Hsource_sent_by_time source_old Hsource_old)
+        as Hsource_old_time.
+      pose proof
+        (@timed_step_event_sent_at
+           CadenceTimedParamsT
+           source_before source_after source_event source_packet
+           Hsource_step Hsource_sent)
+        as Hsource_packet_time.
+      pose proof
+        (cadence_projected_time Hbefore)
+        as Hbefore_time.
+      destruct (timed_step_time Hsource_step)
+        as [Hsource_event_after _Hsource_after_time].
+      destruct Hsource_old_projects as
+        [_Hold_sender [_Hold_src [_Hold_dst [Hold_sent_at
+          [_Hold_body _Hold_watched]]]]].
+      assert
+        (Hsame_sent_at :
+          tp_sent_at source_old = tp_sent_at source_packet).
+      {
+        rewrite <- Hold_sent_at.
+        exact Hsent_at.
+      }
+      rewrite Hsame_sent_at, Hsource_packet_time in Hsource_old_time.
+      apply (Nat.lt_irrefl (te_time source_event)).
+      exact
+        (Nat.le_lt_trans
+           (te_time source_event)
+           (tn_time source_before)
+           (te_time source_event)
+           Hsource_old_time Hsource_event_after).
+    }
+  Qed.
+
+  Lemma cadence_projected_trace_source_sent_packet
+      (source_events : list CadenceEventT)
+      (watched_slot : SlotT)
+      (target_events :
+        list
+          (@timed_event
+             (CadenceProjectedMcpTimedParams source_events watched_slot)))
+      (source_packet : @timed_packet CadenceTimedParamsT)
+      (dst : Validator) (msg : McpMessageT) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    @sent_in_trace CadenceTimedParamsT source_packet source_events ->
+    project_cadence_packet_body watched_slot source_packet =
+      Some (dst, msg) ->
+    exists target_packet,
+      @sent_in_trace
+        (CadenceProjectedMcpTimedParams source_events watched_slot)
+        target_packet target_events /\
+      cadence_packet_projects
+        (source_trace:=source_events) (watched_slot:=watched_slot)
+        source_packet target_packet.
+  Proof.
+    intros Hprojects Hsent Hsource_body.
+    destruct Hsent as [source_event [Hin_source Hsent_source]].
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hprojects Hin_source)
+      as [target_event [Hin_target Hstep_projects]].
+    destruct
+      (cadence_projected_step_source_sent_packet
+         (source_trace:=source_events) (watched_slot:=watched_slot)
+         (source_event:=source_event) (target_event:=target_event)
+         (dst:=dst) (msg:=msg) source_packet
+         Hstep_projects Hsent_source Hsource_body)
+      as [target_packet [Hsent_target Hpacket_projects]].
+    exists target_packet.
+    split.
+    {
+      exists target_event.
+      split; assumption.
+    }
+    {
+      exact Hpacket_projects.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
