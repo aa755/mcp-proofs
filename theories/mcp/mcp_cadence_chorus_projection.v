@@ -166,20 +166,6 @@ Section McpCadenceChorusProjection.
   Definition CadenceProjectionSourcePacket : Type :=
     @timed_packet CadenceProjectionSourceTimedParams.
 
-  (** The slot named by each Chorus network message. *)
-  Definition mcp_message_slot (msg : McpMessageT) : SlotT :=
-    match msg with
-    | MMsgChunk chunk => chunk_header_slot (chunk_message_header chunk)
-    | MMsgVote vote => vote_message_slot vote
-    | MMsgFastBlock s _ => s
-    | MMsgCommitVote vote => commit_vote_slot vote
-    | MMsgFastCommitQC s _ _ => s
-    | MMsgFallbackVote vote => fallback_vote_slot vote
-    | MMsgFallbackCommitVote vote => fallback_commit_vote_slot vote
-    | MMsgFallbackCommitQC s _ _ => s
-    | MMsgCommit s _ _ => s
-    end.
-
   Definition mcp_message_for_slot
       (watched : SlotT) (msg : McpMessageT) : bool :=
     bool_decide (mcp_message_slot msg = watched).

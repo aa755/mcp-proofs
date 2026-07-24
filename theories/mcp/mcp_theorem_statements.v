@@ -1780,19 +1780,24 @@ Section McpTheoremStatements.
         active_slot_bound * (network_delta + 1) <
       queue_capacity;
     (**
-      Honest-to-honest packets sent after GST are delivered within the network
-      delay bound when retained by the per-sender bounded queue.  Delivery
-      identifies packets by their operational contents rather than the ghost
-      [tp_id], so the same theorem can be reused by a composed execution that
-      filters unrelated traffic and therefore allocates different packet ids.
-      Retention is not assumed here; it is the protocol proof obligation
-      discharged from the bounded-active-slot fact above plus the executable
-      handlers' deduplication and send bounds.
+      Honest-to-honest packets for watched slots that are sent after GST are
+      delivered within the network delay bound when retained by the per-sender
+      bounded queue.  Off-window slot traffic is irrelevant to this finite
+      liveness theorem and remains unconstrained.  Delivery identifies packets
+      by their operational contents rather than the ghost [tp_id], so the same
+      theorem can be reused by a composed execution that filters unrelated
+      traffic and therefore allocates different packet ids.  Retention is not
+      assumed here; it is the protocol proof obligation discharged from the
+      bounded-active-slot fact above plus the executable handlers'
+      deduplication and send bounds.
     *)
     mcp_liveness_bounded_queue_synchrony :
       @bounded_queue_same_contents_delivery_after McpTimedParamsT
         GST network_delta queue_capacity
-        mcp_reliable_packet tr (tn_time net);
+        (fun p =>
+          mcp_reliable_packet p /\
+          In (mcp_message_slot (tp_body p)) watched_slots)
+        tr (tn_time net);
     (**
       External inputs are signature-safe at the MVBA/module boundary.  This is
       stronger than causal provenance for signatures already in FastQC-shaped
