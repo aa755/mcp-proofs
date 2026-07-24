@@ -37,6 +37,7 @@ Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.verditimed.timed_nw_semantics.
 
 Import ListNotations.
@@ -1697,7 +1698,19 @@ Section McpCadencePublicSafetyStatement.
       SlotT -> list FallbackVoteMessageT -> option MetaBlockT :=
     fun s votes => Some (fallback_metablock_from_votes validators s votes).
 
-  Variable conductor_config : @AcsConductorConfig Validator.
+  Variable window_size readiness_threshold slot_period : nat.
+  Variable slot_proposers_at : nat -> list Validator.
+
+  (**
+    The closed public model uses the executable periodic Conductor
+    configuration.  In particular, the slot-search operation is
+    [periodic_first_slot_starting_at_or_after], rather than an unconstrained
+    Section parameter.
+  *)
+  Let conductor_config : @AcsConductorConfig Validator :=
+    periodic_conductor_config
+      window_size readiness_threshold network_delta clock_epsilon
+      slot_period slot_proposers_at.
   Variable acs_decision_delay : LocalTime.
   Variable byzantine_handlers :
     @CadenceByzantineHandlers
@@ -2004,7 +2017,7 @@ Section McpCadencePublicSafetyStatement.
   *)
   Definition cadence_public_liveness_target : Prop :=
     forall
-      (GST ell conductor_open_lag timer_lag mvba_latency slot_period : nat)
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT),
