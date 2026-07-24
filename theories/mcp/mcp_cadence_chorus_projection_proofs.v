@@ -6367,6 +6367,76 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_projected_trace_target_sent_packet
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (target_packet : @timed_packet TargetTimedParams) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    @sent_in_trace TargetTimedParams target_packet target_events ->
+    mcp_message_for_slot
+      watched_slot (tp_body target_packet) = true ->
+    exists source_packet,
+      @sent_in_trace SourceTimedParams source_packet source_events /\
+      cadence_packet_projects source_packet target_packet.
+  Proof.
+    intros Hprojects Hsent Hwatched.
+    destruct Hsent as [target_event [Hin_target Hsent_target]].
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hprojects Hin_target)
+      as [source_event [Hin_source Hstep_projects]].
+    destruct
+      (cadence_projected_step_target_sent_packet
+         target_packet Hstep_projects Hsent_target Hwatched)
+      as [source_packet [Hsent_source Hpacket_projects]].
+    exists source_packet.
+    split.
+    {
+      exists source_event.
+      split.
+      {
+        exact Hin_source.
+      }
+      {
+        exact Hsent_source.
+      }
+    }
+    {
+      exact Hpacket_projects.
+    }
+  Qed.
+
+  Lemma cadence_packet_projects_reliable
+      (source_packet : @timed_packet SourceTimedParams)
+      (target_packet : @timed_packet TargetTimedParams) :
+    cadence_packet_projects source_packet target_packet ->
+    mcp_reliable_packet target_packet ->
+    cadence_reliable_packet source_packet.
+  Proof using Type.
+    intros Hprojects Hreliable.
+    destruct Hprojects as
+      [Hsender [_Hsrc [Hdst [_Hsent_at [_Hbody _Hwatched]]]]].
+    destruct Hreliable as [Hhonest_sender Hhonest_dst].
+    split.
+    {
+      unfold cadence_honest_node.
+      unfold honest_node in Hhonest_sender.
+      exact
+        (eq_trans
+           (f_equal node_is_honest (eq_sym Hsender))
+           Hhonest_sender).
+    }
+    {
+      unfold cadence_honest_node.
+      unfold honest_node in Hhonest_dst.
+      exact
+        (eq_trans
+           (f_equal node_is_honest (eq_sym Hdst))
+           Hhonest_dst).
+    }
+  Qed.
+
   Lemma cadence_startup_by_projected_trace
       (source_events : list SourceEventT)
       (target_events : list (@timed_event TargetTimedParams))
