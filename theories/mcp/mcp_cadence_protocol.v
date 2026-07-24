@@ -885,10 +885,23 @@ Section McpCadenceProtocol.
     then ([], chorus, [], [])
     else
       let chorus' := open_slot_and_skip_lower s chorus in
-      ([MOutputOpened s; MOutputLog (mls_log chorus')],
-       chorus',
-       [],
-       slot_phase_timer_commands network_delta phase_gap clock_epsilon s).
+      match
+        finalization_certificate_for
+          s (mls_finalization_certificates chorus')
+      with
+      | Some cert =>
+          let '(outputs, chorus'', sent) :=
+            finalize_retained_certificate validators cert chorus' in
+          (MOutputOpened s :: outputs,
+           chorus'',
+           sent,
+           slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
+      | None =>
+          ([MOutputOpened s; MOutputLog (mls_log chorus')],
+           chorus',
+           [],
+           slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
+      end.
 
   Fixpoint mcp_outputs_have_log
       (outputs : list McpOutputT) : bool :=
@@ -1036,14 +1049,6 @@ Section McpCadenceProtocol.
         list (timer_command CadenceTimer) :=
     match msg with
     | CMsgChorus chorus_msg =>
-        let active_transfer :=
-          match chorus_msg with
-          | MMsgFastCommitQC s _ _ | MMsgFallbackCommitQC s _ _ =>
-              active_participating s (cls_chorus st)
-          | _ => true
-          end in
-        if active_transfer
-        then
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_net_handler
             validators phase_gap
@@ -1062,7 +1067,6 @@ Section McpCadenceProtocol.
             me now mcp_outputs chorus'
             (cls_conductor st) (cls_acs st) in
         (outputs, st', wrap_mcp_sent mcp_sent ++ routed_sent, timer_commands)
-        else ([], st, [], [])
     | CMsgAcs acs_msg =>
         let '(acs_outputs, acs', acs_sent) :=
           cadence_acs_handle_message me src acs_msg (cls_acs st) in

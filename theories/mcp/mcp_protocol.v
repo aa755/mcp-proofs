@@ -731,10 +731,12 @@ Section McpProtocol.
       (retained_fast_slot : SlotT)
       (retained_fast_entries : list Entry)
       (retained_fast_certificate : FastCommitCert)
+      (retained_fast_proposals : ProposalVectorT)
   | RetainedFallbackCommitCertificate
       (retained_fallback_slot : SlotT)
       (retained_fallback_entries : list Entry)
-      (retained_fallback_certificate : list FallbackCommitVoteRecord).
+      (retained_fallback_certificate : list FallbackCommitVoteRecord)
+      (retained_fallback_proposals : ProposalVectorT).
 
   #[global] Instance retained_finalization_certificate_eq_decision :
     EqDecision RetainedFinalizationCertificate.
@@ -743,8 +745,15 @@ Section McpProtocol.
   Definition retained_finalization_slot
       (cert : RetainedFinalizationCertificate) : SlotT :=
     match cert with
-    | RetainedFastCommitCertificate s _ _ => s
-    | RetainedFallbackCommitCertificate s _ _ => s
+    | RetainedFastCommitCertificate s _ _ _ => s
+    | RetainedFallbackCommitCertificate s _ _ _ => s
+    end.
+
+  Definition retained_finalization_proposals
+      (cert : RetainedFinalizationCertificate) : ProposalVectorT :=
+    match cert with
+    | RetainedFastCommitCertificate _ _ _ proposals => proposals
+    | RetainedFallbackCommitCertificate _ _ _ proposals => proposals
     end.
 
   Inductive McpMessage : Type :=
@@ -794,9 +803,9 @@ Section McpProtocol.
   Definition retained_finalization_message
       (cert : RetainedFinalizationCertificate) : McpMessage :=
     match cert with
-    | RetainedFastCommitCertificate s entries fast_cert =>
+    | RetainedFastCommitCertificate s entries fast_cert _ =>
         MMsgFastCommitQC s entries fast_cert
-    | RetainedFallbackCommitCertificate s entries fallback_cert =>
+    | RetainedFallbackCommitCertificate s entries fallback_cert _ =>
         MMsgFallbackCommitQC s entries fallback_cert
     end.
 
@@ -903,10 +912,12 @@ Section McpProtocol.
     (* Finalized vectors waiting for the Conductor completion frontier. *)
     mls_finalized_vectors : list ProposalVectorT;
     (*
-      Opaque commitment certificates retained for retransmission.  A node that
-      finalized before GST may be the only honest holder of the certificate;
-      retaining the original wire message lets it answer a fresh post-GST vote
-      retry without reconstructing an abstract certificate.
+      Valid commitment certificates retained either for later activation or
+      for retransmission.  A certificate received before the slot is active
+      remains here until opening executes its blocked receive rule.  After
+      finalization, retaining the original wire evidence lets the node answer
+      a fresh post-GST vote retry without reconstructing an abstract
+      certificate.
     *)
     mls_finalization_certificates : list RetainedFinalizationCertificate;
     (* Slots opened by the conductor layer. *)
@@ -1309,10 +1320,9 @@ Section McpProtocol.
       mss_finalized := true;
     |}.
 
-  Definition emit_commit_outputs
-      (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
+  Definition emit_finalization_outputs
+      (s : SlotT) (pv : ProposalVectorT) (st : McpLocalState)
       : list McpOutput * McpLocalState :=
-    let pv := recover_proposals s (metablock_entries mb) in
     let completed := slot_number s :: mls_completed_slots st in
     let finalized := pv :: mls_finalized_vectors st in
     let new_log :=
@@ -1332,6 +1342,25 @@ Section McpProtocol.
     ([MOutputFinalized pv; MOutputLog new_log; MOutputCompleted (slot_number s)],
      st').
 
+  Definition emit_commit_outputs
+      (s : SlotT) (mb : MetaBlock) (st : McpLocalState)
+      : list McpOutput * McpLocalState :=
+    emit_finalization_outputs
+      s (recover_proposals s (metablock_entries mb)) st.
+
+  Definition finalize_retained_certificate
+      (cert : RetainedFinalizationCertificate)
+      (st : McpLocalState)
+      : list McpOutput * McpLocalState *
+        list (Validator * McpMessage) :=
+    let s := retained_finalization_slot cert in
+    let '(outputs, st') :=
+      emit_finalization_outputs
+        s (retained_finalization_proposals cert) st in
+    (outputs,
+     update_slot_state s mark_slot_finalized st',
+     broadcast (retained_finalization_message cert)).
+
   Definition honest_input_handler
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -1347,9 +1376,25 @@ Section McpProtocol.
         then ([], st, [])
         else
           let st' := open_slot_and_skip_lower s st in
-          ([MOutputOpened s; MOutputLog (mls_log st')],
-           st',
-           [])
+          (*
+            The paper keeps messages whose rules are blocked before
+            participation in a local receive buffer.  A retained commitment
+            proof is therefore processed atomically when this input activates
+            the slot.
+          *)
+          match
+            finalization_certificate_for
+              s (mls_finalization_certificates st')
+          with
+          | Some cert =>
+              let '(outputs, st'', sent) :=
+                finalize_retained_certificate cert st' in
+              (MOutputOpened s :: outputs, st'', sent)
+          | None =>
+              ([MOutputOpened s; MOutputLog (mls_log st')],
+               st',
+               [])
+          end
     | MInputMvbaDecision s mb cert =>
         let slot_state := get_slot_state s st in
         if bool_decide
@@ -2562,23 +2607,11 @@ Section McpProtocol.
             if bool_decide
                  (valid_fast_commit_certificate s entries cert = true)
             then
-              let mb :=
-                mkMetaBlock
-                  s
-                  (List.map
-                     (fun entry =>
-                        (entry_proposer entry, EvidenceFastQC entry []))
-                     entries)
-                  None in
-              let '(outs, st'') := emit_commit_outputs s mb st' in
               let retained :=
-                RetainedFastCommitCertificate s entries cert in
-              let final_msg := retained_finalization_message retained in
-              (outs,
-               remember_finalization_certificate
-                 retained
-                 (update_slot_state s mark_slot_finalized st''),
-               broadcast final_msg)
+                RetainedFastCommitCertificate
+                  s entries cert (recover_proposals s entries) in
+              finalize_retained_certificate
+                retained (remember_finalization_certificate retained st')
             else ([], st', [])
           | None =>
               ([], put_slot_state s slot_state st, [])
@@ -2590,22 +2623,14 @@ Section McpProtocol.
               slot_finalized s st = false /\
               slot_skipped s st = false)
         then
-          let mb :=
-            mkMetaBlock
-              s
-              (List.map
-                 (fun entry => (entry_proposer entry, EvidenceFastQC entry []))
-                 entries)
-              None in
-          let '(outs, st') := emit_commit_outputs s mb st in
           let retained :=
-            RetainedFastCommitCertificate s entries cert in
-          let final_msg := retained_finalization_message retained in
-          (outs,
-           remember_finalization_certificate
-             retained
-             (update_slot_state s mark_slot_finalized st'),
-           broadcast final_msg)
+            RetainedFastCommitCertificate
+              s entries cert (recover_proposals s entries) in
+          let st' := remember_finalization_certificate retained st in
+          (* Receiving is pure buffering until Conductor opens the slot. *)
+          if active_participating s st
+          then finalize_retained_certificate retained st'
+          else ([], st', [])
         else ([], st, [])
     | MMsgFallbackVote vote =>
         let s := fallback_vote_slot vote in
@@ -2645,24 +2670,11 @@ Section McpProtocol.
           | Some cert =>
               if fallback_commit_certificate_valid s entries cert
               then
-                let mb :=
-                  mkMetaBlock
-                    s
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry,
-                           EvidenceFallbackQC entry []))
-                       entries)
-                    (Some []) in
-                let '(outs, st'') := emit_commit_outputs s mb st' in
                 let retained :=
-                  RetainedFallbackCommitCertificate s entries cert in
-                let final_msg := retained_finalization_message retained in
-                (outs,
-                 remember_finalization_certificate
-                   retained
-                   (update_slot_state s mark_slot_finalized st''),
-                 broadcast final_msg)
+                  RetainedFallbackCommitCertificate
+                    s entries cert (recover_proposals s entries) in
+                finalize_retained_certificate
+                  retained (remember_finalization_certificate retained st')
               else ([], st', [])
           | None => ([], st', [])
           end
@@ -2673,23 +2685,14 @@ Section McpProtocol.
               slot_finalized s st = false /\
               slot_skipped s st = false)
         then
-          let mb :=
-            mkMetaBlock
-              s
-              (List.map
-                 (fun entry =>
-                    (entry_proposer entry, EvidenceFallbackQC entry []))
-                 entries)
-              (Some []) in
-          let '(outs, st') := emit_commit_outputs s mb st in
           let retained :=
-            RetainedFallbackCommitCertificate s entries cert in
-          let final_msg := retained_finalization_message retained in
-          (outs,
-           remember_finalization_certificate
-             retained
-             (update_slot_state s mark_slot_finalized st'),
-           broadcast final_msg)
+            RetainedFallbackCommitCertificate
+              s entries cert (recover_proposals s entries) in
+          let st' := remember_finalization_certificate retained st in
+          (* Receiving is pure buffering until Conductor opens the slot. *)
+          if active_participating s st
+          then finalize_retained_certificate retained st'
+          else ([], st', [])
         else ([], st, [])
     | MMsgCommit _ _ _ => ([], st, [])
     end.
