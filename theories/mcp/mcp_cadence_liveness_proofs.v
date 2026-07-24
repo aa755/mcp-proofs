@@ -8101,4 +8101,225 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    A recurring MVBA timer callback in the composed execution supplies a
+    delivered first-round vote in the projected Chorus execution.  This is the
+    retry step used by the recovery proof: all protocol behavior is obtained
+    from the executable timer handler, while clock skew and packet delivery
+    are the only environment facts used here.
+  *)
+  Lemma cadence_projected_retry_vote_delivered_by_network_deadline
+      (source_events : list CadenceEventT) (net : CadenceNetworkT)
+      (watched_slot : SlotT)
+      (target_events :
+        list
+          (@timed_event
+             (CadenceProjectedMcpTimedParams source_events watched_slot)))
+      (GST clock_skew cutoff : nat)
+      (v dst : Validator) (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT source_events net ->
+    CadenceConductorSafetyEnvironment source_events ->
+    @bounded_clock_skew
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest)
+      clock_skew ->
+    @bounded_delivery_after
+      CadenceTimedParamsT GST network_delta
+      (fun p =>
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true)
+      source_events (tn_time net) ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    List.Forall2
+      (cadence_event_deliveries_project
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    @cadence_honest_node Validator node_is_honest v ->
+    @cadence_honest_node Validator node_is_honest dst ->
+    cadence_slot_opened_by_time
+      source_events cutoff v watched_slot ->
+    GST <= cutoff ->
+    slot_deadline watched_slot + clock_skew <= cutoff ->
+    cutoff < te_time ev ->
+    In ev source_events ->
+    @event_timer
+      CadenceTimedParamsT
+      v (CTimerChorus (MTimerMvba watched_slot)) ev ->
+    ~ cadence_slot_completed_by_time
+        source_events (te_time ev) v (slot_number watched_slot) ->
+    ~ cadence_slot_skipped_by_time
+        source_events (te_time ev) v (slot_number watched_slot) ->
+    In dst validators ->
+    gst_delivery_deadline GST network_delta (te_time ev) <= tn_time net ->
+    exists (vote : VoteMessageT)
+           (source_packet : @timed_packet CadenceTimedParamsT)
+           (target_packet :
+             @timed_packet
+               (CadenceProjectedMcpTimedParams
+                  source_events watched_slot)),
+      vote_message_slot vote = watched_slot /\
+      vote_message_voter vote = v /\
+      @sent_in_trace
+        (CadenceProjectedMcpTimedParams source_events watched_slot)
+        target_packet target_events /\
+      tp_sender target_packet = v /\
+      tp_src target_packet = v /\
+      tp_dst target_packet = dst /\
+      tp_body target_packet = MMsgVote vote /\
+      tp_sent_at target_packet = te_time ev /\
+      cadence_packet_projects
+        (source_trace:=source_events) (watched_slot:=watched_slot)
+        source_packet target_packet /\
+      @delivered_same_contents_in_trace_by
+        (CadenceProjectedMcpTimedParams source_events watched_slot)
+        target_packet
+        (gst_delivery_deadline
+           GST network_delta (tp_sent_at target_packet))
+        target_events.
+  Proof using Type validators_all.
+    intros Hexec Hsafety Hskew Hdelivery
+      Hobservations Hsteps Hdeliveries
+      Hhonest Hdst_honest Hopened Hgst Hslot_deadline
+      Hafter Hin Htimer Hnot_completed Hnot_skipped Hdst Hend.
+    destruct (Hskew v (te_time ev) Hhonest) as [_ Hclock_lower].
+    change
+      (te_time ev <= local_clock v (te_time ev) + clock_skew)
+      in Hclock_lower.
+    assert
+      (Hdeadline :
+        slot_deadline watched_slot <= local_clock v (te_time ev)).
+    {
+      lia.
+    }
+    destruct
+      (cadence_liveness_retry_timer_event_sends_vote_packet
+         (tr:=source_events) (net:=net)
+         (v:=v) dst (s:=watched_slot) (cutoff:=cutoff) ev
+         Hexec Hsafety Hhonest Hopened Hafter Hin Htimer
+         Hnot_completed Hnot_skipped Hdeadline Hdst)
+      as
+        (vote & source_packet & Hvote_slot & Hvote_voter
+         & Hsource_in & Hsource_sender & Hsource_src
+         & Hsource_dst & Hsource_body & Hsource_time).
+    assert
+      (Hsource_sent :
+        @sent_in_trace
+          CadenceTimedParamsT source_packet source_events).
+    {
+      exists ev.
+      split; assumption.
+    }
+    assert
+      (Hsource_reliable :
+        node_is_honest (tp_sender source_packet) = true /\
+        node_is_honest (tp_dst source_packet) = true).
+    {
+      rewrite Hsource_sender, Hsource_dst.
+      split; assumption.
+    }
+    assert
+      (Hsource_after_gst :
+        GST <= tp_sent_at source_packet).
+    {
+      rewrite Hsource_time.
+      lia.
+    }
+    assert
+      (Hsource_deadline :
+        gst_delivery_deadline
+          GST network_delta (tp_sent_at source_packet) <= tn_time net).
+    {
+      rewrite Hsource_time.
+      exact Hend.
+    }
+    assert
+      (Hsource_projectable :
+        project_cadence_packet_body watched_slot source_packet =
+          Some (dst, MMsgVote vote)).
+    {
+      destruct source_packet as
+        [source_id source_sender source_src source_dst
+         source_body source_sent_at].
+      cbn in Hsource_body, Hsource_dst |- *.
+      inversion Hsource_body; subst source_body.
+      unfold project_cadence_packet_body.
+      cbn.
+      assert
+        (Hfor_slot :
+          mcp_message_for_slot
+            watched_slot (MMsgVote vote : McpMessageT) = true).
+      {
+        unfold mcp_message_for_slot.
+        apply bool_decide_eq_true_2.
+        exact Hvote_slot.
+      }
+      rewrite Hfor_slot, Hsource_dst.
+      reflexivity.
+    }
+    destruct
+      (cadence_projected_source_packet_delivered_by_network_deadline
+         (source_events:=source_events) (watched_slot:=watched_slot)
+         (target_events:=target_events)
+         (GST:=GST) (Delta:=network_delta) (end_time:=tn_time net)
+         (source_packet:=source_packet)
+         (dst:=dst) (msg:=MMsgVote vote)
+         Hobservations Hsteps Hdeliveries Hdelivery
+         Hsource_sent Hsource_reliable Hsource_after_gst
+         Hsource_deadline Hsource_projectable)
+      as
+        [target_packet
+          [Htarget_sent [Hpacket_projects Htarget_delivered]]].
+    pose proof Hpacket_projects as Hpacket_fields.
+    destruct Hpacket_fields as
+      [Htarget_sender
+        [Htarget_src
+          [Htarget_dst
+            [Htarget_time [Htarget_body _Htarget_watched]]]]].
+    assert
+      (Htarget_vote_body :
+        tp_body target_packet = MMsgVote vote).
+    {
+      assert
+        (Hbody :
+          CMsgChorus (tp_body target_packet) =
+            CMsgChorus (MMsgVote vote)).
+      {
+        transitivity (tp_body source_packet).
+        {
+          symmetry.
+          exact Htarget_body.
+        }
+        {
+          exact Hsource_body.
+        }
+      }
+      now injection Hbody.
+    }
+    exists vote, source_packet, target_packet.
+    repeat split; try assumption.
+    {
+      rewrite Htarget_sender.
+      exact Hsource_sender.
+    }
+    {
+      rewrite Htarget_src.
+      exact Hsource_src.
+    }
+    {
+      rewrite Htarget_dst.
+      exact Hsource_dst.
+    }
+    {
+      rewrite Htarget_time.
+      exact Hsource_time.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
