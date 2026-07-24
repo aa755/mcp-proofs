@@ -6169,6 +6169,119 @@ Section McpCadenceChorusProjectionProofs.
     }
   Qed.
 
+  Lemma cadence_bounded_timer_fairness_projects
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (timer_lag end_time : GlobalTime) :
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    @bounded_local_timer_fairness
+      SourceTimedParams timer_lag source_events end_time ->
+    @bounded_local_timer_fairness_for
+      TargetTimedParams
+      (honest_node node_is_honest)
+      (mcp_liveness_timer_watched [watched_slot])
+      timer_lag target_events end_time.
+  Proof.
+    intros Hprojects Hsource_fairness
+      h deadline tm ev_sched due_time
+      Hhonest Htracked Hin_schedule Hschedule
+      Hschedule_due Hdeadline_due Hpending Hend.
+    assert (Hwatched : mcp_timer_for_slot watched_slot tm = true).
+    {
+      destruct tm as [s | s | s | s];
+        cbn [mcp_liveness_timer_watched] in Htracked;
+        simpl in Htracked;
+        destruct Htracked as [Hslot | []];
+        subst s;
+        unfold mcp_timer_for_slot;
+        cbn [mcp_timer_slot];
+        apply bool_decide_eq_true_2;
+        reflexivity.
+    }
+    destruct
+      (cadence_chorus_schedule_in_source_trace
+         Hprojects Hhonest Hwatched Hin_schedule Hschedule)
+      as [source_schedule
+        [Hin_source_schedule [Hsource_schedule Hschedule_time]]].
+    assert
+      (Hsource_pending :
+        ~ @timer_fired_after_schedule_before
+            SourceTimedParams h (CTimerChorus tm) due_time
+            source_schedule source_events).
+    {
+      intros
+        [source_fire
+          [Hin_source_fire
+            [Hsource_timer [Hsource_after Hsource_before]]]].
+      destruct
+        (cadence_chorus_timer_in_projected_trace
+           source_fire tm
+           Hprojects Hhonest Hwatched Hin_source_fire Hsource_timer)
+        as [target_fire
+          [Hin_target_fire [Htarget_timer Hfire_time]]].
+      apply Hpending.
+      exists target_fire.
+      repeat split.
+      {
+        exact Hin_target_fire.
+      }
+      {
+        exact Htarget_timer.
+      }
+      {
+        rewrite <- Hschedule_time, <- Hfire_time.
+        exact Hsource_after.
+      }
+      {
+        rewrite <- Hfire_time.
+        exact Hsource_before.
+      }
+    }
+    destruct
+      (Hsource_fairness
+         h deadline (CTimerChorus tm) source_schedule due_time
+         Hin_source_schedule Hsource_schedule)
+      as [source_fire
+        [Hin_source_fire
+          [Hsource_timer [Hsource_due Hsource_bound]]]].
+    {
+      rewrite Hschedule_time.
+      exact Hschedule_due.
+    }
+    {
+      exact Hdeadline_due.
+    }
+    {
+      exact Hsource_pending.
+    }
+    {
+      exact Hend.
+    }
+    destruct
+      (cadence_chorus_timer_in_projected_trace
+         source_fire tm
+         Hprojects Hhonest Hwatched Hin_source_fire Hsource_timer)
+      as [target_fire
+        [Hin_target_fire [Htarget_timer Hfire_time]]].
+    exists target_fire.
+    repeat split.
+    {
+      exact Hin_target_fire.
+    }
+    {
+      exact Htarget_timer.
+    }
+    {
+      rewrite <- Hfire_time.
+      exact Hsource_due.
+    }
+    {
+      rewrite <- Hfire_time.
+      exact Hsource_bound.
+    }
+  Qed.
+
   Lemma cadence_byzantine_state_projects_after_event
       (ev : SourceEventT) (rest : list SourceEventT)
       (v : Validator) (source' : CadenceByzantineData) :
