@@ -26253,22 +26253,9 @@ Section McpLivenessProofs.
       }
     }
     {
-      pose proof
-        (retry_slot_messages_vote_source
-           validators sign_fallback_entry sign_commit_entries
-           try_fast_commit_certificate
-           me dst phase_slot (get_slot_state phase_slot st')
-           vote Hin_retry)
-        as [Hvoter Hslot].
-      split.
-      {
-        exact Hvoter.
-      }
-      {
-        right.
-        rewrite Hslot.
-        reflexivity.
-      }
+      exfalso.
+      eapply retry_slot_messages_no_vote.
+      exact Hin_retry.
     }
   Qed.
 

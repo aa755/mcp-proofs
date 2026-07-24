@@ -13485,70 +13485,13 @@ Section McpCadenceChorusProjectionProofs.
     intros dst body Hin.
     unfold retry_slot_messages in Hin.
     apply List.in_app_iff in Hin.
-    destruct Hin as [Hvote | Hin].
+    destruct Hin as [Hfast | Hin].
     2: apply List.in_app_iff in Hin.
-    2: destruct Hin as [Hfallback | Hin].
-    3: apply List.in_app_iff in Hin.
-    3: destruct Hin as [Hfast | Hin].
-    4: apply List.in_app_iff in Hin.
-    4: destruct Hin as [Hcommit | Hin].
-    5: apply List.in_app_iff in Hin.
-    5: destruct Hin as [Hfallback_commit | Hin].
-    6: apply List.in_app_iff in Hin.
-    6: destruct Hin as [Hfast_cert | Hfallback_cert].
-    - destruct
-        (retry_stored_message_body
-           validators MMsgVote (own_vote_message me s slot_state)
-           dst body Hvote)
-        as [vote [Hstored Hbody]].
-      subst body.
-      cbn.
-      apply own_vote_message_some in Hstored.
-      destruct Hstored as [_ Hslot].
-      exact Hslot.
-    - destruct
-        (retry_stored_message_body
-           validators MMsgFallbackVote
-           (own_fallback_vote_message me s slot_state)
-           dst body Hfallback)
-        as [vote [Hstored Hbody]].
-      subst body.
-      cbn.
-      unfold own_fallback_vote_message in Hstored.
-      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
-      apply bool_decide_eq_true_1 in Hmatches.
-      destruct Hmatches as [_ Hslot].
-      exact Hslot.
+    2: destruct Hin as [Hfast_cert | Hfallback_cert].
     - destruct (retry_fast_block_body validators s slot_state dst body Hfast)
         as [mb Hbody].
       subst body.
       reflexivity.
-    - destruct
-        (retry_stored_message_body
-           validators MMsgCommitVote
-           (own_commit_vote_message me s slot_state)
-           dst body Hcommit)
-        as [vote [Hstored Hbody]].
-      subst body.
-      cbn.
-      unfold own_commit_vote_message in Hstored.
-      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
-      apply bool_decide_eq_true_1 in Hmatches.
-      destruct Hmatches as [_ Hslot].
-      exact Hslot.
-    - destruct
-        (retry_stored_message_body
-           validators MMsgFallbackCommitVote
-           (own_fallback_commit_vote_message me s slot_state)
-           dst body Hfallback_commit)
-        as [vote [Hstored Hbody]].
-      subst body.
-      cbn.
-      unfold own_fallback_commit_vote_message in Hstored.
-      pose proof (List.find_some _ _ Hstored) as [_ Hmatches].
-      apply bool_decide_eq_true_1 in Hmatches.
-      destruct Hmatches as [_ Hslot].
-      exact Hslot.
     - destruct
         (retry_fast_commit_certificate_body
            validators try_fast_commit_certificate
