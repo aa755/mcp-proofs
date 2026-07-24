@@ -45,6 +45,12 @@
     are deduplicated by [(slot, proposer)], so slot-start dissemination has a
     finite per-event send bound.
 
+  - [monad.proofs.consensus.mcp.mcp_timer_invariant_proofs] proves from the
+    executable honest handlers that queued Chorus timers do not precede their
+    protocol deadlines.  This discharges the protocol-specific half of the
+    timer-not-early obligation; the generic timed semantics supplies the fact
+    that a queued timer cannot fire before its stored local deadline.
+
   - [monad.proofs.consensus.mcp.mcp_safety_proofs] lifts local append-only
     handler facts through the timed-network wrapper one step at a time, then to
     timed traces.
@@ -230,6 +236,7 @@ Require Import monad.proofs.consensus.mcp.core_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_pending_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_protocol.
