@@ -163,13 +163,13 @@ Section GenericRecurringTimerFairness.
       te_time ev <= cutoff ->
       @event_schedules_timer timed_params
         v (local_time v (te_time ev) + retry_delay) tm ev) ->
-    cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag <= end_time ->
+    cutoff + 2 * clock_skew + retry_delay + timer_lag <= end_time ->
     exists ev_fire,
       In ev_fire tr /\
       @event_timer timed_params v tm ev_fire /\
       cutoff < te_time ev_fire /\
       te_time ev_fire <=
-        cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag.
+        cutoff + 2 * clock_skew + retry_delay + timer_lag.
   Proof.
     intros Hskew Hfair Heligible Hin_initial Hinitial
       Hinitial_time Hinitial_deadline Hretry_positive Hretry Hend.
@@ -274,7 +274,7 @@ Section GenericRecurringTimerFairness.
     }
     set
       (due_time :=
-        Nat.max cutoff latest_deadline + clock_skew + retry_delay).
+        Nat.max (S cutoff) (latest_deadline + clock_skew)).
     assert (Hlatest_due : te_time ev_latest <= due_time).
     {
       subst due_time.
@@ -289,7 +289,7 @@ Section GenericRecurringTimerFairness.
     assert
       (Hdue_bound :
         due_time + timer_lag <=
-        cutoff + 2 * clock_skew + 2 * retry_delay + timer_lag).
+        cutoff + 2 * clock_skew + retry_delay + timer_lag).
     {
       subst due_time.
       lia.
@@ -4811,7 +4811,7 @@ Section McpCadenceLivenessProofs.
       slot_number opened = slot_no ->
       slot_deadline opened + 2 * phase_gap + clock_epsilon <=
         cutoff + clock_skew + retry_interval) ->
-    cutoff + 2 * clock_skew + 2 * retry_interval + timer_lag <=
+    cutoff + 2 * clock_skew + retry_interval + timer_lag <=
       tn_time net ->
     exists opened ev_fire,
       slot_number opened = slot_no /\
@@ -4821,7 +4821,7 @@ Section McpCadenceLivenessProofs.
         v (CTimerChorus (MTimerMvba opened)) ev_fire /\
       cutoff < te_time ev_fire /\
       te_time ev_fire <=
-        cutoff + 2 * clock_skew + 2 * retry_interval + timer_lag.
+        cutoff + 2 * clock_skew + retry_interval + timer_lag.
   Proof.
     intros Hexec Hsafety Hskew Hfair Hhonest Hopened
       Hnot_completed Hnot_skipped Hdeadline Hend.
