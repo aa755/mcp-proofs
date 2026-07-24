@@ -893,8 +893,13 @@ Section McpPendingProofs.
   Qed.
 
   Lemma honest_input_handler_preserves_pending_keys_nodup
+      (recover_proposals :
+         SlotT -> list (@Entry Validator Root) ->
+         ProposalVector Validator Payload)
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
       (valid_mvba_input : @MetaBlock Validator Root Sig -> bool)
       (valid_mvba_certificate :
          @MetaBlock Validator Root Sig -> MvbaCert -> bool)
@@ -905,8 +910,10 @@ Section McpPendingProofs.
       (sent : list (Validator * McpMessageT)) :
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate
       valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
@@ -937,10 +944,46 @@ Section McpPendingProofs.
         exact Hnodup.
       }
       {
-        intros Hhandler Hnodup.
-        inversion Hhandler; subst; clear Hhandler.
-        apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
-        exact Hnodup.
+        set (opened := open_slot_and_skip_lower s st).
+        destruct
+          (finalization_certificate_for
+             s (mls_finalization_certificates opened))
+          as [retained |] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators sign_fallback_entry sign_commit_entries
+               valid_fast_commit_certificate retained)
+            eqn:Hvalid.
+          {
+            intros Hhandler Hnodup.
+            subst opened.
+            simpl in Hretained.
+            rewrite Hretained, Hvalid in Hhandler.
+            inversion Hhandler; subst; clear Hhandler.
+            apply update_slot_state_preserves_pending_keys_nodup.
+            apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
+            exact Hnodup.
+          }
+          {
+            intros Hhandler Hnodup.
+            subst opened.
+            simpl in Hretained.
+            rewrite Hretained, Hvalid in Hhandler.
+            inversion Hhandler; subst; clear Hhandler.
+            apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
+            exact Hnodup.
+          }
+        }
+        {
+          intros Hhandler Hnodup.
+          subst opened.
+          simpl in Hretained.
+          rewrite Hretained in Hhandler.
+          inversion Hhandler; subst; clear Hhandler.
+          apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
+          exact Hnodup.
+        }
       }
     }
     {
@@ -1469,25 +1512,18 @@ Section McpPendingProofs.
             slot_skipped s st = false));
         simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFastQC entry []))
-                   entries)
-                None)
-             st) as [outs_commit st_commit] eqn:Hemit.
-        intros Hhandler Hnodup.
-        inversion Hhandler; subst; clear Hhandler.
-        apply update_slot_state_preserves_pending_keys_nodup.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl.
-        exact Hnodup.
+        destruct (active_participating s st); simpl.
+        {
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          apply update_slot_state_preserves_pending_keys_nodup.
+          exact Hnodup.
+        }
+        {
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hnodup.
+        }
       }
       intros Hhandler Hnodup.
       inversion Hhandler; subst; clear Hhandler.
@@ -1613,25 +1649,18 @@ Section McpPendingProofs.
             slot_skipped s st = false));
         simpl.
       {
-        destruct
-          (@emit_commit_outputs
-             Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-             recover_proposals s
-             (mkMetaBlock
-                s
-                (List.map
-                   (fun entry =>
-                     (entry_proposer entry, EvidenceFallbackQC entry []))
-                   entries)
-                (Some []))
-             st) as [outs_commit st_commit] eqn:Hemit.
-        intros Hhandler Hnodup.
-        inversion Hhandler; subst; clear Hhandler.
-        apply update_slot_state_preserves_pending_keys_nodup.
-        unfold emit_commit_outputs in Hemit.
-        inversion Hemit; subst; clear Hemit.
-        simpl.
-        exact Hnodup.
+        destruct (active_participating s st); simpl.
+        {
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          apply update_slot_state_preserves_pending_keys_nodup.
+          exact Hnodup.
+        }
+        {
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hnodup.
+        }
       }
       intros Hhandler Hnodup.
       inversion Hhandler; subst; clear Hhandler.
@@ -1646,8 +1675,13 @@ Section McpPendingProofs.
 
   Lemma mcp_input_handler_honest_preserves_pending_keys_nodup
       {ByzantineData : Type}
+      (recover_proposals :
+         SlotT -> list (@Entry Validator Root) ->
+         ProposalVector Validator Payload)
       (sign_fallback_entry : Validator -> EntryT -> Sig)
       (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
       (valid_mvba_input : MetaBlockT -> bool)
       (valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool)
       (byzantine_input_handler :
@@ -1662,8 +1696,10 @@ Section McpPendingProofs.
              ByzantineData)
       (sent : list (Validator * McpMessageT)) :
     mcp_input_handler
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
-      valid_mvba_certificate byzantine_input_handler
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      byzantine_input_handler
       me inp (McpHonestState st) = (outs, d, sent) ->
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     exists st',
@@ -1674,8 +1710,10 @@ Section McpPendingProofs.
     destruct
       (@honest_input_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators sign_fallback_entry sign_commit_entries valid_mvba_input
+         FastCommitCert MvbaCert _ _ _
+         validators recover_proposals
+         sign_fallback_entry sign_commit_entries
+         valid_fast_commit_certificate valid_mvba_input
          valid_mvba_certificate me inp st)
       as [[outs_h st_h] sent_h] eqn:Hhonest.
     intros Hhandler Hnodup.
