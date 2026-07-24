@@ -7984,4 +7984,121 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    A watched-slot packet covered by the composed network's post-GST delivery
+    contract is also delivered in the projected Chorus trace.  The source and
+    target traces may allocate different ghost packet identifiers, so the
+    target conclusion compares operational packet contents.
+  *)
+  Lemma cadence_projected_source_packet_delivered_by_network_deadline
+      (source_events : list CadenceEventT)
+      (watched_slot : SlotT)
+      (target_events :
+        list
+          (@timed_event
+             (CadenceProjectedMcpTimedParams source_events watched_slot)))
+      (GST Delta end_time : GlobalTime)
+      (source_packet : @timed_packet CadenceTimedParamsT)
+      (dst : Validator) (msg : McpMessageT) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    List.Forall2
+      (cadence_event_deliveries_project
+         (source_trace:=source_events) (watched_slot:=watched_slot))
+      source_events target_events ->
+    @bounded_delivery_after
+      CadenceTimedParamsT GST Delta
+      (fun p =>
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true)
+      source_events end_time ->
+    @sent_in_trace CadenceTimedParamsT source_packet source_events ->
+    (node_is_honest (tp_sender source_packet) = true /\
+      node_is_honest (tp_dst source_packet) = true) ->
+    GST <= tp_sent_at source_packet ->
+    gst_delivery_deadline GST Delta (tp_sent_at source_packet) <= end_time ->
+    project_cadence_packet_body watched_slot source_packet =
+      Some (dst, msg) ->
+    exists target_packet,
+      @sent_in_trace
+        (CadenceProjectedMcpTimedParams source_events watched_slot)
+        target_packet target_events /\
+      cadence_packet_projects
+        (source_trace:=source_events) (watched_slot:=watched_slot)
+        source_packet target_packet /\
+      @delivered_same_contents_in_trace_by
+        (CadenceProjectedMcpTimedParams source_events watched_slot)
+        target_packet
+        (gst_delivery_deadline GST Delta (tp_sent_at target_packet))
+        target_events.
+  Proof.
+    intros Hobservations Hsteps Hdeliveries Hsource_delivery
+      Hsent_source Hreliable_source Hafter_gst Hdeadline Hsource_body.
+    destruct
+      (cadence_projected_trace_source_sent_packet
+         (source_events:=source_events) (watched_slot:=watched_slot)
+         (target_events:=target_events) (source_packet:=source_packet)
+         (dst:=dst) (msg:=msg)
+         Hsteps Hsent_source Hsource_body)
+      as [target_packet [Hsent_target Hpacket_projects]].
+    pose proof Hpacket_projects as Hpacket_fields.
+    destruct Hpacket_fields as
+      [_Hsender [_Hsrc [Hdst [Hsent_at [_Hbody _Hwatched]]]]].
+    assert
+      (Hdelivered_source :
+        @delivered_in_trace_by
+          CadenceTimedParamsT source_packet
+          (gst_delivery_deadline GST Delta (tp_sent_at source_packet))
+          source_events).
+    {
+      exact
+        (Hsource_delivery
+           source_packet Hsent_source Hreliable_source
+           Hafter_gst Hdeadline).
+    }
+    assert
+      (Htarget_dst_honest :
+        node_is_honest (tp_dst target_packet) = true).
+    {
+      destruct Hreliable_source as [_Hsource_sender Hsource_dst].
+      rewrite Hdst.
+      exact Hsource_dst.
+    }
+    exists target_packet.
+    split.
+    {
+      exact Hsent_target.
+    }
+    split.
+    {
+      exact Hpacket_projects.
+    }
+    rewrite Hsent_at.
+    eapply
+      (cadence_delivered_same_contents_in_projected_trace_by
+         (source_events:=source_events) (target_events:=target_events)
+         (source_packet:=source_packet) (target_packet:=target_packet)).
+    {
+      exact Hobservations.
+    }
+    {
+      exact Hdeliveries.
+    }
+    {
+      exact Htarget_dst_honest.
+    }
+    {
+      exact Hpacket_projects.
+    }
+    {
+      exact Hdelivered_source.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
