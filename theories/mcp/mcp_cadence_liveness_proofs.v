@@ -8323,6 +8323,150 @@ Section McpCadenceLivenessProofs.
   Qed.
 
   (**
+    An ACS decision that arrives after Conductor is ready schedules every slot
+    in the decided window.  The conclusion exposes both observable parts of
+    the composed handler transition: the Conductor schedule output and the
+    matching absolute open timer.
+
+    This is one branch of the paper's conjunctive trigger.  If the decision
+    arrives before readiness, Conductor records it in [acs_pending_decisions];
+    a later completion transition consumes it instead.
+  *)
+  Lemma cadence_ready_acs_decision_schedules_window
+      (now : LocalTime)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (rest : list (@CadenceAcsOutput Validator))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list CadenceOutputT)
+      (timer_commands : list (timer_command CadenceTimerT))
+      (slot_no : nat) :
+    window = S (acs_current_window conductor) ->
+    acs_conductor_ready conductor_config conductor = true ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    @cadence_feed_acs_decisions
+      Validator Payload Root Sig
+      conductor_config now
+      (CAcsOutputDecided window pairs :: rest) conductor =
+      (outputs, conductor', timer_commands) ->
+    exists deadline,
+      In
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config slot_no) deadline))
+        outputs /\
+      In
+        (ScheduleTimerAt
+           deadline
+           (CTimerOpenSlot (acs_slot_at conductor_config slot_no)))
+        timer_commands.
+  Proof.
+    intros Hwindow Hready Hin_slot Hfeed.
+    cbn [cadence_feed_acs_decisions] in Hfeed.
+    unfold acs_conductor_handle_input in Hfeed.
+    unfold acs_conductor_after_decision in Hfeed.
+    unfold acs_conductor_maybe_enter_decided_window in Hfeed.
+    case_bool_decide as Hnext.
+    {
+      change
+        (acs_conductor_ready conductor_config conductor)
+        with
+        (acs_conductor_ready
+           conductor_config
+           {|
+             acs_current_window := acs_current_window conductor;
+             acs_scheduled_slots := acs_scheduled_slots conductor;
+             acs_completed_slots := acs_completed_slots conductor;
+             acs_last_slots := acs_last_slots conductor;
+             acs_proposed_windows := acs_proposed_windows conductor;
+             acs_pending_decisions :=
+               (window, pairs) :: acs_pending_decisions conductor;
+           |})
+        in Hready.
+      rewrite Hready in Hfeed.
+      cbn in Hfeed.
+      destruct
+        (@cadence_route_conductor_schedule_outputs
+           Validator Payload Root Sig
+           (acs_conductor_schedule_window_outputs
+              conductor_config now
+              (acs_conductor_decision_first_slot conductor_config pairs)))
+        as [scheduled_outputs scheduled_timers] eqn:Hrouted.
+      match type of Hfeed with
+      | context[
+          cadence_feed_acs_decisions
+            conductor_config now rest ?conductor_after] =>
+          destruct
+            (@cadence_feed_acs_decisions
+               Validator Payload Root Sig
+               conductor_config now rest conductor_after)
+            as [[rest_outputs rest_conductor] rest_timers] eqn:Hrest
+      end.
+      inversion Hfeed; subst outputs conductor' timer_commands; clear Hfeed.
+      exists (acs_conductor_schedule_time conductor_config now slot_no).
+      assert
+        (Hin_schedule :
+          In
+            (AcsCOutputScheduleOpen
+               (acs_slot_at conductor_config slot_no)
+               (acs_conductor_schedule_time
+                  conductor_config now slot_no))
+            (acs_conductor_schedule_window_outputs
+               conductor_config now
+               (acs_conductor_decision_first_slot
+                  conductor_config pairs))).
+      {
+        unfold acs_conductor_schedule_window_outputs.
+        change
+          (In
+            (acs_conductor_schedule_open_output
+               conductor_config now slot_no)
+            (List.map
+               (acs_conductor_schedule_open_output conductor_config now)
+               (acs_conductor_window_slots
+                  conductor_config
+                  (acs_conductor_decision_first_slot
+                     conductor_config pairs)))).
+        apply in_map.
+        exact Hin_slot.
+      }
+      destruct
+        (@cadence_route_conductor_schedule_outputs_contains_schedule_open
+           Validator Payload Root Sig
+           (acs_conductor_schedule_window_outputs
+              conductor_config now
+              (acs_conductor_decision_first_slot conductor_config pairs))
+           scheduled_outputs scheduled_timers
+           (acs_slot_at conductor_config slot_no)
+           (acs_conductor_schedule_time conductor_config now slot_no)
+           Hrouted Hin_schedule)
+        as [Houtput Htimer].
+      split.
+      {
+        simpl.
+        right.
+        apply in_or_app.
+        left.
+        exact Houtput.
+      }
+      {
+        apply in_or_app.
+        left.
+        exact Htimer.
+      }
+    }
+    {
+      exfalso.
+      apply Hnext.
+      simpl.
+      exact Hwindow.
+    }
+  Qed.
+
+  (**
     Any concrete Conductor schedule output reaches a corresponding public
     resolution observation by its bounded-skew timer horizon.  This is the
     later-window analogue of
