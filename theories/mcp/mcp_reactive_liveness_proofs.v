@@ -7183,4 +7183,112 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Order-independent fast-block observation.  A valid fast block may arrive
+    before opening and be replayed, or arrive after opening and be processed
+    directly.  If the slot remains unresolved, either route leaves usable fast
+    evidence in the receiver's final local state.
+  *)
+  Lemma mcp_reactive_fast_block_delivered_usable_if_slot_unresolved
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot
+              (merge_evidence
+                 phase_slot (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In s watched_slots ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In ev_open tr ->
+    mcp_open_slot_input_event (tp_dst p) s ev_open ->
+    mcp_event_outputs (tp_dst p) (MOutputOpened s) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      usable_fast_metablock_state
+        valid_fast_metablock s (get_slot_state s st_final).
+  Proof using All.
+    intros Hexec Hreliable Hhonest_dst Hwatched
+      Hin_delivery Hdelivery Hbody Hvalid Hslot
+      Hin_open Hopen_input Hopened Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hreplay_deadline.
+    destruct
+      (Nat.lt_trichotomy (te_time ev_delivery) (te_time ev_open))
+      as [Hdelivery_before | [Hsame_time | Hopen_before]].
+    {
+      destruct
+        (mcp_reactive_fast_block_before_open_usable_or_completed
+           fast_metablock_merge_usable
+           (GST:=GST) watched_slots
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open (s:=s) (mb:=mb)
+           Hexec Hreliable Hhonest_dst Hwatched
+           Hin_delivery Hdelivery Hbody Hvalid Hslot
+           Hin_open Hdelivery_before Hopen_input Hopened
+           Hopenings_scheduled Hnot_completed Hnot_skipped Hreplay_deadline)
+        as [Hcompleted_open | Husable].
+      {
+        exfalso.
+        apply Hnot_completed.
+        exists ev_open.
+        repeat split; try assumption.
+        eapply event_time_in_initialized_execution_le; eauto.
+      }
+      {
+        exact Husable.
+      }
+    }
+    {
+      exfalso.
+      eapply
+        (mcp_reactive_delivery_open_times_differ
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open (tp_dst p) s);
+        eauto.
+    }
+    {
+      eapply
+        (mcp_reactive_fast_block_delivered_after_open_usable
+           fast_metablock_merge_usable
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open (s:=s) (mb:=mb));
+        eauto.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
