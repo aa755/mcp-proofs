@@ -1456,52 +1456,6 @@ Section McpCadenceProtocolProofs.
     reflexivity.
   Qed.
 
-  Lemma cadence_open_chorus_slot_sent_length_le
-      (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
-      (outputs : list McpOutputT)
-      (sent : list (Validator * @McpMessage Validator Root Chunk
-        MerkleProof Share Sig FastCommitCert MvbaCert))
-      (timer_commands : list (timer_command McpTimerT)) :
-    cadence_open_chorus_slot
-      validators network_delta phase_gap clock_epsilon recover_proposals
-      sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
-      me s st =
-      (outputs, st', sent, timer_commands) ->
-    length sent <= length validators.
-  Proof.
-    unfold cadence_open_chorus_slot.
-    destruct (slot_opened s st || slot_resolved s st).
-    {
-      intros Hopen.
-      inversion Hopen; subst; simpl; lia.
-    }
-    destruct
-      (finalization_certificate_for
-         s
-         (mls_finalization_certificates
-            (open_slot_and_skip_lower s st))) as [retained|].
-    {
-      destruct
-        (retained_finalization_certificate_valid
-           validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
-      {
-        intros Hopen.
-        inversion Hopen; subst; clear Hopen.
-        unfold finalize_retained_certificate, broadcast.
-        simpl.
-        rewrite List.length_map.
-        lia.
-      }
-      {
-        intros Hopen.
-        inversion Hopen; subst; simpl; lia.
-      }
-    }
-    intros Hopen.
-    inversion Hopen; subst; simpl; lia.
-  Qed.
-
   Lemma cadence_open_chorus_slot_completed_output_count_le_one
       (me : Validator) (s : SlotT) (st st' : McpLocalStateT)
       (outputs : list McpOutputT)
@@ -1525,18 +1479,18 @@ Section McpCadenceProtocolProofs.
       (finalization_certificate_for
          s
          (mls_finalization_certificates
-            (open_slot_and_skip_lower s st))) as [retained|].
+            (open_slot_and_skip_lower s st))) as [retained|]
+      eqn:Hretained.
     {
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
+           valid_fast_commit_certificate retained)
+        eqn:Hvalid_retained.
       {
         intros Hopen.
         inversion Hopen; subst; clear Hopen.
-        unfold finalize_retained_certificate, emit_finalization_outputs.
-        simpl.
-        lia.
+        reflexivity.
       }
       {
         intros Hopen.
@@ -1545,72 +1499,6 @@ Section McpCadenceProtocolProofs.
     }
     intros Hopen.
     inversion Hopen; subst; simpl; lia.
-  Qed.
-
-  Lemma cadence_open_scheduled_prefix_sent_length_le
-      (me : Validator) (target_slot_no : nat)
-      (scheduled_slots : list nat) (st st' : McpLocalStateT)
-      (outputs : list McpOutputT)
-      (sent : list (Validator * @McpMessage Validator Root Chunk
-        MerkleProof Share Sig FastCommitCert MvbaCert))
-      (timer_commands : list (timer_command McpTimerT)) :
-    cadence_open_scheduled_prefix
-      validators network_delta phase_gap clock_epsilon recover_proposals
-      sign_fallback_entry sign_commit_entries valid_fast_commit_certificate
-      conductor_config
-      me target_slot_no scheduled_slots st =
-      (outputs, st', sent, timer_commands) ->
-    length sent <= length scheduled_slots * length validators.
-  Proof.
-    revert st st' outputs sent timer_commands.
-    induction scheduled_slots as [| slot_no rest IH];
-      intros st st' outputs sent timer_commands Hprefix.
-    {
-      simpl in Hprefix.
-      inversion Hprefix; reflexivity.
-    }
-    {
-      cbn [cadence_open_scheduled_prefix] in Hprefix.
-      destruct (bool_decide (slot_no <= target_slot_no)).
-      {
-        destruct
-          (cadence_open_chorus_slot
-             validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate me
-             (acs_slot_at conductor_config slot_no) st)
-          as [[[outputs1 st1] sent1] timers1] eqn:Hopen.
-        destruct
-          (cadence_open_scheduled_prefix
-             validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
-             me target_slot_no rest st1)
-          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
-        inversion Hprefix; subst; clear Hprefix.
-        rewrite List.length_app.
-        pose proof
-          (@cadence_open_chorus_slot_sent_length_le
-             me (acs_slot_at conductor_config slot_no) st st1
-             outputs1 sent1 timers1 Hopen) as Hsent1.
-        pose proof (IH _ _ _ _ _ Hrest) as Hsent2.
-        simpl.
-        lia.
-      }
-      {
-        destruct
-          (cadence_open_scheduled_prefix
-             validators network_delta phase_gap clock_epsilon
-             recover_proposals sign_fallback_entry sign_commit_entries
-             valid_fast_commit_certificate conductor_config
-             me target_slot_no rest st)
-          as [[[outputs2 st2] sent2] timers2] eqn:Hrest.
-        inversion Hprefix; subst; clear Hprefix.
-        simpl.
-        pose proof (IH _ _ _ _ _ Hrest) as Hsent.
-        lia.
-      }
-    }
   Qed.
 
   Lemma cadence_open_scheduled_prefix_completed_output_count_le
@@ -1678,82 +1566,6 @@ Section McpCadenceProtocolProofs.
         lia.
       }
     }
-  Qed.
-
-  Lemma cadence_honest_timer_handler_open_slot_sent_length_le
-      (now : LocalTime) (me : Validator) (s : SlotT)
-      (st st' : CadenceLocalStateT)
-      (outputs : list CadenceOutputT)
-      (sent : list (Validator * CadenceMessageT))
-      (timer_commands : list (timer_command CadenceTimerT)) :
-    cadence_honest_timer_handler
-      validators network_delta phase_gap clock_epsilon
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate
-      valid_mvba_input try_fallback_metablock
-      conductor_config acs_decision_delay
-      now me (CTimerOpenSlot s) st =
-      (outputs, st', sent, timer_commands) ->
-    length sent <=
-      length (acs_scheduled_slots (cls_conductor st)) *
-      length validators *
-      (1 + 4 * (1 + acs_conductor_window_size conductor_config)).
-  Proof.
-    cbn [cadence_honest_timer_handler].
-    destruct
-      (cadence_open_scheduled_prefix
-         validators network_delta phase_gap clock_epsilon recover_proposals
-         sign_fallback_entry sign_commit_entries
-         valid_fast_commit_certificate conductor_config
-         me (slot_number s) (acs_scheduled_slots (cls_conductor st))
-         (cls_chorus st))
-      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
-      eqn:Hopen.
-    destruct
-      (cadence_finish_chorus_step
-         validators conductor_config acs_decision_delay
-         me now mcp_outputs chorus'
-         (cls_conductor st) (cls_acs st))
-      as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
-      eqn:Hfinish.
-    intros Hhandler.
-    inversion Hhandler; subst; clear Hhandler.
-    rewrite List.length_app.
-    rewrite wrap_mcp_sent_length.
-    pose proof
-      (@cadence_open_scheduled_prefix_sent_length_le
-         me (slot_number s) (acs_scheduled_slots (cls_conductor st))
-         (cls_chorus st) chorus' mcp_outputs mcp_sent mcp_timer_commands
-         Hopen) as Hmcp_sent.
-    pose proof
-      (@cadence_open_scheduled_prefix_completed_output_count_le
-         me (slot_number s) (acs_scheduled_slots (cls_conductor st))
-         (cls_chorus st) chorus' mcp_outputs mcp_sent mcp_timer_commands
-         Hopen) as Hcompleted.
-    pose proof
-      (@cadence_finish_chorus_step_sent_length_le_completed_count
-         me now mcp_outputs chorus' (cls_conductor st) (cls_acs st)
-         outputs st' routed_sent routed_timers Hfinish)
-      as Hrouted.
-    assert
-      (Hrouted' :
-        length routed_sent <=
-        4 * length validators *
-        (1 + acs_conductor_window_size conductor_config) *
-        length (acs_scheduled_slots (cls_conductor st))).
-    {
-      eapply Nat.le_trans.
-      {
-        exact Hrouted.
-      }
-      apply Nat.mul_le_mono_l.
-      exact Hcompleted.
-    }
-    nia.
   Qed.
 
   Lemma honest_timer_handler_completed_output_count_zero

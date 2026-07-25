@@ -1002,6 +1002,25 @@ Section TimedNetwork.
         p (reliable_delivery_deadline GST Delta (tp_sent_at p)) tr.
 
   (**
+    Reliable delivery across GST up to the ghost packet identifier.
+
+    This is the projection-stable form of [reliable_delivery_across_gst].
+    A projected execution may allocate a different [tp_id] after unrelated
+    traffic is removed, while preserving every field visible to protocol
+    handlers.  The delivered packet must therefore have
+    [same_packet_contents] as the sent packet.
+  *)
+  Definition same_contents_reliable_delivery_across_gst
+      (GST Delta : PhysTimeNano) (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) : Prop :=
+    forall p,
+      sent_in_trace p tr ->
+      reliable p ->
+      reliable_delivery_deadline GST Delta (tp_sent_at p) <= end_time ->
+      delivered_same_contents_in_trace_by
+        p (reliable_delivery_deadline GST Delta (tp_sent_at p)) tr.
+
+  (**
     Bounded-queue delivery weakens raw reliable delivery: a reliable packet sent
     after GST is delivered only if the finite per-sender queue would still
     retain it until its delivery deadline.  This is the generic hook for
@@ -1061,6 +1080,37 @@ Section TimedNetwork.
     bounded_delivery_after GST Delta reliable tr end_time.
   Proof.
     intros Hreliable p Hsent Hpacket Hafter Hdeadline.
+    assert
+      (Hdeadlines :
+        reliable_delivery_deadline GST Delta (tp_sent_at p) =
+        gst_delivery_deadline GST Delta (tp_sent_at p)).
+    {
+      unfold reliable_delivery_deadline, gst_delivery_deadline.
+      assert (Hafter_delta : GST <= tp_sent_at p + Delta).
+      {
+        lia.
+      }
+      rewrite (Nat.max_r _ _ Hafter).
+      rewrite (Nat.max_r _ _ Hafter_delta).
+      reflexivity.
+    }
+    rewrite <- Hdeadlines.
+    apply Hreliable; try assumption.
+    rewrite Hdeadlines.
+    exact Hdeadline.
+  Qed.
+
+  Lemma
+    same_contents_reliable_delivery_across_gst_implies_bounded_queue_delivery
+      (GST Delta : PhysTimeNano) (queue_capacity : nat)
+      (reliable : timed_packet -> Prop)
+      (tr : list timed_event) (end_time : PhysTimeNano) :
+    same_contents_reliable_delivery_across_gst
+      GST Delta reliable tr end_time ->
+    bounded_queue_same_contents_delivery_after
+      GST Delta queue_capacity reliable tr end_time.
+  Proof.
+    intros Hreliable p Hsent Hpacket Hafter Hdeadline _Hretained.
     assert
       (Hdeadlines :
         reliable_delivery_deadline GST Delta (tp_sent_at p) =

@@ -754,6 +754,29 @@ Section McpProtocol.
     | RetainedFallbackCommitCertificate _ entries _ => entries
     end.
 
+  (**
+    Receive-triggered messages whose response may be blocked until local
+    participation starts.  Commitment certificates are excluded because their
+    receive rule already stores them in [RetainedFinalizationCertificate]
+    without sending anything.
+  *)
+  Inductive BufferedMcpMessage : Type :=
+  | BufferedVote
+      (buffered_vote : VoteMessage)
+  | BufferedFastBlock
+      (buffered_fast_block_slot : SlotT)
+      (buffered_fast_block : MetaBlock)
+  | BufferedCommitVote
+      (buffered_commit_vote : CommitVoteRecord)
+  | BufferedFallbackVote
+      (buffered_fallback_vote : FallbackVoteMessage)
+  | BufferedFallbackCommitVote
+      (buffered_fallback_commit_vote : FallbackCommitVoteRecord).
+
+  #[global] Instance buffered_mcp_message_eq_decision :
+    EqDecision BufferedMcpMessage.
+  Proof. mcp_decide_equality. Defined.
+
   Inductive McpMessage : Type :=
   | MMsgChunk
       (chunk_msg : ChunkMessage)
@@ -779,10 +802,40 @@ Section McpProtocol.
   | MMsgCommit
       (commit_slot : SlotT)
       (commit_block : MetaBlock)
-      (commit_certificate : MvbaCert).
+      (commit_certificate : MvbaCert)
+  | MMsgBufferedReplay
+      (replay_original_src : Validator)
+      (replay_message : BufferedMcpMessage).
 
   #[global] Instance mcp_message_eq_decision : EqDecision McpMessage.
   Proof. mcp_decide_equality. Defined.
+
+  (**
+    Recover the ordinary Chorus message represented by a local buffered work
+    item.  [MMsgBufferedReplay] is an internal envelope rather than a wire-level
+    protocol message: it lets the existing timed semantics schedule local work
+    without misclassifying a replayed vote as a fresh vote emitted by the node
+    opening the slot.
+  *)
+  Definition buffered_mcp_message_payload
+      (msg : BufferedMcpMessage) : McpMessage :=
+    match msg with
+    | BufferedVote vote => MMsgVote vote
+    | BufferedFastBlock s mb => MMsgFastBlock s mb
+    | BufferedCommitVote vote => MMsgCommitVote vote
+    | BufferedFallbackVote vote => MMsgFallbackVote vote
+    | BufferedFallbackCommitVote vote => MMsgFallbackCommitVote vote
+    end.
+
+  Definition buffered_mcp_message_slot
+      (msg : BufferedMcpMessage) : SlotT :=
+    match msg with
+    | BufferedVote vote => vote_message_slot vote
+    | BufferedFastBlock s _ => s
+    | BufferedCommitVote vote => commit_vote_slot vote
+    | BufferedFallbackVote vote => fallback_vote_slot vote
+    | BufferedFallbackCommitVote vote => fallback_commit_vote_slot vote
+    end.
 
   (** The consensus slot named by a network message. *)
   Definition mcp_message_slot (msg : McpMessage) : SlotT :=
@@ -796,6 +849,7 @@ Section McpProtocol.
     | MMsgFallbackCommitVote vote => fallback_commit_vote_slot vote
     | MMsgFallbackCommitQC s _ _ => s
     | MMsgCommit s _ _ => s
+    | MMsgBufferedReplay _ buffered => buffered_mcp_message_slot buffered
     end.
 
   Definition retained_finalization_message
@@ -901,6 +955,13 @@ Section McpProtocol.
     mss_path_vote : PathVote;
     (* Whether this validator already proposed a value to MVBA. *)
     mss_mvba_invoked : bool;
+    (*
+      Valid received messages whose response rule was blocked because this
+      validator had not yet started participating in the slot.  The paper
+      requires these messages to remain buffered; opening the slot releases
+      them through the ordinary network-handler path.
+    *)
+    mss_buffered_messages : list (Validator * BufferedMcpMessage);
     (* Whether a finalization output has already been emitted for this slot. *)
     mss_finalized : bool;
   }.
@@ -963,6 +1024,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := [];
       mss_path_vote := PathVoteNone;
       mss_mvba_invoked := false;
+      mss_buffered_messages := [];
       mss_finalized := false;
     |}.
 
@@ -1034,6 +1096,57 @@ Section McpProtocol.
       (s : SlotT) (f : McpSlotState -> McpSlotState)
       (st : McpLocalState) : McpLocalState :=
     put_slot_state s (f (get_slot_state s st)) st.
+
+  Definition set_buffered_messages
+      (messages : list (Validator * BufferedMcpMessage))
+      (slot_state : McpSlotState) : McpSlotState :=
+    {|
+      mss_slot := mss_slot slot_state;
+      mss_chunks := mss_chunks slot_state;
+      mss_vote_chunks := mss_vote_chunks slot_state;
+      mss_votes := mss_votes slot_state;
+      mss_own_vote_sent := mss_own_vote_sent slot_state;
+      mss_fast_block_sent := mss_fast_block_sent slot_state;
+      mss_evidence := mss_evidence slot_state;
+      mss_fallback_votes := mss_fallback_votes slot_state;
+      mss_commit_votes := mss_commit_votes slot_state;
+      mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+      mss_path_vote := mss_path_vote slot_state;
+      mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_buffered_messages := messages;
+      mss_finalized := mss_finalized slot_state;
+    |}.
+
+  Definition buffer_message_for_slot
+      (should_buffer : bool)
+      (s : SlotT) (src : Validator) (msg : BufferedMcpMessage)
+      (st : McpLocalState) : McpLocalState :=
+    let slot_state := get_slot_state s st in
+    put_slot_state s
+      (set_buffered_messages
+         (if should_buffer
+          then (src, msg) :: mss_buffered_messages slot_state
+          else mss_buffered_messages slot_state)
+         slot_state)
+      st.
+
+  (**
+    Release a slot's receive buffer through the ordinary network-handler path.
+    The local loopback envelope preserves the source of the original receive
+    event and distinguishes replayed work from a newly emitted protocol
+    message.  Reversing restores receive order because buffering prepends.
+  *)
+  Definition buffered_messages_for_replay
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : list (Validator * McpMessage) :=
+    List.map
+      (fun buffered =>
+         (me, MMsgBufferedReplay (fst buffered) (snd buffered)))
+      (List.filter
+         (fun buffered =>
+            bool_decide
+              (buffered_mcp_message_slot (snd buffered) = s))
+         (List.rev (mss_buffered_messages slot_state))).
 
   Fixpoint finalization_certificate_for
       (s : SlotT) (certificates : list RetainedFinalizationCertificate)
@@ -1324,6 +1437,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := mss_path_vote slot_state;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_buffered_messages := mss_buffered_messages slot_state;
       mss_finalized := true;
     |}.
 
@@ -1382,12 +1496,18 @@ Section McpProtocol.
         if slot_opened s st || slot_resolved s st
         then ([], st, [])
         else
-          let st' := open_slot_and_skip_lower s st in
+          let st_open := open_slot_and_skip_lower s st in
+          let slot_state := get_slot_state s st_open in
+          let replay_sent := buffered_messages_for_replay me s slot_state in
+          let st' := st_open in
           (*
             The paper keeps messages whose rules are blocked before
             participation in a local receive buffer.  A retained commitment
-            proof is therefore processed atomically when this input activates
-            the slot.
+            proof is processed atomically when this input activates the slot;
+            other blocked receive rules are released as local loopback packets
+            through the ordinary network-handler path.  The receive history is
+            retained after replay, but cannot be replayed again because a
+            second open of this slot is ignored.
           *)
           match
             finalization_certificate_for
@@ -1402,11 +1522,11 @@ Section McpProtocol.
               else
                 ([MOutputOpened s; MOutputLog (mls_log st')],
                  st',
-                 [])
+                 replay_sent)
           | None =>
               ([MOutputOpened s; MOutputLog (mls_log st')],
                st',
-               [])
+               replay_sent)
           end
     | MInputMvbaDecision s mb cert =>
         let slot_state := get_slot_state s st in
@@ -2038,6 +2158,7 @@ Section McpProtocol.
           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_buffered_messages := mss_buffered_messages slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
       (slot_state', broadcast (MMsgVote vote))
@@ -2071,6 +2192,7 @@ Section McpProtocol.
           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := PathVoteFallback;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_buffered_messages := mss_buffered_messages slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
       (slot_state',
@@ -2099,6 +2221,7 @@ Section McpProtocol.
            mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
            mss_path_vote := mss_path_vote slot_state;
            mss_mvba_invoked := true;
+           mss_buffered_messages := mss_buffered_messages slot_state;
            mss_finalized := mss_finalized slot_state;
          |},
          [MOutputMvbaPropose s mb]) in
@@ -2204,6 +2327,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2226,6 +2350,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2248,6 +2373,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2274,6 +2400,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2297,6 +2424,7 @@ Section McpProtocol.
           vote :: mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |}.
 
@@ -2315,6 +2443,7 @@ Section McpProtocol.
       mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
       mss_path_vote := PathVoteFast;
       mss_mvba_invoked := mss_mvba_invoked slot_state;
+      mss_buffered_messages := mss_buffered_messages slot_state;
       mss_finalized := mss_finalized slot_state;
     |}.
 
@@ -2337,6 +2466,7 @@ Section McpProtocol.
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
         mss_finalized := mss_finalized slot_state;
       |} in
     if bool_decide (mss_fast_block_sent slot_state = false)
@@ -2355,6 +2485,7 @@ Section McpProtocol.
           mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
           mss_path_vote := mss_path_vote slot_state;
           mss_mvba_invoked := mss_mvba_invoked slot_state;
+          mss_buffered_messages := mss_buffered_messages slot_state;
           mss_finalized := mss_finalized slot_state;
         |} in
       let sent_fast_block := broadcast (MMsgFastBlock s mb) in
@@ -2382,7 +2513,7 @@ Section McpProtocol.
       slot_mvba_phase_step now s slot_state1 in
     (slot_state2, outs_fast ++ outs_mvba, sent_fast).
 
-  Definition honest_net_handler
+  Definition honest_protocol_message_handler
       (now : LocalTime)
       (me src : Validator) (msg : McpMessage) (st : McpLocalState)
       : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
@@ -2437,7 +2568,15 @@ Section McpProtocol.
               let st' := put_slot_state s slot_state st in
               slot_phase_step me now s st'
           end
-        else ([], st, [])
+        else
+          let st' :=
+            buffer_message_for_slot
+              (bool_decide
+                 (validator_member (vote_message_voter vote) = true /\
+                  valid_vote_message (vote_message_voter vote) vote = true /\
+                  active_participating s st = false))
+              s src (BufferedVote vote) st in
+          ([], st', [])
     | MMsgFastBlock s mb =>
         if bool_decide
              (valid_fast_metablock mb = true /\
@@ -2448,7 +2587,15 @@ Section McpProtocol.
           let '(slot_state', outs, sent) :=
             process_fast_metablock_and_due_mvba me now s mb slot_state in
           (outs, put_slot_state s slot_state' st, sent)
-        else ([], st, [])
+        else
+          let st' :=
+            buffer_message_for_slot
+              (bool_decide
+                 (valid_fast_metablock mb = true /\
+                  metablock_slot mb = s /\
+                  active_participating s st = false))
+              s src (BufferedFastBlock s mb) st in
+          ([], st', [])
     | MMsgCommitVote vote =>
         let s := commit_vote_slot vote in
         let slot_state0 := get_slot_state s st in
@@ -2456,7 +2603,8 @@ Section McpProtocol.
              (validator_member (commit_vote_voter vote) = true /\
               valid_commit_vote (commit_vote_voter vote) vote = true /\
               active_participating s st = true /\
-              commit_vote_seen vote (mss_commit_votes slot_state0) = false)
+              commit_vote_seen
+                vote (mss_commit_votes slot_state0) = false)
         then
           let slot_state := record_commit_vote vote slot_state0 in
           match
@@ -2478,7 +2626,15 @@ Section McpProtocol.
           | None =>
               ([], put_slot_state s slot_state st, [])
           end
-        else ([], st, [])
+        else
+          let st' :=
+            buffer_message_for_slot
+              (bool_decide
+                 (validator_member (commit_vote_voter vote) = true /\
+                  valid_commit_vote (commit_vote_voter vote) vote = true /\
+                  active_participating s st = false))
+              s src (BufferedCommitVote vote) st in
+          ([], st', [])
     | MMsgFastCommitQC s entries cert =>
         if bool_decide
              (valid_fast_commit_certificate s entries cert = true /\
@@ -2507,7 +2663,15 @@ Section McpProtocol.
           let slot_state := record_fallback_vote vote slot_state0 in
           let st' := put_slot_state s slot_state st in
           slot_phase_step me now s st'
-        else ([], st, [])
+        else
+          let st' :=
+            buffer_message_for_slot
+              (bool_decide
+                 (validator_member (fallback_vote_voter vote) = true /\
+                  valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+                  active_participating s st = false))
+              s src (BufferedFallbackVote vote) st in
+          ([], st', [])
     | MMsgFallbackCommitVote vote =>
         let s := fallback_commit_vote_slot vote in
         let entries := fallback_commit_vote_entries vote in
@@ -2518,10 +2682,11 @@ Section McpProtocol.
                 (fallback_commit_vote_voter vote) vote = true /\
               active_participating s st = true)
         then
-          (* Recording is idempotent, but aggregation is deliberately retried
-             on an exact duplicate.  This avoids making progress depend on the
-             delivery that first completed the local quorum being the one that
-             happened to run after all other matching votes. *)
+          (* Recording is idempotent, but aggregation is deliberately
+             rechecked on an exact duplicate.  This avoids making progress
+             depend on the delivery that first completed the local quorum
+             being the one that happened to run after all other matching
+             votes. *)
           let slot_state :=
             record_fallback_commit_vote vote slot_state0 in
           let st' := put_slot_state s slot_state st in
@@ -2540,7 +2705,17 @@ Section McpProtocol.
               else ([], st', [])
           | None => ([], st', [])
           end
-        else ([], st, [])
+        else
+          let st' :=
+            buffer_message_for_slot
+              (bool_decide
+                 (validator_member
+                    (fallback_commit_vote_voter vote) = true /\
+                  valid_fallback_commit_vote
+                    (fallback_commit_vote_voter vote) vote = true /\
+                  active_participating s st = false))
+              s src (BufferedFallbackCommitVote vote) st in
+          ([], st', [])
     | MMsgFallbackCommitQC s entries cert =>
         if bool_decide
              (fallback_commit_certificate_valid s entries cert = true /\
@@ -2557,7 +2732,130 @@ Section McpProtocol.
           else ([], st', [])
         else ([], st, [])
     | MMsgCommit _ _ _ => ([], st, [])
+    | MMsgBufferedReplay _ _ => ([], st, [])
     end.
+
+  Definition ordinary_mcp_message (msg : McpMessage) : Prop :=
+    match msg with
+    | MMsgBufferedReplay _ _ => False
+    | _ => True
+    end.
+
+  Record EffectiveReceivedMessage : Type := mkEffectiveReceivedMessage {
+    erm_src : Validator;
+    erm_message : McpMessage;
+  }.
+
+  Definition effective_received_message
+      (src : Validator) (msg : McpMessage) : EffectiveReceivedMessage :=
+    match msg with
+    | MMsgBufferedReplay original_src buffered =>
+        {|
+          erm_src := original_src;
+          erm_message := buffered_mcp_message_payload buffered;
+        |}
+    | MMsgChunk chunk =>
+        {|
+          erm_src := src;
+          erm_message := MMsgChunk chunk;
+        |}
+    | MMsgVote vote =>
+        {|
+          erm_src := src;
+          erm_message := MMsgVote vote;
+        |}
+    | MMsgFastBlock s mb =>
+        {|
+          erm_src := src;
+          erm_message := MMsgFastBlock s mb;
+        |}
+    | MMsgCommitVote vote =>
+        {|
+          erm_src := src;
+          erm_message := MMsgCommitVote vote;
+        |}
+    | MMsgFastCommitQC s entries cert =>
+        {|
+          erm_src := src;
+          erm_message := MMsgFastCommitQC s entries cert;
+        |}
+    | MMsgFallbackVote vote =>
+        {|
+          erm_src := src;
+          erm_message := MMsgFallbackVote vote;
+        |}
+    | MMsgFallbackCommitVote vote =>
+        {|
+          erm_src := src;
+          erm_message := MMsgFallbackCommitVote vote;
+        |}
+    | MMsgFallbackCommitQC s entries cert =>
+        {|
+          erm_src := src;
+          erm_message := MMsgFallbackCommitQC s entries cert;
+        |}
+    | MMsgCommit s mb cert =>
+        {|
+          erm_src := src;
+          erm_message := MMsgCommit s mb cert;
+        |}
+    end.
+
+  Lemma effective_received_message_ordinary src msg :
+    ordinary_mcp_message
+      (erm_message (effective_received_message src msg)).
+  Proof.
+    destruct msg as
+      [chunk
+      | vote
+      | s mb
+      | vote
+      | s entries cert
+      | vote
+      | vote
+      | s entries cert
+      | s mb cert
+      | original_src buffered];
+      simpl; try exact I.
+    destruct buffered; exact I.
+  Qed.
+
+  Lemma effective_received_message_slot src msg :
+    mcp_message_slot
+      (erm_message (effective_received_message src msg)) =
+    mcp_message_slot msg.
+  Proof.
+    destruct msg; simpl; try reflexivity.
+    destruct replay_message; reflexivity.
+  Qed.
+
+  (**
+    Handle an ordinary Chorus wire message or a local replay envelope.
+    Replaying restores the transport source recorded when the message was
+    buffered, then runs exactly the same receive rule as the original message.
+    The envelope is one level deep because [BufferedMcpMessage] contains only
+    ordinary protocol payloads.
+  *)
+  Definition honest_net_handler
+      (now : LocalTime)
+      (me src : Validator) (msg : McpMessage) (st : McpLocalState)
+      : list McpOutput * McpLocalState * list (Validator * McpMessage) :=
+    let effective := effective_received_message src msg in
+    honest_protocol_message_handler
+      now me (erm_src effective) (erm_message effective) st.
+
+  Lemma honest_net_handler_ordinary
+      (now : LocalTime)
+      (me src : Validator) (msg : McpMessage) (st : McpLocalState) :
+    ordinary_mcp_message msg ->
+    honest_net_handler now me src msg st =
+      honest_protocol_message_handler now me src msg st.
+  Proof.
+    destruct msg;
+      simpl [ordinary_mcp_message honest_net_handler
+        effective_received_message erm_src erm_message];
+      tauto.
+  Qed.
 
   Definition honest_startup_handler
       (_me : Validator) (st : McpLocalState)
@@ -2673,4 +2971,5 @@ Section McpProtocol.
   Definition mcp_execution :
       list McpEvent -> McpNetwork -> Prop :=
     @initialized_timed_execution McpTimedParams.
+
 End McpProtocol.

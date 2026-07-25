@@ -143,7 +143,14 @@ Section CadenceParametricity.
   | ConcreteMMsgCommit_R s mbA mbB cert :
       @MetaBlock_R Validator Root SigA SigB Sig_R mbA mbB ->
       ConcreteMcpMessage_R
-        (MMsgCommit s mbA cert) (MMsgCommit s mbB cert).
+        (MMsgCommit s mbA cert) (MMsgCommit s mbB cert)
+  | ConcreteMMsgBufferedReplay_R original_src bufferedA bufferedB :
+      @BufferedMcpMessage_R
+        Validator Root Chunk MerkleProof Share SigA SigB Sig_R
+        bufferedA bufferedB ->
+      ConcreteMcpMessage_R
+        (MMsgBufferedReplay original_src bufferedA)
+        (MMsgBufferedReplay original_src bufferedB).
 
   Inductive CadenceMessage_R
       {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)

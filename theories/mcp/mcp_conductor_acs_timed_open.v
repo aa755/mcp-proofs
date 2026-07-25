@@ -219,10 +219,11 @@ Section McpConductorAcsTimedOpen.
     Local realizability condition for the replayed open event.
 
     A replay entry records the log snapshot that the timed MCP input event
-    emits together with [MOutputOpened].  That snapshot is executable only when
-    it is the log produced by the honest [MInputOpenSlot] handler from the
-    local Chorus state just before the input, and when that state has not
-    already opened or resolved the slot.
+    emits together with [MOutputOpened].  This legacy replay event contains no
+    packets, so realizability additionally requires that the paper-faithful
+    pre-participation receive buffer has no work to release.  The executable
+    Cadence product does not impose this restriction: its real open input emits
+    the replay packets returned by the Chorus handler.
   *)
   Definition acs_timed_open_entry_realizable_from_state
       (st : McpLocalStateT) (entry : AcsTimedOpenReplayEntry) : Prop :=
@@ -233,7 +234,13 @@ Section McpConductorAcsTimedOpen.
       (mls_finalization_certificates
          (add_open_slot (replay_slot entry) st)) = None /\
     replay_log_after_open entry =
-      mls_log (open_slot_and_skip_lower (replay_slot entry) st).
+      mls_log (open_slot_and_skip_lower (replay_slot entry) st) /\
+    buffered_messages_for_replay
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      (replay_validator entry) (replay_slot entry)
+      (get_slot_state
+         (replay_slot entry)
+         (open_slot_and_skip_lower (replay_slot entry) st)) = [].
 
   Lemma acs_timed_open_entry_realizable_initial_state
       (entry : AcsTimedOpenReplayEntry) :
@@ -258,8 +265,28 @@ Section McpConductorAcsTimedOpen.
     {
       reflexivity.
     }
+    split.
     {
       exact Hlog.
+    }
+    {
+      assert
+        (Hget :
+          get_slot_state
+            (replay_slot entry)
+            (open_slot_and_skip_lower
+               (replay_slot entry) McpInitialLocalStateT) =
+          initial_slot_state (replay_slot entry)).
+      {
+        unfold McpInitialLocalStateT, initial_mcp_local_state.
+        unfold open_slot_and_skip_lower, mark_skipped_many, add_open_slot,
+          slot_opened, get_slot_state, put_slot_state,
+          lookup_slot_state, upsert_slot_state.
+        cbn.
+        case_bool_decide; [ reflexivity | congruence ].
+      }
+      rewrite Hget.
+      reflexivity.
     }
   Qed.
 
@@ -288,12 +315,12 @@ Section McpConductorAcsTimedOpen.
       slot_phase_timer_commands
         network_delta phase_gap clock_epsilon (replay_slot entry).
   Proof.
-    intros [Hopened [Hresolved [Hcertificate Hlog]]].
+    intros [Hopened [Hresolved [Hcertificate [Hlog Hreplay]]]].
     simpl.
     rewrite Hopened, Hresolved, Hcertificate.
     split.
     {
-      rewrite Hlog.
+      rewrite Hlog, Hreplay.
       reflexivity.
     }
     {

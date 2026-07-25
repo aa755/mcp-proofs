@@ -884,7 +884,10 @@ Section McpCadenceProtocol.
     if slot_opened s chorus || slot_resolved s chorus
     then ([], chorus, [], [])
     else
-      let chorus' := open_slot_and_skip_lower s chorus in
+      let chorus_open := open_slot_and_skip_lower s chorus in
+      let slot_state := get_slot_state s chorus_open in
+      let replay_sent := buffered_messages_for_replay me s slot_state in
+      let chorus' := chorus_open in
       match
         finalization_certificate_for
           s (mls_finalization_certificates chorus')
@@ -904,12 +907,12 @@ Section McpCadenceProtocol.
           else
             ([MOutputOpened s; MOutputLog (mls_log chorus')],
              chorus',
-             [],
+             replay_sent,
              slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
       | None =>
           ([MOutputOpened s; MOutputLog (mls_log chorus')],
            chorus',
-           [],
+           replay_sent,
            slot_phase_timer_commands network_delta phase_gap clock_epsilon s)
       end.
 

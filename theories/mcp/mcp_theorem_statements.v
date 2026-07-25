@@ -1150,6 +1150,32 @@ Section McpTheoremStatements.
       In (proposer, evidence) (metablock_evidence mb) ->
       mcp_evidence_vote_provenance_by_time tr t s evidence.
 
+  Definition mcp_buffered_message_vote_provenance_by_time
+      (tr : list McpEventT) (t : nat)
+      (msg : @BufferedMcpMessage
+        Validator Root Chunk MerkleProof Share Sig) : Prop :=
+    match msg with
+    | BufferedVote vote =>
+        valid_vote_message (vote_message_voter vote) vote = true ->
+        forall signed,
+          mcp_vote_message_carries_signed_entry
+            (vote_message_slot vote) signed vote ->
+          honest_node (signed_entry_voter signed) ->
+          mcp_signed_entry_sent_by_signer_by_time
+            tr t (vote_message_slot vote) signed
+    | BufferedFastBlock s mb =>
+        valid_fast_metablock mb = true ->
+        mcp_metablock_vote_provenance_by_time tr t s mb
+    | BufferedFallbackVote vote =>
+        valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+        forall proposer evidence,
+          In (proposer, evidence) (fallback_vote_evidence vote) ->
+          mcp_evidence_vote_provenance_by_time
+            tr t (fallback_vote_slot vote) evidence
+    | BufferedCommitVote _
+    | BufferedFallbackCommitVote _ => True
+    end.
+
   (**
     Sent-message provenance invariant for first-round vote signatures in
     verifier-accepted messages.  Byzantine nodes may send arbitrary invalid
@@ -1191,6 +1217,8 @@ Section McpTheoremStatements.
     | MMsgFastCommitQC _ _ _
     | MMsgFallbackCommitVote _
     | MMsgFallbackCommitQC _ _ _ => True
+    | MMsgBufferedReplay _ buffered =>
+        mcp_buffered_message_vote_provenance_by_time tr t buffered
     end.
 
   (**
@@ -1865,20 +1893,15 @@ Section McpTheoremStatements.
         active_slot_bound * (network_delta + 1) <
       queue_capacity;
     (**
-      Honest-to-honest packets for watched slots that are sent after GST are
-      delivered within the network delay bound when retained by the per-sender
-      bounded queue.  Off-window slot traffic is irrelevant to this finite
-      liveness theorem and remains unconstrained.  Delivery identifies packets
-      by their operational contents rather than the ghost [tp_id], so the same
-      theorem can be reused by a composed execution that filters unrelated
-      traffic and therefore allocates different packet ids.  Retention is not
-      assumed here; it is the protocol proof obligation discharged from the
-      bounded-active-slot fact above plus the executable handlers'
-      deduplication and send bounds.
+      Every honest-to-honest packet for a watched slot is delivered by the
+      paper's reliable partial-synchrony deadline, including packets sent
+      before GST.  Delivery identifies packets by their operational contents
+      rather than the ghost [tp_id], so the contract is stable under projection
+      from a composed Cadence execution that filters unrelated traffic.
     *)
-    mcp_liveness_bounded_queue_synchrony :
-      @bounded_queue_same_contents_delivery_after McpTimedParamsT
-        GST network_delta queue_capacity
+    mcp_liveness_reliable_delivery :
+      @same_contents_reliable_delivery_across_gst McpTimedParamsT
+        GST network_delta
         (fun p =>
           mcp_reliable_packet p /\
           In (mcp_message_slot (tp_body p)) watched_slots)

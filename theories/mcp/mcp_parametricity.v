@@ -67,6 +67,8 @@ Section McpParametricity.
     @FallbackCommitVoteRecord Validator Root Sig.
   Let FallbackVoteMessageT (Sig : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig.
+  Let BufferedMcpMessageT (Sig : Type) : Type :=
+    @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig.
   Let McpMessageT (Sig : Type) : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert.
@@ -295,6 +297,37 @@ Section McpParametricity.
         (fallback_commit_vote_entries_signature voteB);
   }.
 
+  Inductive BufferedMcpMessage_R
+      {SigA SigB : Type}
+      (Sig_R : SigA -> SigB -> Prop)
+      : BufferedMcpMessageT SigA -> BufferedMcpMessageT SigB -> Prop :=
+  | BufferedVote_R :
+      forall voteA voteB,
+        @VoteMessage_R SigA SigB Sig_R voteA voteB ->
+        BufferedMcpMessage_R
+          (BufferedVote voteA) (BufferedVote voteB)
+  | BufferedFastBlock_R :
+      forall s mbA mbB,
+        @MetaBlock_R SigA SigB Sig_R mbA mbB ->
+        BufferedMcpMessage_R
+          (BufferedFastBlock s mbA) (BufferedFastBlock s mbB)
+  | BufferedCommitVote_R :
+      forall voteA voteB,
+        @CommitVoteRecord_R SigA SigB Sig_R voteA voteB ->
+        BufferedMcpMessage_R
+          (BufferedCommitVote voteA) (BufferedCommitVote voteB)
+  | BufferedFallbackVote_R :
+      forall voteA voteB,
+        @FallbackVoteMessage_R SigA SigB Sig_R voteA voteB ->
+        BufferedMcpMessage_R
+          (BufferedFallbackVote voteA) (BufferedFallbackVote voteB)
+  | BufferedFallbackCommitVote_R :
+      forall voteA voteB,
+        @FallbackCommitVoteRecord_R SigA SigB Sig_R voteA voteB ->
+        BufferedMcpMessage_R
+          (BufferedFallbackCommitVote voteA)
+          (BufferedFallbackCommitVote voteB).
+
   Inductive McpMessage_R
       {SigA SigB : Type}
       (Sig_R : SigA -> SigB -> Prop)
@@ -343,7 +376,13 @@ Section McpParametricity.
         @MetaBlock_R SigA SigB Sig_R mbA mbB ->
         McpMessage_R
           (MMsgCommit s mbA cert)
-          (MMsgCommit s mbB cert).
+          (MMsgCommit s mbB cert)
+  | MMsgBufferedReplay_R :
+      forall original_src bufferedA bufferedB,
+        @BufferedMcpMessage_R SigA SigB Sig_R bufferedA bufferedB ->
+        McpMessage_R
+          (MMsgBufferedReplay original_src bufferedA)
+          (MMsgBufferedReplay original_src bufferedB).
 
   Inductive McpInput_R
       {SigA SigB : Type}

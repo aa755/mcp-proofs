@@ -2033,7 +2033,8 @@ Section McpWrapperSafetyProofs.
       destruct
         (retained_finalization_certificate_valid
            validators sign_fallback_entry sign_commit_entries
-           valid_fast_commit_certificate retained).
+           valid_fast_commit_certificate retained)
+        eqn:Hvalid_retained.
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
         simpl.

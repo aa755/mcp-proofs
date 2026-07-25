@@ -1938,9 +1938,9 @@ Section McpConductorInterface.
       mcp_liveness_sender_packet_budget
         validators active_slot_bound * (network_delta + 1) <
       queue_capacity;
-    mcp_liveness_module_bounded_queue_synchrony :
-      @bounded_queue_same_contents_delivery_after McpTimedParamsT
-        GST network_delta queue_capacity
+    mcp_liveness_module_reliable_delivery :
+      @same_contents_reliable_delivery_across_gst McpTimedParamsT
+        GST network_delta
         (fun p =>
           mcp_reliable_packet_inst p /\
           In (mcp_message_slot (tp_body p)) watched_slots)
@@ -2061,8 +2061,8 @@ Section McpConductorInterface.
         mcp_conductor_liveness_bounded_active_slots Hconductor;
       mcp_liveness_queue_capacity_bound :=
         mcp_liveness_module_queue_capacity_bound Hmodule;
-      mcp_liveness_bounded_queue_synchrony :=
-        mcp_liveness_module_bounded_queue_synchrony Hmodule;
+      mcp_liveness_reliable_delivery :=
+        mcp_liveness_module_reliable_delivery Hmodule;
       mcp_liveness_external_input_sigs_safe :=
         mcp_liveness_module_external_input_sigs_safe Hmodule;
       mcp_liveness_fallback_decoded_sigs_safe :=

@@ -59,6 +59,9 @@ Section McpParametricPublicSafetyProofs.
     @CommitVoteRecord Validator Root Sig0.
   Let FallbackVoteMessageT (Sig0 : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig0.
+  Let BufferedMcpMessageT (Sig0 : Type) : Type :=
+    @BufferedMcpMessage
+      Validator Root Chunk MerkleProof Share Sig0.
   Let EvidenceT (Sig0 : Type) : Type :=
     @Evidence Validator Root Sig0.
   Let MetaBlockT (Sig0 : Type) : Type :=
@@ -477,6 +480,82 @@ Section McpParametricPublicSafetyProofs.
       Validator Root Chunk MerkleProof Share FastCommitCert MvbaCert Sig
       (mcp_signature_vote_provenance_by_time tr t) msg.
 
+  Definition mcp_buffered_message_sigs_safe_for_vote_provenance_by_time
+      (tr : list McpParametricEventT) (t : nat)
+      (msg : BufferedMcpMessageT Sig) : Prop :=
+    @BufferedMcpMessage_R
+      Validator Root Chunk MerkleProof Share
+      Sig Sig
+      (mcp_signature_safe_R (mcp_signature_vote_provenance_by_time tr t))
+      msg msg.
+
+  Definition mcp_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_state : McpSlotStateT Sig) : Prop :=
+    Forall
+      (fun buffered =>
+         mcp_buffered_message_sigs_safe_for_vote_provenance_by_time
+           tr t (snd buffered))
+      (mss_buffered_messages slot_state).
+
+  Definition mcp_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (st : McpLocalStateT Sig) : Prop :=
+    forall s,
+      mcp_slot_buffered_messages_sigs_safe
+        tr t (get_slot_state s st).
+
+  Lemma mcp_buffered_message_sigs_safe_from_payload
+      (tr : list McpParametricEventT) (t : nat)
+      (msg : BufferedMcpMessageT Sig) :
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (buffered_mcp_message_payload
+              (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert) msg) ->
+    mcp_buffered_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hsafe.
+    destruct msg; simpl in Hsafe |- *;
+      inversion Hsafe; subst;
+      constructor;
+      assumption.
+  Qed.
+
+  Lemma mcp_effective_received_message_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (src : Validator) (msg : McpMessageT Sig) :
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time
+      tr t (erm_message (effective_received_message src msg)).
+  Proof.
+    intros Hsafe.
+    destruct msg as
+      [ chunk
+      | vote
+      | s mb
+      | vote
+      | s entries cert
+      | vote
+      | vote
+      | s entries cert
+      | s mb cert
+      | original_src buffered ];
+      try exact Hsafe.
+    destruct buffered as
+      [ vote
+      | s mb
+      | vote
+      | vote
+      | vote ];
+      unfold mcp_message_sigs_safe_for_vote_provenance_by_time in *;
+      inversion Hsafe; subst;
+      match goal with
+      | Hbuffered : BufferedMcpMessage_R _ _ _ |- _ =>
+          inversion Hbuffered; subst
+      end;
+      constructor;
+      assumption.
+  Qed.
+
   Definition mcp_retained_certificate_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
@@ -632,6 +711,24 @@ Section McpParametricPublicSafetyProofs.
       (net : McpParametricNetworkT) : Prop :=
     forall v,
       mcp_parametric_node_state_retained_certificates_sigs_safe
+        tr t (tn_state net v).
+
+  Definition mcp_parametric_node_state_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (st : @McpNodeState
+              Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+              (McpByzantineData PrivateKey Sig)) : Prop :=
+    match st with
+    | McpHonestState honest_state =>
+        mcp_local_buffered_messages_sigs_safe tr t honest_state
+    | McpByzantineState _ => True
+    end.
+
+  Definition mcp_parametric_network_state_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net : McpParametricNetworkT) : Prop :=
+    forall v,
+      mcp_parametric_node_state_buffered_messages_sigs_safe
         tr t (tn_state net v).
 
   Definition mcp_parametric_node_state_vote_provenance_by_time
@@ -2726,6 +2823,46 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma buffered_message_signature_safe_R_impl
+      (SignatureSafe SignatureSafe' : Sig -> Prop) :
+    (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
+    forall msgA msgB,
+      @BufferedMcpMessage_R
+        Validator Root Chunk MerkleProof Share
+        Sig Sig (mcp_signature_safe_R SignatureSafe) msgA msgB ->
+      @BufferedMcpMessage_R
+        Validator Root Chunk MerkleProof Share
+        Sig Sig (mcp_signature_safe_R SignatureSafe') msgA msgB.
+  Proof.
+    intros Himpl msgA msgB Hmsg.
+    induction Hmsg as
+      [ voteA voteB Hvote
+      | s mbA mbB Hmb
+      | voteA voteB Hvote
+      | voteA voteB Hvote
+      | voteA voteB Hvote ].
+    {
+      constructor.
+      eapply vote_message_signature_safe_R_impl; eauto.
+    }
+    {
+      constructor.
+      eapply metablock_signature_safe_R_impl; eauto.
+    }
+    {
+      constructor.
+      eapply commit_vote_record_signature_safe_R_impl; eauto.
+    }
+    {
+      constructor.
+      eapply fallback_vote_message_signature_safe_R_impl; eauto.
+    }
+    {
+      constructor.
+      eapply fallback_commit_vote_record_signature_safe_R_impl; eauto.
+    }
+  Qed.
+
   Lemma message_signature_safe_R_impl
       (SignatureSafe SignatureSafe' : Sig -> Prop) :
     (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
@@ -2747,7 +2884,8 @@ Section McpParametricPublicSafetyProofs.
       | voteA voteB Hvote
       | voteA voteB Hvote
       | s entries certA certB Hcert
-      | s mbA mbB cert Hmb ].
+      | s mbA mbB cert Hmb
+      | original_src bufferedA bufferedB Hbuffered ].
     {
       constructor.
       eapply chunk_message_signature_safe_R_impl.
@@ -2830,6 +2968,10 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Hmb.
       }
+    }
+    {
+      constructor.
+      eapply buffered_message_signature_safe_R_impl; eauto.
     }
   Qed.
 
@@ -3327,6 +3469,28 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg : BufferedMcpMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_votes_sigs_safe_for_vote_provenance_by_time
+      tr t (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intros Hlocal.
+    unfold buffer_message_for_slot.
+    eapply mcp_put_slot_state_preserves_local_votes_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      unfold mcp_slot_votes_sigs_safe_for_vote_provenance_by_time.
+      unfold set_buffered_messages.
+      simpl.
+      apply Hlocal.
+    }
+  Qed.
+
   Lemma mcp_record_vote_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (vote : VoteMessageT Sig)
@@ -3404,6 +3568,28 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg : BufferedMcpMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
+      tr t (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intros Hlocal.
+    unfold buffer_message_for_slot.
+    eapply mcp_put_slot_state_preserves_local_chunks_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      unfold mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time.
+      unfold set_buffered_messages.
+      simpl.
+      apply Hlocal.
+    }
+  Qed.
+
   Lemma mcp_put_slot_state_preserves_local_evidence_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (slot_state : McpSlotStateT Sig)
@@ -3432,6 +3618,497 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Hneq.
       }
+    }
+  Qed.
+
+  Lemma mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg : BufferedMcpMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time tr t st ->
+    mcp_local_evidence_sigs_safe_for_vote_provenance_by_time
+      tr t (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intros Hlocal.
+    unfold buffer_message_for_slot.
+    eapply mcp_put_slot_state_preserves_local_evidence_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      unfold mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time.
+      unfold set_buffered_messages.
+      simpl.
+      apply Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (slot_state : McpSlotStateT Sig)
+      (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_local_buffered_messages_sigs_safe
+      tr t (put_slot_state s slot_state st).
+  Proof.
+    intros Hlocal Hslot target.
+    destruct (decide (target = s)) as [Heq|Hneq].
+    {
+      subst target.
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_same.
+      exact Hslot.
+    }
+    {
+      unfold get_slot_state, put_slot_state.
+      simpl.
+      rewrite lookup_slot_state_upsert_other.
+      {
+        apply Hlocal.
+      }
+      {
+        exact Hneq.
+      }
+    }
+  Qed.
+
+  Lemma mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg : BufferedMcpMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_buffered_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe
+      tr t (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intros Hmsg Hlocal.
+    unfold buffer_message_for_slot.
+    eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      specialize (Hlocal s).
+      unfold mcp_slot_buffered_messages_sigs_safe in *.
+      unfold set_buffered_messages.
+      destruct should_buffer; simpl.
+      {
+        constructor.
+        {
+          exact Hmsg.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+      {
+        exact Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_record_chunk_preserves_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (eligible : bool) (chunk : ChunkMessageT Sig)
+      (slot_state : McpSlotStateT Sig) :
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe
+      tr t (record_chunk eligible chunk slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_buffered_messages_sigs_safe in *.
+    unfold record_chunk.
+    destruct (chunk_seen chunk (mss_chunks slot_state)); simpl;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_record_vote_preserves_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : VoteMessageT Sig) (slot_state : McpSlotStateT Sig) :
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe
+      tr t (record_vote vote slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_buffered_messages_sigs_safe in *.
+    unfold record_vote.
+    destruct (vote_seen vote (mss_votes slot_state)); simpl;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_record_commit_vote_preserves_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : CommitVoteRecordT Sig) (slot_state : McpSlotStateT Sig) :
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe
+      tr t (record_commit_vote vote slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_buffered_messages_sigs_safe in *.
+    unfold record_commit_vote.
+    destruct (commit_vote_seen vote (mss_commit_votes slot_state)); simpl;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_record_fallback_vote_preserves_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : FallbackVoteMessageT Sig) (slot_state : McpSlotStateT Sig) :
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe
+      tr t (record_fallback_vote vote slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_buffered_messages_sigs_safe in *.
+    unfold record_fallback_vote.
+    destruct (fallback_vote_seen vote (mss_fallback_votes slot_state)); simpl;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_record_fallback_commit_vote_preserves_slot_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (slot_state : McpSlotStateT Sig) :
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe
+      tr t (record_fallback_commit_vote vote slot_state).
+  Proof.
+    intros Hsafe.
+    unfold mcp_slot_buffered_messages_sigs_safe in *.
+    unfold record_fallback_commit_vote.
+    destruct
+      (fallback_commit_vote_seen vote
+         (mss_fallback_commit_votes slot_state));
+      simpl;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_slot_vote_phase_step_preserves_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_vote_phase_step
+      validators decrypt_share
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_vote_phase_step in Hstep.
+    case_bool_decide;
+      inversion Hstep; subst; clear Hstep;
+      exact Hsafe.
+  Qed.
+
+  Lemma mcp_slot_fallback_phase_step_preserves_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      me now s slot_state = (slot_state', sent) ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_fallback_phase_step in Hstep.
+    case_bool_decide.
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me s slot_state)
+        as [fallback_vote sent_chunks].
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_mvba_phase_step_preserves_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outputs : list (McpOutputT Sig)) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state = (slot_state', outputs) ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_mvba_phase_step in Hstep.
+    case_bool_decide.
+    {
+      destruct
+        (try_fallback_metablock s (mss_fallback_votes slot_state))
+        as [fallback_mb|] eqn:Hfallback.
+      {
+        case_bool_decide.
+        all:
+          destruct
+            (fast_metablock_from_evidence s (mss_evidence slot_state))
+            as [fast_mb|] eqn:Hfast.
+        all: try case_bool_decide.
+        all: inversion Hstep; subst; clear Hstep; exact Hsafe.
+      }
+      {
+        destruct
+          (fast_metablock_from_evidence s (mss_evidence slot_state))
+          as [fast_mb|] eqn:Hfast.
+        all: try case_bool_decide.
+        all: inversion Hstep; subst; clear Hstep; exact Hsafe.
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_slot_phase_step_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    slot_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hstep Hsafe.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step
+           validators decrypt_share
+           (mcp_validator_sign_entry
+              validator_private_key sign_entry_with_key)
+           me now s (get_slot_state s st))
+        as [slot_state1 sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           fallback_decoded_root
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           me now s slot_state1)
+        as [slot_state2 sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state2)
+        as [slot_state3 outputs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+      {
+        exact Hsafe.
+      }
+      {
+        eapply mcp_slot_mvba_phase_step_preserves_buffered_messages_sigs_safe.
+        {
+          exact Hmvba.
+        }
+        eapply
+          mcp_slot_fallback_phase_step_preserves_buffered_messages_sigs_safe.
+        {
+          exact Hfallback.
+        }
+        eapply mcp_slot_vote_phase_step_preserves_buffered_messages_sigs_safe.
+        {
+          exact Hvote.
+        }
+        exact (Hsafe s).
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_process_fast_metablock_preserves_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock
+      validators recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
+  Proof.
+    intros Hprocess Hsafe.
+    unfold process_fast_metablock in Hprocess.
+    case_bool_decide.
+    {
+      case_bool_decide.
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        unfold mcp_slot_buffered_messages_sigs_safe in *.
+        unfold set_path_vote_fast, record_commit_vote.
+        destruct
+          (commit_vote_seen
+             {|
+               commit_vote_slot := s;
+               commit_vote_voter := me;
+               commit_vote_entries := metablock_entries mb;
+               commit_vote_signature :=
+                 mcp_validator_sign_commit_entries
+                   validator_private_key sign_commit_entries_with_key
+                   me s (metablock_entries mb);
+             |}
+             (mss_commit_votes
+                {|
+                  mss_slot := mss_slot slot_state;
+                  mss_chunks := mss_chunks slot_state;
+                  mss_vote_chunks := mss_vote_chunks slot_state;
+                  mss_votes := mss_votes slot_state;
+                  mss_own_vote_sent := mss_own_vote_sent slot_state;
+                  mss_fast_block_sent := true;
+                  mss_evidence :=
+                    merge_evidence
+                      s (metablock_evidence mb) (mss_evidence slot_state);
+                  mss_fallback_votes := mss_fallback_votes slot_state;
+                  mss_commit_votes := mss_commit_votes slot_state;
+                  mss_fallback_commit_votes :=
+                    mss_fallback_commit_votes slot_state;
+                  mss_path_vote := mss_path_vote slot_state;
+                  mss_mvba_invoked := mss_mvba_invoked slot_state;
+                  mss_buffered_messages := mss_buffered_messages slot_state;
+                  mss_finalized := mss_finalized slot_state;
+                |}));
+          simpl;
+          exact Hsafe.
+      }
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        exact Hsafe.
+      }
+    }
+    {
+      inversion Hprocess; subst; clear Hprocess.
+      exact Hsafe.
+    }
+  Qed.
+
+  Lemma mcp_process_fast_metablock_and_due_mvba_preserves_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT Sig)
+      (slot_state slot_state' : McpSlotStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
+    mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
+  Proof.
+    intros Hprocess Hsafe.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals
+         (mcp_validator_sign_commit_entries
+            validator_private_key sign_commit_entries_with_key)
+         me s mb slot_state)
+      as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outputs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst; clear Hprocess.
+    eapply mcp_slot_mvba_phase_step_preserves_buffered_messages_sigs_safe.
+    {
+      exact Hmvba.
+    }
+    eapply mcp_process_fast_metablock_preserves_buffered_messages_sigs_safe.
+    {
+      exact Hfast.
+    }
+    exact Hsafe.
+  Qed.
+
+  Lemma mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Sig FastCommitCert)
+      (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe
+      tr t (remember_finalization_certificate cert st).
+  Proof.
+    intros Hsafe.
+    unfold mcp_local_buffered_messages_sigs_safe in *.
+    intros s.
+    exact (Hsafe s).
+  Qed.
+
+  Lemma mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Sig FastCommitCert)
+      (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    finalize_retained_certificate
+      validators recover_proposals cert st = (outputs, st', sent) ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hfinalize Hsafe.
+    unfold finalize_retained_certificate, emit_finalization_outputs in Hfinalize.
+    inversion Hfinalize; subst; clear Hfinalize.
+    unfold update_slot_state.
+    eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+    {
+      exact Hsafe.
+    }
+    {
+      unfold mcp_slot_buffered_messages_sigs_safe.
+      unfold mark_slot_finalized.
+      simpl.
+      exact (Hsafe (retained_finalization_slot cert)).
     }
   Qed.
 
@@ -3690,6 +4367,58 @@ Section McpParametricPublicSafetyProofs.
     unfold open_slot_and_skip_lower.
     apply mcp_mark_skipped_many_preserves_local_evidence_sigs_safe.
     apply mcp_add_open_slot_preserves_local_evidence_sigs_safe.
+    exact Hlocal.
+  Qed.
+
+  Lemma mcp_add_open_slot_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t (add_open_slot s st).
+  Proof.
+    intros Hlocal.
+    unfold add_open_slot.
+    destruct (slot_opened s st).
+    {
+      exact Hlocal.
+    }
+    {
+      fold (put_slot_state s (get_slot_state s st) st).
+      eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+      {
+        exact Hlocal.
+      }
+      {
+        apply Hlocal.
+      }
+    }
+  Qed.
+
+  Lemma mcp_mark_skipped_many_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (slot_nos : list nat) (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe
+      tr t (mark_skipped_many slot_nos st).
+  Proof.
+    intros Hlocal s.
+    unfold mcp_local_buffered_messages_sigs_safe in Hlocal.
+    unfold get_slot_state, mark_skipped_many.
+    simpl.
+    apply Hlocal.
+  Qed.
+
+  Lemma mcp_open_slot_and_skip_lower_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (s : SlotT) (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe
+      tr t (open_slot_and_skip_lower s st).
+  Proof.
+    intros Hlocal.
+    unfold open_slot_and_skip_lower.
+    apply mcp_mark_skipped_many_preserves_local_buffered_messages_sigs_safe.
+    apply mcp_add_open_slot_preserves_local_buffered_messages_sigs_safe.
     exact Hlocal.
   Qed.
 
@@ -4829,6 +5558,28 @@ Section McpParametricPublicSafetyProofs.
       unfold get_slot_state, put_slot_state.
       simpl.
       rewrite lookup_slot_state_upsert_other by exact Hneq.
+      apply Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg : BufferedMcpMessageT Sig) (st : McpLocalStateT Sig) :
+    mcp_local_fallback_commit_votes_sigs_safe tr t st ->
+    mcp_local_fallback_commit_votes_sigs_safe
+      tr t (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intros Hlocal.
+    unfold buffer_message_for_slot.
+    eapply mcp_put_slot_state_preserves_local_fallback_commit_sigs_safe.
+    {
+      exact Hlocal.
+    }
+    {
+      unfold mcp_slot_fallback_commit_votes_sigs_safe.
+      unfold set_buffered_messages.
+      simpl.
       apply Hlocal.
     }
   Qed.
@@ -10687,20 +11438,46 @@ Section McpParametricPublicSafetyProofs.
       valid_mvba_input
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       now me src msg st = (outs, st', sent) ->
-    (match msg with
-     | MMsgVote vote =>
-         mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-     | MMsgFastBlock s mb =>
-         mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
-     | _ => True
-     end) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
     mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st ->
     In (dst, (MMsgFastBlock s_sent mb_sent : McpMessageT Sig)) sent ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time
       tr t s_sent mb_sent.
   Proof.
-    intros Hparametric Hhandler Hmsg_safe Hlocal Hin.
-    destruct msg as
+    intros Hparametric Hhandler Hmessage_safe Hlocal Hin.
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmessage_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    assert
+      (Hmsg_safe :
+        match effective_msg with
+        | MMsgVote vote =>
+            mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
+        | MMsgFastBlock s mb =>
+            mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
+        | _ => True
+        end).
+    {
+      destruct effective_msg; simpl; try exact I.
+      {
+        unfold mcp_message_sigs_safe_for_vote_provenance_by_time in
+          Heffective_safe.
+        unfold mcp_vote_sigs_safe_for_vote_provenance_by_time.
+        inversion Heffective_safe; subst.
+        assumption.
+      }
+      {
+        exact Heffective_safe.
+      }
+    }
+    destruct effective_msg as
       [ chunk
       | vote
       | s mb
@@ -10709,7 +11486,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_buffered ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -11197,6 +11975,10 @@ Section McpParametricPublicSafetyProofs.
       simpl in Hin.
       contradiction.
     }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
   Qed.
 
   Lemma mcp_honest_net_handler_message_sigs_safe_from_sent_and_evidence
@@ -11264,7 +12046,19 @@ Section McpParametricPublicSafetyProofs.
     intros Henv Hhonest Hhandler Hmsg_safe Hlocal_votes Hlocal_chunks
       Hlocal_evidence Hlocal_fallback_commit Hsent_vote Hdecoded_safe
       dst msg_sent Hin.
-    destruct msg as
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    clear Hmsg_safe.
+    rename Heffective_safe into Hmsg_safe.
+    destruct effective_msg as
       [ chunk
       | vote
       | s mb
@@ -11273,7 +12067,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_buffered ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -12041,6 +12836,10 @@ Section McpParametricPublicSafetyProofs.
       simpl in Hin.
       contradiction.
     }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
   Qed.
 
   Lemma mcp_honest_deliver_step_message_sigs_safe_from_sent_and_evidence
@@ -12731,13 +13530,7 @@ Section McpParametricPublicSafetyProofs.
         p outputs new_packets ->
     @honest_node Validator node_is_honest (tp_dst p) ->
     tn_state net (tp_dst p) = McpHonestState st_before ->
-    (match tp_body p with
-     | MMsgVote vote =>
-         mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-     | MMsgFastBlock s mb =>
-         mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
-     | _ => True
-     end) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t (tp_body p) ->
     mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st_before ->
     In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
     tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
@@ -12929,6 +13722,52 @@ Section McpParametricPublicSafetyProofs.
       inversion Heq.
   Qed.
 
+  Lemma mcp_no_fast_block_in_buffered_messages_for_replay
+      (me dst : Validator) (s s_fast : SlotT)
+      (slot_state : McpSlotStateT Sig) (mb : MetaBlockT Sig) :
+    ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
+        (buffered_messages_for_replay
+           (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+           me s slot_state).
+  Proof.
+    intros Hin.
+    unfold buffered_messages_for_replay in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [buffered [Heq _]].
+    inversion Heq.
+  Qed.
+
+  Lemma mcp_buffered_messages_for_replay_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (s : SlotT) (st : McpLocalStateT Sig) :
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    forall dst msg,
+      In (dst, msg)
+        (buffered_messages_for_replay
+           (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+           me s (get_slot_state s st)) ->
+      mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
+  Proof.
+    intros Hsafe dst msg Hin.
+    unfold buffered_messages_for_replay in Hin.
+    apply in_map_iff in Hin.
+    destruct Hin as [buffered [Heq Hin]].
+    inversion Heq; subst dst msg; clear Heq.
+    apply filter_In in Hin.
+    destruct Hin as [Hin _].
+    apply in_rev in Hin.
+    specialize (Hsafe s).
+    apply Forall_forall with (x:=buffered) in Hsafe.
+    {
+      unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
+      constructor.
+      exact Hsafe.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
   Lemma mcp_honest_input_handler_no_sent_fast_block
       (me dst : Validator) (inp : McpInputT Sig)
       (st st' : McpLocalStateT Sig)
@@ -12995,14 +13834,14 @@ Section McpParametricPublicSafetyProofs.
           }
           {
             inversion Hhandler; subst outs st' sent; clear Hhandler.
-            simpl in Hin.
-            contradiction.
+            eapply mcp_no_fast_block_in_buffered_messages_for_replay.
+            exact Hin.
           }
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
-          simpl in Hin.
-          contradiction.
+          eapply mcp_no_fast_block_in_buffered_messages_for_replay.
+          exact Hin.
         }
       }
     }
@@ -13038,6 +13877,7 @@ Section McpParametricPublicSafetyProofs.
     @honest_node Validator node_is_honest me ->
     mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp ->
     mcp_local_retained_certificates_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
     honest_input_handler
       validators
       recover_proposals
@@ -13052,7 +13892,7 @@ Section McpParametricPublicSafetyProofs.
       In (dst, msg) sent ->
       mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg.
   Proof.
-    intros Henv Hhonest Hinput Hretained Hhandler dst msg Hin.
+    intros Henv Hhonest Hinput Hretained Hbuffered Hhandler dst msg Hin.
     unfold honest_input_handler in Hhandler.
     destruct inp as [proposal | s_open | s_commit commit_mb commit_cert].
     {
@@ -13071,6 +13911,15 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         remember (open_slot_and_skip_lower s_open st) as opened_state.
+        assert
+          (Hbuffered_opened :
+            mcp_local_buffered_messages_sigs_safe tr t opened_state).
+        {
+          rewrite Heqopened_state.
+          apply
+            mcp_open_slot_and_skip_lower_preserves_local_buffered_messages_sigs_safe.
+          exact Hbuffered.
+        }
         destruct
           (finalization_certificate_for
              s_open (mls_finalization_certificates opened_state))
@@ -13116,14 +13965,24 @@ Section McpParametricPublicSafetyProofs.
           }
           {
             inversion Hhandler; subst outs st' sent; clear Hhandler.
-            simpl in Hin.
-            contradiction.
+            eapply mcp_buffered_messages_for_replay_sigs_safe.
+            {
+              exact Hbuffered_opened.
+            }
+            {
+              exact Hin.
+            }
           }
         }
         {
           inversion Hhandler; subst outs st' sent; clear Hhandler.
-          simpl in Hin.
-          contradiction.
+          eapply mcp_buffered_messages_for_replay_sigs_safe.
+          {
+            exact Hbuffered_opened.
+          }
+          {
+            exact Hin.
+          }
         }
       }
     }
@@ -13969,12 +14828,14 @@ Section McpParametricPublicSafetyProofs.
         h inp outputs new_packets timer_commands ->
     tn_state net h = McpHonestState st_before ->
     mcp_local_retained_certificates_sigs_safe tr t st_before ->
+    mcp_local_buffered_messages_sigs_safe tr t st_before ->
     mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp ->
     In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (tp_body p_sent).
   Proof.
-    intros Henv Hhonest Hstep Hkind Hstate Hretained Hinput Hin_packet.
+    intros Henv Hhonest Hstep Hkind Hstate Hretained Hbuffered Hinput
+      Hin_packet.
     destruct Hstep as
       [ net0 event_time pre_packets post_packets delivered outputs' d sent
         new_packets' next_id' Htime Hpackets Hstarted Hhandler Htag
@@ -14035,6 +14896,9 @@ Section McpParametricPublicSafetyProofs.
         exact Hretained.
       }
       {
+        exact Hbuffered.
+      }
+      {
         exact Hhonest_handler.
       }
       {
@@ -14083,6 +14947,9 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact Hretained.
+      }
+      {
+        exact Hbuffered.
       }
       {
         exact Hhonest_handler.
@@ -14375,14 +15242,8 @@ Section McpParametricPublicSafetyProofs.
         match tn_state net (tp_dst p) with
         | McpHonestState st =>
             @honest_node Validator node_is_honest (tp_dst p) /\
-            (match tp_body p with
-             | MMsgVote vote =>
-                 mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-             | MMsgFastBlock s mb =>
-                 mcp_fast_block_sigs_safe_for_vote_provenance_by_time
-                   tr t s mb
-             | _ => True
-             end) /\
+            mcp_message_sigs_safe_for_vote_provenance_by_time
+              tr t (tp_body p) /\
             mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st
         | McpByzantineState st =>
             @MessageSigsSafe
@@ -14394,14 +15255,8 @@ Section McpParametricPublicSafetyProofs.
         match tn_state net (tp_dst p) with
         | McpHonestState st =>
             @honest_node Validator node_is_honest (tp_dst p) /\
-            (match tp_body p with
-             | MMsgVote vote =>
-                 mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-             | MMsgFastBlock s mb =>
-                 mcp_fast_block_sigs_safe_for_vote_provenance_by_time
-                   tr t s mb
-             | _ => True
-             end) /\
+            mcp_message_sigs_safe_for_vote_provenance_by_time
+              tr t (tp_body p) /\
             mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st
         | McpByzantineState st =>
             @MessageSigsSafe
@@ -14528,15 +15383,7 @@ Section McpParametricPublicSafetyProofs.
             reflexivity.
           }
           specialize (Hpackets_safe p Hin_packet).
-          destruct (tp_body p) eqn:Hbody; simpl;
-            try exact I.
-          {
-            eapply mcp_vote_sigs_safe_from_message_sigs_safe.
-            exact Hpackets_safe.
-          }
-          {
-            exact Hpackets_safe.
-          }
+          exact Hpackets_safe.
         }
         {
           specialize (Hstate_safe (tp_dst p)).
@@ -15279,6 +16126,7 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_network_state_evidence_sigs_safe tr t net ->
     mcp_parametric_network_state_fallback_commit_sigs_safe tr t net ->
     mcp_parametric_network_state_retained_certificates_sigs_safe tr t net ->
+    mcp_parametric_network_state_buffered_messages_sigs_safe tr t net ->
     mcp_parametric_network_packets_sigs_safe tr t net ->
     (forall h inp outputs new_packets timer_commands,
       te_kind ev =
@@ -15306,7 +16154,7 @@ Section McpParametricPublicSafetyProofs.
       tr t (tp_body p_sent).
   Proof.
     intros Henv Hstep Hshape Hstate_safe Hchunks_safe Hevidence_safe
-      Hfallback_commit_safe Hretained_safe Hpackets_safe Hinput_safe
+      Hfallback_commit_safe Hretained_safe Hbuffered_safe Hpackets_safe Hinput_safe
       Hev Hle Hdecoded_safe Hin.
     assert
       (Hsign_root :
@@ -15564,6 +16412,13 @@ Section McpParametricPublicSafetyProofs.
           exact Hretained_safe.
         }
         {
+          specialize (Hbuffered_safe h).
+          unfold mcp_parametric_node_state_buffered_messages_sigs_safe in
+            Hbuffered_safe.
+          rewrite Hstate in Hbuffered_safe.
+          exact Hbuffered_safe.
+        }
+        {
           eapply Hinput_safe.
           reflexivity.
         }
@@ -15643,6 +16498,13 @@ Section McpParametricPublicSafetyProofs.
             Hretained_safe.
           rewrite Hstate in Hretained_safe.
           exact Hretained_safe.
+        }
+        {
+          specialize (Hbuffered_safe h).
+          unfold mcp_parametric_node_state_buffered_messages_sigs_safe in
+            Hbuffered_safe.
+          rewrite Hstate in Hbuffered_safe.
+          exact Hbuffered_safe.
         }
         {
           eapply Hinput_safe.
@@ -17311,13 +18173,7 @@ Section McpParametricPublicSafetyProofs.
       valid_mvba_input
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       now me src msg st = (outs, st', sent) ->
-    (match msg with
-     | MMsgVote vote =>
-         mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-     | MMsgFastBlock s mb =>
-         mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
-     | _ => True
-     end) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
     (forall (s : SlotT) (st_for_vote : McpLocalStateT Sig) dst,
       mcp_local_chunks_sigs_safe_for_vote_provenance_by_time
         tr t st_for_vote ->
@@ -17338,7 +18194,17 @@ Section McpParametricPublicSafetyProofs.
     mcp_local_votes_sigs_safe_for_vote_provenance_by_time tr t st'.
   Proof.
     intros Hhandler Hmsg_safe Hsent_vote Hlocal_chunks Hlocal.
-    destruct msg as
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
       [ chunk
       | vote
       | s_fast mb_fast
@@ -17347,7 +18213,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_msg ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -17412,7 +18279,8 @@ Section McpParametricPublicSafetyProofs.
           {
             eapply mcp_record_vote_preserves_slot_votes_sigs_safe.
             {
-              exact Hmsg_safe.
+              eapply mcp_vote_sigs_safe_from_message_sigs_safe.
+              exact Heffective_safe.
             }
             {
               apply Hlocal.
@@ -17568,6 +18436,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe.
         exact Hlocal.
       }
     }
@@ -17606,6 +18475,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe.
         exact Hlocal.
       }
     }
@@ -17710,6 +18580,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe.
         exact Hlocal.
       }
     }
@@ -17867,6 +18738,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe.
         exact Hlocal.
       }
     }
@@ -17969,6 +18841,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_votes_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18035,6 +18908,10 @@ Section McpParametricPublicSafetyProofs.
       simpl in Hhandler.
       inversion Hhandler; subst outs st' sent; clear Hhandler.
       exact Hlocal.
+    }
+    {
+      simpl in Hordinary.
+      contradiction.
     }
   Qed.
 
@@ -18236,16 +19113,22 @@ Section McpParametricPublicSafetyProofs.
       valid_mvba_input
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       now me src msg st = (outs, st', sent) ->
-    (match msg with
-     | MMsgChunk chunk =>
-         mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk
-     | _ => True
-     end) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
     mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st ->
     mcp_local_chunks_sigs_safe_for_vote_provenance_by_time tr t st'.
   Proof.
     intros Hhandler Hmsg_safe Hlocal.
-    destruct msg as
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
       [ chunk
       | vote
       | s_fast mb_fast
@@ -18254,7 +19137,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_msg ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -18271,7 +19155,8 @@ Section McpParametricPublicSafetyProofs.
           inversion Hhandler; subst outs st' sent; clear Hhandler.
           eapply mcp_record_chunk_preserves_local_chunks_sigs_safe.
           {
-            exact Hmsg_safe.
+            eapply mcp_chunk_sigs_safe_from_message_sigs_safe.
+            exact Heffective_safe.
           }
           exact Hlocal.
         }
@@ -18417,6 +19302,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18455,6 +19341,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18559,6 +19446,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18684,6 +19572,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18781,6 +19670,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_chunks_sigs_safe.
         exact Hlocal.
       }
     }
@@ -18848,6 +19738,10 @@ Section McpParametricPublicSafetyProofs.
       inversion Hhandler; subst outs st' sent; clear Hhandler.
       exact Hlocal.
     }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
   Qed.
 
   Lemma mcp_honest_net_handler_preserves_local_fallback_commit_sigs_safe
@@ -18872,18 +19766,22 @@ Section McpParametricPublicSafetyProofs.
       valid_mvba_input
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       now me src msg st = (outs, st', sent) ->
-    (match msg with
-     | MMsgChunk chunk =>
-         mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk
-     | MMsgFallbackCommitVote _ =>
-         mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg
-     | _ => True
-     end) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
     mcp_local_fallback_commit_votes_sigs_safe tr t st ->
     mcp_local_fallback_commit_votes_sigs_safe tr t st'.
   Proof.
     intros Hhandler Hmsg_safe Hlocal.
-    destruct msg as
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
       [ chunk
       | vote
       | s_fast mb_fast
@@ -18892,7 +19790,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_msg ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -19056,6 +19955,8 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply
+          mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe.
         exact Hlocal.
       }
     }
@@ -19094,6 +19995,8 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply
+          mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe.
         exact Hlocal.
       }
     }
@@ -19198,6 +20101,8 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply
+          mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe.
         exact Hlocal.
       }
     }
@@ -19322,6 +20227,8 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply
+          mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe.
         exact Hlocal.
       }
     }
@@ -19349,7 +20256,7 @@ Section McpParametricPublicSafetyProofs.
             subst slot_state slot_state0.
             apply mcp_record_fallback_commit_vote_preserves_sigs_safe.
             {
-              exact Hmsg_safe.
+              exact Heffective_safe.
             }
             {
               apply Hlocal.
@@ -19424,6 +20331,8 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply
+          mcp_buffer_message_for_slot_preserves_local_fallback_commit_sigs_safe.
         exact Hlocal.
       }
     }
@@ -19490,6 +20399,10 @@ Section McpParametricPublicSafetyProofs.
       inversion Hhandler; subst outs st' sent; clear Hhandler.
       exact Hlocal.
     }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
   Qed.
 
 
@@ -19537,7 +20450,17 @@ Section McpParametricPublicSafetyProofs.
   Proof.
     intros Henv Hhonest Hhandler Hmsg_safe Hlocal_votes Hlocal_evidence
       Hdecoded_safe.
-    destruct msg as
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg_safe)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
       [ chunk
       | vote
       | s_fast mb_fast
@@ -19546,7 +20469,8 @@ Section McpParametricPublicSafetyProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_commit_s fallback_commit_entries fallback_commit_cert
-      | commit_s commit_mb commit_cert ].
+      | commit_s commit_mb commit_cert
+      | replay_src replay_msg ].
     {
       simpl in Hhandler.
       destruct (valid_chunk_message chunk) eqn:Hvalid_chunk.
@@ -19612,7 +20536,7 @@ Section McpParametricPublicSafetyProofs.
             eapply mcp_record_vote_preserves_slot_votes_sigs_safe.
             {
               eapply mcp_vote_sigs_safe_from_message_sigs_safe.
-              exact Hmsg_safe.
+              exact Heffective_safe.
             }
             {
               apply Hlocal_votes.
@@ -19790,6 +20714,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe.
         exact Hlocal_evidence.
       }
     }
@@ -19822,7 +20747,7 @@ Section McpParametricPublicSafetyProofs.
             exact Hprocess.
           }
           {
-            exact Hmsg_safe.
+            exact Heffective_safe.
           }
           {
             apply Hlocal_evidence.
@@ -19831,6 +20756,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe.
         exact Hlocal_evidence.
       }
     }
@@ -19935,6 +20861,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe.
         exact Hlocal_evidence.
       }
     }
@@ -20027,8 +20954,8 @@ Section McpParametricPublicSafetyProofs.
               fallback_vote fallback_vote).
         {
           unfold mcp_message_sigs_safe_for_vote_provenance_by_time in
-            Hmsg_safe.
-          inversion Hmsg_safe; subst.
+            Heffective_safe.
+          inversion Heffective_safe; subst.
           match goal with
           | H : @FallbackVoteMessage_R _ _ _ _ _ _ _ |- _ => exact H
           end.
@@ -20108,6 +21035,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe.
         exact Hlocal_evidence.
       }
     }
@@ -20206,6 +21134,7 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         inversion Hhandler; subst outs st' sent; clear Hhandler.
+        apply mcp_buffer_message_for_slot_preserves_local_evidence_sigs_safe.
         exact Hlocal_evidence.
       }
     }
@@ -20272,6 +21201,10 @@ Section McpParametricPublicSafetyProofs.
       simpl in Hhandler.
       inversion Hhandler; subst outs st' sent; clear Hhandler.
       exact Hlocal_evidence.
+    }
+    {
+      simpl in Hordinary.
+      contradiction.
     }
   Qed.
 
@@ -20574,11 +21507,21 @@ Section McpParametricPublicSafetyProofs.
     mcp_local_retained_certificates_sigs_safe tr t st'.
   Proof.
     intros Hhandler Hmsg Hsent Hretained.
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold mcp_local_retained_certificates_sigs_safe in Hretained |- *.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s mb cert].
+      | s entries cert | s mb cert | replay_src replay_msg].
+    all: simpl in Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -20779,7 +21722,7 @@ Section McpParametricPublicSafetyProofs.
           subst retained_state retained.
           constructor.
           {
-            exact Hmsg.
+            exact Heffective_safe.
           }
           {
             exact Hretained.
@@ -20790,7 +21733,7 @@ Section McpParametricPublicSafetyProofs.
           subst retained_state retained.
           constructor.
           {
-            exact Hmsg.
+            exact Heffective_safe.
           }
           {
             exact Hretained.
@@ -20936,7 +21879,7 @@ Section McpParametricPublicSafetyProofs.
           subst retained_state retained.
           constructor.
           {
-            exact Hmsg.
+            exact Heffective_safe.
           }
           {
             exact Hretained.
@@ -20947,7 +21890,7 @@ Section McpParametricPublicSafetyProofs.
           subst retained_state retained.
           constructor.
           {
-            exact Hmsg.
+            exact Heffective_safe.
           }
           {
             exact Hretained.
@@ -20963,6 +21906,742 @@ Section McpParametricPublicSafetyProofs.
       inversion Hhandler; subst outputs st' sent.
       exact Hretained.
     }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_honest_net_handler_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me src : Validator) (msg : McpMessageT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hmsg Hlocal.
+    pose proof
+      (mcp_effective_received_message_sigs_safe
+         (tr:=tr) (t:=t) (msg:=msg) src Hmsg)
+      as Heffective_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_safe, Hordinary.
+    destruct effective_msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s mb cert | replay_src replay_msg].
+    all: simpl in Hhandler.
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        case_bool_decide.
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          {
+            apply mcp_record_chunk_preserves_slot_buffered_messages_sigs_safe.
+            exact (Hlocal
+              (chunk_header_slot (chunk_message_header chunk))).
+          }
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hlocal.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember (get_slot_state (vote_message_slot vote) st)
+          as slot_state0 eqn:Hslot_state0.
+        remember
+          (if vote_seen vote (mss_votes slot_state0)
+           then slot_state0
+           else record_vote vote slot_state0)
+          as slot_state eqn:Hslot_state.
+        assert
+          (Hslot_safe :
+            mcp_slot_buffered_messages_sigs_safe tr t slot_state).
+        {
+          subst slot_state.
+          destruct (vote_seen vote (mss_votes slot_state0)).
+          {
+            subst slot_state0.
+            exact (Hlocal (vote_message_slot vote)).
+          }
+          {
+            apply mcp_record_vote_preserves_slot_buffered_messages_sigs_safe.
+            subst slot_state0.
+            exact (Hlocal (vote_message_slot vote)).
+          }
+        }
+        destruct
+          (try_fast_metablock
+             (vote_message_slot vote) (mss_votes slot_state))
+          as [fast_mb|] eqn:Hfast.
+        {
+          case_bool_decide.
+          {
+            destruct
+              (process_fast_metablock_and_due_mvba
+                 validators phase_gap recover_proposals
+                 (mcp_validator_sign_commit_entries
+                    validator_private_key sign_commit_entries_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now (vote_message_slot vote) fast_mb slot_state)
+              as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            eapply
+              mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hlocal.
+            }
+            eapply
+              mcp_process_fast_metablock_and_due_mvba_preserves_buffered_messages_sigs_safe.
+            {
+              exact Hprocess.
+            }
+            exact Hslot_safe.
+          }
+          {
+            destruct
+              (slot_phase_step
+                 validators phase_gap
+                 fallback_reencoded_chunk fallback_reencoded_merkle_proof
+                 decrypt_share fallback_decoded_root
+                 (mcp_validator_sign_entry
+                    validator_private_key sign_entry_with_key)
+                 (mcp_validator_sign_fallback_entry
+                    validator_private_key sign_fallback_entry_with_key)
+                 (mcp_validator_sign_fallback_slot
+                    validator_private_key sign_fallback_slot_with_key)
+                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 me now (vote_message_slot vote)
+                 (put_slot_state (vote_message_slot vote) slot_state st))
+              as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            eapply
+              mcp_slot_phase_step_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hphase.
+            }
+            eapply
+              mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hlocal.
+            }
+            exact Hslot_safe.
+          }
+        }
+        {
+          destruct
+            (slot_phase_step
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root
+               (mcp_validator_sign_entry
+                  validator_private_key sign_entry_with_key)
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_fallback_slot
+                  validator_private_key sign_fallback_slot_with_key)
+               valid_fast_metablock valid_mvba_input try_fallback_metablock
+               me now (vote_message_slot vote)
+               (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply
+            mcp_slot_phase_step_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hphase.
+          }
+          eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          exact Hslot_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply
+          mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe.
+        {
+          apply mcp_buffered_message_sigs_safe_from_payload.
+          exact Heffective_safe.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals
+             (mcp_validator_sign_commit_entries
+                validator_private_key sign_commit_entries_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now s mb (get_slot_state s st))
+          as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+        {
+          exact Hlocal.
+        }
+        eapply
+          mcp_process_fast_metablock_and_due_mvba_preserves_buffered_messages_sigs_safe.
+        {
+          exact Hprocess.
+        }
+        exact (Hlocal s).
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply
+          mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe.
+        {
+          apply mcp_buffered_message_sigs_safe_from_payload.
+          exact Heffective_safe.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember (get_slot_state (commit_vote_slot vote) st)
+          as slot_state0 eqn:Hslot_state0.
+        remember (record_commit_vote vote slot_state0)
+          as slot_state eqn:Hslot_state.
+        assert
+          (Hslot_safe :
+            mcp_slot_buffered_messages_sigs_safe tr t slot_state).
+        {
+          subst slot_state slot_state0.
+          apply mcp_record_commit_vote_preserves_slot_buffered_messages_sigs_safe.
+          exact (Hlocal (commit_vote_slot vote)).
+        }
+        assert
+          (Hlocal_safe :
+            mcp_local_buffered_messages_sigs_safe tr t
+              (put_slot_state (commit_vote_slot vote) slot_state st)).
+        {
+          eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          {
+            exact Hslot_safe.
+          }
+        }
+        destruct
+          (try_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (mss_commit_votes slot_state))
+          as [fast_cert|] eqn:Hcert.
+        {
+          case_bool_decide.
+          {
+            remember
+              (@RetainedFastCommitCertificate
+                 Validator Root Sig FastCommitCert
+                 (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
+              as retained.
+            destruct
+              (finalize_retained_certificate
+                 validators recover_proposals retained
+                 (remember_finalization_certificate retained
+                    (put_slot_state (commit_vote_slot vote) slot_state st)))
+              as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            eapply
+              mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hfinalize.
+            }
+            apply
+              mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe.
+            exact Hlocal_safe.
+          }
+          {
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            exact Hlocal_safe.
+          }
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hlocal_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply
+          mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe.
+        {
+          apply mcp_buffered_message_sigs_safe_from_payload.
+          exact Heffective_safe.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember
+          (@RetainedFastCommitCertificate
+             Validator Root Sig FastCommitCert s entries cert)
+          as retained.
+        remember
+          (remember_finalization_certificate retained st)
+          as retained_state eqn:Hretained_state.
+        assert
+          (Hretained_safe :
+            mcp_local_buffered_messages_sigs_safe tr t retained_state).
+        {
+          subst retained_state.
+          apply
+            mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe.
+          exact Hlocal.
+        }
+        destruct (active_participating s st).
+        {
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals retained retained_state)
+            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply
+            mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hfinalize.
+          }
+          exact Hretained_safe.
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hretained_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember (get_slot_state (fallback_vote_slot vote) st)
+          as slot_state0 eqn:Hslot_state0.
+        remember (record_fallback_vote vote slot_state0)
+          as slot_state eqn:Hslot_state.
+        assert
+          (Hslot_safe :
+            mcp_slot_buffered_messages_sigs_safe tr t slot_state).
+        {
+          subst slot_state slot_state0.
+          apply
+            mcp_record_fallback_vote_preserves_slot_buffered_messages_sigs_safe.
+          exact (Hlocal (fallback_vote_slot vote)).
+        }
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             (mcp_validator_sign_entry
+                validator_private_key sign_entry_with_key)
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             (mcp_validator_sign_fallback_slot
+                validator_private_key sign_fallback_slot_with_key)
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             me now (fallback_vote_slot vote)
+             (put_slot_state (fallback_vote_slot vote) slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply mcp_slot_phase_step_preserves_local_buffered_messages_sigs_safe.
+        {
+          exact Hphase.
+        }
+        eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+        {
+          exact Hlocal.
+        }
+        exact Hslot_safe.
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply
+          mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe.
+        {
+          apply mcp_buffered_message_sigs_safe_from_payload.
+          exact Heffective_safe.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember (get_slot_state (fallback_commit_vote_slot vote) st)
+          as slot_state0 eqn:Hslot_state0.
+        remember (record_fallback_commit_vote vote slot_state0)
+          as slot_state eqn:Hslot_state.
+        assert
+          (Hslot_safe :
+            mcp_slot_buffered_messages_sigs_safe tr t slot_state).
+        {
+          subst slot_state slot_state0.
+          apply
+            mcp_record_fallback_commit_vote_preserves_slot_buffered_messages_sigs_safe.
+          exact (Hlocal (fallback_commit_vote_slot vote)).
+        }
+        assert
+          (Hlocal_safe :
+            mcp_local_buffered_messages_sigs_safe tr t
+              (put_slot_state (fallback_commit_vote_slot vote) slot_state st)).
+        {
+          eapply mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hlocal.
+          }
+          {
+            exact Hslot_safe.
+          }
+        }
+        destruct
+          (try_fallback_commit_certificate
+             validators
+             (mcp_validator_sign_fallback_entry
+                validator_private_key sign_fallback_entry_with_key)
+             (mcp_validator_sign_commit_entries
+                validator_private_key sign_commit_entries_with_key)
+             (fallback_commit_vote_slot vote)
+             (fallback_commit_vote_entries vote)
+             (mss_fallback_commit_votes slot_state))
+          as [fallback_cert|] eqn:Hcert.
+        {
+          destruct
+            (fallback_commit_certificate_valid
+               validators
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_commit_entries
+                  validator_private_key sign_commit_entries_with_key)
+               (fallback_commit_vote_slot vote)
+               (fallback_commit_vote_entries vote) fallback_cert).
+          {
+            remember
+              (@RetainedFallbackCommitCertificate
+                 Validator Root Sig FastCommitCert
+                 (fallback_commit_vote_slot vote)
+                 (fallback_commit_vote_entries vote) fallback_cert)
+              as retained.
+            destruct
+              (finalize_retained_certificate
+                 validators recover_proposals retained
+                 (remember_finalization_certificate retained
+                    (put_slot_state
+                       (fallback_commit_vote_slot vote) slot_state st)))
+              as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            eapply
+              mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hfinalize.
+            }
+            apply
+              mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe.
+            exact Hlocal_safe.
+          }
+          {
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            exact Hlocal_safe.
+          }
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hlocal_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        eapply
+          mcp_buffer_message_for_slot_preserves_local_buffered_messages_sigs_safe.
+        {
+          apply mcp_buffered_message_sigs_safe_from_payload.
+          exact Heffective_safe.
+        }
+        {
+          exact Hlocal.
+        }
+      }
+    }
+    {
+      case_bool_decide.
+      {
+        remember
+          (@RetainedFallbackCommitCertificate
+             Validator Root Sig FastCommitCert s entries cert)
+          as retained.
+        remember
+          (remember_finalization_certificate retained st)
+          as retained_state eqn:Hretained_state.
+        assert
+          (Hretained_safe :
+            mcp_local_buffered_messages_sigs_safe tr t retained_state).
+        {
+          subst retained_state.
+          apply
+            mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe.
+          exact Hlocal.
+        }
+        destruct (active_participating s st).
+        {
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals retained retained_state)
+            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply
+            mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
+          {
+            exact Hfinalize.
+          }
+          exact Hretained_safe.
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hretained_safe.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      exact Hlocal.
+    }
+    {
+      simpl in Hordinary.
+      contradiction.
+    }
+  Qed.
+
+  Lemma mcp_honest_input_handler_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (inp : McpInputT Sig)
+      (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    honest_input_handler
+      validators recover_proposals
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_commit_entries
+         validator_private_key sign_commit_entries_with_key)
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hlocal.
+    unfold honest_input_handler in Hhandler.
+    destruct inp as [proposal | s | s mb cert].
+    {
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        unfold add_pending_proposal, set_pending_proposals.
+        destruct
+          (pending_proposal_seen proposal (mls_pending_proposals st));
+          exact Hlocal.
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+    }
+    {
+      destruct (slot_opened s st || slot_resolved s st).
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hlocal.
+      }
+      {
+        remember (open_slot_and_skip_lower s st)
+          as opened_state eqn:Hopened_state.
+        assert
+          (Hopened_safe :
+            mcp_local_buffered_messages_sigs_safe tr t opened_state).
+        {
+          subst opened_state.
+          apply
+            mcp_open_slot_and_skip_lower_preserves_local_buffered_messages_sigs_safe.
+          exact Hlocal.
+        }
+        destruct
+          (finalization_certificate_for
+             s (mls_finalization_certificates opened_state))
+          as [retained|] eqn:Hretained.
+        {
+          destruct
+            (retained_finalization_certificate_valid
+               validators
+               (mcp_validator_sign_fallback_entry
+                  validator_private_key sign_fallback_entry_with_key)
+               (mcp_validator_sign_commit_entries
+                  validator_private_key sign_commit_entries_with_key)
+               valid_fast_commit_certificate retained).
+          {
+            destruct
+              (finalize_retained_certificate
+                 validators recover_proposals retained opened_state)
+              as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            eapply
+              mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
+            {
+              exact Hfinalize.
+            }
+            exact Hopened_safe.
+          }
+          {
+            inversion Hhandler; subst outputs st' sent; clear Hhandler.
+            exact Hopened_safe.
+          }
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hopened_safe.
+        }
+      }
+    }
+    {
+      case_bool_decide;
+        inversion Hhandler; subst outputs st' sent; clear Hhandler;
+        exact Hlocal.
+    }
+  Qed.
+
+  Lemma mcp_honest_startup_handler_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    honest_startup_handler me st = (outputs, st', sent, timer_commands) ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    unfold honest_startup_handler.
+    intros Hhandler Hlocal.
+    inversion Hhandler; subst outputs st' sent timer_commands.
+    exact Hlocal.
+  Qed.
+
+  Lemma mcp_honest_timer_handler_preserves_local_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (now : LocalTime) (me : Validator) (tm : McpTimerT)
+      (st st' : McpLocalStateT Sig)
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      (mcp_validator_sign_proposal_root
+         validator_private_key sign_proposal_root_with_key)
+      (mcp_validator_sign_entry validator_private_key sign_entry_with_key)
+      (mcp_validator_sign_fallback_entry
+         validator_private_key sign_fallback_entry_with_key)
+      (mcp_validator_sign_fallback_slot
+         validator_private_key sign_fallback_slot_with_key)
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    mcp_local_buffered_messages_sigs_safe tr t st ->
+    mcp_local_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hlocal.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s | s | s | s].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (partition_slot_start_proposals
+           validators network_delta proposal_root proposal_chunk
+           proposal_merkle_proof
+           (mcp_validator_sign_proposal_root
+              validator_private_key sign_proposal_root_with_key)
+           me now s st (mls_pending_proposals st))
+        as [remaining sent_proposals].
+      inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler.
+      unfold set_pending_proposals.
+      exact Hlocal.
+    }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_entry
+              validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           me now s st)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst outputs st' sent timer_commands; clear Hhandler;
+      eapply mcp_slot_phase_step_preserves_local_buffered_messages_sigs_safe;
+      [ exact Hphase | exact Hlocal ].
   Qed.
 
   Lemma mcp_parametric_deliver_step_preserves_network_state_sigs_safe
@@ -20985,25 +22664,6 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_network_state_sigs_safe tr t net'.
   Proof.
     intros Henv Hstep Hkind Hmsg_safe Hev Hle Hshape Hchunks Hnet.
-    assert
-      (Hbody_safe :
-        match tp_body p with
-        | MMsgVote vote =>
-            mcp_vote_sigs_safe_for_vote_provenance_by_time tr t vote
-        | MMsgFastBlock s mb =>
-            mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb
-        | _ => True
-        end).
-    {
-      destruct (tp_body p); simpl; try exact I.
-      {
-        eapply mcp_vote_sigs_safe_from_message_sigs_safe.
-        exact Hmsg_safe.
-      }
-      {
-        exact Hmsg_safe.
-      }
-    }
     destruct Hstep as
       [ net0 event_time pre post delivered outputs0 d sent
         new_packets0 next_id' Htime Hpackets Hstarted Hhandler Htag
@@ -21063,7 +22723,7 @@ Section McpParametricPublicSafetyProofs.
           exact Hhonest_handler.
         }
         {
-          exact Hbody_safe.
+          exact Hmsg_safe.
         }
         {
           intros s st_for_vote dst Hchunks_for_vote Hin_sent.
@@ -21263,18 +22923,6 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_network_state_chunks_sigs_safe tr t net'.
   Proof.
     intros Henv Hstep Hkind Hmsg_safe Hnet.
-    assert
-      (Hbody_safe :
-        match tp_body p with
-        | MMsgChunk chunk =>
-            mcp_chunk_sigs_safe_for_vote_provenance_by_time tr t chunk
-        | _ => True
-        end).
-    {
-      destruct (tp_body p); simpl; try exact I.
-      eapply mcp_chunk_sigs_safe_from_message_sigs_safe.
-      exact Hmsg_safe.
-    }
     destruct Hstep as
       [ net0 event_time pre post delivered outputs0 d sent
         new_packets0 next_id' Htime Hpackets Hstarted Hhandler Htag
@@ -21334,7 +22982,7 @@ Section McpParametricPublicSafetyProofs.
           exact Hhonest_handler.
         }
         {
-          exact Hbody_safe.
+          exact Hmsg_safe.
         }
         {
           specialize (Hnet (tp_dst p)).
@@ -23655,14 +25303,7 @@ Section McpParametricPublicSafetyProofs.
               left.
               reflexivity.
             }
-            destruct (tp_body delivered); simpl; try exact I.
-            {
-              eapply mcp_chunk_sigs_safe_from_message_sigs_safe.
-              exact Hmsg_safe.
-            }
-            {
-              exact Hmsg_safe.
-            }
+            exact Hmsg_safe.
           }
           {
             exact Hlocal.
@@ -24637,6 +26278,423 @@ Section McpParametricPublicSafetyProofs.
     }
   Qed.
 
+  Lemma mcp_update_node_state_preserves_node_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (state :
+        Validator ->
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig))
+      (updated : Validator)
+      (new_state :
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig)) :
+    (forall v,
+      mcp_parametric_node_state_buffered_messages_sigs_safe
+        tr t (state v)) ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe
+      tr t new_state ->
+    forall v,
+      mcp_parametric_node_state_buffered_messages_sigs_safe
+        tr t
+        (@update_node_state McpParametricTimedParamsT
+           state updated new_state v).
+  Proof.
+    intros Hstate Hnew v.
+    destruct (decide (v = updated)) as [-> | Hneq].
+    {
+      rewrite update_node_state_eq.
+      exact Hnew.
+    }
+    {
+      rewrite update_node_state_neq by exact Hneq.
+      apply Hstate.
+    }
+  Qed.
+
+  Lemma mcp_parametric_net_handler_preserves_node_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me src : Validator) (msg : McpMessageT Sig)
+      (st st' :
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig))
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    @net_handlers McpParametricTimedParamsT
+      now me src msg st = (outputs, st', sent) ->
+    mcp_message_sigs_safe_for_vote_provenance_by_time tr t msg ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hmsg Hbuffered.
+    destruct st as [honest_state | byzantine_state].
+    {
+      cbn in Hhandler.
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           (mcp_validator_sign_entry
+              validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           (mcp_validator_sign_commit_entries
+              validator_private_key sign_commit_entries_with_key)
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           now me src msg honest_state)
+        as [[honest_outputs honest_state'] honest_sent]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      cbn in Hbuffered |- *.
+      eapply
+        mcp_honest_net_handler_preserves_local_buffered_messages_sigs_safe.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hmsg.
+      }
+      {
+        exact Hbuffered.
+      }
+    }
+    {
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_net_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_net_handler me src msg byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent].
+      inversion Hhandler; subst outputs st' sent.
+      exact I.
+    }
+  Qed.
+
+  Lemma
+      mcp_parametric_input_handler_preserves_node_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator) (inp : McpInputT Sig)
+      (st st' :
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig))
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig)) :
+    @input_handlers McpParametricTimedParamsT
+      me inp st = (outputs, st', sent) ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hbuffered.
+    destruct st as [honest_state | byzantine_state].
+    {
+      cbn in Hhandler.
+      destruct
+        (honest_input_handler
+           validators recover_proposals
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_commit_entries
+              validator_private_key sign_commit_entries_with_key)
+           valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+           me inp honest_state)
+        as [[honest_outputs honest_state'] honest_sent]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      cbn in Hbuffered |- *.
+      eapply
+        mcp_honest_input_handler_preserves_local_buffered_messages_sigs_safe.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hbuffered.
+      }
+    }
+    {
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_input_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_input_handler me inp byzantine_state)
+        as [[byzantine_outputs byzantine_state'] byzantine_sent].
+      inversion Hhandler; subst outputs st' sent.
+      exact I.
+    }
+  Qed.
+
+  Lemma
+      mcp_parametric_startup_handler_preserves_node_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (me : Validator)
+      (st st' :
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig))
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    @startup_handler McpParametricTimedParamsT
+      me st = (outputs, st', sent, timer_commands) ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hbuffered.
+    destruct st as [honest_state | byzantine_state].
+    {
+      cbn in Hhandler.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      exact Hbuffered.
+    }
+    {
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_startup_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_startup_handler me byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+            byzantine_timers].
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact I.
+    }
+  Qed.
+
+  Lemma
+      mcp_parametric_timer_handler_preserves_node_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t now : nat)
+      (me : Validator) (tm : McpTimerT)
+      (st st' :
+        @McpNodeState
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+          (McpByzantineData PrivateKey Sig))
+      (outputs : list (McpOutputT Sig))
+      (sent : list (Validator * McpMessageT Sig))
+      (timer_commands : list (timer_command McpTimerT)) :
+    @handle_timer McpParametricTimedParamsT
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st ->
+    mcp_parametric_node_state_buffered_messages_sigs_safe tr t st'.
+  Proof.
+    intros Hhandler Hbuffered.
+    destruct st as [honest_state | byzantine_state].
+    {
+      cbn in Hhandler.
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           (mcp_validator_sign_proposal_root
+              validator_private_key sign_proposal_root_with_key)
+           (mcp_validator_sign_entry
+              validator_private_key sign_entry_with_key)
+           (mcp_validator_sign_fallback_entry
+              validator_private_key sign_fallback_entry_with_key)
+           (mcp_validator_sign_fallback_slot
+              validator_private_key sign_fallback_slot_with_key)
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           now me tm honest_state)
+        as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      cbn in Hbuffered |- *.
+      eapply
+        mcp_honest_timer_handler_preserves_local_buffered_messages_sigs_safe.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hbuffered.
+      }
+    }
+    {
+      cbn in Hhandler.
+      destruct
+        (mcp_parametric_byzantine_timer_handler
+           sign_proposal_root_with_key
+           sign_entry_with_key sign_fallback_entry_with_key
+           sign_fallback_slot_with_key sign_commit_entries_with_key
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fallback_vote
+           valid_mvba_input valid_mvba_certificate
+           byzantine_timer_handler me tm byzantine_state)
+        as [[[byzantine_outputs byzantine_state'] byzantine_sent]
+            byzantine_timers].
+      inversion Hhandler; subst outputs st' sent timer_commands.
+      exact I.
+    }
+  Qed.
+
+  Lemma
+      mcp_parametric_timed_step_preserves_network_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat)
+      (net net' : McpParametricNetworkT) (ev : McpParametricEventT) :
+    @timed_step McpParametricTimedParamsT net net' ev ->
+    mcp_parametric_network_state_buffered_messages_sigs_safe tr t net ->
+    mcp_parametric_network_packets_sigs_safe tr t net ->
+    mcp_parametric_network_state_buffered_messages_sigs_safe tr t net'.
+  Proof.
+    intros Hstep Hbuffered Hpackets.
+    unfold mcp_parametric_network_state_buffered_messages_sigs_safe
+      in Hbuffered |- *.
+    destruct Hstep as
+      [ net0 event_time pre post packet outputs new_state sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs new_state sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs new_state sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs new_state sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs new_state sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post packet Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      eapply mcp_update_node_state_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hbuffered.
+      }
+      eapply
+        mcp_parametric_net_handler_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        eapply Hpackets.
+        rewrite Hqueue.
+        apply in_or_app.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        exact (Hbuffered (tp_dst packet)).
+      }
+    }
+    {
+      eapply mcp_update_node_state_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hbuffered.
+      }
+      eapply
+        mcp_parametric_input_handler_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hbuffered node).
+      }
+    }
+    {
+      eapply mcp_update_node_state_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hbuffered.
+      }
+      eapply
+        mcp_parametric_input_handler_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hbuffered node).
+      }
+    }
+    {
+      eapply mcp_update_node_state_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hbuffered.
+      }
+      eapply
+        mcp_parametric_startup_handler_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hbuffered node).
+      }
+    }
+    {
+      eapply mcp_update_node_state_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hbuffered.
+      }
+      eapply
+        mcp_parametric_timer_handler_preserves_node_buffered_messages_sigs_safe.
+      {
+        exact Hhandler.
+      }
+      {
+        exact (Hbuffered (st_owner scheduled)).
+      }
+    }
+    all: exact Hbuffered.
+  Qed.
+
+  Lemma mcp_parametric_initial_network_state_buffered_messages_sigs_safe
+      (tr : list McpParametricEventT) (t : nat) :
+    mcp_parametric_network_state_buffered_messages_sigs_safe
+      tr t (@timed_init_network McpParametricTimedParamsT).
+  Proof.
+    unfold mcp_parametric_network_state_buffered_messages_sigs_safe.
+    intros v.
+    change
+      (mcp_parametric_node_state_buffered_messages_sigs_safe
+         tr t
+         (initial_node_state
+            node_is_honest
+            (mcp_parametric_byzantine_init
+               validators node_is_honest validator_private_key
+               byzantine_init)
+            v)).
+    unfold initial_node_state.
+    destruct (node_is_honest v).
+    {
+      unfold
+        mcp_parametric_node_state_buffered_messages_sigs_safe,
+        mcp_local_buffered_messages_sigs_safe,
+        mcp_slot_buffered_messages_sigs_safe,
+        initial_mcp_local_state,
+        get_slot_state,
+        initial_slot_state.
+      intros s.
+      constructor.
+    }
+    {
+      exact I.
+    }
+  Qed.
+
   Lemma mcp_parametric_timed_step_star_sig_invariants_from_liveness_environment
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -24655,6 +26713,7 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_network_state_evidence_sigs_safe tr_full t net ->
     mcp_parametric_network_state_fallback_commit_sigs_safe tr_full t net ->
     mcp_parametric_network_state_retained_certificates_sigs_safe tr_full t net ->
+    mcp_parametric_network_state_buffered_messages_sigs_safe tr_full t net ->
     mcp_parametric_network_state_sigs_safe tr_full t net ->
     mcp_parametric_network_packets_sigs_safe tr_full t net ->
     (forall ev, In ev tr -> In ev tr_full) ->
@@ -24664,6 +26723,7 @@ Section McpParametricPublicSafetyProofs.
     mcp_parametric_network_state_evidence_sigs_safe tr_full t net' /\
     mcp_parametric_network_state_fallback_commit_sigs_safe tr_full t net' /\
     mcp_parametric_network_state_retained_certificates_sigs_safe tr_full t net' /\
+    mcp_parametric_network_state_buffered_messages_sigs_safe tr_full t net' /\
     mcp_parametric_network_state_sigs_safe tr_full t net' /\
     mcp_parametric_network_packets_sigs_safe tr_full t net' /\
     (forall ev p,
@@ -24675,15 +26735,15 @@ Section McpParametricPublicSafetyProofs.
     intros Henv Hlive Hstar.
     induction Hstar as [net0 | net1 net2 net3 ev tr_tail Hstep _ IH].
     {
-      intros Hshape Hchunks Hevidence Hfallback Hretained Hstate Hpackets
-        _Hin_full _Htime.
+      intros Hshape Hchunks Hevidence Hfallback Hretained Hbuffered Hstate
+        Hpackets _Hin_full _Htime.
       repeat split; try assumption.
       intros ev p Hin _Hp.
       contradiction.
     }
     {
-      intros Hshape Hchunks Hevidence Hfallback Hretained Hstate Hpackets
-        Hin_full Htime.
+      intros Hshape Hchunks Hevidence Hfallback Hretained Hbuffered Hstate
+        Hpackets Hin_full Htime.
       assert
         (Hinput_current :
           match te_kind ev with
@@ -24796,6 +26856,9 @@ Section McpParametricPublicSafetyProofs.
         }
         {
           exact Hretained.
+        }
+        {
+          exact Hbuffered.
         }
         {
           exact Hpackets.
@@ -24952,6 +27015,23 @@ Section McpParametricPublicSafetyProofs.
         }
       }
       assert
+        (Hbuffered_after :
+          mcp_parametric_network_state_buffered_messages_sigs_safe
+            tr_full t net2).
+      {
+        eapply
+          mcp_parametric_timed_step_preserves_network_buffered_messages_sigs_safe.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hbuffered.
+        }
+        {
+          exact Hpackets.
+        }
+      }
+      assert
         (Hstate_after :
           mcp_parametric_network_state_sigs_safe tr_full t net2).
       {
@@ -25007,11 +27087,12 @@ Section McpParametricPublicSafetyProofs.
       }
       destruct
         (IH Hshape_after Hchunks_after Hevidence_after Hfallback_after
-           Hretained_after Hstate_after Hpackets_after)
+           Hretained_after Hbuffered_after Hstate_after Hpackets_after)
         as [Hshape_final [Hchunks_final [Hevidence_final
           [Hfallback_final
             [Hretained_final
-              [Hstate_final [Hpackets_final Hsent_tail]]]]]]].
+              [Hbuffered_final
+                [Hstate_final [Hpackets_final Hsent_tail]]]]]]]].
       {
         intros ev0 Hev0.
         eapply Hin_full.
@@ -25333,7 +27414,8 @@ Section McpParametricPublicSafetyProofs.
          (t:=te_time ev)
          Hparametric Hlive Hprefix)
       as [Hshape [Hchunks [_Hevidence
-        [_Hfallback [_Hretained [Hstate [Hpackets _Hsent]]]]]]].
+        [_Hfallback [_Hretained
+          [_Hbuffered [Hstate [Hpackets _Hsent]]]]]]]].
     {
       apply mcp_parametric_initial_network_state_shape_consistent.
     }
@@ -25351,6 +27433,9 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       apply mcp_parametric_initial_network_state_retained_certificates_sigs_safe.
+    }
+    {
+      apply mcp_parametric_initial_network_state_buffered_messages_sigs_safe.
     }
     {
       apply mcp_parametric_initial_network_state_sigs_safe.

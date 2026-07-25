@@ -1282,8 +1282,14 @@ Section McpPendingProofs.
     pending_proposals_keys_nodup (mls_pending_proposals st) ->
     pending_proposals_keys_nodup (mls_pending_proposals st').
   Proof.
-    destruct msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert];
+    unfold honest_net_handler.
+    pose proof (effective_received_message_ordinary src msg)
+      as Heffective_ordinary.
+    destruct (effective_received_message src msg)
+      as [effective_src effective_msg].
+    destruct effective_msg as
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
       destruct (valid_chunk_message chunk); simpl.

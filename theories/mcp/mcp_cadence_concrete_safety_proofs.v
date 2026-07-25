@@ -763,7 +763,13 @@ Section CadenceConcreteSafety.
     Forall
       (fun vote =>
         @FallbackCommitVoteRecord_R Validator Root Sig Sig R vote vote)
-      (mss_fallback_commit_votes st).
+      (mss_fallback_commit_votes st) /\
+    Forall
+      (fun buffered =>
+        @BufferedMcpMessage_R
+          Validator Root Chunk MerkleProof Share Sig Sig R
+          (snd buffered) (snd buffered))
+      (mss_buffered_messages st).
 
   Definition cadence_local_state_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
@@ -1003,7 +1009,8 @@ Section CadenceConcreteSafety.
     cbn zeta in Hsafe |- *;
     destruct Hsafe as
       [Hchunks [Hvote_chunks [Hvotes [Hevidence
-        [Hfallback_votes [Hcommit_votes Hfallback_commit_votes]]]]]].
+        [Hfallback_votes [Hcommit_votes
+          [Hfallback_commit_votes Hbuffered_messages]]]]]]].
 
   Lemma cadence_forall2_self_to_forall
       {A : Type} (R : A -> A -> Prop) (xs : list A) :
@@ -1151,6 +1158,194 @@ Section CadenceConcreteSafety.
       }
     }
   Qed.
+
+  Lemma cadence_buffered_message_payload_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (buffered :
+        @BufferedMcpMessage
+          Validator Root Chunk MerkleProof Share Sig) :
+    @BufferedMcpMessage_R
+      Validator Root Chunk MerkleProof Share Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t))
+      buffered buffered ->
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (buffered_mcp_message_payload buffered)) : CadenceMessageT).
+  Proof.
+    intros Hbuffered.
+    dependent destruction Hbuffered.
+    all: constructor; constructor; assumption.
+  Qed.
+
+  Lemma cadence_message_payload_buffered_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (buffered :
+        @BufferedMcpMessage
+          Validator Root Chunk MerkleProof Share Sig) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus (buffered_mcp_message_payload buffered)) : CadenceMessageT) ->
+    @BufferedMcpMessage_R
+      Validator Root Chunk MerkleProof Share Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t))
+      buffered buffered.
+  Proof.
+    intros Hmessage.
+    destruct buffered; simpl in Hmessage |- *.
+    all: inversion Hmessage; subst.
+    all:
+      match goal with
+      | H : ConcreteMcpMessage_R _ _ _ |- _ => inversion H; subst
+      end.
+    all: constructor; assumption.
+  Qed.
+
+  Lemma cadence_effective_message_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (src : Validator)
+      (msg :
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert) :
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus msg) : CadenceMessageT) ->
+    cadence_message_signatures_safe
+      (cadence_concrete_signature_safe tr t)
+      ((CMsgChorus
+        (erm_message (effective_received_message src msg))) : CadenceMessageT).
+  Proof.
+    intros Hmessage.
+    destruct msg as
+      [chunk
+      | vote
+      | s mb
+      | vote
+      | s entries cert
+      | vote
+      | vote
+      | s entries cert
+      | s mb cert
+      | original_src buffered];
+      simpl; try exact Hmessage.
+    inversion Hmessage; subst.
+    match goal with
+    | H : ConcreteMcpMessage_R _ _ _ |- _ => inversion H; subst
+    end.
+    eapply cadence_buffered_message_payload_signatures_safe.
+    assumption.
+  Qed.
+
+  Lemma cadence_buffer_message_for_slot_preserves_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (buffered :
+        @BufferedMcpMessage
+          Validator Root Chunk MerkleProof Share Sig)
+      (st : @McpLocalState Validator Payload Root Chunk MerkleProof
+        Share Sig FastCommitCertT) :
+    @BufferedMcpMessage_R
+      Validator Root Chunk MerkleProof Share Sig Sig
+      (cadence_safe_signature_relation
+        (cadence_concrete_signature_safe tr t))
+      buffered buffered ->
+    cadence_local_state_signatures_safe tr t st ->
+    cadence_local_state_signatures_safe tr t
+      (buffer_message_for_slot should_buffer s src buffered st).
+  Proof.
+    intros Hbuffered Hsafe.
+    unfold buffer_message_for_slot.
+    apply cadence_put_slot_state_signatures_safe.
+    {
+      exact Hsafe.
+    }
+    pose proof (cadence_get_slot_state_signatures_safe s Hsafe) as Hslot.
+    cadence_open_slot_signature_safety Hslot.
+    unfold set_buffered_messages.
+    destruct should_buffer; simpl.
+    {
+      repeat split; try assumption.
+      constructor.
+      {
+        simpl.
+        exact Hbuffered.
+      }
+      {
+        exact Hbuffered_messages.
+      }
+    }
+    {
+      repeat split; assumption.
+    }
+  Qed.
+
+  Lemma cadence_buffered_messages_for_replay_signatures_safe
+      (tr : list CadenceConcreteEventT) (t : GlobalTime)
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    cadence_slot_state_signatures_safe tr t slot_state ->
+    forall dst msg,
+      In
+        (dst, msg)
+        (buffered_messages_for_replay
+          (FastCommitCert:=FastCommitCertT) (MvbaCert:=MvbaCert)
+          me s slot_state) ->
+      cadence_message_signatures_safe
+        (cadence_concrete_signature_safe tr t)
+        ((CMsgChorus msg) : CadenceMessageT).
+  Proof.
+    intros Hsafe dst msg Hin.
+    unfold buffered_messages_for_replay in Hin.
+    apply in_map_iff in Hin as [[original_src buffered] [Hmessage Hin]].
+    inversion Hmessage; subst dst msg; clear Hmessage.
+    apply List.filter_In in Hin as [Hin _].
+    apply List.in_rev in Hin.
+    cadence_open_slot_signature_safety Hsafe.
+    rewrite Forall_forall in Hbuffered_messages.
+    specialize (Hbuffered_messages (original_src, buffered) Hin).
+    constructor.
+    constructor.
+    exact Hbuffered_messages.
+  Qed.
+
+  Ltac cadence_destruct_effective_handler src msg Hhandler :=
+    pose proof (effective_received_message_ordinary src msg) as Hordinary;
+    unfold honest_net_handler in Hhandler;
+    cbn zeta in Hhandler;
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler;
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary;
+    destruct effective_msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s mb cert | original_src buffered];
+    simpl in Hordinary, Hhandler.
+
+  Ltac cadence_destruct_safe_effective_handler src msg Hhandler Hmsg :=
+    pose proof
+      (cadence_effective_message_signatures_safe
+        src (msg := msg) Hmsg)
+      as Heffective_message_safe;
+    pose proof (effective_received_message_ordinary src msg) as Hordinary;
+    unfold honest_net_handler in Hhandler;
+    cbn zeta in Hhandler;
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler;
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_message_safe, Hordinary;
+    clear Hmsg;
+    rename Heffective_message_safe into Hmsg;
+    destruct effective_msg as
+      [chunk | vote | s mb | vote | s entries cert | vote | vote
+      | s entries cert | s mb cert | original_src buffered];
+    simpl in Hordinary, Hhandler.
 
   Lemma cadence_record_vote_signatures_safe
       (tr : list CadenceConcreteEventT) (t : GlobalTime)
@@ -2684,10 +2879,26 @@ Section CadenceConcreteSafety.
     cadence_local_state_signatures_safe tr t st'.
   Proof.
     intros Hhandler Hmsg Hsafe Hsent.
+    pose proof
+      (cadence_effective_message_signatures_safe
+        src (msg := msg) Hmsg)
+      as Heffective_message_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_message_safe, Hordinary.
+    clear Hmsg.
+    rename Heffective_message_safe into Hmsg.
+    destruct effective_msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s mb cert].
+      | s entries cert | s mb cert | original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk) eqn:Hvalid.
       {
@@ -2830,7 +3041,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        eapply cadence_buffer_message_for_slot_preserves_signatures_safe.
+        {
+          eapply cadence_message_payload_buffered_signatures_safe.
+          exact Hmsg.
+        }
+        {
+          exact Hsafe.
+        }
       }
     }
     {
@@ -2871,7 +3089,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        eapply cadence_buffer_message_for_slot_preserves_signatures_safe.
+        {
+          eapply cadence_message_payload_buffered_signatures_safe.
+          exact Hmsg.
+        }
+        {
+          exact Hsafe.
+        }
       }
     }
     {
@@ -2945,7 +3170,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        eapply cadence_buffer_message_for_slot_preserves_signatures_safe.
+        {
+          eapply cadence_message_payload_buffered_signatures_safe.
+          exact Hmsg.
+        }
+        {
+          exact Hsafe.
+        }
       }
     }
     {
@@ -3035,7 +3267,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        eapply cadence_buffer_message_for_slot_preserves_signatures_safe.
+        {
+          eapply cadence_message_payload_buffered_signatures_safe.
+          exact Hmsg.
+        }
+        {
+          exact Hsafe.
+        }
       }
     }
     {
@@ -3123,7 +3362,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
-        exact Hsafe.
+        eapply cadence_buffer_message_for_slot_preserves_signatures_safe.
+        {
+          eapply cadence_message_payload_buffered_signatures_safe.
+          exact Hmsg.
+        }
+        {
+          exact Hsafe.
+        }
       }
     }
     {
@@ -3170,6 +3416,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst outputs st' sent; clear Hhandler.
       exact Hsafe.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -6051,6 +6300,7 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_commit_certificate
       cadence_valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
+    cadence_local_state_signatures_safe tr t st ->
     cadence_local_retained_certificates_signatures_safe tr t st ->
     (forall dst msg payload signature,
       In (dst, msg) sent ->
@@ -6064,7 +6314,7 @@ Section CadenceConcreteSafety.
         (cadence_concrete_signature_safe tr t)
         ((CMsgChorus msg) : CadenceMessageT).
   Proof.
-    intros Hhandler Hretained Hdirect dst msg Hin.
+    intros Hhandler Hstate Hretained Hdirect dst msg Hin.
     unfold honest_input_handler in Hhandler.
     destruct inp as [proposal | s | s mb cert].
     {
@@ -6080,6 +6330,14 @@ Section CadenceConcreteSafety.
         contradiction.
       }
       remember (open_slot_and_skip_lower s st) as opened_state.
+      assert
+        (Hopened_state :
+          cadence_local_state_signatures_safe tr t opened_state).
+      {
+        rewrite Heqopened_state.
+        apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
+        exact Hstate.
+      }
       destruct
         (finalization_certificate_for
           s (mls_finalization_certificates opened_state))
@@ -6130,12 +6388,26 @@ Section CadenceConcreteSafety.
         }
         {
           inversion Hhandler; subst outputs st' sent.
-          contradiction.
+          eapply cadence_buffered_messages_for_replay_signatures_safe.
+          {
+            apply cadence_get_slot_state_signatures_safe.
+            exact Hopened_state.
+          }
+          {
+            exact Hin.
+          }
         }
       }
       {
         inversion Hhandler; subst outputs st' sent.
-        contradiction.
+        eapply cadence_buffered_messages_for_replay_signatures_safe.
+        {
+          apply cadence_get_slot_state_signatures_safe.
+          exact Hopened_state.
+        }
+        {
+          exact Hin.
+        }
       }
     }
     {
@@ -6431,10 +6703,26 @@ Section CadenceConcreteSafety.
   Proof.
     intros Hsource Hhandler Hmsg Hstate Hretained Hdirect
       dst sent_msg Hin.
+    pose proof
+      (cadence_effective_message_signatures_safe
+        src (msg := msg) Hmsg)
+      as Heffective_message_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_message_safe, Hordinary.
+    clear Hmsg.
+    rename Heffective_message_safe into Hmsg.
+    destruct effective_msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s mb cert].
+      | s entries cert | s mb cert | original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk) eqn:Hvalid.
       {
@@ -6893,6 +7181,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst outputs st' sent; contradiction.
     }
+    {
+      contradiction.
+    }
   Qed.
 
   Lemma cadence_finalize_retained_certificate_preserves_retained_certificates
@@ -7000,10 +7291,26 @@ Section CadenceConcreteSafety.
     cadence_local_retained_certificates_signatures_safe tr t st'.
   Proof.
     intros Hhandler Hmsg Hstate Hretained.
+    pose proof
+      (cadence_effective_message_signatures_safe
+        src (msg := msg) Hmsg)
+      as Heffective_message_safe.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg
+      in Hhandler, Heffective_message_safe, Hordinary.
+    clear Hmsg.
+    rename Heffective_message_safe into Hmsg.
+    destruct effective_msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s mb cert].
+      | s entries cert | s mb cert | original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -7403,6 +7710,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst outputs st' sent.
       exact Hretained.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -7827,6 +8137,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
       me s chorus = (outputs, chorus', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t chorus ->
     cadence_local_retained_certificates_signatures_safe tr t chorus ->
     forall dst msg,
       In (dst, msg) sent ->
@@ -7834,7 +8145,7 @@ Section CadenceConcreteSafety.
         (cadence_concrete_signature_safe tr t)
         ((CMsgChorus msg) : CadenceMessageT).
   Proof.
-    intros Hopen Hretained dst msg Hin.
+    intros Hopen Hstate Hretained dst msg Hin.
     unfold cadence_open_chorus_slot in Hopen.
     destruct (slot_opened s chorus || slot_resolved s chorus).
     {
@@ -7842,6 +8153,13 @@ Section CadenceConcreteSafety.
       contradiction.
     }
     remember (open_slot_and_skip_lower s chorus) as opened.
+    assert
+      (Hopened_state : cadence_local_state_signatures_safe tr t opened).
+    {
+      subst opened.
+      apply cadence_open_slot_and_skip_lower_preserves_signatures_safe.
+      exact Hstate.
+    }
     destruct
       (finalization_certificate_for
          s (mls_finalization_certificates opened))
@@ -7882,12 +8200,26 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hopen; subst.
-        contradiction.
+        eapply cadence_buffered_messages_for_replay_signatures_safe.
+        {
+          apply cadence_get_slot_state_signatures_safe.
+          exact Hopened_state.
+        }
+        {
+          exact Hin.
+        }
       }
     }
     {
       inversion Hopen; subst.
-      contradiction.
+      eapply cadence_buffered_messages_for_replay_signatures_safe.
+      {
+        apply cadence_get_slot_state_signatures_safe.
+        exact Hopened_state.
+      }
+      {
+        exact Hin.
+      }
     }
   Qed.
 
@@ -8462,6 +8794,7 @@ Section CadenceConcreteSafety.
       validators network_delta phase_gap clock_epsilon recover_proposals cadence_validator_sign_fallback_entry cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate conductor_config
       me target scheduled chorus =
       (outputs, chorus', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t chorus ->
     cadence_local_retained_certificates_signatures_safe tr t chorus ->
     forall dst msg,
       In (dst, msg) sent ->
@@ -8472,7 +8805,7 @@ Section CadenceConcreteSafety.
     revert chorus chorus' outputs sent timer_commands.
     induction scheduled as [|slot_number rest IH];
       intros chorus chorus' outputs sent timer_commands
-        Hopen Hretained dst msg Hin;
+        Hopen Hstate Hretained dst msg Hin;
       simpl in Hopen.
     {
       inversion Hopen; subst.
@@ -8516,6 +8849,9 @@ Section CadenceConcreteSafety.
           exact Hhead.
         }
         {
+          exact Hstate.
+        }
+        {
           exact Hretained.
         }
         {
@@ -8526,6 +8862,15 @@ Section CadenceConcreteSafety.
         eapply IH.
         {
           exact Hrest.
+        }
+        {
+          eapply cadence_open_chorus_slot_preserves_signatures_safe.
+          {
+            exact Hhead.
+          }
+          {
+            exact Hstate.
+          }
         }
         {
           unfold cadence_local_retained_certificates_signatures_safe in *.
@@ -8555,6 +8900,9 @@ Section CadenceConcreteSafety.
       eapply IH.
       {
         exact Hrest.
+      }
+      {
+        exact Hstate.
       }
       {
         exact Hretained.
@@ -8707,6 +9055,7 @@ Section CadenceConcreteSafety.
       cadence_validator_sign_commit_entries cadence_valid_fast_commit_certificate cadence_valid_mvba_input
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent, timer_commands) ->
+    cadence_local_state_signatures_safe tr t (cls_chorus st) ->
     cadence_local_retained_certificates_signatures_safe
       tr t (cls_chorus st) ->
     (forall dst sent_msg payload signature,
@@ -8719,7 +9068,7 @@ Section CadenceConcreteSafety.
       cadence_message_signatures_safe
         (cadence_concrete_signature_safe tr t) sent_msg.
   Proof.
-    intros Hhandler Hretained Hdirect dst sent_msg Hin.
+    intros Hhandler Hstate Hretained Hdirect dst sent_msg Hin.
     unfold cadence_honest_input_handler_full in Hhandler.
     destruct inp as [proposal | now s mb cert].
     {
@@ -8979,6 +9328,9 @@ Section CadenceConcreteSafety.
           eapply cadence_open_scheduled_prefix_sent_signatures_safe.
           {
             exact Hopen.
+          }
+          {
+            exact Hstate.
           }
           {
             exact Hretained.
@@ -11037,10 +11389,7 @@ Section CadenceConcreteSafety.
       outputs.
   Proof.
     intros Hhandler Hmsg Hsafe Hsent.
-    unfold honest_net_handler in Hhandler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s mb cert].
+    cadence_destruct_safe_effective_handler src msg Hhandler Hmsg.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -11379,6 +11728,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst outputs.
       constructor.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -15333,6 +15685,24 @@ Section CadenceConcreteSafety.
     exact Hput.
   Qed.
 
+  Lemma cadence_buffer_message_for_slot_path_vote
+      (target s : SlotT) (should_buffer : bool)
+      (src : Validator)
+      (buffered :
+        @BufferedMcpMessage
+          Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    mss_path_vote
+      (get_slot_state target
+        (buffer_message_for_slot should_buffer s src buffered st)) =
+    mss_path_vote (get_slot_state target st).
+  Proof.
+    unfold buffer_message_for_slot.
+    apply cadence_put_slot_state_path_vote_preserved.
+    unfold set_buffered_messages.
+    destruct should_buffer; reflexivity.
+  Qed.
+
   Lemma cadence_honest_net_handler_path_vote_sticky
       (gap : nat) (now : LocalTime) (me src : Validator)
       (msg : McpMessageT)
@@ -15358,10 +15728,7 @@ Section CadenceConcreteSafety.
     mss_path_vote (get_slot_state target st).
   Proof.
     intros Hhandler Hvoted.
-    unfold honest_net_handler in Hhandler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote | vote |
-       s entries cert | s mb cert].
+    cadence_destruct_effective_handler src msg Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -15489,7 +15856,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; reflexivity.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        apply cadence_buffer_message_for_slot_path_vote.
       }
     }
     {
@@ -15516,7 +15884,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; reflexivity.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        apply cadence_buffer_message_for_slot_path_vote.
       }
     }
     {
@@ -15569,7 +15938,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; reflexivity.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        apply cadence_buffer_message_for_slot_path_vote.
       }
     }
     {
@@ -15624,7 +15994,8 @@ Section CadenceConcreteSafety.
         eapply (cadence_slot_phase_after_put_path_vote_sticky gap); eauto.
       }
       {
-        inversion Hhandler; reflexivity.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        apply cadence_buffer_message_for_slot_path_vote.
       }
     }
     {
@@ -15687,7 +16058,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; reflexivity.
+        inversion Hhandler; subst st' outputs sent; clear Hhandler.
+        apply cadence_buffer_message_for_slot_path_vote.
       }
     }
     {
@@ -15716,6 +16088,9 @@ Section CadenceConcreteSafety.
     }
     {
       inversion Hhandler; reflexivity.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -17361,12 +17736,22 @@ Section CadenceConcreteSafety.
         PathVoteFast.
   Proof.
     intros Hhandler Hin.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary.
+    destruct effective_msg as
       [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
        qc_slot entries cert | incoming_fallback_vote |
        incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
-       fallback_cert | commit_slot commit_mb commit_cert].
+       fallback_cert | commit_slot commit_mb commit_cert |
+       original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -17726,6 +18111,9 @@ Section CadenceConcreteSafety.
       inversion Hhandler; subst.
       contradiction.
     }
+    {
+      contradiction.
+    }
   Qed.
 
   Lemma cadence_honest_net_handler_sent_commit_sets_fast_path
@@ -17787,12 +18175,22 @@ Section CadenceConcreteSafety.
     fallback_vote_voter vote = me.
   Proof.
     intros Hhandler Hin.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary.
+    destruct effective_msg as
       [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
        qc_slot entries cert | incoming_fallback_vote |
        incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
-       fallback_cert | commit_slot commit_mb commit_cert].
+       fallback_cert | commit_slot commit_mb commit_cert |
+       original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -18090,6 +18488,9 @@ Section CadenceConcreteSafety.
     }
     {
       inversion Hhandler; subst.
+      contradiction.
+    }
+    {
       contradiction.
     }
   Qed.
@@ -18590,6 +18991,23 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_buffered_messages_for_replay_not_ordinary
+      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
+      (msg : McpMessageT) :
+    In (dst, msg)
+      (buffered_messages_for_replay
+        (FastCommitCert:=FastCommitCertT) (MvbaCert:=MvbaCert)
+        me s slot_state) ->
+    ~ ordinary_mcp_message msg.
+  Proof.
+    intros Hin Hordinary.
+    unfold buffered_messages_for_replay in Hin.
+    apply List.in_map_iff in Hin.
+    destruct Hin as [[original_src buffered] [Hmsg _]].
+    inversion Hmsg; subst msg.
+    exact Hordinary.
+  Qed.
+
   Lemma cadence_open_chorus_slot_sent_certificate_message
       (me dst : Validator) (s : SlotT)
       (st st' : McpLocalStateT)
@@ -18604,12 +19022,13 @@ Section CadenceConcreteSafety.
       cadence_valid_fast_commit_certificate
       me s st = (outputs, st', sent, commands) ->
     In (dst, msg) sent ->
+    ordinary_mcp_message msg ->
     (exists s0 entries (cert : FastCommitCertT),
       msg = MMsgFastCommitQC s0 entries cert) \/
     (exists s0 entries (cert : list FallbackCommitVoteRecordT),
       msg = MMsgFallbackCommitQC s0 entries cert).
   Proof.
-    intros Hopen Hin.
+    intros Hopen Hin Hordinary.
     unfold cadence_open_chorus_slot in Hopen.
     destruct (slot_opened s st || slot_resolved s st).
     {
@@ -18660,12 +19079,14 @@ Section CadenceConcreteSafety.
       }
       {
         inversion Hopen; subst.
-        contradiction.
+        exfalso.
+        eapply cadence_buffered_messages_for_replay_not_ordinary; eauto.
       }
     }
     {
       inversion Hopen; subst.
-      contradiction.
+      exfalso.
+      eapply cadence_buffered_messages_for_replay_not_ordinary; eauto.
     }
   Qed.
 
@@ -18685,6 +19106,7 @@ Section CadenceConcreteSafety.
       me target_slot_no scheduled_slots st =
       (outputs, st', sent, commands) ->
     In (dst, msg) sent ->
+    ordinary_mcp_message msg ->
     (exists s0 entries (cert : FastCommitCertT),
       msg = MMsgFastCommitQC s0 entries cert) \/
     (exists s0 entries (cert : list FallbackCommitVoteRecordT),
@@ -18692,7 +19114,7 @@ Section CadenceConcreteSafety.
   Proof.
     revert st st' outputs sent commands.
     induction scheduled_slots as [| slot_no rest IH];
-      intros st st' outputs sent commands Hopen Hin.
+      intros st st' outputs sent commands Hopen Hin Hordinary.
     {
       cbn [cadence_open_scheduled_prefix] in Hopen.
       inversion Hopen; subst.
@@ -19028,7 +19450,7 @@ Section CadenceConcreteSafety.
             (acs_scheduled_slots (cls_conductor st)) (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgCommitVote vote)
-            Hopen Hmcp_in)
+            Hopen Hmcp_in I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]].
         {
@@ -19160,7 +19582,7 @@ Section CadenceConcreteSafety.
             (acs_scheduled_slots (cls_conductor st)) (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgFallbackVote vote)
-            Hopen Hmcp_in)
+            Hopen Hmcp_in I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]].
         {
@@ -19293,7 +19715,7 @@ Section CadenceConcreteSafety.
         (cadence_open_chorus_slot_sent_certificate_message
           me dst s st (st':=st') (outputs:=outputs) (sent:=sent)
           (commands:=open_commands)
-          (MMsgFallbackCommitVote vote) Hopen Hin)
+          (MMsgFallbackCommitVote vote) Hopen Hin I)
         as [[s0 [entries [cert0 Heq]]] |
             [s0 [entries [cert0 Heq]]]].
       {
@@ -20440,12 +20862,22 @@ Section CadenceConcreteSafety.
     In (MOutputFinalized pv) outputs ->
     @cadence_honest_finalization_source pv sent.
   Proof.
-    destruct msg as
+    intros Hhandler Hfinalized.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    unfold honest_net_handler in Hhandler.
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary.
+    destruct effective_msg as
       [chunk | vote | fast_slot fast_mb | vote |
        qc_slot qc_entries qc_cert | vote | vote |
-       qc_slot qc_entries qc_cert | commit_slot commit_mb commit_cert];
-      cbn [honest_net_handler].
-    all: intros Hhandler Hfinalized.
+       qc_slot qc_entries qc_cert | commit_slot commit_mb commit_cert |
+       original_src buffered];
+      simpl in Hordinary, Hhandler.
     all: try
       (repeat
         match goal with
@@ -22081,6 +22513,30 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_buffer_message_for_slot_own_vote_sticky
+      (should_buffer : bool) (target updated : SlotT)
+      (src : Validator)
+      (msg : @BufferedMcpMessage
+        Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    mss_own_vote_sent (get_slot_state target st) = true ->
+    mss_own_vote_sent
+      (get_slot_state target
+        (buffer_message_for_slot should_buffer updated src msg st)) = true.
+  Proof.
+    intros Hsent.
+    unfold buffer_message_for_slot.
+    eapply cadence_put_slot_state_own_vote_sticky.
+    {
+      exact Hsent.
+    }
+    {
+      intros ->.
+      simpl.
+      exact Hsent.
+    }
+  Qed.
+
   Lemma cadence_slot_phase_after_put_own_vote_sticky
       (gap : nat) (me : Validator) (now : LocalTime)
       (updated target : SlotT) (slot_state : McpSlotStateT)
@@ -22498,10 +22954,7 @@ Section CadenceConcreteSafety.
     mss_own_vote_sent (get_slot_state target st') = true.
   Proof.
     intros Hhandler Hsent.
-    unfold honest_net_handler in Hhandler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote | vote |
-       s entries cert | s mb cert].
+    cadence_destruct_effective_handler src msg Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -22631,7 +23084,9 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; subst; exact Hsent.
+        inversion Hhandler; subst.
+        eapply cadence_buffer_message_for_slot_own_vote_sticky.
+        exact Hsent.
       }
     }
     {
@@ -22659,7 +23114,9 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; subst; exact Hsent.
+        inversion Hhandler; subst.
+        eapply cadence_buffer_message_for_slot_own_vote_sticky.
+        exact Hsent.
       }
     }
     {
@@ -22734,7 +23191,9 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; subst; exact Hsent.
+        inversion Hhandler; subst.
+        eapply cadence_buffer_message_for_slot_own_vote_sticky.
+        exact Hsent.
       }
     }
     {
@@ -22807,7 +23266,9 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; subst; exact Hsent.
+        inversion Hhandler; subst.
+        eapply cadence_buffer_message_for_slot_own_vote_sticky.
+        exact Hsent.
       }
     }
     {
@@ -22892,7 +23353,9 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler; subst; exact Hsent.
+        inversion Hhandler; subst.
+        eapply cadence_buffer_message_for_slot_own_vote_sticky.
+        exact Hsent.
       }
     }
     {
@@ -22929,6 +23392,9 @@ Section CadenceConcreteSafety.
     }
     {
       inversion Hhandler; subst; exact Hsent.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -24047,6 +24513,23 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_buffer_message_for_slot_vote_chunks_preserved
+      (should_buffer : bool) (target updated : SlotT)
+      (src : Validator)
+      (msg : @BufferedMcpMessage
+        Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    mss_vote_chunks
+      (get_slot_state target
+        (buffer_message_for_slot should_buffer updated src msg st)) =
+    mss_vote_chunks (get_slot_state target st).
+  Proof.
+    unfold buffer_message_for_slot.
+    eapply cadence_put_slot_state_vote_chunks_frozen.
+    intros ->.
+    reflexivity.
+  Qed.
+
   Lemma cadence_slot_phase_after_put_vote_chunks_frozen
       (gap : nat) (me : Validator) (now : LocalTime)
       (updated target : SlotT) (slot_state : McpSlotStateT)
@@ -24325,10 +24808,7 @@ Section CadenceConcreteSafety.
       mss_vote_chunks (get_slot_state target st).
   Proof.
     intros Hhandler Hsent.
-    unfold honest_net_handler in Hhandler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote | vote |
-       s entries cert | s mb cert].
+    cadence_destruct_effective_handler src msg Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -24464,8 +24944,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler.
-        reflexivity.
+        inversion Hhandler; subst.
+        apply cadence_buffer_message_for_slot_vote_chunks_preserved.
       }
     }
     {
@@ -24487,8 +24967,8 @@ Section CadenceConcreteSafety.
         exact Hprocess.
       }
       {
-        inversion Hhandler.
-        reflexivity.
+        inversion Hhandler; subst.
+        apply cadence_buffer_message_for_slot_vote_chunks_preserved.
       }
     }
     {
@@ -24546,8 +25026,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler.
-        reflexivity.
+        inversion Hhandler; subst.
+        apply cadence_buffer_message_for_slot_vote_chunks_preserved.
       }
     }
     {
@@ -24626,8 +25106,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler.
-        reflexivity.
+        inversion Hhandler; subst.
+        apply cadence_buffer_message_for_slot_vote_chunks_preserved.
       }
     }
     {
@@ -24695,8 +25175,8 @@ Section CadenceConcreteSafety.
         }
       }
       {
-        inversion Hhandler.
-        reflexivity.
+        inversion Hhandler; subst.
+        apply cadence_buffer_message_for_slot_vote_chunks_preserved.
       }
     }
     {
@@ -24731,6 +25211,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler.
       reflexivity.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -26052,12 +26535,21 @@ Section CadenceConcreteSafety.
         mss_vote_chunks slot_state.
   Proof.
     intros Hhandler Hin.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary.
+    destruct effective_msg as
       [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
        qc_slot entries cert | incoming_fallback_vote |
        incoming_fallback_commit_vote | commit_slot entries cert |
-       commit_slot mb cert].
+       commit_slot mb cert | original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -26396,6 +26888,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst sent; contradiction.
     }
+    {
+      contradiction.
+    }
   Qed.
 
   Lemma cadence_combined_honest_net_handler_sent_vote_facts
@@ -26647,7 +27142,7 @@ Section CadenceConcreteSafety.
             (acs_scheduled_slots (cls_conductor st)) (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgVote vote)
-            Hopen Hmcp_in)
+            Hopen Hmcp_in I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]].
         {
@@ -27820,7 +28315,7 @@ Section CadenceConcreteSafety.
             (acs_scheduled_slots (cls_conductor st)) (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgVote vote1)
-            Hopen Hmcp_in)
+            Hopen Hmcp_in I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]].
         {
@@ -28360,7 +28855,7 @@ Section CadenceConcreteSafety.
             (acs_scheduled_slots (cls_conductor st)) (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgVote vote)
-            Hopen Hmcp_in)
+            Hopen Hmcp_in I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]];
           discriminate Heq.
@@ -30006,7 +30501,7 @@ Section CadenceConcreteSafety.
             (cls_chorus st)
             (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
             (commands:=mcp_commands) (MMsgFallbackCommitVote vote)
-            Hopen Hin)
+            Hopen Hin I)
           as [[s0 [entries [cert Heq]]] |
               [s0 [entries [cert Heq]]]].
         {
@@ -30092,12 +30587,22 @@ Section CadenceConcreteSafety.
     ~ In (dst, MMsgFallbackCommitVote vote) sent.
   Proof.
     intros Hhandler Hin.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
     unfold honest_net_handler in Hhandler.
-    destruct msg as
+    cbn zeta in Hhandler.
+    set
+      (effective_src := erm_src (effective_received_message src msg))
+      in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler, Hordinary.
+    destruct effective_msg as
       [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
        qc_slot entries cert | incoming_fallback_vote |
        incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
-       fallback_cert | commit_slot commit_mb commit_cert].
+       fallback_cert | commit_slot commit_mb commit_cert |
+       original_src buffered];
+      simpl in Hordinary, Hhandler.
     {
       destruct (valid_chunk_message chunk).
       {
@@ -30417,6 +30922,9 @@ Section CadenceConcreteSafety.
     }
     {
       inversion Hhandler; subst sent.
+      contradiction.
+    }
+    {
       contradiction.
     }
   Qed.
@@ -33455,11 +33963,8 @@ Section CadenceConcreteSafety.
     In pv (mls_finalized_vectors st) \/
     In (MOutputFinalized pv) outputs.
   Proof.
-    unfold honest_net_handler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote |
-       vote | s entries cert | s mb cert];
-      intros Hhandler Hin.
+    intros Hhandler Hin.
+    cadence_destruct_effective_handler src msg Hhandler.
     {
       destruct (valid_chunk_message chunk);
         cbn in Hhandler.
@@ -33911,6 +34416,9 @@ Section CadenceConcreteSafety.
       inversion Hhandler; subst; clear Hhandler.
       left.
       exact Hin.
+    }
+    {
+      contradiction.
     }
   Qed.
 
@@ -35271,11 +35779,8 @@ Section CadenceConcreteSafety.
     cadence_log_vectors_finalized st ->
     cadence_log_vectors_finalized st'.
   Proof.
-    unfold honest_net_handler.
-    destruct msg as
-      [chunk | vote | s mb | vote | s entries cert | vote |
-       vote | s entries cert | s mb cert];
-      intros Hhandler Hfinalized.
+    intros Hhandler Hfinalized.
+    cadence_destruct_effective_handler src msg Hhandler.
     {
       destruct (valid_chunk_message chunk);
         cbn in Hhandler.
@@ -35686,6 +36191,9 @@ Section CadenceConcreteSafety.
     {
       inversion Hhandler; subst; clear Hhandler.
       exact Hfinalized.
+    }
+    {
+      contradiction.
     }
   Qed.
 

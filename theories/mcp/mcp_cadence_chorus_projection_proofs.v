@@ -204,6 +204,33 @@ Section McpCadenceChorusProjectionProofs.
       try_fallback_metablock
       now me src msg st.
 
+  Let run_honest_protocol_net
+      (now : LocalTime) (me src : Validator)
+      (msg : McpMessageT) (st : McpLocalStateT) :=
+    honest_protocol_message_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock
+      now me src msg st.
+
+  Lemma run_honest_net_buffered_replay
+      (now : LocalTime) (me loopback_src original_src : Validator)
+      (buffered : @BufferedMcpMessage
+                    Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    run_honest_net now me loopback_src
+      (MMsgBufferedReplay original_src buffered) st =
+    run_honest_net now me original_src
+      (buffered_mcp_message_payload buffered) st.
+  Proof.
+    destruct buffered; reflexivity.
+  Qed.
+
   Let run_honest_input
       (me : Validator) (inp : @McpInput Validator Payload Root Sig MvbaCert)
       (st : McpLocalStateT) :=
@@ -404,6 +431,120 @@ Section McpCadenceChorusProjectionProofs.
         rewrite Hkeep, IH.
         reflexivity.
       + exact IH.
+  Qed.
+
+  Lemma mcp_sent_for_slot_buffered_messages_for_replay
+      (me : Validator) (slot_state : McpSlotStateT) :
+    mcp_sent_for_slot
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      watched_slot
+      (buffered_messages_for_replay
+        (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+        me watched_slot slot_state) =
+    buffered_messages_for_replay
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      me watched_slot slot_state.
+  Proof.
+    unfold mcp_sent_for_slot, buffered_messages_for_replay.
+    remember
+      (List.filter
+        (fun buffered =>
+          bool_decide
+            (buffered_mcp_message_slot (snd buffered) = watched_slot))
+        (List.rev (mss_buffered_messages slot_state)))
+      as retained.
+    assert (Hretained :
+      Forall
+        (fun buffered =>
+          bool_decide
+            (buffered_mcp_message_slot (snd buffered) = watched_slot) = true)
+        retained).
+    {
+      subst retained.
+      apply Forall_forall.
+      intros [original_src buffered] Hin.
+      apply List.filter_In in Hin as [_ Hin].
+      exact Hin.
+    }
+    clear Heqretained slot_state.
+    induction retained as [| [original_src buffered] rest IH].
+    {
+      reflexivity.
+    }
+    {
+      inversion Hretained as [| ? ? Hslot Hrest]; subst.
+      simpl in Hslot.
+      apply decidable.bool_decide_eq_true_1 in Hslot.
+      cbn [List.map].
+      cbn [List.filter].
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      cbn.
+      rewrite Hslot.
+      rewrite decidable.bool_decide_eq_true_2 by reflexivity.
+      cbn.
+      f_equal.
+      apply IH.
+      exact Hrest.
+    }
+  Qed.
+
+  Lemma mcp_sent_for_slot_buffered_messages_for_replay_other
+      (me : Validator) (opened : SlotT) (slot_state : McpSlotStateT) :
+    slot_number opened <> slot_number watched_slot ->
+    mcp_sent_for_slot
+      (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+      watched_slot
+      (buffered_messages_for_replay
+        (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+        me opened slot_state) = [].
+  Proof.
+    intros Hnumber.
+    assert (Hdifferent : opened <> watched_slot).
+    {
+      intros ->.
+      apply Hnumber.
+      reflexivity.
+    }
+    unfold mcp_sent_for_slot, buffered_messages_for_replay.
+    remember
+      (List.filter
+        (fun buffered =>
+          bool_decide
+            (buffered_mcp_message_slot (snd buffered) = opened))
+        (List.rev (mss_buffered_messages slot_state)))
+      as retained.
+    assert (Hretained :
+      Forall
+        (fun buffered =>
+          bool_decide
+            (buffered_mcp_message_slot (snd buffered) = opened) = true)
+        retained).
+    {
+      subst retained.
+      apply Forall_forall.
+      intros [original_src buffered] Hin.
+      apply List.filter_In in Hin as [_ Hin].
+      exact Hin.
+    }
+    clear Heqretained slot_state.
+    induction retained as [| [original_src buffered] rest IH].
+    {
+      reflexivity.
+    }
+    {
+      inversion Hretained as [| ? ? Hslot Hrest]; subst.
+      simpl in Hslot.
+      apply decidable.bool_decide_eq_true_1 in Hslot.
+      cbn [List.map].
+      cbn [List.filter].
+      unfold mcp_sent_item_for_slot, mcp_message_for_slot.
+      cbn.
+      rewrite Hslot.
+      rewrite decidable.bool_decide_eq_false_2 by exact Hdifferent.
+      cbn.
+      apply IH.
+      exact Hrest.
+    }
   Qed.
 
   Lemma mcp_sent_for_slot_app
@@ -2127,6 +2268,9 @@ Section McpCadenceChorusProjectionProofs.
           }
           split.
           {
+            rewrite mcp_sent_for_slot_buffered_messages_for_replay.
+            rewrite
+              (cadence_projected_slot_state Hopen_projects).
             reflexivity.
           }
           split.
@@ -2146,6 +2290,9 @@ Section McpCadenceChorusProjectionProofs.
         }
         split.
         {
+          rewrite mcp_sent_for_slot_buffered_messages_for_replay.
+          rewrite
+            (cadence_projected_slot_state Hopen_projects).
           reflexivity.
         }
         split.
@@ -2266,7 +2413,8 @@ Section McpCadenceChorusProjectionProofs.
           inversion Hsource; subst; clear Hsource.
           split.
           {
-            reflexivity.
+            apply mcp_sent_for_slot_buffered_messages_for_replay_other.
+            exact Hnumber.
           }
           split.
           {
@@ -2285,7 +2433,8 @@ Section McpCadenceChorusProjectionProofs.
         inversion Hsource; subst; clear Hsource.
         split.
         {
-          reflexivity.
+          apply mcp_sent_for_slot_buffered_messages_for_replay_other.
+          exact Hnumber.
         }
         split.
         {
@@ -3119,6 +3268,47 @@ Section McpCadenceChorusProjectionProofs.
     exact Hprojects.
   Qed.
 
+  Lemma cadence_honest_chorus_state_projects_buffer_message
+      (should_buffer : bool) (src : Validator)
+      (msg : @BufferedMcpMessage
+               Validator Root Chunk MerkleProof Share Sig)
+      (source target : McpLocalStateT) :
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (buffer_message_for_slot
+         should_buffer watched_slot src msg source)
+      (buffer_message_for_slot
+         should_buffer watched_slot src msg target).
+  Proof.
+    intros Hprojects.
+    unfold buffer_message_for_slot.
+    rewrite (cadence_projected_slot_state Hprojects).
+    apply cadence_honest_chorus_state_projects_put.
+    exact Hprojects.
+  Qed.
+
+  Lemma cadence_honest_chorus_state_projects_buffer_message_other
+      (should_buffer : bool) (other_slot : SlotT) (src : Validator)
+      (msg : @BufferedMcpMessage
+               Validator Root Chunk MerkleProof Share Sig)
+      (source target : McpLocalStateT) :
+    other_slot <> watched_slot ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    cadence_honest_chorus_state_projects watched_slot
+      (buffer_message_for_slot
+         should_buffer other_slot src msg source)
+      target.
+  Proof.
+    intros Hslot Hprojects.
+    unfold buffer_message_for_slot.
+    destruct Hprojects as
+      [Hstate Hpending Hopened Hcompleted Hskipped
+       Htarget_pending Hcertificate].
+    constructor; simpl; try assumption.
+    rewrite projection_get_put_slot_state_neq by congruence.
+    exact Hstate.
+  Qed.
+
   Lemma cadence_honest_chorus_state_projects_remember_finalization
       (source target : McpLocalStateT)
       (cert : @RetainedFinalizationCertificate
@@ -3287,7 +3477,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hslot Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     destruct (valid_chunk_message chunk) eqn:Hvalid.
     - rewrite Hslot in Hsource, Htarget.
       rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
@@ -3333,7 +3526,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hslot Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite Hslot in Hsource, Htarget.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
@@ -3491,7 +3687,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_buffer_message.
+      exact Hprojects.
   Qed.
 
   Lemma cadence_honest_chorus_state_projects_emit_commit
@@ -3564,7 +3762,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
       in Htarget.
@@ -3595,7 +3796,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_buffer_message.
+      exact Hprojects.
   Qed.
 
   Lemma cadence_honest_net_commit_vote_projects
@@ -3613,7 +3816,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hslot Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite Hslot in Hsource, Htarget.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
@@ -3707,7 +3913,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_buffer_message.
+      exact Hprojects.
   Qed.
 
   Lemma cadence_honest_net_fast_commit_qc_projects
@@ -3727,7 +3935,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
       in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_skipped Hprojects)
@@ -3824,7 +4035,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hslot Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite Hslot in Hsource, Htarget.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
@@ -3855,7 +4069,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_buffer_message.
+      exact Hprojects.
   Qed.
 
   Lemma cadence_honest_net_fallback_commit_vote_projects
@@ -3874,7 +4090,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hslot Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite Hslot in Hsource, Htarget.
     rewrite <- (cadence_projected_slot_state Hprojects) in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_active Hprojects)
@@ -3972,7 +4191,9 @@ Section McpCadenceChorusProjectionProofs.
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
-      split; [reflexivity | exact Hprojects].
+      split; [reflexivity |].
+      apply cadence_honest_chorus_state_projects_buffer_message.
+      exact Hprojects.
   Qed.
 
   Lemma cadence_honest_net_fallback_commit_qc_projects
@@ -3992,7 +4213,10 @@ Section McpCadenceChorusProjectionProofs.
     cadence_honest_chorus_state_projects watched_slot source' target'.
   Proof.
     intros Hprojects Hsource Htarget.
-    unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    unfold run_honest_net in Hsource, Htarget.
+    unfold honest_net_handler in Hsource, Htarget.
+    cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+    unfold honest_protocol_message_handler in Hsource, Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_finalized Hprojects)
       in Htarget.
     rewrite <- (cadence_honest_chorus_state_projects_skipped Hprojects)
@@ -4092,7 +4316,7 @@ Section McpCadenceChorusProjectionProofs.
   Proof using Type.
     destruct msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s entries cert];
+      | s entries cert | s entries cert | original_src buffered];
       simpl; intros Hslot Hprojects Hsource Htarget.
     - exact
         (cadence_honest_net_chunk_projects
@@ -4137,13 +4361,46 @@ Section McpCadenceChorusProjectionProofs.
            now me src entries cert
            (source:=source) (target:=target)
            Hprojects Hsource Htarget).
-    - unfold run_honest_net, honest_net_handler in Hsource, Htarget.
+    - unfold run_honest_net in Hsource, Htarget.
+      unfold honest_net_handler in Hsource, Htarget.
+      cbn [effective_received_message erm_src erm_message] in Hsource, Htarget.
+      unfold honest_protocol_message_handler in Hsource, Htarget.
       inversion Hsource; inversion Htarget;
         subst source_outputs source' source_sent
           target_outputs target' target_sent;
         clear Hsource Htarget.
       split; [reflexivity |].
       split; [reflexivity | exact Hprojects].
+    - rewrite run_honest_net_buffered_replay in Hsource, Htarget.
+      destruct buffered as [vote | s mb | vote | vote | vote];
+        cbn [buffered_mcp_message_slot buffered_mcp_message_payload]
+          in Hslot, Hsource, Htarget.
+      + exact
+          (cadence_honest_net_vote_projects
+             now me original_src vote
+             (source:=source) (target:=target)
+             Hslot Hprojects Hsource Htarget).
+      + subst s.
+        exact
+          (cadence_honest_net_fast_block_projects
+             now me original_src mb
+             (source:=source) (target:=target)
+             Hprojects Hsource Htarget).
+      + exact
+          (cadence_honest_net_commit_vote_projects
+             now me original_src vote
+             (source:=source) (target:=target)
+             Hslot Hprojects Hsource Htarget).
+      + exact
+          (cadence_honest_net_fallback_vote_projects
+             now me original_src vote
+             (source:=source) (target:=target)
+             Hslot Hprojects Hsource Htarget).
+      + exact
+          (cadence_honest_net_fallback_commit_vote_projects
+             now me original_src vote
+             (source:=source) (target:=target)
+             Hslot Hprojects Hsource Htarget).
   Qed.
 
   Lemma cadence_honest_input_proposal_watched_projects
@@ -11255,19 +11512,21 @@ Section McpCadenceChorusProjectionProofs.
     exact Hfast.
   Qed.
 
-  Lemma honest_net_handler_messages_for_slot
+  Lemma honest_protocol_message_handler_messages_for_slot
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source source' : McpLocalStateT)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator * McpMessageT)) :
-    run_honest_net now me src msg source = (outputs, source', sent) ->
+    run_honest_protocol_net now me src msg source =
+      (outputs, source', sent) ->
     mcp_sent_messages_for_slot (mcp_message_slot msg) sent.
   Proof.
     destruct msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s entries cert];
+      | s entries cert | s entries cert | original_src buffered];
       intros Hhandler;
-      unfold run_honest_net, honest_net_handler in Hhandler;
+      unfold run_honest_protocol_net,
+        honest_protocol_message_handler in Hhandler;
       simpl.
     - destruct (valid_chunk_message chunk).
       + destruct
@@ -11552,41 +11811,72 @@ Section McpCadenceChorusProjectionProofs.
         apply mcp_sent_messages_for_slot_nil.
     - inversion Hhandler; subst sent.
       apply mcp_sent_messages_for_slot_nil.
+    - inversion Hhandler; subst sent.
+      apply mcp_sent_messages_for_slot_nil.
   Qed.
 
-  Lemma honest_net_handler_other_preserves_projection
+  Lemma honest_net_handler_messages_for_slot
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (source source' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    run_honest_net now me src msg source = (outputs, source', sent) ->
+    mcp_sent_messages_for_slot (mcp_message_slot msg) sent.
+  Proof.
+    intros Hhandler.
+    unfold run_honest_net, honest_net_handler in Hhandler.
+    fold run_honest_protocol_net in Hhandler.
+    pose proof
+      (honest_protocol_message_handler_messages_for_slot
+         now me
+         (erm_src (effective_received_message src msg))
+         (erm_message (effective_received_message src msg))
+         source
+         Hhandler)
+      as Hsent.
+    rewrite effective_received_message_slot in Hsent.
+    exact Hsent.
+  Qed.
+
+  Definition mcp_other_projection_condition
+      (msg : McpMessageT) (source : McpLocalStateT) : Prop :=
+    match msg with
+    | MMsgCommitVote vote =>
+        active_participating (commit_vote_slot vote) source = true ->
+        slot_number (commit_vote_slot vote) <> slot_number watched_slot
+    | MMsgFastCommitQC s _ _ =>
+        active_participating s source = true ->
+        slot_number s <> slot_number watched_slot
+    | MMsgFallbackCommitVote vote =>
+        active_participating
+          (fallback_commit_vote_slot vote) source = true ->
+        slot_number (fallback_commit_vote_slot vote) <>
+          slot_number watched_slot
+    | MMsgFallbackCommitQC s _ _ =>
+        active_participating s source = true ->
+        slot_number s <> slot_number watched_slot
+    | _ => True
+    end.
+
+  Lemma honest_protocol_message_handler_other_preserves_projection
       (now : LocalTime) (me src : Validator) (msg : McpMessageT)
       (source source' target : McpLocalStateT)
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (sent : list (Validator * McpMessageT)) :
     mcp_message_slot msg <> watched_slot ->
-    (match msg with
-     | MMsgCommitVote vote =>
-         active_participating (commit_vote_slot vote) source = true ->
-         slot_number (commit_vote_slot vote) <> slot_number watched_slot
-     | MMsgFastCommitQC s _ _ =>
-         active_participating s source = true ->
-         slot_number s <> slot_number watched_slot
-     | MMsgFallbackCommitVote vote =>
-         active_participating
-           (fallback_commit_vote_slot vote) source = true ->
-         slot_number (fallback_commit_vote_slot vote) <>
-           slot_number watched_slot
-     | MMsgFallbackCommitQC s _ _ =>
-         active_participating s source = true ->
-         slot_number s <> slot_number watched_slot
-     | _ => True
-     end) ->
+    mcp_other_projection_condition msg source ->
     cadence_honest_chorus_state_projects watched_slot source target ->
-    run_honest_net now me src msg source = (outputs, source', sent) ->
+    run_honest_protocol_net now me src msg source =
+      (outputs, source', sent) ->
     cadence_honest_chorus_state_projects watched_slot source' target.
   Proof using Type.
     destruct msg as
       [chunk | vote | s mb | vote | s entries cert | vote | vote
-      | s entries cert | s entries cert];
-      simpl;
+      | s entries cert | s entries cert | original_src buffered];
+      simpl [mcp_other_projection_condition];
       intros Hslot Hnumber Hprojects Hhandler;
-      unfold run_honest_net, honest_net_handler in Hhandler.
+      unfold run_honest_protocol_net,
+        honest_protocol_message_handler in Hhandler.
     - destruct (valid_chunk_message chunk).
       + destruct
           (bool_decide
@@ -11787,7 +12077,8 @@ Section McpCadenceChorusProjectionProofs.
                assumption.
           -- exact Hphase.
       + inversion Hhandler; subst source'.
-        exact Hprojects.
+        apply cadence_honest_chorus_state_projects_buffer_message_other;
+          assumption.
     - destruct
         (bool_decide
            (valid_fast_metablock mb = true /\
@@ -11803,7 +12094,8 @@ Section McpCadenceChorusProjectionProofs.
         apply cadence_honest_chorus_state_projects_put_other;
           assumption.
       + inversion Hhandler; subst source'.
-        exact Hprojects.
+        apply cadence_honest_chorus_state_projects_buffer_message_other;
+          assumption.
     - destruct
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
@@ -11877,7 +12169,8 @@ Section McpCadenceChorusProjectionProofs.
           apply cadence_honest_chorus_state_projects_put_other;
             assumption.
       + inversion Hhandler; subst source'.
-        exact Hprojects.
+        apply cadence_honest_chorus_state_projects_buffer_message_other;
+          assumption.
     - destruct
         (bool_decide
            (valid_fast_commit_certificate s entries cert = true /\
@@ -11972,7 +12265,8 @@ Section McpCadenceChorusProjectionProofs.
             assumption.
         * exact Hphase.
       + inversion Hhandler; subst source'.
-        exact Hprojects.
+        apply cadence_honest_chorus_state_projects_buffer_message_other;
+          assumption.
     - destruct
         (bool_decide
            (validator_member validators
@@ -12050,7 +12344,8 @@ Section McpCadenceChorusProjectionProofs.
           apply cadence_honest_chorus_state_projects_put_other;
             assumption.
       + inversion Hhandler; subst source'.
-        exact Hprojects.
+        apply cadence_honest_chorus_state_projects_buffer_message_other;
+          assumption.
     - destruct
         (bool_decide
            (fallback_commit_certificate_valid
@@ -12105,6 +12400,35 @@ Section McpCadenceChorusProjectionProofs.
         exact Hprojects.
     - inversion Hhandler; subst source'.
       exact Hprojects.
+    - inversion Hhandler; subst source'.
+      exact Hprojects.
+  Qed.
+
+  Lemma honest_net_handler_other_preserves_projection
+      (now : LocalTime) (me src : Validator) (msg : McpMessageT)
+      (source source' target : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator * McpMessageT)) :
+    mcp_message_slot msg <> watched_slot ->
+    mcp_other_projection_condition
+      (erm_message (effective_received_message src msg)) source ->
+    cadence_honest_chorus_state_projects watched_slot source target ->
+    run_honest_net now me src msg source = (outputs, source', sent) ->
+    cadence_honest_chorus_state_projects watched_slot source' target.
+  Proof.
+    intros Hslot Hnumber Hprojects Hhandler.
+    unfold run_honest_net, honest_net_handler in Hhandler.
+    fold run_honest_protocol_net in Hhandler.
+    eapply
+      (honest_protocol_message_handler_other_preserves_projection
+         now me
+         (erm_src (effective_received_message src msg))
+         (erm_message (effective_received_message src msg))).
+    - rewrite effective_received_message_slot.
+      exact Hslot.
+    - exact Hnumber.
+    - exact Hprojects.
+    - exact Hhandler.
   Qed.
 
   Lemma cadence_honest_net_other_full_stutters
@@ -12114,24 +12438,9 @@ Section McpCadenceChorusProjectionProofs.
       (target : McpLocalStateT)
       source_outputs source_sent source_commands :
     mcp_message_slot msg <> watched_slot ->
-    (match msg with
-     | MMsgCommitVote vote =>
-         active_participating
-           (commit_vote_slot vote) (cls_chorus source_local) = true ->
-         slot_number (commit_vote_slot vote) <> slot_number watched_slot
-     | MMsgFastCommitQC s _ _ =>
-         active_participating s (cls_chorus source_local) = true ->
-         slot_number s <> slot_number watched_slot
-     | MMsgFallbackCommitVote vote =>
-         active_participating
-           (fallback_commit_vote_slot vote) (cls_chorus source_local) = true ->
-         slot_number (fallback_commit_vote_slot vote) <>
-           slot_number watched_slot
-     | MMsgFallbackCommitQC s _ _ =>
-         active_participating s (cls_chorus source_local) = true ->
-         slot_number s <> slot_number watched_slot
-     | _ => True
-     end) ->
+    mcp_other_projection_condition
+      (erm_message (effective_received_message src msg))
+      (cls_chorus source_local) ->
     cadence_honest_chorus_state_projects
       watched_slot (cls_chorus source_local) target ->
     @cadence_honest_net_handler_full
@@ -12576,28 +12885,26 @@ Section McpCadenceChorusProjectionProofs.
         }
         assert
           (Hnumber :
-            match msg with
-            | MMsgCommitVote vote =>
-                active_participating
-                  (commit_vote_slot vote) (cls_chorus source0) = true ->
-                slot_number (commit_vote_slot vote) <>
-                  slot_number watched_slot
-            | MMsgFastCommitQC s _ _ =>
-                active_participating s (cls_chorus source0) = true ->
-                slot_number s <> slot_number watched_slot
-            | MMsgFallbackCommitVote vote =>
-                active_participating
-                  (fallback_commit_vote_slot vote)
-                  (cls_chorus source0) = true ->
-                slot_number (fallback_commit_vote_slot vote) <>
-                  slot_number watched_slot
-            | MMsgFallbackCommitQC s _ _ =>
-                active_participating s (cls_chorus source0) = true ->
-                slot_number s <> slot_number watched_slot
-            | _ => True
-            end).
+            mcp_other_projection_condition
+              (erm_message
+                 (effective_received_message
+                    (tp_src source_packet) msg))
+              (cls_chorus source0)).
         {
-          destruct msg as
+          assert
+            (Hother_effective :
+              mcp_message_slot
+                (erm_message
+                   (effective_received_message
+                      (tp_src source_packet) msg)) <>
+              watched_slot).
+          {
+            rewrite effective_received_message_slot.
+            exact Hother.
+          }
+          destruct
+            (erm_message
+               (effective_received_message (tp_src source_packet) msg)) as
             [chunk_msg
             | vote_msg
             | fast_slot fast_block
@@ -12606,12 +12913,14 @@ Section McpCadenceChorusProjectionProofs.
             | fallback_vote
             | fallback_commit_vote
             | fallback_slot fallback_entries fallback_certificate
-            | commit_slot commit_block commit_certificate];
-            cbn in Hother |- *.
+            | commit_slot commit_block commit_certificate
+            | original_src buffered];
+            cbn [mcp_other_projection_condition]
+              in Hother_effective |- *.
           all: try exact I.
           all: try (
             intros Hparticipating Hsame_number;
-            apply Hother;
+            apply Hother_effective;
             eapply Hactive_unique;
             [symmetry; exact H
             | exact Hparticipating

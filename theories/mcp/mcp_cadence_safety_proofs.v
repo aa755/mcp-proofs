@@ -11740,9 +11740,29 @@ Section McpCadenceSafetyProofs.
     In (MOutputCompleted slot_no) outs ->
     slot_number_opened slot_no (mls_open_slots st) = true.
   Proof.
-    destruct msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert];
-      simpl; intros Hhandler Hin.
+    intros Hhandler Hin.
+    unfold honest_net_handler in Hhandler.
+    pose proof (effective_received_message_ordinary src msg)
+      as Heffective_ordinary.
+    set
+      (effective_src :=
+         erm_src (effective_received_message src msg)) in *.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in *.
+    destruct effective_msg as
+      [chunk
+      | vote
+      | s mb
+      | vote
+      | s entries cert
+      | vote
+      | vote
+      | s entries cert
+      | s mb cert
+      | replay_src replay_msg];
+      simpl in Heffective_ordinary; try contradiction;
+      cbn [honest_protocol_message_handler] in Hhandler.
     {
       destruct (valid_chunk_message chunk) eqn:Hvalid; simpl in Hhandler.
       {
