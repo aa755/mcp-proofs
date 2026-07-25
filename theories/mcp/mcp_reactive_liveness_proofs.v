@@ -6482,6 +6482,7 @@ Section McpReactiveLivenessProofs.
     (exists vote,
       fallback_vote_slot vote = s /\
       fallback_vote_voter vote = sender /\
+      valid_fallback_vote sender vote = true /\
       fallback_vote_seen vote
         (mss_fallback_votes
            (get_slot_state s dst_st_before)) = true) \/
@@ -6588,6 +6589,10 @@ Section McpReactiveLivenessProofs.
       split.
       {
         exact Hvoter.
+      }
+      split.
+      {
+        exact Hvalid.
       }
       eapply
         (mcp_reactive_fallback_packet_seen_in_prestate
@@ -7795,6 +7800,7 @@ Section McpReactiveLivenessProofs.
     exists vote,
       fallback_vote_slot vote = s /\
       fallback_vote_voter vote = sender /\
+      valid_fallback_vote sender vote = true /\
       fallback_vote_seen vote
         (mss_fallback_votes slot_state_after_fallback) = true.
   Proof using All.
@@ -7826,7 +7832,7 @@ Section McpReactiveLivenessProofs.
          Hnot_completed Hnot_skipped Hsender_deadline Hopen_deadline)
       as [Hseen | Hpath_fast].
     {
-      destruct Hseen as (vote & Hslot & Hvoter & Hseen).
+      destruct Hseen as (vote & Hslot & Hvoter & Hvalid & Hseen).
       exists vote.
       repeat split; try assumption.
       eapply mcp_liveness_slot_fallback_phase_step_preserves_fallback_vote_seen.
