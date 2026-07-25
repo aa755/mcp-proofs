@@ -3035,4 +3035,106 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Delivering a local replay envelope executes exactly the ordinary Chorus
+    receive handler for the buffered payload and its recorded transport source.
+    The remaining witnesses are the standard timed-network delivery split and
+    packet tags, so existing handler lemmas can consume this result directly.
+  *)
+  Lemma mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT)
+      (original_src : Validator)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgBufferedReplay original_src buffered ->
+    exists pre post net_before net_after
+      st_before st_after sent next_id next_id',
+      tr = pre ++ ev :: post /\
+      @timed_step_star McpTimedParamsT
+        (@timed_init_network McpTimedParamsT) net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after ev /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before (tp_dst p) = McpHonestState st_before /\
+      tn_state net_after (tp_dst p) = McpHonestState st_after /\
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (local_clock (tp_dst p) (te_time ev))
+        (tp_dst p) original_src
+        (buffered_mcp_message_payload buffered) st_before =
+      (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id (tp_dst p) sent =
+      (new_packets, next_id').
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody.
+    destruct p as
+      [packet_id packet_sender packet_src packet_dst packet_body packet_sent_at].
+    cbn in *.
+    subst packet_body.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net)
+         (p:=
+            (@mkTimedPacket McpTimedParamsT
+               packet_id packet_sender packet_src packet_dst
+               (MMsgBufferedReplay original_src buffered) packet_sent_at))
+         (outputs:=outputs) (new_packets:=new_packets) ev
+         Hexec Hhonest_dst Hin Hdeliver)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hstate_after & Hhandler & Htag).
+    exists pre, post, net_before, net_after,
+      st_before, st_after, sent, next_id, next_id'.
+    split.
+    {
+      exact Htr.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hsuffix.
+    }
+    split.
+    {
+      exact Hstate_before.
+    }
+    split.
+    {
+      exact Hstate_after.
+    }
+    split.
+    {
+      destruct buffered; exact Hhandler.
+    }
+    {
+      exact Htag.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
