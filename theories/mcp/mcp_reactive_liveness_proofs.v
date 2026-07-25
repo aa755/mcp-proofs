@@ -4515,4 +4515,350 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A phase-timer event and the input event that opened its slot cannot share
+    one physical timestamp.  Initialized timed executions strictly order
+    events; if the timestamps were equal, the two events would be identical,
+    but one has timer kind and the other input kind.
+  *)
+  Lemma mcp_reactive_timer_open_times_differ
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev_timer ev_open : McpEventT)
+      (v : Validator) (s : SlotT) (tm : McpTimerT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In ev_timer tr ->
+    @event_timer McpTimedParamsT v tm ev_timer ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    te_time ev_timer <> te_time ev_open.
+  Proof.
+    intros Hexec Hin_timer Htimer Hin_open Hopen_input Hsame.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net tr ev_timer Hexec Hin_timer)
+      as (pre & post & net_before & net_after
+        & Htr & Hprefix & Hstep & Hsuffix).
+    assert (Hevents_equal : ev_open = ev_timer).
+    {
+      eapply mcp_liveness_event_at_split_time_is_split_event.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_open.
+      }
+      {
+        symmetry.
+        exact Hsame.
+      }
+    }
+    subst ev_open.
+    unfold mcp_open_slot_input_event, event_input in Hopen_input.
+    unfold event_timer in Htimer.
+    destruct ev_timer as [event_time event_kind].
+    simpl in *.
+    destruct event_kind; simpl in Htimer, Hopen_input; contradiction.
+  Qed.
+
+  (**
+    Every honest validator that has opened an unresolved slot has emitted its
+    first-round vote once the real one-shot vote timer has had time to fire.
+
+    There are two executable cases.  If the validator has not voted before the
+    timer event, that event emits the vote.  If an earlier message delivery
+    already re-ran the stale phase and set [mss_own_vote_sent], the persistent
+    state bit is traced back to the earlier packet that set it.  Thus this
+    lemma does not assume that the timer itself was the vote-producing event.
+  *)
+  Lemma mcp_reactive_open_honest_vote_packet_sent
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v dst : Validator)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @honest_node Validator node_is_honest v ->
+    In s watched_slots ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) v (slot_number s) ->
+    Nat.max
+        (te_time ev_open)
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerVote s) +
+         clock_epsilon) +
+      timer_lag <= tn_time net ->
+    (forall phase_slot slot_state,
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    In dst validators ->
+    exists ev_source p vote slot_state,
+      In ev_source tr /\
+      @sent_in_trace McpTimedParamsT p tr /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgVote vote /\
+      vote = vote_message_for decrypt_share sign_entry
+        v s slot_state /\
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      valid_vote_message v vote = true /\
+      tp_sent_at p = te_time ev_source /\
+      te_time ev_source <=
+        Nat.max
+          (te_time ev_open)
+          (mcp_timer_deadline
+             network_delta phase_gap clock_epsilon (MTimerVote s) +
+           clock_epsilon) +
+        timer_lag.
+  Proof.
+    intros Hexec Hclock Hhonest Hwatched Hin_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped Htimer_horizon
+      Hvalid_own Hdst.
+    destruct
+      (mcp_reactive_open_phase_timer_fires
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=v)
+         (tm:=MTimerVote s) ev_open
+         Hexec Hclock Hhonest Hwatched Hin_open Hopen_input Hopened)
+      as [ev_fire
+        [Hin_fire [Htimer [Hopen_le
+          [Hlocal_deadline Hfire_upper]]]]].
+    {
+      unfold mcp_slot_phase_timer_for.
+      right.
+      left.
+      reflexivity.
+    }
+    {
+      exact Htimer_horizon.
+    }
+    assert (Hopen_before : te_time ev_open < te_time ev_fire).
+    {
+      assert (Htimes_differ : te_time ev_fire <> te_time ev_open).
+      {
+        eapply
+          (mcp_reactive_timer_open_times_differ
+             (tr:=tr) (net:=net)
+             ev_fire ev_open v s (MTimerVote s));
+          eauto.
+      }
+      lia.
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net tr ev_fire Hexec Hin_fire)
+      as (pre_fire & post_fire & net_before_fire & net_after_fire
+        & Htr & Hprefix & Hstep & Hsuffix).
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace (tn_state (@timed_init_network McpTimedParamsT) v)
+        with
+          (@initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert ByzantineData
+             node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state.
+      unfold honest_node in Hhonest.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_fire) (tr:=pre_fire)
+         (st:=initial_mcp_local_state) v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    pose proof
+      (@event_time_in_timed_step_star_bounds
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT)
+         net tr ev_fire Hexec Hin_fire)
+      as [_ Hfire_le].
+    assert
+      (Hnot_completed_fire :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_fire) v (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hfire_le.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hnot_skipped_fire :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_fire) v (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hfire_le.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert (Hactive : active_participating s st_before = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=v) s ev_open
+           (ev_later:=ev_fire)
+           (pre_later:=pre_fire) (post_later:=post_fire)
+           (net_before_later:=net_before_fire)
+           (net_after_later:=net_after_fire)
+           (st_before:=st_before)).
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_open.
+      }
+      {
+        exact Hopened.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hopen_before.
+      }
+      {
+        exact Hopenings_scheduled.
+      }
+      {
+        exact Hnot_completed_fire.
+      }
+      {
+        exact Hnot_skipped_fire.
+      }
+    }
+    assert
+      (Hvote_deadline :
+        slot_deadline s <= local_clock v (te_time ev_fire)).
+    {
+      cbn [mcp_timer_deadline] in Hlocal_deadline.
+      lia.
+    }
+    destruct
+      (mss_own_vote_sent (get_slot_state s st_before))
+      eqn:Hown_vote.
+    {
+      destruct
+        (mcp_liveness_initialized_own_vote_sent_source_packet
+           (tr:=pre_fire) (net:=net_before_fire)
+           (v:=v) (st:=st_before) slot_at dst s
+           Hhonest Hprefix Hstate_before Hdst Hown_vote)
+        as (ev_source & p & vote & slot_state
+          & Hin_source & Hin_packet & Hsender & Hsrc & Hpacket_dst
+          & Hbody & Hvote & Hslot & Hvoter & Hsent_at & _Hdeadline).
+      assert (Hin_source_full : In ev_source tr).
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_source.
+      }
+      assert (Hsource_before : te_time ev_source < te_time ev_fire).
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_before_fire pre_fire ev_source
+             Hprefix Hin_source)
+          as [_ Hsource_upper].
+        pose proof (timed_step_time Hstep) as [Hstep_time _].
+        exact (Nat.le_lt_trans _ _ _ Hsource_upper Hstep_time).
+      }
+      exists ev_source, p, vote, slot_state.
+      repeat split; try assumption.
+      {
+        exists ev_source.
+        split; assumption.
+      }
+      {
+        rewrite Hvote.
+        apply Hvalid_own.
+      }
+      {
+        eapply Nat.le_trans.
+        {
+          exact
+            (Nat.lt_le_incl
+               (te_time ev_source) (te_time ev_fire) Hsource_before).
+        }
+        {
+          exact Hfire_upper.
+        }
+      }
+    }
+    {
+      destruct
+        (mcp_vote_timer_step_sends_vote_packet
+           (net_before:=net_before_fire) (net_after:=net_after_fire)
+           (v:=v) dst s (ev:=ev_fire) (st_before:=st_before)
+           Hhonest Hstep Hstate_before Htimer Hdst
+           Hactive Hvote_deadline Hown_vote)
+        as [p
+          [Hin_packet [Hsender [Hsrc [Hpacket_dst [Hbody Hsent_at]]]]]].
+      set
+        (vote :=
+          vote_message_for decrypt_share sign_entry
+            v s (get_slot_state s st_before)).
+      exists ev_fire, p, vote, (get_slot_state s st_before).
+      repeat split; try assumption.
+      {
+        unfold sent_in_trace.
+        exists ev_fire.
+        split; assumption.
+      }
+      {
+        subst vote.
+        apply Hvalid_own.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
