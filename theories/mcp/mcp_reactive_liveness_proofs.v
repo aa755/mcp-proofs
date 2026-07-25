@@ -5437,4 +5437,152 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    The watched one-shot timer contract likewise restricts to an execution
+    prefix.  A firing supplied by full-trace fairness before the prefix network
+    time is necessarily before the split event.  Conversely, a firing that
+    would make the timer non-pending in the full trace before its due time
+    would also already occur in the prefix.
+  *)
+  Lemma mcp_reactive_timer_clock_environment_prefix
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev_later : McpEventT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT) :
+    tr = pre ++ ev_later :: post ->
+    @timed_step McpTimedParamsT net_before net_after ev_later ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots pre (tn_time net_before).
+  Proof.
+    intros Htr Hstep Hsuffix Hclock.
+    constructor.
+    {
+      exact (mcp_timer_clock_skew Hclock).
+    }
+    {
+      intros h tm ev Hhonest Htracked Hin_pre Htimer.
+      eapply mcp_timer_clock_not_early.
+      {
+        exact Hclock.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htracked.
+      }
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_pre.
+      }
+      {
+        exact Htimer.
+      }
+    }
+    {
+      pose proof (mcp_timer_clock_fairness Hclock) as Hfair.
+      unfold bounded_local_timer_fairness_for in Hfair |- *.
+      intros h deadline tm ev_sched due_time
+        Hhonest Htracked Hin_sched Hschedules
+        Hsched_due Hdeadline_due Hpending_prefix Hdue_prefix.
+      assert (Hin_sched_full : In ev_sched tr).
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_sched.
+      }
+      assert
+        (Hpending_full :
+          ~ @timer_fired_after_schedule_before McpTimedParamsT
+              h tm due_time ev_sched tr).
+      {
+        intros Hfired.
+        apply Hpending_prefix.
+        unfold timer_fired_after_schedule_before in Hfired |- *.
+        destruct Hfired as
+          [ev_fire [Hin_fire [Htimer [Hafter Hbefore_due]]]].
+        exists ev_fire.
+        repeat split; try assumption.
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Htr.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          exact Hin_fire.
+        }
+        {
+          pose proof (timed_step_time Hstep) as [Hbefore_split _].
+          assert (Hdue_before_split : due_time < te_time ev_later).
+          {
+            eapply Nat.le_lt_trans.
+            {
+              eapply Nat.le_trans.
+              {
+                apply Nat.le_add_r.
+              }
+              {
+                exact Hdue_prefix.
+              }
+            }
+            {
+              exact Hbefore_split.
+            }
+          }
+          exact (Nat.lt_trans _ _ _ Hbefore_due Hdue_before_split).
+        }
+      }
+      assert (Hdue_full : due_time + timer_lag <= tn_time net).
+      {
+        pose proof (timed_step_time Hstep) as
+          [Hbefore_split Hafter_time].
+        pose proof (timed_step_star_time_monotone Hsuffix) as Hsuffix_time.
+        lia.
+      }
+      destruct
+        (Hfair h deadline tm ev_sched due_time
+           Hhonest Htracked Hin_sched_full Hschedules
+           Hsched_due Hdeadline_due Hpending_full Hdue_full)
+        as [ev_fire [Hin_fire [Htimer [Hafter_due Hbefore_lag]]]].
+      exists ev_fire.
+      repeat split; try assumption.
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_fire.
+      }
+      {
+        pose proof (timed_step_time Hstep) as [Hbefore_split _].
+        eapply Nat.le_lt_trans.
+        {
+          exact Hbefore_lag.
+        }
+        {
+          exact
+            (Nat.le_lt_trans _ _ _ Hdue_prefix Hbefore_split).
+        }
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
