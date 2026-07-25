@@ -2850,4 +2850,189 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A valid one-shot message delivered before the receiver opens its slot is
+    not lost.  Either the receiver was already participating at the original
+    delivery, opening completes from retained evidence, or the open event
+    emits a self-directed replay packet carrying the original transport source.
+  *)
+  Lemma mcp_reactive_delivery_before_open_active_completed_or_replayed
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = buffered_mcp_message_payload buffered ->
+    mcp_reactive_valid_buffered_message buffered ->
+    In ev_open tr ->
+    te_time ev_delivery < te_time ev_open ->
+    mcp_open_slot_input_event
+      (tp_dst p) (buffered_mcp_message_slot buffered) ev_open ->
+    mcp_event_outputs
+      (tp_dst p)
+      (MOutputOpened (buffered_mcp_message_slot buffered)) ev_open ->
+    (exists receiver_st_before,
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+        (buffered_mcp_message_slot buffered) receiver_st_before = true) \/
+    mcp_event_outputs
+      (tp_dst p)
+      (MOutputCompleted
+         (slot_number (buffered_mcp_message_slot buffered))) ev_open \/
+    exists replay_packet : @timed_packet McpTimedParamsT,
+      @sent_in_trace McpTimedParamsT replay_packet tr /\
+      In replay_packet (@event_sent_packets McpTimedParamsT ev_open) /\
+      tp_sender replay_packet = tp_dst p /\
+      tp_src replay_packet = tp_dst p /\
+      tp_dst replay_packet = tp_dst p /\
+      tp_body replay_packet =
+        (MMsgBufferedReplay (tp_src p) buffered : McpMessageT) /\
+      tp_sent_at replay_packet = te_time ev_open.
+  Proof.
+    intros Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hvalid
+      Hin_open Hdelivery_before_open Hinput Hopened.
+    destruct
+      (mcp_reactive_delivered_valid_message_active_or_buffered_before_later
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets)
+         ev_delivery ev_open buffered
+         Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hvalid
+         Hin_open Hdelivery_before_open)
+      as
+        (receiver_st_before & pre_open & post_open
+         & net_before_open & net_after_open & st_open
+         & Htr & _Hprefix & Hstep & _Hsuffix
+         & Hstate_before_open & Hactive_or_buffered).
+    destruct Hactive_or_buffered as [Hactive | Hbuffered].
+    {
+      left.
+      exists receiver_st_before.
+      exact Hactive.
+    }
+    right.
+    destruct ev_open as [open_time open_kind].
+    cbn [mcp_open_slot_input_event event_input] in Hinput.
+    destruct open_kind as
+      [ delivered_packet open_outputs open_packets
+      | delivered_packet open_outputs open_packets open_timer_commands
+      | open_node open_input open_outputs open_packets open_timer_commands
+      | startup_node startup_outputs startup_packets startup_timer_commands
+      | timer_node timer_payload timer_outputs timer_packets timer_commands
+      | dropped_packet
+      | ];
+      try contradiction.
+    destruct Hinput as [Hopen_node Hopen_input].
+    subst open_node open_input.
+    cbn in Hopened.
+    destruct Hopened as [_ Hopened].
+    destruct
+      (mcp_reactive_open_step_completes_or_sends_replay_packet
+         (net_before:=net_before_open) (net_after:=net_after_open)
+         (v:=tp_dst p) (tp_src p)
+         (s:=buffered_mcp_message_slot buffered) buffered
+         (outputs:=open_outputs) (new_packets:=open_packets)
+         (timer_commands:=open_timer_commands)
+         (ev_open:=
+            {|
+              te_time := open_time;
+              te_kind :=
+                @TimedEventInput McpTimedParamsT
+                  (tp_dst p)
+                  (MInputOpenSlot (buffered_mcp_message_slot buffered))
+                  open_outputs open_packets open_timer_commands;
+            |})
+         (st_before:=st_open)
+         Hhonest_dst Hstep Hstate_before_open eq_refl
+         Hopened eq_refl Hbuffered)
+      as [Hcompleted | Hreplay].
+    {
+      left.
+      cbn [mcp_event_outputs].
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      right.
+      destruct Hreplay as [replay_packet
+        [Hin_replay [Hsender [Hsrc [Hdst [Hreplay_body Hsent_at]]]]]].
+      exists replay_packet.
+      assert
+        (Hin_event :
+          In replay_packet
+            (@event_sent_packets McpTimedParamsT
+               {|
+                 te_time := open_time;
+                 te_kind :=
+                   @TimedEventInput McpTimedParamsT
+                     (tp_dst p)
+                     (MInputOpenSlot
+                        (buffered_mcp_message_slot buffered))
+                     open_outputs open_packets open_timer_commands;
+               |})).
+      {
+        exact Hin_replay.
+      }
+      split.
+      {
+        unfold sent_in_trace.
+        exists
+          {|
+            te_time := open_time;
+            te_kind :=
+              @TimedEventInput McpTimedParamsT
+                (tp_dst p)
+                (MInputOpenSlot (buffered_mcp_message_slot buffered))
+                open_outputs open_packets open_timer_commands;
+          |}.
+        split.
+        {
+          rewrite Htr.
+          apply in_app_iff.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hin_event.
+        }
+      }
+      split.
+      {
+        exact Hin_event.
+      }
+      split.
+      {
+        exact Hsender.
+      }
+      split.
+      {
+        exact Hsrc.
+      }
+      split.
+      {
+        exact Hdst.
+      }
+      split.
+      {
+        exact Hreplay_body.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
