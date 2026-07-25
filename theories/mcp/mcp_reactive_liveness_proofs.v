@@ -3194,4 +3194,134 @@ Section McpReactiveLivenessProofs.
     exact Hactive.
   Qed.
 
+  (**
+    A replayed first-round vote has the same persistent effect as an ordinary
+    first-round vote delivery.  The implication records the executable
+    handler's only protocol guard: the slot must be active when replay runs.
+  *)
+  Lemma mcp_reactive_replayed_vote_seen_persists_to_network
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (original_src : Validator)
+      (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgBufferedReplay original_src (BufferedVote vote) ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    exists st_before,
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+        (vote_message_slot vote) st_before = true ->
+      exists st_final,
+        tn_state net (tp_dst p) = McpHonestState st_final /\
+        vote_seen vote
+          (mss_votes
+             (get_slot_state (vote_message_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid.
+    destruct
+      (mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets)
+         (original_src:=original_src) (buffered:=BufferedVote vote) ev
+         Hexec Hhonest_dst Hin Hdeliver Hbody)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & _Htr & _Hprefix & _Hstep & Hsuffix
+        & _Hstate_before & Hstate_after & Hhandler & _Htag).
+    exists st_before.
+    intros Hactive.
+    assert
+      (Hseen_after :
+        vote_seen vote
+          (mss_votes
+             (get_slot_state (vote_message_slot vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_vote_seen; eauto.
+    }
+    eapply mcp_liveness_timed_step_star_preserves_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
+  (**
+    The corresponding replay fact for fallback votes.  Byzantine or duplicate
+    evidence is still filtered by the ordinary fallback-vote verifier before
+    this lemma can be applied.
+  *)
+  Lemma mcp_reactive_replayed_fallback_vote_seen_persists_to_network
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (original_src : Validator)
+      (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p =
+      MMsgBufferedReplay original_src (BufferedFallbackVote vote) ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    exists st_before,
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+        (fallback_vote_slot vote) st_before = true ->
+      exists st_final,
+        tn_state net (tp_dst p) = McpHonestState st_final /\
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hmember Hvalid.
+    destruct
+      (mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets)
+         (original_src:=original_src)
+         (buffered:=BufferedFallbackVote vote) ev
+         Hexec Hhonest_dst Hin Hdeliver Hbody)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & _Htr & _Hprefix & _Hstep & Hsuffix
+        & _Hstate_before & Hstate_after & Hhandler & _Htag).
+    exists st_before.
+    intros Hactive.
+    assert
+      (Hseen_after :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen; eauto.
+    }
+    eapply mcp_liveness_timed_step_star_preserves_fallback_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
