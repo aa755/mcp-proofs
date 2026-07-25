@@ -3386,6 +3386,240 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    A valid first-round vote delivered after the slot opening is recorded by
+    the ordinary handler and remains recorded through the rest of the trace.
+    The final unresolved hypotheses discharge the handler's active-slot guard.
+  *)
+  Lemma mcp_reactive_vote_delivered_after_open_seen
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (vote_message_slot vote)) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (vote_message_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (vote_message_slot vote)) ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      vote_seen vote
+        (mss_votes
+           (get_slot_state (vote_message_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hmember Hvalid
+      Hin_open Hopened Hopen_before_delivery Hopenings_scheduled
+      Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev_delivery
+         Hexec Hhonest_dst Hin_delivery Hdelivery)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hstate_after & Hhandler & _Htag).
+    destruct p as [packet_id packet_sender packet_src packet_dst packet_body
+      packet_sent_at].
+    cbn in *.
+    subst packet_body.
+    assert
+      (Hdelivery_time_le : te_time ev_delivery <= tn_time net).
+    {
+      eapply event_time_in_initialized_execution_le; eauto.
+    }
+    assert
+      (Hnot_completed_delivery :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_delivery) packet_dst
+            (slot_number (vote_message_slot vote))).
+    {
+      eapply mcp_slot_not_completed_by_later_time; eauto.
+    }
+    assert
+      (Hnot_skipped_delivery :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_delivery) packet_dst
+            (slot_number (vote_message_slot vote))).
+    {
+      eapply mcp_slot_not_skipped_by_later_time; eauto.
+    }
+    assert
+      (Hactive :
+        @active_participating
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+          (vote_message_slot vote) st_before = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=packet_dst)
+           (ev_later:=ev_delivery)
+           (pre_later:=pre) (post_later:=post)
+           (net_before_later:=net_before)
+           (net_after_later:=net_after)
+           (st_before:=st_before)
+           (vote_message_slot vote) ev_open);
+        eauto.
+    }
+    assert
+      (Hseen_after :
+        vote_seen vote
+          (mss_votes
+             (get_slot_state (vote_message_slot vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_vote_seen.
+      {
+        exact Hhandler.
+      }
+      all: assumption.
+    }
+    eapply mcp_liveness_timed_step_star_preserves_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
+  (**
+    The corresponding post-open fact for a valid fallback vote.
+  *)
+  Lemma mcp_reactive_fallback_vote_delivered_after_open_seen
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFallbackVote vote ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (fallback_vote_slot vote)) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (fallback_vote_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (fallback_vote_slot vote)) ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      fallback_vote_seen vote
+        (mss_fallback_votes
+           (get_slot_state (fallback_vote_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hmember Hvalid
+      Hin_open Hopened Hopen_before_delivery Hopenings_scheduled
+      Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) ev_delivery
+         Hexec Hhonest_dst Hin_delivery Hdelivery)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hstate_after & Hhandler & _Htag).
+    destruct p as [packet_id packet_sender packet_src packet_dst packet_body
+      packet_sent_at].
+    cbn in *.
+    subst packet_body.
+    assert
+      (Hdelivery_time_le : te_time ev_delivery <= tn_time net).
+    {
+      eapply event_time_in_initialized_execution_le; eauto.
+    }
+    assert
+      (Hnot_completed_delivery :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_delivery) packet_dst
+            (slot_number (fallback_vote_slot vote))).
+    {
+      eapply mcp_slot_not_completed_by_later_time; eauto.
+    }
+    assert
+      (Hnot_skipped_delivery :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_delivery) packet_dst
+            (slot_number (fallback_vote_slot vote))).
+    {
+      eapply mcp_slot_not_skipped_by_later_time; eauto.
+    }
+    assert
+      (Hactive :
+        @active_participating
+          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+          (fallback_vote_slot vote) st_before = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=packet_dst)
+           (ev_later:=ev_delivery)
+           (pre_later:=pre) (post_later:=post)
+           (net_before_later:=net_before)
+           (net_after_later:=net_after)
+           (st_before:=st_before)
+           (fallback_vote_slot vote) ev_open);
+        eauto.
+    }
+    assert
+      (Hseen_after :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state (fallback_vote_slot vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      all: assumption.
+    }
+    eapply mcp_liveness_timed_step_star_preserves_fallback_vote_seen.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
+  (**
     A valid first-round vote delivered before slot opening is usable after the
     opening.  The original delivery may already process it, opening may
     complete from stronger retained evidence, or the reliable local replay
