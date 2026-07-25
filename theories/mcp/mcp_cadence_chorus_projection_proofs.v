@@ -19343,6 +19343,118 @@ Section McpCadenceChorusProjectionProofs.
   Qed.
 
   (**
+    The paper's reliable-channel contract projects without weakening its
+    treatment of pre-GST sends.  A watched Chorus packet in the target trace
+    comes from a source Cadence packet with the same sender, destination,
+    payload, send time, and therefore the same
+    [reliable_delivery_deadline].  Projection may allocate a different ghost
+    packet identifier, so the target conclusion is stated up to
+    [same_packet_contents].
+  *)
+  Lemma cadence_reliable_delivery_projects_to_chorus
+      (source_events : list SourceEventT)
+      (target_events : list (@timed_event TargetTimedParams))
+      (GST Delta end_time : nat) :
+    List.Forall2
+      cadence_event_observations_project source_events target_events ->
+    List.Forall2
+      cadence_timed_step_projects source_events target_events ->
+    List.Forall2
+      cadence_event_deliveries_project source_events target_events ->
+    @reliable_delivery_across_gst
+      SourceTimedParams GST Delta
+      (fun p =>
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true)
+      source_events end_time ->
+    @same_contents_reliable_delivery_across_gst
+      TargetTimedParams GST Delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) [watched_slot])
+      target_events end_time.
+  Proof.
+    intros Hobservations Hsteps Hdeliveries Hsource_delivery.
+    unfold same_contents_reliable_delivery_across_gst.
+    intros target_packet Hsent_target Hreliable_target Hdeadline_target.
+    destruct Hreliable_target as [Hreliable_target Hslot].
+    assert
+      (Hwatched :
+        mcp_message_for_slot watched_slot (tp_body target_packet) = true).
+    {
+      simpl in Hslot.
+      destruct Hslot as [Hslot | Hslot].
+      {
+        unfold mcp_message_for_slot.
+        rewrite bool_decide_eq_true.
+        exact (eq_sym Hslot).
+      }
+      {
+        contradiction.
+      }
+    }
+    destruct
+      (cadence_projected_trace_target_sent_packet
+         (target_packet:=target_packet) Hsteps Hsent_target Hwatched)
+      as [source_packet [Hsent_source Hpacket_projects]].
+    assert
+      (Hreliable_source :
+        node_is_honest (tp_sender source_packet) = true /\
+        node_is_honest (tp_dst source_packet) = true).
+    {
+      eapply cadence_packet_projects_reliable; eassumption.
+    }
+    destruct Hpacket_projects as
+      [Hsender [Hsrc [Hdst [Hsent_at [Hbody Hwatched_packet]]]]].
+    assert
+      (Hdeadline_source :
+        reliable_delivery_deadline
+          GST Delta (tp_sent_at source_packet) <= end_time).
+    {
+      replace
+        (tp_sent_at source_packet)
+        with (tp_sent_at target_packet)
+        by exact Hsent_at.
+      exact Hdeadline_target.
+    }
+    pose proof
+      (Hsource_delivery
+         source_packet Hsent_source Hreliable_source Hdeadline_source)
+      as Hdelivered_source.
+    eapply
+      (cadence_delivered_same_contents_in_projected_trace_by
+         (source_packet:=source_packet) (target_packet:=target_packet)).
+    {
+      exact Hobservations.
+    }
+    {
+      exact Hdeliveries.
+    }
+    {
+      destruct Hreliable_target as [_Hsender_honest Hdst_honest].
+      exact Hdst_honest.
+    }
+    {
+      repeat split; assumption.
+    }
+    {
+      unfold reliable_delivery_deadline in *.
+      pose proof
+        (f_equal
+           (fun sent_at => Nat.max GST sent_at + Delta)
+           Hsent_at)
+        as Hdeadline.
+      exact
+        (eq_rect_r
+           (fun deadline =>
+             @delivered_in_trace_by
+               SourceTimedParams source_packet deadline source_events)
+           Hdelivered_source
+           Hdeadline).
+    }
+  Qed.
+
+  (**
     Bounded-time finalization transfers from the projected standalone Chorus
     trace back to the executable Cadence trace.  The witness event is paired by
     [List.Forall2]; [cadence_event_observations_project] preserves both its
