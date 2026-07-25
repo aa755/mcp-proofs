@@ -6827,4 +6827,360 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A valid fast block delivered before opening is either consumed immediately,
+    superseded by completion during opening, or replayed after opening and
+    merged into usable fast evidence.
+  *)
+  Lemma mcp_reactive_fast_block_before_open_usable_or_completed
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot
+              (merge_evidence
+                 phase_slot (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In s watched_slots ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In ev_open tr ->
+    te_time ev_delivery < te_time ev_open ->
+    mcp_open_slot_input_event (tp_dst p) s ev_open ->
+    mcp_event_outputs (tp_dst p) (MOutputOpened s) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputCompleted (slot_number s)) ev_open \/
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      usable_fast_metablock_state
+        valid_fast_metablock s (get_slot_state s st_final).
+  Proof using All.
+    intros Hexec Hreliable Hhonest_dst Hwatched
+      Hin_delivery Hdelivery Hbody Hvalid Hslot
+      Hin_open Hdelivery_before_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped Hreplay_deadline.
+    destruct
+      (mcp_reactive_delivery_before_open_active_completed_or_replayed
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets)
+         ev_delivery ev_open (BufferedFastBlock s mb)
+         Hexec Hhonest_dst Hin_delivery Hdelivery Hbody
+         (conj Hvalid Hslot) Hin_open Hdelivery_before_open
+         Hopen_input Hopened)
+      as
+        [(receiver_st_before & receiver_st_after & received_sent
+          & net_after_delivery & post_delivery
+          & Hactive & Hstate_after & Hsuffix & Hhandler)
+        | [Hcompleted
+          | (replay_packet & Hreplay_sent & _Hreplay_in_open
+             & Hreplay_sender & Hreplay_src & Hreplay_dst
+             & Hreplay_body & Hreplay_sent_at)]].
+    {
+      right.
+      assert
+        (Husable_after :
+          usable_fast_metablock_state
+            valid_fast_metablock s
+            (get_slot_state s receiver_st_after)).
+      {
+        unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
+        eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+        {
+          exact fast_metablock_merge_usable.
+        }
+        {
+          exact Hhandler.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hactive.
+        }
+      }
+      eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+      {
+        exact Hhonest_dst.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exists receiver_st_after.
+        split; assumption.
+      }
+    }
+    {
+      left.
+      exact Hcompleted.
+    }
+    {
+      right.
+      assert
+        (Hreplay_reliable :
+          mcp_reliable_packet replay_packet /\
+          In (mcp_message_slot (tp_body replay_packet)) watched_slots).
+      {
+        split.
+        {
+          unfold mcp_reliable_packet.
+          split.
+          {
+            unfold honest_node in Hhonest_dst |- *.
+            pose proof
+              (f_equal node_is_honest Hreplay_sender) as Hsender_honest.
+            rewrite Hhonest_dst in Hsender_honest.
+            exact Hsender_honest.
+          }
+          {
+            unfold honest_node in Hhonest_dst |- *.
+            pose proof
+              (f_equal node_is_honest Hreplay_dst) as Hdst_honest.
+            rewrite Hhonest_dst in Hdst_honest.
+            exact Hdst_honest.
+          }
+        }
+        {
+          rewrite Hreplay_body.
+          simpl.
+          exact Hwatched.
+        }
+      }
+      assert
+        (Hreplay_deadline' :
+          reliable_delivery_deadline
+            GST network_delta (tp_sent_at replay_packet) <= tn_time net).
+      {
+        rewrite Hreplay_sent_at.
+        exact Hreplay_deadline.
+      }
+      destruct
+        (mcp_reactive_reliable_packet_delivery_event
+           (GST:=GST)
+           (reliable:=
+              fun packet =>
+                mcp_reliable_packet packet /\
+                In (mcp_message_slot (tp_body packet)) watched_slots)
+           (tr:=tr) (net:=net) (p:=replay_packet)
+           Hexec Hreliable Hreplay_sent Hreplay_reliable Hreplay_deadline')
+        as [delivered_replay [ev_replay [replay_outputs [replay_packets
+          [Hsame [Hin_replay [Hdeliver_replay _Hreplay_time]]]]]]].
+      unfold same_packet_contents in Hsame.
+      destruct Hsame as
+        [_Hsame_sender [_Hsame_src
+          [Hsame_dst [Hsame_body Hsame_sent_at]]]].
+      assert
+        (Hdelivered_replay_body :
+          tp_body delivered_replay =
+            MMsgBufferedReplay (tp_src p) (BufferedFastBlock s mb)).
+      {
+        rewrite <- Hsame_body.
+        exact Hreplay_body.
+      }
+      assert
+        (Hdelivered_replay_dst :
+          tp_dst delivered_replay = tp_dst p).
+      {
+        rewrite <- Hsame_dst.
+        exact Hreplay_dst.
+      }
+      assert
+        (Hhonest_replay_dst :
+          @honest_node Validator node_is_honest
+            (tp_dst delivered_replay)).
+      {
+        rewrite Hdelivered_replay_dst.
+        exact Hhonest_dst.
+      }
+      assert (Hopen_before_replay : te_time ev_open < te_time ev_replay).
+      {
+        pose proof
+          (mcp_liveness_delivery_event_after_packet_sent
+             ev_replay Hexec Hin_replay Hdeliver_replay)
+          as Hsent_before_delivery.
+        assert
+          (Hdelivered_sent_at :
+            tp_sent_at delivered_replay = te_time ev_open).
+        {
+          transitivity (tp_sent_at replay_packet).
+          {
+            symmetry.
+            exact Hsame_sent_at.
+          }
+          {
+            exact Hreplay_sent_at.
+          }
+        }
+        rewrite <- Hdelivered_sent_at.
+        exact Hsent_before_delivery.
+      }
+      destruct
+        (mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+           (tr:=tr) (net:=net) (p:=delivered_replay)
+           (outputs:=replay_outputs) (new_packets:=replay_packets)
+           (original_src:=tp_src p) (buffered:=BufferedFastBlock s mb)
+           ev_replay Hexec Hhonest_replay_dst Hin_replay Hdeliver_replay
+           Hdelivered_replay_body)
+        as (pre_replay & post_replay
+          & net_before_replay & net_after_replay
+          & replay_st_before & replay_st_after & replay_sent
+          & replay_next_id & replay_next_id'
+          & Htr_replay & Hprefix_replay & Hstep_replay & Hsuffix_replay
+          & Hstate_before_replay & Hstate_after_replay
+          & Hhandler_replay & _Htag_replay).
+      assert
+        (Hreplay_time_le : te_time ev_replay <= tn_time net).
+      {
+        eapply event_time_in_initialized_execution_le; eauto.
+      }
+      assert
+        (Hnot_completed_replay :
+          ~ mcp_slot_completed_by_time
+              tr (te_time ev_replay) (tp_dst delivered_replay)
+              (slot_number s)).
+      {
+        rewrite Hdelivered_replay_dst.
+        eapply mcp_slot_not_completed_by_later_time; eauto.
+      }
+      assert
+        (Hnot_skipped_replay :
+          ~ mcp_slot_skipped_by_time
+              tr (te_time ev_replay) (tp_dst delivered_replay)
+              (slot_number s)).
+      {
+        rewrite Hdelivered_replay_dst.
+        eapply mcp_slot_not_skipped_by_later_time; eauto.
+      }
+      assert
+        (Hactive_replay :
+          active_participating s replay_st_before = true).
+      {
+        eapply
+          (mcp_reactive_later_state_active_from_open
+             (tr:=tr) (net:=net)
+             (dst:=tp_dst delivered_replay)
+             (ev_later:=ev_replay)
+             (pre_later:=pre_replay) (post_later:=post_replay)
+             (net_before_later:=net_before_replay)
+             (net_after_later:=net_after_replay)
+             (st_before:=replay_st_before) s ev_open).
+        {
+          exact Hhonest_replay_dst.
+        }
+        {
+          exact Hin_open.
+        }
+        {
+          rewrite Hdelivered_replay_dst.
+          exact Hopened.
+        }
+        {
+          exact Htr_replay.
+        }
+        {
+          exact Hprefix_replay.
+        }
+        {
+          exact Hstep_replay.
+        }
+        {
+          exact Hsuffix_replay.
+        }
+        {
+          exact Hstate_before_replay.
+        }
+        {
+          exact Hopen_before_replay.
+        }
+        {
+          intros opened_slot Hopened_by_time.
+          rewrite Hdelivered_replay_dst in Hopened_by_time.
+          exact (Hopenings_scheduled opened_slot Hopened_by_time).
+        }
+        {
+          exact Hnot_completed_replay.
+        }
+        {
+          exact Hnot_skipped_replay.
+        }
+      }
+      assert
+        (Husable_replay :
+          usable_fast_metablock_state
+            valid_fast_metablock s
+            (get_slot_state s replay_st_after)).
+      {
+        unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
+        eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+        {
+          exact fast_metablock_merge_usable.
+        }
+        {
+          exact Hhandler_replay.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hslot.
+        }
+        {
+          exact Hactive_replay.
+        }
+      }
+      eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+      {
+        exact Hhonest_dst.
+      }
+      {
+        exact Hsuffix_replay.
+      }
+      {
+        exists replay_st_after.
+        split.
+        {
+          rewrite <- Hdelivered_replay_dst.
+          exact Hstate_after_replay.
+        }
+        {
+          exact Husable_replay.
+        }
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
