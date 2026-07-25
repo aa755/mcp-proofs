@@ -3137,4 +3137,61 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  Variable slot_at : nat -> SlotT.
+
+  (**
+    Once a canonical slot has been opened, its local state remains active at a
+    later event unless that validator has completed or skipped the slot.
+
+    This is the environment-free form needed by recovery: canonicality of
+    honest openings is supplied directly, rather than through the steady-state
+    [McpLivenessEnvironment].
+  *)
+  Lemma mcp_reactive_later_state_active_from_open
+      (tr : list McpEventT) (net : McpNetworkT)
+      (dst : Validator) (s : SlotT)
+      (ev_open ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest dst ->
+    In ev_open tr ->
+    mcp_event_outputs dst (MOutputOpened s) ev_open ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later dst = McpHonestState st_before ->
+    te_time ev_open < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) dst opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_later) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_later) dst (slot_number s) ->
+    active_participating s st_before = true.
+  Proof.
+    intros Hhonest_dst Hopen_in Hopened Htr Hprefix Hstep Hsuffix
+      Hstate Hopen_before Hopenings_scheduled Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+         (slot_at:=slot_at)
+         (tr:=tr) (pre_later:=pre_later) (post_later:=post_later)
+         (ev_later:=ev_later)
+         (net_before_later:=net_before_later)
+         (net_after_later:=net_after_later) (net_final:=net)
+         (v:=dst) (st_later:=st_before)
+         (bound:=te_time ev_later)
+         ev_open s
+         Hhonest_dst Hopen_in Hopened Htr Hprefix Hstep Hsuffix Hstate
+         Hopen_before Hopenings_scheduled (le_n (te_time ev_later))
+         Hnot_completed Hnot_skipped)
+      as [_ [_ [_ Hactive]]].
+    exact Hactive.
+  Qed.
+
 End McpReactiveLivenessProofs.
