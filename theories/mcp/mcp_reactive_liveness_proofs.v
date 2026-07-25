@@ -6015,4 +6015,151 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    At an honest validator's fallback timer, the executable path state gives
+    exactly the provenance needed by the recovery proof.
+
+    If the validator has not selected a path, the fallback guard emits a vote
+    in the current timer event.  If it selected fallback earlier, the
+    transition invariant exposes the earlier event that emitted its vote.  The
+    remaining case is [PathVoteFast], which later contributes fast evidence
+    instead of a fallback vote.  Thus no premise assumes that a vote occurred.
+  *)
+  Lemma mcp_reactive_fallback_timer_vote_source_or_fast
+      (net_before net_after : McpNetworkT)
+      (pre : list McpEventT)
+      (s : SlotT) (v dst : Validator)
+      (ev : McpEventT) (st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before v = McpHonestState st_before ->
+    @event_timer McpTimedParamsT v (MTimerFallback s) ev ->
+    In dst validators ->
+    active_participating s st_before = true ->
+    slot_deadline s + phase_gap <= local_clock v (te_time ev) ->
+    vote_quorum_reached
+      validators (mss_votes (get_slot_state s st_before)) = true ->
+    (forall phase_slot slot_state,
+      valid_fallback_vote v
+        (@fallback_vote_for
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           v phase_slot slot_state) = true) ->
+    (exists ev_source vote p,
+      In ev_source (pre ++ [ev]) /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFallbackVote vote /\
+      valid_fallback_vote v vote = true /\
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = v /\
+      tp_sent_at p = te_time ev_source /\
+      te_time ev_source <= te_time ev) \/
+    mss_path_vote (get_slot_state s st_before) = PathVoteFast.
+  Proof using All.
+    intros Hhonest Hprefix Hstep Hstate Htimer Hdst Hactive
+      Hdeadline Hquorum Hvalid_own.
+    destruct (mss_path_vote (get_slot_state s st_before))
+      eqn:Hpath.
+    {
+      left.
+      destruct
+        (mcp_reactive_fallback_timer_sends_valid_vote_packet
+           (net_before:=net_before) (net_after:=net_after)
+           s dst
+           Hhonest Hstep Hstate Htimer Hdst Hactive Hdeadline
+           Hpath Hquorum Hvalid_own)
+        as [vote [p [Hslot [Hvoter [Hp_in [Hsender
+          [Hsrc [Hpacket_dst [Hbody [Hvalid Hsent_at]]]]]]]]]].
+      exists ev, vote, p.
+      repeat split; try assumption.
+      {
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      {
+        reflexivity.
+      }
+    }
+    {
+      right.
+      reflexivity.
+    }
+    {
+      left.
+      assert
+        (Hinit_state :
+          tn_state (@timed_init_network McpTimedParamsT) v =
+            McpHonestState initial_mcp_local_state).
+      {
+        replace
+          (tn_state (@timed_init_network McpTimedParamsT) v)
+          with
+            (@initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert ByzantineData
+               node_is_honest byzantine_init v)
+          by reflexivity.
+        unfold initial_node_state.
+        unfold honest_node in Hhonest.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      assert
+        (Hinitial_not_fallback :
+          mss_path_vote
+            (get_slot_state s
+               (initial_mcp_local_state : McpLocalStateT)) <>
+          PathVoteFallback).
+      {
+        unfold initial_mcp_local_state, get_slot_state.
+        simpl.
+        discriminate.
+      }
+      destruct
+        (mcp_liveness_timed_step_star_fallback_path_source_packet_guard_valid
+           slot_at
+           (net:=@timed_init_network McpTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           dst s
+           (st:=initial_mcp_local_state) (st':=st_before)
+           Hhonest Hprefix Hinit_state Hstate Hdst
+           Hinitial_not_fallback Hpath Hvalid_own)
+        as [ev_source [vote [p
+          [Hin_source [Hp_in [Hsender [Hsrc [Hpacket_dst
+            [Hbody [Hvalid [Hslot [Hvoter
+              [Hsent_at _Hlocal_deadline]]]]]]]]]]]]].
+      assert (Hsource_upper : te_time ev_source <= te_time ev).
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_before pre ev_source Hprefix Hin_source)
+          as [_ Hsource_time].
+        pose proof (timed_step_time Hstep) as [Hstep_time _].
+        exact
+          (Nat.le_trans _ _ _
+             Hsource_time (Nat.lt_le_incl _ _ Hstep_time)).
+      }
+      exists ev_source, vote, p.
+      repeat split; try assumption.
+      {
+        apply in_app_iff.
+        left.
+        exact Hin_source.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
