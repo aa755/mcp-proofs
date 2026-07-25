@@ -5336,4 +5336,105 @@ Section McpReactiveLivenessProofs.
     exact Hseen.
   Qed.
 
+  (**
+    Reliable delivery over a complete execution restricts to the prefix before
+    an event.  The restricted contract only asks about packets whose delivery
+    deadlines are no later than the prefix network time.  Any full-trace
+    delivery witness for such a packet is physically earlier than the split
+    event and therefore already belongs to the prefix.
+
+    This bridge is what permits a phase-timer proof to reason about the exact
+    handler pre-state while retaining the paper's full-trace partial-synchrony
+    assumption.
+  *)
+  Lemma mcp_reactive_same_contents_reliable_delivery_prefix
+      (GST Delta : nat)
+      (reliable : @timed_packet McpTimedParamsT -> Prop)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev_later : McpEventT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT) :
+    tr = pre ++ ev_later :: post ->
+    @timed_step McpTimedParamsT net_before net_after ev_later ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST Delta reliable tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST Delta reliable pre (tn_time net_before).
+  Proof.
+    intros Htr Hstep Hsuffix Hreliable.
+    unfold same_contents_reliable_delivery_across_gst in *.
+    intros p Hsent_pre Hreliable_p Hdeadline.
+    assert (Hsent_full : @sent_in_trace McpTimedParamsT p tr).
+    {
+      unfold sent_in_trace in Hsent_pre |- *.
+      destruct Hsent_pre as [ev [Hin_ev Hsent_ev]].
+      exists ev.
+      split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_ev.
+      }
+      {
+        exact Hsent_ev.
+      }
+    }
+    assert (Hdeadline_full :
+      reliable_delivery_deadline GST Delta (tp_sent_at p) <= tn_time net).
+    {
+      pose proof (timed_step_time Hstep) as [Hbefore_time Hafter_time].
+      pose proof (timed_step_star_time_monotone Hsuffix) as Hsuffix_time.
+      lia.
+    }
+    destruct
+      (Hreliable p Hsent_full Hreliable_p Hdeadline_full)
+      as [delivered [Hsame [ev_delivery
+        [Hin_delivery [Hdelivered Hdelivery_time]]]]].
+    exists delivered.
+    split.
+    {
+      exact Hsame.
+    }
+    exists ev_delivery.
+    split.
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix.
+      {
+        exact Htr.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_delivery.
+      }
+      {
+        pose proof (timed_step_time Hstep) as [Hbefore _].
+        eapply Nat.le_lt_trans.
+        {
+          exact Hdelivery_time.
+        }
+        eapply Nat.le_lt_trans.
+        {
+          exact Hdeadline.
+        }
+        {
+          exact Hbefore.
+        }
+      }
+    }
+    split.
+    {
+      exact Hdelivered.
+    }
+    {
+      exact Hdelivery_time.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
