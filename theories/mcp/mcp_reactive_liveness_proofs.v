@@ -335,4 +335,249 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Turn the projection-stable reliable-channel contract into the concrete
+    delivery event consumed by the Chorus handler proofs.
+
+    Unlike the older steady-state bridge, this lemma does not require
+    [GST <= tp_sent_at p].  A packet sent before GST is therefore covered at
+    the paper deadline [max GST (tp_sent_at p) + network_delta].
+  *)
+  Lemma mcp_reactive_reliable_packet_delivery_event
+      (GST : nat)
+      (reliable : @timed_packet McpTimedParamsT -> Prop)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta reliable tr (tn_time net) ->
+    @sent_in_trace McpTimedParamsT p tr ->
+    reliable p ->
+    reliable_delivery_deadline GST network_delta (tp_sent_at p) <=
+      tn_time net ->
+    exists delivered_packet deliver_ev outputs new_packets,
+      @same_packet_contents McpTimedParamsT p delivered_packet /\
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver
+          McpTimedParamsT delivered_packet outputs new_packets /\
+      te_time deliver_ev <=
+        reliable_delivery_deadline GST network_delta (tp_sent_at p).
+  Proof.
+    intros Hexec Hreliable Hsent Hpacket Hdeadline.
+    unfold same_contents_reliable_delivery_across_gst in Hreliable.
+    destruct
+      (Hreliable p Hsent Hpacket Hdeadline)
+      as [delivered_packet [Hsame
+        [deliver_ev [Hin_deliver [Hdelivered Hdeliver_time]]]]].
+    destruct (te_kind deliver_ev) as
+      [event_packet outputs new_packets
+      | event_packet outputs new_packets timer_commands
+      | input_dst input_value input_outputs input_packets input_timer_commands
+      | startup_node startup_outputs startup_packets startup_timer_commands
+      | timer_node fired_timer timer_outputs timer_packets timer_commands
+      | dropped_packet
+      | ] eqn:Hkind.
+    2: {
+      exfalso.
+      eapply mcp_initialized_no_deliver_timer_event.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin_deliver.
+      }
+      {
+        exact Hkind.
+      }
+    }
+    all: try
+      (unfold delivered_in_event in Hdelivered;
+       rewrite Hkind in Hdelivered;
+       simpl in Hdelivered;
+       contradiction).
+    unfold delivered_in_event in Hdelivered.
+    rewrite Hkind in Hdelivered.
+    simpl in Hdelivered.
+    subst event_packet.
+    exists delivered_packet, deliver_ev, outputs, new_packets.
+    split.
+    {
+      exact Hsame.
+    }
+    split.
+    {
+      exact Hin_deliver.
+    }
+    split.
+    {
+      exact Hkind.
+    }
+    {
+      exact Hdeliver_time.
+    }
+  Qed.
+
+  (**
+    A due one-shot vote timer emits a vote packet and the reliable channel
+    supplies a concrete delivery event even when that timer fired before GST.
+
+    The three implications in the conclusion are protocol-state guards, not
+    assumptions that progress occurred.  Later recovery lemmas discharge them
+    from the preceding open event and from the temporary contradiction
+    hypothesis that the slot has not already resolved.
+  *)
+  Lemma mcp_reactive_vote_timer_packet_delivered
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v dst : Validator) (s : SlotT) (ev : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest v ->
+    @honest_node Validator node_is_honest dst ->
+    In ev tr ->
+    @event_timer McpTimedParamsT v (MTimerVote s) ev ->
+    In dst validators ->
+    reliable_delivery_deadline GST network_delta (te_time ev) <=
+      tn_time net ->
+    exists sender_st_before : McpLocalStateT,
+      active_participating s sender_st_before = true ->
+      slot_deadline s <= local_clock v (te_time ev) ->
+      mss_own_vote_sent (get_slot_state s sender_st_before) = false ->
+      exists p delivered_packet deliver_ev outputs new_packets,
+        @sent_in_trace McpTimedParamsT p tr /\
+        In p (@event_sent_packets McpTimedParamsT ev) /\
+        tp_sender p = v /\
+        tp_src p = v /\
+        tp_dst p = dst /\
+        tp_body p =
+          MMsgVote
+            (vote_message_for decrypt_share sign_entry
+               v s (get_slot_state s sender_st_before)) /\
+        tp_sent_at p = te_time ev /\
+        @same_packet_contents McpTimedParamsT p delivered_packet /\
+        In deliver_ev tr /\
+        te_kind deliver_ev =
+          @TimedEventDeliver
+            McpTimedParamsT delivered_packet outputs new_packets /\
+        te_time deliver_ev <=
+          reliable_delivery_deadline GST network_delta (te_time ev).
+  Proof.
+    intros Hexec Hreliable Hwatched Hhonest_sender Hhonest_dst
+      Hin_timer Htimer Hdst_in Hdeadline.
+    destruct
+      (mcp_vote_timer_event_sends_vote_packet
+         (tr:=tr) (net:=net) (v:=v) dst s ev
+         Hexec Hhonest_sender Hin_timer Htimer Hdst_in)
+      as [sender_st_before Hsent_if_due].
+    exists sender_st_before.
+    intros Hactive Hlocal_deadline Hnot_voted.
+    destruct
+      (Hsent_if_due Hactive Hlocal_deadline Hnot_voted)
+      as [p [Hsent [Hin_packet [Hsender [Hsrc [Hdst [Hbody Hsent_at]]]]]]].
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          rewrite Hsender.
+          exact Hhonest_sender.
+        }
+        {
+          rewrite Hdst.
+          exact Hhonest_dst.
+        }
+      }
+      {
+        rewrite Hbody.
+        simpl.
+        exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net).
+    {
+      rewrite Hsent_at.
+      exact Hdeadline.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=tr) (net:=net) (p:=p)
+         Hexec Hreliable Hsent Hpacket_reliable Hpacket_deadline)
+      as [delivered_packet [deliver_ev [outputs [new_packets
+        [Hsame [Hin_deliver [Hkind Hdeliver_time]]]]]]].
+    exists p, delivered_packet, deliver_ev, outputs, new_packets.
+    split.
+    {
+      exact Hsent.
+    }
+    split.
+    {
+      exact Hin_packet.
+    }
+    split.
+    {
+      exact Hsender.
+    }
+    split.
+    {
+      exact Hsrc.
+    }
+    split.
+    {
+      exact Hdst.
+    }
+    split.
+    {
+      exact Hbody.
+    }
+    split.
+    {
+      exact Hsent_at.
+    }
+    split.
+    {
+      exact Hsame.
+    }
+    split.
+    {
+      exact Hin_deliver.
+    }
+    split.
+    {
+      exact Hkind.
+    }
+    {
+      pose proof
+        (f_equal
+           (reliable_delivery_deadline GST network_delta)
+           Hsent_at) as Hdeadline_eq.
+      exact
+        (eq_rect
+           _
+           (fun deadline => te_time deliver_ev <= deadline)
+           Hdeliver_time
+           _
+           Hdeadline_eq).
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
