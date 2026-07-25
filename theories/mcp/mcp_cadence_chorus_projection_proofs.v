@@ -13479,15 +13479,24 @@ Section McpCadenceChorusProjectionProofs.
   Lemma retry_slot_messages_for_slot
       (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
     mcp_sent_messages_for_slot s
-      (retry_slot_messages validators sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state).
+      (retry_slot_messages
+         validators decrypt_share sign_entry sign_fallback_entry
+         sign_commit_entries try_fast_commit_certificate me s slot_state).
   Proof.
     intros dst body Hin.
     unfold retry_slot_messages in Hin.
     apply List.in_app_iff in Hin.
-    destruct Hin as [Hfast | Hin].
+    destruct Hin as [Hvote | Hin].
     2: apply List.in_app_iff in Hin.
-    2: destruct Hin as [Hfast_cert | Hfallback_cert].
+    2: destruct Hin as [Hfast | Hin].
+    3: apply List.in_app_iff in Hin.
+    3: destruct Hin as [Hfast_cert | Hfallback_cert].
+    - pose proof
+        (retry_own_vote_body
+           validators decrypt_share sign_entry me s slot_state dst body Hvote)
+        as Hbody.
+      subst body.
+      reflexivity.
     - destruct (retry_fast_block_body validators s slot_state dst body Hfast)
         as [mb Hbody].
       subst body.
