@@ -5585,4 +5585,108 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    First-round quorum knowledge in the exact pre-state of a later event.
+
+    All openings, timer firings, and packet deliveries are still obtained from
+    the executable prefix.  The two prefix-restriction lemmas above merely
+    expose the full-trace clock and reliable-channel assumptions at that
+    earlier observation point.
+  *)
+  Lemma mcp_reactive_open_honest_vote_quorum_seen_in_prestate
+      (GST timer_lag open_deadline : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (dst : Validator)
+      (ev_later : McpEventT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    mcp_honest_quorum validators node_is_honest ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open pre /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_deadline) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time
+        pre (tn_time net_before) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time
+          pre (tn_time net_before) v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time
+          pre (tn_time net_before) v (slot_number s)) ->
+    reliable_delivery_deadline
+        GST network_delta
+        (Nat.max
+           open_deadline
+           (mcp_timer_deadline
+              network_delta phase_gap clock_epsilon (MTimerVote s) +
+            clock_epsilon) +
+         timer_lag) <=
+      tn_time net_before ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    tr = pre ++ ev_later :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_later ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    tn_state net_before dst = McpHonestState st_before ->
+    vote_quorum_reached
+      validators (mss_votes (get_slot_state s st_before)) = true.
+  Proof.
+    intros Hclock Hreliable Hquorum Hhonest_dst Hwatched
+      Hopened_all Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hdelivery_horizon Hvalid_own Htr Hprefix Hstep Hsuffix Hstate.
+    assert
+      (Hclock_prefix :
+        McpLocalTimerClockEnvironment
+          timer_lag watched_slots pre (tn_time net_before)).
+    {
+      eapply mcp_reactive_timer_clock_environment_prefix; eauto.
+    }
+    assert
+      (Hreliable_prefix :
+        @same_contents_reliable_delivery_across_gst McpTimedParamsT
+          GST network_delta
+          (fun p =>
+            mcp_reliable_packet p /\
+            In (mcp_message_slot (tp_body p)) watched_slots)
+          pre (tn_time net_before)).
+    {
+      eapply mcp_reactive_same_contents_reliable_delivery_prefix; eauto.
+    }
+    eapply
+      (mcp_reactive_open_honest_vote_quorum_seen
+         (GST:=GST) (timer_lag:=timer_lag)
+         (open_deadline:=open_deadline)
+         (watched_slots:=watched_slots)
+         (tr:=pre) (net:=net_before)
+         s);
+      eauto.
+  Qed.
+
 End McpReactiveLivenessProofs.
