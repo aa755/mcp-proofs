@@ -7291,4 +7291,232 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A traced honest fast-block packet whose reliable-delivery deadline precedes
+    a later event is reflected as usable evidence in that receiver's exact
+    pre-state.  This is the fast-path counterpart of
+    [mcp_reactive_fallback_packet_seen_in_prestate].
+  *)
+  Lemma mcp_reactive_fast_packet_usable_in_prestate
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot
+              (merge_evidence
+                 phase_slot (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator) (mb : MetaBlockT)
+      (ev_source ev_open ev_later : McpEventT)
+      (p : @timed_packet McpTimedParamsT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    tr = pre ++ ev_later :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_later ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    In ev_source pre ->
+    In p (@event_sent_packets McpTimedParamsT ev_source) ->
+    tp_sender p = sender ->
+    tp_src p = sender ->
+    tp_dst p = dst ->
+    tp_body p = MMsgFastBlock s mb ->
+    tp_sent_at p = te_time ev_source ->
+    metablock_slot mb = s ->
+    valid_fast_metablock mb = true ->
+    In ev_open pre ->
+    mcp_open_slot_input_event dst s ev_open ->
+    mcp_event_outputs dst (MOutputOpened s) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        pre (tn_time net_before) dst opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        pre (tn_time net_before) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        pre (tn_time net_before) dst (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_source) <= tn_time net_before ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net_before ->
+    tn_state net_before dst = McpHonestState st_before ->
+    usable_fast_metablock_state
+      valid_fast_metablock s (get_slot_state s st_before).
+  Proof using All.
+    intros Htr Hprefix Hstep Hsuffix Hreliable
+      Hhonest_sender Hhonest_dst Hwatched
+      Hin_source Hp_in Hsender Hsrc Hpacket_dst Hbody Hsent_at
+      Hslot Hvalid Hin_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hpacket_deadline Hreplay_deadline Hstate_before.
+    assert
+      (Hreliable_prefix :
+        @same_contents_reliable_delivery_across_gst McpTimedParamsT
+          GST network_delta
+          (fun packet =>
+            mcp_reliable_packet packet /\
+            In (mcp_message_slot (tp_body packet)) watched_slots)
+          pre (tn_time net_before)).
+    {
+      eapply mcp_reactive_same_contents_reliable_delivery_prefix; eauto.
+    }
+    assert (Hsent : @sent_in_trace McpTimedParamsT p pre).
+    {
+      unfold sent_in_trace.
+      exists ev_source.
+      split; assumption.
+    }
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          unfold honest_node in Hhonest_sender |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hsender)
+               Hhonest_sender).
+        }
+        {
+          unfold honest_node in Hhonest_dst |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hpacket_dst)
+               Hhonest_dst).
+        }
+      }
+      {
+        rewrite Hbody.
+        simpl.
+        exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline' :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net_before).
+    {
+      rewrite Hsent_at.
+      exact Hpacket_deadline.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=pre) (net:=net_before) (p:=p)
+         Hprefix Hreliable_prefix Hsent Hpacket_reliable Hpacket_deadline')
+      as (delivered_packet & deliver_ev & outputs & new_packets
+        & Hsame & Hin_deliver & Hdeliver & _Hdeliver_time).
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [_Hsame_sender [_Hsame_src
+        [Hsame_dst [Hsame_body _Hsame_sent_at]]]].
+    assert (Hdelivered_dst : tp_dst delivered_packet = dst).
+    {
+      rewrite <- Hsame_dst.
+      exact Hpacket_dst.
+    }
+    assert
+      (Hdelivered_body :
+        tp_body delivered_packet = MMsgFastBlock s mb).
+    {
+      rewrite <- Hsame_body.
+      exact Hbody.
+    }
+    assert
+      (Hhonest_delivered_dst :
+        @honest_node Validator node_is_honest (tp_dst delivered_packet)).
+    {
+      rewrite Hdelivered_dst.
+      exact Hhonest_dst.
+    }
+    pose proof
+      (mcp_reactive_fast_block_delivered_usable_if_slot_unresolved
+         fast_metablock_merge_usable
+         (GST:=GST) watched_slots
+         (tr:=pre) (net:=net_before) (p:=delivered_packet)
+         (outputs:=outputs) (new_packets:=new_packets)
+         deliver_ev ev_open (s:=s) (mb:=mb)
+         Hprefix Hreliable_prefix Hhonest_delivered_dst Hwatched
+         Hin_deliver Hdeliver Hdelivered_body Hvalid Hslot Hin_open)
+      as Husable.
+    assert
+      (Hopen_input_delivered :
+        mcp_open_slot_input_event
+          (tp_dst delivered_packet) s ev_open).
+    {
+      rewrite Hdelivered_dst.
+      exact Hopen_input.
+    }
+    assert
+      (Hopened_delivered :
+        mcp_event_outputs
+          (tp_dst delivered_packet) (MOutputOpened s) ev_open).
+    {
+      rewrite Hdelivered_dst.
+      exact Hopened.
+    }
+    specialize (Husable Hopen_input_delivered Hopened_delivered).
+    assert
+      (Hopenings_scheduled_delivered :
+        forall opened_slot,
+          mcp_slot_opened_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet) opened_slot ->
+          mcp_slot_in_schedule slot_at opened_slot).
+    {
+      rewrite Hdelivered_dst.
+      exact Hopenings_scheduled.
+    }
+    assert
+      (Hnot_completed_delivered :
+        ~ mcp_slot_completed_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet)
+            (slot_number s)).
+    {
+      rewrite Hdelivered_dst.
+      exact Hnot_completed.
+    }
+    assert
+      (Hnot_skipped_delivered :
+        ~ mcp_slot_skipped_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet)
+            (slot_number s)).
+    {
+      rewrite Hdelivered_dst.
+      exact Hnot_skipped.
+    }
+    destruct
+      (Husable Hopenings_scheduled_delivered
+         Hnot_completed_delivered Hnot_skipped_delivered Hreplay_deadline)
+      as [st_seen [Hstate_seen Husable_fast]].
+    rewrite Hdelivered_dst in Hstate_seen.
+    rewrite Hstate_before in Hstate_seen.
+    inversion Hstate_seen; subst st_seen.
+    exact Husable_fast.
+  Qed.
+
 End McpReactiveLivenessProofs.
