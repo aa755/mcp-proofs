@@ -2636,4 +2636,218 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_reactive_honest_input_step_runs_handler_with_tags
+      (net_before net_after : McpNetworkT)
+      (v : Validator) (inp : McpInputT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (ev : McpEventT) (st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before v = McpHonestState st_before ->
+    te_kind ev =
+      @TimedEventInput McpTimedParamsT
+        v inp outputs new_packets timer_commands ->
+    exists st_after sent next_id next_id',
+      tn_state net_after v = McpHonestState st_after /\
+      @honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _
+        validators recover_proposals
+        sign_fallback_entry sign_commit_entries
+        valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+        v inp st_before = (outputs, st_after, sent) /\
+      @tag_packets_from McpTimedParamsT
+        (te_time ev) next_id v sent = (new_packets, next_id').
+  Proof.
+    intros _Hhonest Hstep Hstate_before Hinput.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs' d sent
+        new_packets' next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp' outputs' d sent new_packets' next_id'
+        Htime Hstarted Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp' outputs' d sent timer_commands'
+        new_packets' next_id' Htime Hstarted Hhandler Htimer_commands' Htag
+      | net0 event_time h outputs' d sent timer_commands'
+        new_packets' next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs' d sent
+        timer_commands' new_packets' next_id'
+        Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      simpl in Hinput;
+      inversion Hinput;
+      subst;
+      clear Hinput;
+      try discriminate.
+    {
+      change
+        (@mcp_input_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ _ _ validators recover_proposals
+          sign_fallback_entry sign_commit_entries
+          valid_fast_commit_certificate valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_after, sent, (tn_next_id net0), next_id'.
+      split.
+      {
+        autorewrite with timed_network_state.
+        reflexivity.
+      }
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Htag.
+      }
+    }
+    {
+      change
+        (@mcp_input_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert ByzantineData
+          _ _ _ validators recover_proposals
+          sign_fallback_entry sign_commit_entries
+          valid_fast_commit_certificate valid_mvba_input
+          valid_mvba_certificate byzantine_input_handler
+          v inp (tn_state net0 v) =
+        (outputs, d, sent)) in Hhandler.
+      replace (tn_state net0 v) with
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ByzantineData st_before)
+        in Hhandler by (symmetry; exact Hstate_before).
+      cbn in Hhandler.
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate v inp st_before)
+        as [[outputs0 st_after] sent0] eqn:Hhonest_handler.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_after, sent, (tn_next_id net0), next_id'.
+      split.
+      {
+        autorewrite with timed_network_state.
+        reflexivity.
+      }
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Htag.
+      }
+    }
+  Qed.
+
+  Lemma mcp_reactive_open_step_completes_or_sends_replay_packet
+      (net_before net_after : McpNetworkT)
+      (v original_src : Validator) (s : SlotT)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (timer_commands : list (timer_command McpTimerT))
+      (ev_open : McpEventT) (st_before : McpLocalStateT) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net_before net_after ev_open ->
+    tn_state net_before v = McpHonestState st_before ->
+    te_kind ev_open =
+      @TimedEventInput McpTimedParamsT
+        v (MInputOpenSlot s) outputs new_packets timer_commands ->
+    In (MOutputOpened s) outputs ->
+    buffered_mcp_message_slot buffered = s ->
+    In
+      (original_src, buffered)
+      (mss_buffered_messages (get_slot_state s st_before)) ->
+    In (MOutputCompleted (slot_number s)) outputs \/
+    exists p : @timed_packet McpTimedParamsT,
+      In p new_packets /\
+      tp_sender p = v /\
+      tp_src p = v /\
+      tp_dst p = v /\
+      tp_body p =
+        (MMsgBufferedReplay original_src buffered : McpMessageT) /\
+      tp_sent_at p = te_time ev_open.
+  Proof.
+    intros Hhonest Hstep Hstate_before Hkind Hopened Hslot Hbuffered.
+    destruct
+      (mcp_reactive_honest_input_step_runs_handler_with_tags
+         (net_before:=net_before) (net_after:=net_after)
+         (v:=v) (inp:=MInputOpenSlot s)
+         (outputs:=outputs) (new_packets:=new_packets)
+         (timer_commands:=timer_commands)
+         (ev:=ev_open) (st_before:=st_before)
+         Hhonest Hstep Hstate_before Hkind)
+      as [st_after [sent [next_id [next_id'
+        [_Hstate_after [Hhandler Htag]]]]]].
+    destruct
+      (mcp_reactive_open_input_handler_completes_or_replays
+         v original_src (s:=s) buffered st_before
+         (st':=st_after) (outputs:=outputs) (sent:=sent)
+         Hhandler Hopened Hslot Hbuffered)
+      as [Hcompleted | Hreplay].
+    {
+      left.
+      exact Hcompleted.
+    }
+    {
+      right.
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev_open) next_id v sent new_packets next_id'
+           v (MMsgBufferedReplay original_src buffered) Htag Hreplay)
+        as [p [Hp_in [Hsrc [Hdst [Hbody Hsent_at]]]]].
+      exists p.
+      split.
+      {
+        exact Hp_in.
+      }
+      split.
+      {
+        eapply tag_packets_from_sender; eauto.
+      }
+      split.
+      {
+        exact Hsrc.
+      }
+      split.
+      {
+        exact Hdst.
+      }
+      split.
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
