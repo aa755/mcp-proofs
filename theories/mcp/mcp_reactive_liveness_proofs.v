@@ -6404,4 +6404,208 @@ Section McpReactiveLivenessProofs.
     exact Hseen_vote.
   Qed.
 
+  (**
+    Combine sender provenance with reliable delivery.  By the receiver's later
+    event, an honest sender's fallback vote is present in the exact receiver
+    pre-state, unless that sender had already selected [PathVoteFast].
+
+    The source event may be either the supplied fallback timer or an earlier
+    handler event.  The proof uses its derived time bound to place it in the
+    receiver prefix; no relative ordering between different validators'
+    timers is assumed.
+  *)
+  Lemma mcp_reactive_fallback_vote_seen_or_sender_fast
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator)
+      (ev_sender ev_open_dst ev_later : McpEventT)
+      (pre_sender post_sender pre_later post_later : list McpEventT)
+      (net_before_sender net_after_sender
+       net_before_later net_after_later : McpNetworkT)
+      (sender_st_before dst_st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    tr = pre_sender ++ ev_sender :: post_sender ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_sender pre_sender ->
+    @timed_step McpTimedParamsT
+      net_before_sender net_after_sender ev_sender ->
+    tn_state net_before_sender sender = McpHonestState sender_st_before ->
+    @event_timer McpTimedParamsT sender (MTimerFallback s) ev_sender ->
+    active_participating s sender_st_before = true ->
+    slot_deadline s + phase_gap <=
+      local_clock sender (te_time ev_sender) ->
+    vote_quorum_reached
+      validators
+      (mss_votes (get_slot_state s sender_st_before)) = true ->
+    (forall phase_slot slot_state,
+      valid_fallback_vote sender
+        (@fallback_vote_for
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           sender phase_slot slot_state) = true) ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later dst = McpHonestState dst_st_before ->
+    In ev_open_dst pre_later ->
+    mcp_open_slot_input_event dst s ev_open_dst ->
+    mcp_event_outputs dst (MOutputOpened s) ev_open_dst ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        pre_later (tn_time net_before_later) dst opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        pre_later (tn_time net_before_later) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        pre_later (tn_time net_before_later) dst (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_sender) <= tn_time net_before_later ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open_dst) <= tn_time net_before_later ->
+    (exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = sender /\
+      fallback_vote_seen vote
+        (mss_fallback_votes
+           (get_slot_state s dst_st_before)) = true) \/
+    mss_path_vote (get_slot_state s sender_st_before) = PathVoteFast.
+  Proof using All.
+    intros Hexec Hreliable Hhonest_sender Hhonest_dst Hwatched
+      Htr_sender Hprefix_sender Hstep_sender Hstate_sender Htimer_sender
+      Hactive_sender Hdeadline_sender Hquorum_sender Hvalid_own
+      Htr_later Hprefix_later Hstep_later Hsuffix_later Hstate_later
+      Hin_open Hopen_input Hopened Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hsender_delivery_deadline
+      Hopen_delivery_deadline.
+    destruct
+      (mcp_reactive_fallback_timer_vote_source_or_fast
+         (net_before:=net_before_sender) (net_after:=net_after_sender)
+         (pre:=pre_sender) s dst
+         (ev:=ev_sender) (st_before:=sender_st_before)
+         Hhonest_sender Hprefix_sender Hstep_sender Hstate_sender
+         Htimer_sender (validators_all dst)
+         Hactive_sender Hdeadline_sender Hquorum_sender Hvalid_own)
+      as [Hsource | Hfast].
+    {
+      left.
+      destruct Hsource as
+        (ev_source & vote & p
+          & Hin_source_sender & Hp_in & Hsender & Hsrc & Hpacket_dst
+          & Hbody & Hvalid & Hslot & Hvoter & Hsent_at & Hsource_upper).
+      assert (Hin_source_full : In ev_source tr).
+      {
+        rewrite Htr_sender.
+        apply in_app_iff in Hin_source_sender.
+        destruct Hin_source_sender as [Hin_source_pre | Hin_source_event].
+        {
+          apply in_app_iff.
+          left.
+          exact Hin_source_pre.
+        }
+        {
+          simpl in Hin_source_event.
+          destruct Hin_source_event as [Hsource_eq | Hin_source_nil].
+          {
+            subst ev_source.
+            apply in_app_iff.
+            right.
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+      assert (Hsource_before_later : te_time ev_source < te_time ev_later).
+      {
+        pose proof (timed_step_time Hstep_later) as [Hlater_time _].
+        unfold reliable_delivery_deadline in Hsender_delivery_deadline.
+        pose proof
+          (Nat.le_max_r GST (te_time ev_sender))
+          as Hsender_before_deadline.
+        lia.
+      }
+      assert (Hin_source_later : In ev_source pre_later).
+      {
+        eapply mcp_liveness_event_strictly_before_split_in_prefix.
+        {
+          exact Htr_later.
+        }
+        {
+          exact Hstep_later.
+        }
+        {
+          exact Hsuffix_later.
+        }
+        {
+          exact Hin_source_full.
+        }
+        {
+          exact Hsource_before_later.
+        }
+      }
+      assert
+        (Hsource_delivery_deadline :
+          reliable_delivery_deadline
+            GST network_delta (te_time ev_source) <=
+          tn_time net_before_later).
+      {
+        eapply Nat.le_trans.
+        {
+          unfold reliable_delivery_deadline.
+          apply Nat.add_le_mono_r.
+          apply Nat.max_le_compat_l.
+          exact Hsource_upper.
+        }
+        {
+          exact Hsender_delivery_deadline.
+        }
+      }
+      exists vote.
+      split.
+      {
+        exact Hslot.
+      }
+      split.
+      {
+        exact Hvoter.
+      }
+      eapply
+        (mcp_reactive_fallback_packet_seen_in_prestate
+           (GST:=GST) watched_slots
+           (tr:=tr) (net:=net)
+           (s:=s) (sender:=sender) (dst:=dst) (vote:=vote)
+           ev_source ev_open_dst
+           (ev_later:=ev_later) p
+           (pre:=pre_later) (post:=post_later)
+           (net_before:=net_before_later)
+           (net_after:=net_after_later)
+           (st_before:=dst_st_before));
+        eauto.
+    }
+    {
+      right.
+      exact Hfast.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
