@@ -4260,4 +4260,259 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A packet delivery event and an open-slot input event in one initialized
+    execution cannot have the same physical timestamp.  Timed executions order
+    events strictly, so equal timestamps identify the events; their event kinds
+    then contradict one another.
+  *)
+  Lemma mcp_reactive_delivery_open_times_differ
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (v : Validator) (s : SlotT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    te_time ev_delivery <> te_time ev_open.
+  Proof.
+    intros Hexec Hin_delivery Hdelivery Hin_open Hopen_input Hsame.
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT (@timed_init_network McpTimedParamsT)
+         net tr ev_delivery Hexec Hin_delivery)
+      as (pre & post & net_before & net_after
+        & Htr & Hprefix & Hstep & Hsuffix).
+    assert (Hevents_equal : ev_open = ev_delivery).
+    {
+      eapply mcp_liveness_event_at_split_time_is_split_event.
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hin_open.
+      }
+      {
+        symmetry.
+        exact Hsame.
+      }
+    }
+    subst ev_open.
+    unfold mcp_open_slot_input_event, event_input in Hopen_input.
+    destruct ev_delivery as [event_time event_kind].
+    simpl in *.
+    subst event_kind.
+    contradiction.
+  Qed.
+
+  (**
+    Order-independent first-round vote observation.  The vote may arrive before
+    opening and be replayed, or after opening and be processed directly.  If
+    the slot remains unresolved through the observed prefix, either route
+    leaves the vote in the receiver's final local state.
+  *)
+  Lemma mcp_reactive_vote_delivered_seen_if_slot_unresolved
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (vote : VoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In (vote_message_slot vote) watched_slots ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_open_slot_input_event
+      (tp_dst p) (vote_message_slot vote) ev_open ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (vote_message_slot vote)) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (vote_message_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (vote_message_slot vote)) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      vote_seen vote
+        (mss_votes
+           (get_slot_state (vote_message_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hreliable Hhonest_dst Hwatched Hin_delivery Hdelivery
+      Hbody Hmember Hvalid Hin_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped Hreplay_deadline.
+    destruct
+      (Nat.lt_trichotomy (te_time ev_delivery) (te_time ev_open))
+      as [Hdelivery_before | [Hsame_time | Hopen_before]].
+    {
+      destruct
+        (mcp_reactive_vote_before_open_seen_or_completed
+           (GST:=GST)
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           (vote:=vote) watched_slots ev_delivery ev_open
+           Hexec Hreliable Hhonest_dst Hwatched Hin_delivery Hdelivery
+           Hbody Hmember Hvalid Hin_open Hdelivery_before Hopen_input
+           Hopened Hopenings_scheduled Hnot_completed Hnot_skipped
+           Hreplay_deadline)
+        as [Hcompleted_open | Hseen].
+      {
+        exfalso.
+        apply Hnot_completed.
+        exists ev_open.
+        repeat split; try assumption.
+        eapply event_time_in_initialized_execution_le; eauto.
+      }
+      {
+        exact Hseen.
+      }
+    }
+    {
+      exfalso.
+      eapply
+        (mcp_reactive_delivery_open_times_differ
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open (tp_dst p) (vote_message_slot vote));
+        eauto.
+    }
+    {
+      eapply
+        (mcp_reactive_vote_delivered_after_open_seen
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           (vote:=vote) ev_delivery ev_open);
+        eauto.
+    }
+  Qed.
+
+  (**
+    Order-independent fallback-vote observation, parallel to
+    [mcp_reactive_vote_delivered_seen_if_slot_unresolved].
+  *)
+  Lemma mcp_reactive_fallback_vote_delivered_seen_if_slot_unresolved
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In (fallback_vote_slot vote) watched_slots ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFallbackVote vote ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_open_slot_input_event
+      (tp_dst p) (fallback_vote_slot vote) ev_open ->
+    mcp_event_outputs
+      (tp_dst p) (MOutputOpened (fallback_vote_slot vote)) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (fallback_vote_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p)
+        (slot_number (fallback_vote_slot vote)) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      fallback_vote_seen vote
+        (mss_fallback_votes
+           (get_slot_state (fallback_vote_slot vote) st_final)) = true.
+  Proof.
+    intros Hexec Hreliable Hhonest_dst Hwatched Hin_delivery Hdelivery
+      Hbody Hmember Hvalid Hin_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped Hreplay_deadline.
+    destruct
+      (Nat.lt_trichotomy (te_time ev_delivery) (te_time ev_open))
+      as [Hdelivery_before | [Hsame_time | Hopen_before]].
+    {
+      destruct
+        (mcp_reactive_fallback_vote_before_open_seen_or_completed
+           (GST:=GST)
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           (vote:=vote) watched_slots ev_delivery ev_open
+           Hexec Hreliable Hhonest_dst Hwatched Hin_delivery Hdelivery
+           Hbody Hmember Hvalid Hin_open Hdelivery_before Hopen_input
+           Hopened Hopenings_scheduled Hnot_completed Hnot_skipped
+           Hreplay_deadline)
+        as [Hcompleted_open | Hseen].
+      {
+        exfalso.
+        apply Hnot_completed.
+        exists ev_open.
+        repeat split; try assumption.
+        eapply event_time_in_initialized_execution_le; eauto.
+      }
+      {
+        exact Hseen.
+      }
+    }
+    {
+      exfalso.
+      eapply
+        (mcp_reactive_delivery_open_times_differ
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open (tp_dst p) (fallback_vote_slot vote));
+        eauto.
+    }
+    {
+      eapply
+        (mcp_reactive_fallback_vote_delivered_after_open_seen
+           (tr:=tr) (net:=net) (p:=p)
+           (outputs:=outputs) (new_packets:=new_packets)
+           (vote:=vote) ev_delivery ev_open);
+        eauto.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
