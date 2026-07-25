@@ -6162,4 +6162,246 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A traced honest fallback packet whose reliable-delivery deadline precedes
+    a later event is already reflected in that receiver's exact pre-state.
+
+    Delivery may precede slot opening: the executable buffering and replay
+    path established above handles that ordering.  The packet identifier may
+    change under Cadence-to-Chorus projection, so reliability is consumed
+    through [same_packet_contents].
+  *)
+  Lemma mcp_reactive_fallback_packet_seen_in_prestate
+      (GST : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator)
+      (vote : FallbackVoteMessageT)
+      (ev_source ev_open ev_later : McpEventT)
+      (p : @timed_packet McpTimedParamsT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    tr = pre ++ ev_later :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_later ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    In ev_source pre ->
+    In p (@event_sent_packets McpTimedParamsT ev_source) ->
+    tp_sender p = sender ->
+    tp_src p = sender ->
+    tp_dst p = dst ->
+    tp_body p = MMsgFallbackVote vote ->
+    tp_sent_at p = te_time ev_source ->
+    fallback_vote_slot vote = s ->
+    fallback_vote_voter vote = sender ->
+    valid_fallback_vote sender vote = true ->
+    In ev_open pre ->
+    mcp_open_slot_input_event dst s ev_open ->
+    mcp_event_outputs dst (MOutputOpened s) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        pre (tn_time net_before) dst opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        pre (tn_time net_before) dst (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        pre (tn_time net_before) dst (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_source) <= tn_time net_before ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= tn_time net_before ->
+    tn_state net_before dst = McpHonestState st_before ->
+    fallback_vote_seen vote
+      (mss_fallback_votes (get_slot_state s st_before)) = true.
+  Proof using All.
+    intros Htr Hprefix Hstep Hsuffix Hreliable
+      Hhonest_sender Hhonest_dst Hwatched
+      Hin_source Hp_in Hsender Hsrc Hpacket_dst Hbody Hsent_at
+      Hslot Hvoter Hvalid Hin_open Hopen_input Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hpacket_deadline Hreplay_deadline Hstate_before.
+    assert
+      (Hreliable_prefix :
+        @same_contents_reliable_delivery_across_gst McpTimedParamsT
+          GST network_delta
+          (fun packet =>
+            mcp_reliable_packet packet /\
+            In (mcp_message_slot (tp_body packet)) watched_slots)
+          pre (tn_time net_before)).
+    {
+      eapply mcp_reactive_same_contents_reliable_delivery_prefix; eauto.
+    }
+    assert (Hsent : @sent_in_trace McpTimedParamsT p pre).
+    {
+      unfold sent_in_trace.
+      exists ev_source.
+      split; assumption.
+    }
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          unfold honest_node in Hhonest_sender |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hsender)
+               Hhonest_sender).
+        }
+        {
+          unfold honest_node in Hhonest_dst |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hpacket_dst)
+               Hhonest_dst).
+        }
+      }
+      {
+        rewrite Hbody.
+        simpl.
+        rewrite Hslot.
+        exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline' :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net_before).
+    {
+      rewrite Hsent_at.
+      exact Hpacket_deadline.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=pre) (net:=net_before) (p:=p)
+         Hprefix Hreliable_prefix Hsent Hpacket_reliable Hpacket_deadline')
+      as (delivered_packet & deliver_ev & outputs & new_packets
+        & Hsame & Hin_deliver & Hdeliver & _Hdeliver_time).
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [Hsame_sender [Hsame_src
+        [Hsame_dst [Hsame_body _Hsame_sent_at]]]].
+    assert (Hdelivered_dst : tp_dst delivered_packet = dst).
+    {
+      rewrite <- Hsame_dst.
+      exact Hpacket_dst.
+    }
+    assert
+      (Hdelivered_body :
+        tp_body delivered_packet = MMsgFallbackVote vote).
+    {
+      rewrite <- Hsame_body.
+      exact Hbody.
+    }
+    assert
+      (Hmember :
+        validator_member validators (fallback_vote_voter vote) = true).
+    {
+      rewrite Hvoter.
+      apply validator_member_true_iff.
+      apply validators_all.
+    }
+    assert
+      (Hvalid_voter :
+        valid_fallback_vote (fallback_vote_voter vote) vote = true).
+    {
+      rewrite Hvoter.
+      exact Hvalid.
+    }
+    assert
+      (Hhonest_delivered_dst :
+        @honest_node Validator node_is_honest (tp_dst delivered_packet)).
+    {
+      rewrite Hdelivered_dst.
+      exact Hhonest_dst.
+    }
+    pose proof
+      (mcp_reactive_fallback_vote_delivered_seen_if_slot_unresolved
+         (GST:=GST) watched_slots
+         (tr:=pre) (net:=net_before) (p:=delivered_packet)
+         (outputs:=outputs) (new_packets:=new_packets)
+         deliver_ev ev_open (vote:=vote)
+         Hprefix Hreliable_prefix Hhonest_delivered_dst
+         (eq_rect _ (fun slot => In slot watched_slots)
+            Hwatched _ (eq_sym Hslot))
+         Hin_deliver Hdeliver Hdelivered_body Hmember Hvalid_voter
+         Hin_open)
+      as Hseen.
+    assert
+      (Hopen_input_delivered :
+        mcp_open_slot_input_event
+          (tp_dst delivered_packet) (fallback_vote_slot vote) ev_open).
+    {
+      rewrite Hdelivered_dst, Hslot.
+      exact Hopen_input.
+    }
+    assert
+      (Hopened_delivered :
+        mcp_event_outputs
+          (tp_dst delivered_packet)
+          (MOutputOpened (fallback_vote_slot vote)) ev_open).
+    {
+      rewrite Hdelivered_dst, Hslot.
+      exact Hopened.
+    }
+    specialize (Hseen Hopen_input_delivered Hopened_delivered).
+    assert
+      (Hopenings_scheduled_delivered :
+        forall opened_slot,
+          mcp_slot_opened_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet) opened_slot ->
+          mcp_slot_in_schedule slot_at opened_slot).
+    {
+      rewrite Hdelivered_dst.
+      exact Hopenings_scheduled.
+    }
+    assert
+      (Hnot_completed_delivered :
+        ~ mcp_slot_completed_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet)
+            (slot_number (fallback_vote_slot vote))).
+    {
+      rewrite Hdelivered_dst, Hslot.
+      exact Hnot_completed.
+    }
+    assert
+      (Hnot_skipped_delivered :
+        ~ mcp_slot_skipped_by_time
+            pre (tn_time net_before) (tp_dst delivered_packet)
+            (slot_number (fallback_vote_slot vote))).
+    {
+      rewrite Hdelivered_dst, Hslot.
+      exact Hnot_skipped.
+    }
+    destruct
+      (Hseen Hopenings_scheduled_delivered
+         Hnot_completed_delivered Hnot_skipped_delivered Hreplay_deadline)
+      as [st_seen [Hstate_seen Hseen_vote]].
+    rewrite Hdelivered_dst in Hstate_seen.
+    rewrite Hstate_before in Hstate_seen.
+    inversion Hstate_seen; subst st_seen.
+    rewrite Hslot in Hseen_vote.
+    exact Hseen_vote.
+  Qed.
+
 End McpReactiveLivenessProofs.
