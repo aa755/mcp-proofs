@@ -5689,4 +5689,45 @@ Section McpReactiveLivenessProofs.
       eauto.
   Qed.
 
+  (**
+    The vote substep cannot destroy an existing first-round quorum.  It either
+    leaves the vote list unchanged or prepends the validator's own vote before
+    the fallback substep examines that list.
+  *)
+  Lemma mcp_reactive_slot_vote_phase_step_preserves_vote_quorum
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    vote_quorum_reached validators (mss_votes slot_state) = true ->
+    vote_quorum_reached validators (mss_votes slot_state') = true.
+  Proof.
+    intros Hstep Hquorum.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst; clear Hstep.
+    {
+      unfold vote_quorum_reached in Hquorum |- *.
+      apply decidable.bool_decide_eq_true_1 in Hquorum.
+      apply decidable.bool_decide_eq_true_2.
+      eapply Nat.le_trans.
+      {
+        exact Hquorum.
+      }
+      apply filter_length_le_by_imp.
+      intros v Hseen.
+      simpl.
+      rewrite Hseen.
+      apply Bool.orb_true_r.
+    }
+    {
+      exact Hquorum.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
