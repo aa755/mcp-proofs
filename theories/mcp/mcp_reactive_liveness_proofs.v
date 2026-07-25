@@ -5158,4 +5158,182 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Once every honest validator has opened the unresolved slot, the delivered
+    first-round votes form the protocol's quorum in every honest receiver.
+    [open_deadline] is only a common upper bound on the separately derived
+    opening events; the events need not coincide.
+  *)
+  Lemma mcp_reactive_open_honest_vote_quorum_seen
+      (GST timer_lag open_deadline : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (dst : Validator) (st_final : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    mcp_honest_quorum validators node_is_honest ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_deadline) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time
+          tr (tn_time net) v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time
+          tr (tn_time net) v (slot_number s)) ->
+    reliable_delivery_deadline
+        GST network_delta
+        (Nat.max
+           open_deadline
+           (mcp_timer_deadline
+              network_delta phase_gap clock_epsilon (MTimerVote s) +
+            clock_epsilon) +
+         timer_lag) <=
+      tn_time net ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    tn_state net dst = McpHonestState st_final ->
+    vote_quorum_reached
+      validators (mss_votes (get_slot_state s st_final)) = true.
+  Proof.
+    intros Hexec Hclock Hreliable Hquorum Hhonest_dst Hwatched
+      Hopened_all Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hdelivery_horizon Hvalid_own Hfinal_state.
+    apply
+      (mcp_liveness_vote_quorum_reached_from_honest_voter_seen
+         (node_is_honest:=node_is_honest)).
+    {
+      exact Hquorum.
+    }
+    intros v Hv_in Hhonest_v.
+    destruct
+      (Hopened_all v Hv_in Hhonest_v)
+      as [ev_open_v
+        [Hin_open_v [Hopen_input_v [Hopened_v Hopen_time_v]]]].
+    destruct
+      (Hopened_all dst (validators_all dst) Hhonest_dst)
+      as [ev_open_dst
+        [Hin_open_dst
+          [Hopen_input_dst [Hopened_dst Hopen_time_dst]]]].
+    assert
+      (Hactual_bound :
+        Nat.max
+            (te_time ev_open_dst)
+            (Nat.max
+               (te_time ev_open_v)
+               (mcp_timer_deadline
+                  network_delta phase_gap clock_epsilon (MTimerVote s) +
+                clock_epsilon) +
+             timer_lag) <=
+          Nat.max
+            open_deadline
+            (mcp_timer_deadline
+               network_delta phase_gap clock_epsilon (MTimerVote s) +
+             clock_epsilon) +
+          timer_lag).
+    {
+      apply Nat.max_lub.
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hopen_time_dst.
+        }
+        {
+          pose proof
+            (Nat.le_max_l
+               open_deadline
+               (mcp_timer_deadline
+                  network_delta phase_gap clock_epsilon (MTimerVote s) +
+                clock_epsilon)).
+          lia.
+        }
+      }
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_r.
+        exact Hopen_time_v.
+      }
+    }
+    assert
+      (Hactual_horizon :
+        reliable_delivery_deadline
+            GST network_delta
+            (Nat.max
+               (te_time ev_open_dst)
+               (Nat.max
+                  (te_time ev_open_v)
+                  (mcp_timer_deadline
+                     network_delta phase_gap clock_epsilon (MTimerVote s) +
+                   clock_epsilon) +
+                timer_lag)) <=
+          tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hactual_bound.
+      }
+      {
+        exact Hdelivery_horizon.
+      }
+    }
+    destruct
+      (mcp_reactive_open_honest_vote_seen_by_honest_validator
+         (GST:=GST) (timer_lag:=timer_lag)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net)
+         s (v:=v) (dst:=dst) ev_open_v ev_open_dst
+         Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
+         Hin_open_v Hopen_input_v Hopened_v
+         (fun opened Hopened =>
+            Hopenings_scheduled v opened Hhonest_v Hopened)
+         (Hnot_completed v Hhonest_v)
+         (Hnot_skipped v Hhonest_v)
+         Hin_open_dst Hopen_input_dst Hopened_dst
+         (fun opened Hopened =>
+            Hopenings_scheduled dst opened Hhonest_dst Hopened)
+         (Hnot_completed dst Hhonest_dst)
+         (Hnot_skipped dst Hhonest_dst)
+         Hactual_horizon
+         (fun phase_slot slot_state =>
+            Hvalid_own v phase_slot slot_state Hhonest_v))
+      as [vote [st_seen
+        [Hslot [Hvoter [Hvalid [Hstate_seen Hseen]]]]]].
+    assert (Hstates_equal : st_seen = st_final).
+    {
+      rewrite Hfinal_state in Hstate_seen.
+      inversion Hstate_seen.
+      reflexivity.
+    }
+    subst st_seen.
+    rewrite <- Hvoter.
+    apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+    exact Hseen.
+  Qed.
+
 End McpReactiveLivenessProofs.
