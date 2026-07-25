@@ -130,256 +130,6 @@ Section GenericRecurringTimerFairness.
     }
   Qed.
 
-  (**
-    A recurring timer cannot stop immediately before an arbitrary cutoff.
-
-    The premises contain only generic clock/scheduler facts and the local
-    recurrence rule: every firing no later than [cutoff] schedules the next
-    instance.  The proof chooses the latest bounded-deadline schedule event at
-    or before [cutoff].  A firing of that instance before the cutoff would
-    itself be a strictly later schedule event, contradicting latestness.
-    Consequently either the instance has already fired after the cutoff or
-    bounded timer fairness supplies such a firing.
-  *)
-  Lemma recurring_timer_fires_strictly_after_cutoff
-      (Eligible : name -> Prop)
-      (tr : list EventT) (end_time : GlobalTime)
-      (clock_skew timer_lag retry_delay cutoff : nat)
-      (v : name) (tm : timer_payload)
-      (initial_deadline : LocalTime) (ev_initial : EventT) :
-    @bounded_clock_skew timed_params Eligible clock_skew ->
-    @bounded_local_timer_fairness
-      timed_params timer_lag tr end_time ->
-    Eligible v ->
-    In ev_initial tr ->
-    @event_schedules_timer timed_params
-      v initial_deadline tm ev_initial ->
-    te_time ev_initial <= cutoff ->
-    initial_deadline <= cutoff + clock_skew + retry_delay ->
-    0 < retry_delay ->
-    (forall ev,
-      In ev tr ->
-      @event_timer timed_params v tm ev ->
-      te_time ev <= cutoff ->
-      @event_schedules_timer timed_params
-        v (local_time v (te_time ev) + retry_delay) tm ev) ->
-    cutoff + 2 * clock_skew + retry_delay + timer_lag <= end_time ->
-    exists ev_fire,
-      In ev_fire tr /\
-      @event_timer timed_params v tm ev_fire /\
-      cutoff < te_time ev_fire /\
-      te_time ev_fire <=
-        cutoff + 2 * clock_skew + retry_delay + timer_lag.
-  Proof.
-    intros Hskew Hfair Heligible Hin_initial Hinitial
-      Hinitial_time Hinitial_deadline Hretry_positive Hretry Hend.
-    set
-      (candidate :=
-        fun ev : EventT =>
-          exists deadline,
-            @event_schedules_timer timed_params v deadline tm ev /\
-            te_time ev <= cutoff /\
-            deadline <= cutoff + clock_skew + retry_delay).
-    set
-      (candidate_dec :=
-        fun ev : EventT =>
-          if excluded_middle_informative (candidate ev)
-          then true
-          else false).
-    set (candidates := List.filter candidate_dec tr).
-    assert (Hinitial_candidate : candidate ev_initial).
-    {
-      exists initial_deadline.
-      repeat split; assumption.
-    }
-    assert (Hin_initial_candidates : In ev_initial candidates).
-    {
-      subst candidates.
-      apply List.filter_In.
-      split.
-      {
-        exact Hin_initial.
-      }
-      {
-        unfold candidate_dec.
-        destruct (excluded_middle_informative (candidate ev_initial))
-          as [_ | Hnot_candidate].
-        {
-          reflexivity.
-        }
-        {
-          contradiction.
-        }
-      }
-    }
-    assert (Hcandidates_nonempty : candidates <> []).
-    {
-      intros Hempty.
-      rewrite Hempty in Hin_initial_candidates.
-      contradiction.
-    }
-    destruct
-      (timed_event_list_latest Hcandidates_nonempty)
-      as [ev_latest [Hin_latest Hlatest]].
-    assert (Hin_latest_trace : In ev_latest tr).
-    {
-      subst candidates.
-      apply List.filter_In in Hin_latest.
-      exact (proj1 Hin_latest).
-    }
-    assert (Hlatest_candidate : candidate ev_latest).
-    {
-      subst candidates.
-      apply List.filter_In in Hin_latest.
-      destruct Hin_latest as [_ Hselected].
-      unfold candidate_dec in Hselected.
-      destruct (excluded_middle_informative (candidate ev_latest))
-        as [Hcandidate | Hnot_candidate].
-      {
-        exact Hcandidate.
-      }
-      {
-        discriminate.
-      }
-    }
-    destruct Hlatest_candidate as
-      [latest_deadline [Hlatest_schedule
-        [Hlatest_time Hlatest_deadline]]].
-    assert
-      (Hcandidate_latest :
-        forall ev,
-          In ev tr ->
-          candidate ev ->
-          te_time ev <= te_time ev_latest).
-    {
-      intros ev Hin Hcandidate.
-      apply Hlatest.
-      subst candidates.
-      apply List.filter_In.
-      split.
-      {
-        exact Hin.
-      }
-      {
-        unfold candidate_dec.
-        destruct (excluded_middle_informative (candidate ev))
-          as [_ | Hnot_candidate].
-        {
-          reflexivity.
-        }
-        {
-          contradiction.
-        }
-      }
-    }
-    set
-      (due_time :=
-        Nat.max (S cutoff) (latest_deadline + clock_skew)).
-    assert (Hlatest_due : te_time ev_latest <= due_time).
-    {
-      subst due_time.
-      lia.
-    }
-    assert (Hdeadline_due : latest_deadline <= local_time v due_time).
-    {
-      destruct (Hskew v due_time Heligible) as [_ Hclock_slow].
-      subst due_time.
-      lia.
-    }
-    assert
-      (Hdue_bound :
-        due_time + timer_lag <=
-        cutoff + 2 * clock_skew + retry_delay + timer_lag).
-    {
-      subst due_time.
-      lia.
-    }
-    assert (Hdue_end : due_time + timer_lag <= end_time).
-    {
-      eapply Nat.le_trans.
-      {
-        exact Hdue_bound.
-      }
-      {
-        exact Hend.
-      }
-    }
-    destruct
-      (classic
-         (@timer_fired_after_schedule_before
-            timed_params v tm due_time ev_latest tr))
-      as [Halready | Hpending].
-    {
-      destruct Halready as
-        [ev_fire [Hin_fire [Htimer [Hafter Hbefore]]]].
-      destruct (le_gt_dec (te_time ev_fire) cutoff) as [Hbefore_cutoff | Hafter_cutoff].
-      {
-        assert (Hfire_candidate : candidate ev_fire).
-        {
-          exists (local_time v (te_time ev_fire) + retry_delay).
-          split.
-          {
-            eapply Hretry; eauto.
-          }
-          split.
-          {
-            exact Hbefore_cutoff.
-          }
-          {
-            destruct (Hskew v (te_time ev_fire) Heligible)
-              as [Hclock_fast _].
-            lia.
-          }
-        }
-        pose proof
-          (Hcandidate_latest ev_fire Hin_fire Hfire_candidate)
-          as Hnot_later.
-        lia.
-      }
-      {
-        exists ev_fire.
-        repeat split; try assumption.
-        eapply Nat.le_trans.
-        {
-          apply Nat.lt_le_incl.
-          exact Hbefore.
-        }
-        {
-          eapply Nat.le_trans.
-          {
-            apply Nat.le_add_r.
-          }
-          {
-            exact Hdue_bound.
-          }
-        }
-      }
-    }
-    {
-      destruct
-        (Hfair
-           v latest_deadline tm ev_latest due_time
-           Hin_latest_trace Hlatest_schedule Hlatest_due Hdeadline_due
-           Hpending Hdue_end)
-        as [ev_fire [Hin_fire [Htimer [Hdue Hupper]]]].
-      exists ev_fire.
-      repeat split; try assumption.
-      {
-        subst due_time.
-        lia.
-      }
-      {
-        eapply Nat.le_trans.
-        {
-          exact Hupper.
-        }
-        {
-          exact Hdue_bound.
-        }
-      }
-    }
-  Qed.
-
   Lemma timed_step_timer_event_from_pending_due
       (net net' : @timed_network timed_params)
       (ev : EventT)
@@ -1251,7 +1001,7 @@ Section McpCadenceLivenessProofs.
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
       sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st =
       (outputs, st', sent, timers) ->
@@ -1268,9 +1018,9 @@ Section McpCadenceLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
+           sign_fallback_slot
            valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus_after] mcp_sent] mcp_timers] eqn:Hchorus.
       destruct
@@ -1556,7 +1306,7 @@ Section McpCadenceLivenessProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
            valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
            (st_owner scheduled) (st_timer scheduled) st)
@@ -3027,7 +2777,7 @@ Section McpCadenceLivenessProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot fired) st =
       (outputs, st', sent, timer_commands) ->
@@ -3073,94 +2823,6 @@ Section McpCadenceLivenessProofs.
          (List.map wrap_mcp_timer_command mcp_timer_commands)).
     apply in_map.
     eapply cadence_open_scheduled_prefix_opened_schedules_mvba; eauto.
-  Qed.
-
-  (**
-    The composed Cadence handler preserves the Chorus MVBA retry command.
-
-    This is a handler equation, not a liveness assumption: when the inner
-    Chorus MVBA timer leaves its slot unresolved, the retry scheduled by
-    [honest_timer_handler] appears in the composed timer-command result as a
-    [CTimerChorus] command.
-  *)
-  Lemma cadence_honest_mvba_timer_schedules_retry_if_unresolved
-      (now : LocalTime) (me : Validator) (s : SlotT)
-      (st st' : CadenceLocalStateT)
-      (outputs : list CadenceOutputT)
-      (sent : list (Validator * CadenceMessageT))
-      (timer_commands : list (timer_command CadenceTimerT)) :
-    cadence_honest_timer_handler
-      validators network_delta phase_gap clock_epsilon
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
-      sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries
-      valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
-      conductor_config acs_decision_delay
-      now me (CTimerChorus (MTimerMvba s)) st =
-      (outputs, st', sent, timer_commands) ->
-    slot_resolved s (cls_chorus st') = false ->
-    In
-      (ScheduleTimerAt
-         (now + retry_interval) (CTimerChorus (MTimerMvba s)))
-      timer_commands.
-  Proof.
-    cbn [cadence_honest_timer_handler].
-    destruct
-      (honest_timer_handler
-         validators network_delta phase_gap
-         proposal_root proposal_chunk proposal_merkle_proof
-         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_mvba_input
-         try_fast_commit_certificate try_fallback_metablock
-         now me (MTimerMvba s) (cls_chorus st))
-      as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
-      eqn:Hchorus.
-    destruct
-      (@cadence_finish_chorus_step
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators conductor_config acs_decision_delay
-         me now mcp_outputs chorus'
-         (cls_conductor st) (cls_acs st))
-      as [[[cadence_outputs st_final] routed_sent] routed_timers]
-      eqn:Hfinish.
-    intros Hhandler Hunresolved.
-    inversion Hhandler; subst; clear Hhandler.
-    unfold cadence_finish_chorus_step in Hfinish.
-    inversion Hfinish; subst; clear Hfinish.
-    simpl in Hunresolved.
-    assert
-      (Hretry :
-        In
-          (ScheduleTimerAt
-             (now + retry_interval) (MTimerMvba s))
-          mcp_timer_commands).
-    {
-      eapply mcp_liveness_mvba_timer_schedules_retry_if_unresolved.
-      {
-        exact Hchorus.
-      }
-      {
-        exact Hunresolved.
-      }
-    }
-    apply in_or_app.
-    left.
-    unfold wrap_mcp_timer_commands.
-    change
-      (In
-         (wrap_mcp_timer_command
-            (ScheduleTimerAt
-               (now + retry_interval) (MTimerMvba s)))
-         (List.map wrap_mcp_timer_command mcp_timer_commands)).
-    apply in_map.
-    exact Hretry.
   Qed.
 
   Lemma cadence_liveness_finish_chorus_step_chorus
@@ -3555,7 +3217,7 @@ Section McpCadenceLivenessProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     own_vote_reflected me (get_slot_state target_slot (cls_chorus st)) ->
@@ -3572,9 +3234,9 @@ Section McpCadenceLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
+           sign_fallback_slot
            valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
         eqn:Hchorus.
@@ -3838,7 +3500,7 @@ Section McpCadenceLivenessProofs.
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-             try_fast_commit_certificate try_fallback_metablock
+             try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled) st)
@@ -3987,7 +3649,7 @@ Section McpCadenceLivenessProofs.
         sign_proposal_root sign_entry sign_fallback_entry
         sign_fallback_slot sign_commit_entries
         valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-        try_fast_commit_certificate try_fallback_metablock
+        try_fallback_metablock
         conductor_config acs_decision_delay
         (local_clock v (te_time ev)) v tm st_before =
         (outputs, st_after, sent, timer_commands) /\
@@ -4070,7 +3732,7 @@ Section McpCadenceLivenessProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries
            valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            conductor_config acs_decision_delay
            (local_clock (st_owner scheduled) event_time)
            (st_owner scheduled) (st_timer scheduled) st_before)
@@ -4486,442 +4148,6 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
-  (**
-    A real composed MVBA-timer event schedules the next retry whenever the slot
-    has not yet completed or been skipped in the public Cadence trace.
-
-    The proof derives the unresolved post-handler state from the executable
-    state's completion/skip provenance lemmas, then applies
-    [cadence_honest_mvba_timer_schedules_retry_if_unresolved].
-  *)
-  Lemma cadence_liveness_mvba_timer_event_schedules_retry_if_unresolved
-      (tr : list CadenceEventT) (net : CadenceNetworkT)
-      (v : Validator) (s : SlotT) (ev : CadenceEventT) :
-    @initialized_timed_execution CadenceTimedParamsT tr net ->
-    @cadence_honest_node Validator node_is_honest v ->
-    In ev tr ->
-    @event_timer
-      CadenceTimedParamsT v (CTimerChorus (MTimerMvba s)) ev ->
-    ~ cadence_slot_completed_by_time
-        tr (te_time ev) v (slot_number s) ->
-    ~ cadence_slot_skipped_by_time
-        tr (te_time ev) v (slot_number s) ->
-    @event_schedules_timer CadenceTimedParamsT
-      v
-      (local_clock v (te_time ev) + retry_interval)
-      (CTimerChorus (MTimerMvba s)) ev.
-  Proof.
-    intros Hexec Hhonest Hin Htimer Hnot_completed Hnot_skipped.
-    destruct
-      (cadence_liveness_honest_timer_event_split_with_state
-         (tr:=tr) (net:=net) (v:=v)
-         (CTimerChorus (MTimerMvba s)) ev
-         Hexec Hhonest Hin Htimer)
-      as
-        (pre & post & net_before & net_after & st_before & outputs
-         & st_after & sent & timer_commands & new_packets
-         & _next_id & _next_id'
-         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
-         & Hstate_after & Hkind & Hhandler & _Htag).
-    unfold cadence_honest_node in Hhonest.
-    assert
-      (Hcompleted_before :
-        slot_number_completed
-          (slot_number s)
-          (mls_completed_slots (cls_chorus st_before)) = false).
-    {
-      eapply
-        cadence_liveness_completed_state_false_from_no_completed_by_later_time.
-      {
-        exact Htr.
-      }
-      {
-        exact Hprefix.
-      }
-      {
-        exact Hstep.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hstate_before.
-      }
-      {
-        exact Hnot_completed.
-      }
-    }
-    assert
-      (Hskipped_before :
-        slot_number_skipped
-          (slot_number s)
-          (mls_skipped_slots (cls_chorus st_before)) = false).
-    {
-      eapply
-        cadence_liveness_skipped_state_false_from_no_skipped_by_later_time.
-      {
-        exact Htr.
-      }
-      {
-        exact Hprefix.
-      }
-      {
-        exact Hstep.
-      }
-      {
-        exact Hsuffix.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hstate_before.
-      }
-      {
-        exact Hnot_skipped.
-      }
-    }
-    assert
-      (Hcompleted_after :
-        slot_number_completed
-          (slot_number s)
-          (mls_completed_slots (cls_chorus st_after)) = false).
-    {
-      destruct
-        (slot_number_completed
-           (slot_number s)
-           (mls_completed_slots (cls_chorus st_after)))
-      eqn:Hcompleted_after.
-      {
-        assert
-          (Hsource :
-            cadence_completed_slots_source st_before outputs st_after).
-        {
-          eapply
-            (cadence_honest_timer_handler_completed_slots_source
-               validators network_delta phase_gap clock_epsilon
-               proposal_root proposal_chunk proposal_merkle_proof
-               fallback_reencoded_chunk fallback_reencoded_merkle_proof
-               decrypt_share recover_proposals fallback_decoded_root
-               sign_proposal_root sign_entry sign_fallback_entry
-               sign_fallback_slot sign_commit_entries
-               valid_fast_metablock valid_fast_commit_certificate
-               valid_mvba_input valid_mvba_certificate
-               try_fast_commit_certificate try_fallback_metablock
-               conductor_config acs_decision_delay
-               (local_clock v (te_time ev)) v
-               (CTimerChorus (MTimerMvba s)) st_before).
-          exact Hhandler.
-        }
-        destruct
-          (Hsource (slot_number s) Hcompleted_after)
-          as [Hcompleted_before' | Hcompleted_output].
-        {
-          rewrite Hcompleted_before in Hcompleted_before'.
-          discriminate.
-        }
-        {
-          exfalso.
-          apply Hnot_completed.
-          exists ev.
-          repeat split; try assumption.
-          {
-            apply Nat.le_refl.
-          }
-          {
-            destruct ev as [event_time event_kind].
-            cbn in Hkind |- *.
-            subst event_kind.
-            cbn.
-            split.
-            {
-              reflexivity.
-            }
-            {
-              exact Hcompleted_output.
-            }
-          }
-        }
-      }
-      {
-        reflexivity.
-      }
-    }
-    assert
-      (Hskipped_after :
-        slot_number_skipped
-          (slot_number s)
-          (mls_skipped_slots (cls_chorus st_after)) = false).
-    {
-      destruct
-        (slot_number_skipped
-           (slot_number s)
-           (mls_skipped_slots (cls_chorus st_after)))
-      eqn:Hskipped_after.
-      {
-        assert
-          (Hsource :
-            cadence_skipped_slots_source st_before outputs st_after).
-        {
-          eapply
-            (cadence_honest_timer_handler_skipped_slots_source
-               validators network_delta phase_gap clock_epsilon
-               proposal_root proposal_chunk proposal_merkle_proof
-               fallback_reencoded_chunk fallback_reencoded_merkle_proof
-               decrypt_share recover_proposals fallback_decoded_root
-               sign_proposal_root sign_entry sign_fallback_entry
-               sign_fallback_slot sign_commit_entries
-               valid_fast_metablock valid_fast_commit_certificate
-               valid_mvba_input valid_mvba_certificate
-               try_fast_commit_certificate try_fallback_metablock
-               conductor_config acs_decision_delay
-               (local_clock v (te_time ev)) v
-               (CTimerChorus (MTimerMvba s)) st_before).
-          exact Hhandler.
-        }
-        destruct
-          (Hsource (slot_number s) Hskipped_after)
-          as
-            [Hskipped_before'
-            | [opened [Hlt [Hnot_opened
-                [Hnot_completed_before Hopened_output]]]]].
-        {
-          rewrite Hskipped_before in Hskipped_before'.
-          discriminate.
-        }
-        {
-          exfalso.
-          apply Hnot_skipped.
-          eapply cadence_skipped_observation_by_time.
-          {
-            exact Hhonest.
-          }
-          {
-            exact Htr.
-          }
-          {
-            exact Hprefix.
-          }
-          {
-            exact Hstep.
-          }
-          {
-            exact Hsuffix.
-          }
-          {
-            apply Nat.le_refl.
-          }
-          {
-            exact Hstate_before.
-          }
-          {
-            exact Hstate_after.
-          }
-          {
-            exact Hskipped_after.
-          }
-          {
-            exact Hlt.
-          }
-          {
-            exact Hnot_opened.
-          }
-          {
-            exact Hnot_completed_before.
-          }
-          {
-            destruct ev as [event_time event_kind].
-            cbn in Hkind |- *.
-            subst event_kind.
-            cbn.
-            split.
-            {
-              reflexivity.
-            }
-            {
-              exact Hopened_output.
-            }
-          }
-        }
-      }
-      {
-        reflexivity.
-      }
-    }
-    assert (Hresolved_after : slot_resolved s (cls_chorus st_after) = false).
-    {
-      unfold slot_resolved, slot_number_resolved.
-      rewrite Hcompleted_after, Hskipped_after.
-      reflexivity.
-    }
-    assert
-      (Hretry :
-        In
-          (ScheduleTimerAt
-             (local_clock v (te_time ev) + retry_interval)
-             (CTimerChorus (MTimerMvba s)))
-          timer_commands).
-    {
-      eapply cadence_honest_mvba_timer_schedules_retry_if_unresolved.
-      {
-        exact Hhandler.
-      }
-      {
-        exact Hresolved_after.
-      }
-    }
-    unfold event_schedules_timer.
-    exists timer_commands.
-    split.
-    {
-      destruct ev as [event_time event_kind].
-      cbn in Hkind |- *.
-      subst event_kind.
-      cbn.
-      split; reflexivity.
-    }
-    {
-      exact Hretry.
-    }
-  Qed.
-
-  (**
-    An opened, unresolved slot cannot stop retrying before [cutoff].  The
-    initial MVBA command comes from the executable open-slot handler, and each
-    unresolved firing schedules the next command.  Generic bounded timer
-    fairness therefore supplies a firing strictly after [cutoff].
-  *)
-  Lemma cadence_unresolved_opened_slot_retries_after_cutoff
-      (tr : list CadenceEventT) (net : CadenceNetworkT)
-      (clock_skew timer_lag cutoff : nat)
-      (v : Validator) (slot_no : nat) :
-    @initialized_timed_execution CadenceTimedParamsT tr net ->
-    CadenceConductorSafetyEnvironment tr ->
-    @bounded_clock_skew
-      CadenceTimedParamsT
-      (@cadence_honest_node Validator node_is_honest)
-      clock_skew ->
-    @bounded_local_timer_fairness
-      CadenceTimedParamsT timer_lag tr (tn_time net) ->
-    @cadence_honest_node Validator node_is_honest v ->
-    cadence_slot_number_opened_by_time tr cutoff v slot_no ->
-    ~ cadence_slot_completed_by_time tr cutoff v slot_no ->
-    ~ cadence_slot_skipped_by_time tr cutoff v slot_no ->
-    (forall opened : SlotT,
-      slot_number opened = slot_no ->
-      slot_deadline opened + 2 * phase_gap + clock_epsilon <=
-        cutoff + clock_skew + retry_interval) ->
-    cutoff + 2 * clock_skew + retry_interval + timer_lag <=
-      tn_time net ->
-    exists opened ev_fire,
-      slot_number opened = slot_no /\
-      cadence_slot_opened_by_time tr cutoff v opened /\
-      In ev_fire tr /\
-      @event_timer CadenceTimedParamsT
-        v (CTimerChorus (MTimerMvba opened)) ev_fire /\
-      cutoff < te_time ev_fire /\
-      te_time ev_fire <=
-        cutoff + 2 * clock_skew + retry_interval + timer_lag.
-  Proof.
-    intros Hexec Hsafety Hskew Hfair Hhonest Hopened
-      Hnot_completed Hnot_skipped Hdeadline Hend.
-    destruct
-      (cadence_opened_observation_schedules_mvba
-         (tr:=tr) (net:=net) (v:=v) (t:=cutoff) (slot_no:=slot_no)
-         Hexec Hsafety Hhonest Hopened)
-      as (opened & ev_initial & Hslot & Hopened_exact & Hin_initial
-          & Hinitial_time & Hinitial_schedule).
-    assert
-      (Hnot_completed_opened :
-        ~ cadence_slot_completed_by_time
-            tr cutoff v (slot_number opened)).
-    {
-      rewrite Hslot.
-      exact Hnot_completed.
-    }
-    assert
-      (Hnot_skipped_opened :
-        ~ cadence_slot_skipped_by_time
-            tr cutoff v (slot_number opened)).
-    {
-      rewrite Hslot.
-      exact Hnot_skipped.
-    }
-    assert
-      (Hretry :
-        forall ev,
-          In ev tr ->
-          @event_timer CadenceTimedParamsT
-            v (CTimerChorus (MTimerMvba opened)) ev ->
-          te_time ev <= cutoff ->
-          @event_schedules_timer CadenceTimedParamsT
-            v (local_clock v (te_time ev) + retry_interval)
-            (CTimerChorus (MTimerMvba opened)) ev).
-    {
-      intros ev Hin Htimer Htime.
-      eapply cadence_liveness_mvba_timer_event_schedules_retry_if_unresolved.
-      {
-        exact Hexec.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hin.
-      }
-      {
-        exact Htimer.
-      }
-      {
-        intros Hcompleted.
-        apply Hnot_completed_opened.
-        destruct Hcompleted as
-          [ev_completed [Hin_completed [Hcompleted_time Hcompleted_output]]].
-        exists ev_completed.
-        split.
-        {
-          exact Hin_completed.
-        }
-        split.
-        {
-          lia.
-        }
-        {
-          exact Hcompleted_output.
-        }
-      }
-      {
-        intros Hskipped.
-        apply Hnot_skipped_opened.
-        destruct Hskipped as
-          [higher [ev_open
-            [Hhigher [Hin_open [Hopen_time
-              [Hopen_output [Hno_open Hno_completed]]]]]]].
-        exists higher, ev_open.
-        repeat split; try assumption.
-        lia.
-      }
-    }
-    destruct
-      (recurring_timer_fires_strictly_after_cutoff
-         (timed_params:=CadenceTimedParamsT)
-         (Eligible:=@cadence_honest_node Validator node_is_honest)
-         (tr:=tr) (end_time:=tn_time net)
-         (clock_skew:=clock_skew) (timer_lag:=timer_lag)
-         (retry_delay:=retry_interval) (cutoff:=cutoff)
-         (v:=v) (tm:=CTimerChorus (MTimerMvba opened))
-         (initial_deadline:=
-            slot_deadline opened + 2 * phase_gap + clock_epsilon)
-         (ev_initial:=ev_initial)
-         Hskew Hfair Hhonest Hin_initial Hinitial_schedule
-         Hinitial_time (Hdeadline opened Hslot)
-         ltac:(unfold retry_interval; lia)
-         Hretry Hend)
-      as [ev_fire [Hin_fire [Htimer [Hafter Hupper]]]].
-    exists opened, ev_fire.
-    repeat split; assumption.
-  Qed.
-
   Lemma cadence_projection_honest_slot_state
       (source_trace : list CadenceEventT) (watched_slot : SlotT)
       (source : CadenceNetworkT) :
@@ -5104,9 +4330,9 @@ Section McpCadenceLivenessProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries
+      sign_fallback_slot
       valid_fast_metablock valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       now me tm st = (outputs, st', sent, commands) ->
     own_slot_vote_reflected me s (get_slot_state s st) ->
     own_slot_vote_reflected me s (get_slot_state s st').
@@ -5135,9 +4361,9 @@ Section McpCadenceLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
+           sign_fallback_slot
            valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            now me me tm st
            (st':=st') (outs:=outputs) (sent:=sent)
            (timer_commands:=commands) s
@@ -5339,7 +4565,7 @@ Section McpCadenceLivenessProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     own_slot_vote_reflected
@@ -5358,9 +4584,9 @@ Section McpCadenceLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
+           sign_fallback_slot
            valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
         eqn:Hchorus.
@@ -5623,7 +4849,7 @@ Section McpCadenceLivenessProofs.
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-             try_fast_commit_certificate try_fallback_metablock
+             try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled) st)
@@ -6029,7 +5255,7 @@ Section McpCadenceLivenessProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st = (outputs, st', sent, timers) ->
     cadence_liveness_finalized_slots_completed_state st ->
@@ -6046,9 +5272,9 @@ Section McpCadenceLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
+           sign_fallback_slot
            valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
         eqn:Hchorus.
@@ -6280,7 +5506,7 @@ Section McpCadenceLivenessProofs.
              sign_proposal_root sign_entry sign_fallback_entry
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate valid_mvba_input
-             try_fast_commit_certificate try_fallback_metablock
+             try_fallback_metablock
              conductor_config acs_decision_delay
              (local_clock (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled) st)

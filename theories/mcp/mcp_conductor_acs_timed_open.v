@@ -228,6 +228,10 @@ Section McpConductorAcsTimedOpen.
       (st : McpLocalStateT) (entry : AcsTimedOpenReplayEntry) : Prop :=
     slot_opened (replay_slot entry) st = false /\
     slot_resolved (replay_slot entry) st = false /\
+    finalization_certificate_for
+      (replay_slot entry)
+      (mls_finalization_certificates
+         (add_open_slot (replay_slot entry) st)) = None /\
     replay_log_after_open entry =
       mls_log (open_slot_and_skip_lower (replay_slot entry) st).
 
@@ -250,6 +254,10 @@ Section McpConductorAcsTimedOpen.
     {
       reflexivity.
     }
+    split.
+    {
+      reflexivity.
+    }
     {
       exact Hlog.
     }
@@ -260,8 +268,10 @@ Section McpConductorAcsTimedOpen.
     acs_timed_open_entry_realizable_from_state st entry ->
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators sign_fallback_entry sign_commit_entries valid_mvba_input
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate
       (replay_validator entry)
       (MInputOpenSlot (replay_slot entry))
@@ -278,9 +288,9 @@ Section McpConductorAcsTimedOpen.
       slot_phase_timer_commands
         network_delta phase_gap clock_epsilon (replay_slot entry).
   Proof.
-    intros [Hopened [Hresolved Hlog]].
+    intros [Hopened [Hresolved [Hcertificate Hlog]]].
     simpl.
-    rewrite Hopened, Hresolved.
+    rewrite Hopened, Hresolved, Hcertificate.
     split.
     {
       rewrite Hlog.
@@ -367,7 +377,9 @@ Section McpConductorAcsTimedOpen.
     {
       change
         (mcp_input_handler
-           validators sign_fallback_entry sign_commit_entries valid_mvba_input
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate byzantine_input_handler
            (replay_validator entry)
            (MInputOpenSlot (replay_slot entry))

@@ -4721,7 +4721,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerOpenSlot slot_no) st =
       (outputs, st', sent, timers) ->
@@ -4777,7 +4777,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerChorus chorus_timer) st =
       (outputs, st', sent, timers) ->
@@ -4795,9 +4795,8 @@ Section McpCadenceAcsProofs.
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share fallback_decoded_root
          sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_mvba_input
-         try_fast_commit_certificate try_fallback_metablock
+         sign_fallback_slot valid_fast_metablock valid_mvba_input
+         try_fallback_metablock
          now me chorus_timer (cls_chorus st))
       as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands]
       eqn:Hchorus.
@@ -7002,7 +7001,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -7053,7 +7052,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -7104,7 +7103,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -7679,7 +7678,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st =
       (outputs, st', sent, timers) ->
@@ -7697,9 +7696,8 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
@@ -7767,7 +7765,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st =
       (outputs, st', sent, timers) ->
@@ -7785,9 +7783,8 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
@@ -7855,7 +7852,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me tm st =
       (outputs, st', sent, timers) ->
@@ -7873,9 +7870,8 @@ Section McpCadenceAcsProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            decrypt_share fallback_decoded_root
            sign_proposal_root sign_entry sign_fallback_entry
-           sign_fallback_slot sign_commit_entries
-           valid_fast_metablock valid_mvba_input
-           try_fast_commit_certificate try_fallback_metablock
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock
            now me chorus_timer (cls_chorus st))
         as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
       destruct
@@ -8171,7 +8167,7 @@ Section McpCadenceAcsProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_byzantine_timer_handler
       now me tm (CadenceHonestNodeState st) =
@@ -8190,7 +8186,7 @@ Section McpCadenceAcsProofs.
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
          valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
          conductor_config acs_decision_delay
          now me tm st)
       as [[[outputs0 honest_st'] sent0] timers0].
@@ -8426,7 +8422,7 @@ Section McpCadenceAcsProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_byzantine_timer_handler
       now me tm st =
@@ -8447,7 +8443,7 @@ Section McpCadenceAcsProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
            valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
            conductor_config acs_decision_delay
            now me tm honest_state)
         as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
@@ -8860,7 +8856,7 @@ Section McpCadenceAcsProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_byzantine_timer_handler
       now me tm st =
@@ -8881,7 +8877,7 @@ Section McpCadenceAcsProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
            valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
            conductor_config acs_decision_delay
            now me tm honest_state)
         as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
@@ -9075,7 +9071,7 @@ Section McpCadenceAcsProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_byzantine_timer_handler
       now me tm st =
@@ -9096,7 +9092,7 @@ Section McpCadenceAcsProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
            valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
            conductor_config acs_decision_delay
            now me tm honest_state)
         as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
@@ -9290,7 +9286,7 @@ Section McpCadenceAcsProofs.
       sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       cadence_byzantine_timer_handler
       now me tm st =
@@ -9311,7 +9307,7 @@ Section McpCadenceAcsProofs.
            sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
            valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
            conductor_config acs_decision_delay
            now me tm honest_state)
         as [[[outputs0 honest_state'] sent0] timers0] eqn:Hhonest.
@@ -10349,7 +10345,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10398,7 +10394,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10436,7 +10432,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10499,7 +10495,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10559,7 +10555,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10631,7 +10627,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide window) st =
       (outputs, st', sent, timers) ->
@@ -10689,7 +10685,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide timer_window) st =
       (outputs, st', sent, timers) ->
@@ -10774,7 +10770,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide timer_window) st =
       (outputs, st', sent, timers) ->
@@ -10848,7 +10844,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide timer_window) st =
       (outputs, st', sent, timers) ->
@@ -10917,7 +10913,7 @@ Section McpCadenceAcsProofs.
       sign_fallback_slot sign_commit_entries
       valid_fast_metablock valid_fast_commit_certificate
       valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       conductor_config acs_decision_delay
       now me (CTimerAcsDecide timer_window) st =
       (outputs, st', sent, timers) ->
@@ -11103,7 +11099,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerChorus chorus_timer) st)
@@ -11130,7 +11126,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerOpenSlot open_slot) st)
@@ -11157,7 +11153,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerAcsDecide timer_window) st)
@@ -11336,7 +11332,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerChorus chorus_timer) st)
@@ -11363,7 +11359,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerOpenSlot open_slot) st)
@@ -11390,7 +11386,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerAcsDecide timer_window) st)
@@ -11490,7 +11486,7 @@ Section McpCadenceAcsProofs.
          sign_fallback_slot sign_commit_entries
          valid_fast_metablock valid_fast_commit_certificate
          valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
          conductor_config acs_decision_delay
          (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
          (st_owner scheduled) (st_timer scheduled) st)
@@ -11534,7 +11530,7 @@ Section McpCadenceAcsProofs.
         sign_fallback_slot sign_commit_entries
         valid_fast_metablock valid_fast_commit_certificate
         valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
         conductor_config acs_decision_delay
         now v (CTimerAcsDecide window) st =
         (outputs, st_after, sent, timers) /\
@@ -11601,7 +11597,7 @@ Section McpCadenceAcsProofs.
          sign_fallback_slot sign_commit_entries
          valid_fast_metablock valid_fast_commit_certificate
          valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
          conductor_config acs_decision_delay
          (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
          (st_owner scheduled) (CTimerAcsDecide window) st)
@@ -11797,7 +11793,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerChorus chorus_timer) st)
@@ -11824,7 +11820,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerOpenSlot open_slot) st)
@@ -11851,7 +11847,7 @@ Section McpCadenceAcsProofs.
              sign_fallback_slot sign_commit_entries
              valid_fast_metablock valid_fast_commit_certificate
              valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
              conductor_config acs_decision_delay
              (@local_time CadenceTimedParamsT v event_time)
              v (CTimerAcsDecide timer_window) st)
@@ -11963,7 +11959,7 @@ Section McpCadenceAcsProofs.
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
          valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
          conductor_config acs_decision_delay
          (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
          (st_owner scheduled) (st_timer scheduled) st_before)
@@ -12060,7 +12056,7 @@ Section McpCadenceAcsProofs.
          sign_proposal_root sign_entry sign_fallback_entry
          sign_fallback_slot sign_commit_entries valid_fast_metablock valid_fast_commit_certificate
          valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
          conductor_config acs_decision_delay
          (@local_time CadenceTimedParamsT (st_owner scheduled) event_time)
          (st_owner scheduled) (st_timer scheduled) st_before)
@@ -12394,7 +12390,7 @@ Section McpCadenceAcsProofs.
         sign_fallback_slot sign_commit_entries
         valid_fast_metablock valid_fast_commit_certificate
         valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
         conductor_config acs_decision_delay
         now v (CTimerAcsDecide window) st_before =
         (outputs, st_after, sent, timers) /\
@@ -12438,7 +12434,7 @@ Section McpCadenceAcsProofs.
             sign_fallback_slot sign_commit_entries
             valid_fast_metablock valid_fast_commit_certificate
             valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
             conductor_config acs_decision_delay
             now v (CTimerAcsDecide window) st_before =
             (outputs, st_after, sent, timers) /\
@@ -12733,7 +12729,7 @@ Section McpCadenceAcsProofs.
         sign_fallback_slot sign_commit_entries
         valid_fast_metablock valid_fast_commit_certificate
         valid_mvba_input
-        try_fast_commit_certificate try_fallback_metablock
+        try_fallback_metablock
         conductor_config acs_decision_delay
         now v (CTimerAcsDecide window) st_before =
         (outputs, st_after, sent, timers) /\
@@ -12885,7 +12881,7 @@ Section McpCadenceAcsProofs.
         sign_fallback_slot sign_commit_entries
         valid_fast_metablock valid_fast_commit_certificate
         valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
         conductor_config acs_decision_delay
         now v (CTimerAcsDecide window) st_before =
         (outputs, st_after, sent, timers) /\
@@ -12924,7 +12920,7 @@ Section McpCadenceAcsProofs.
             sign_fallback_slot sign_commit_entries
             valid_fast_metablock valid_fast_commit_certificate
             valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
             conductor_config acs_decision_delay
             now v (CTimerAcsDecide window) st_before =
             (outputs, st_after, sent, timers) /\

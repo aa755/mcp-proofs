@@ -1249,9 +1249,9 @@ Section McpCadenceProtocol.
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share fallback_decoded_root
             sign_proposal_root sign_entry sign_fallback_entry
-            sign_fallback_slot sign_commit_entries
+            sign_fallback_slot
             valid_fast_metablock valid_mvba_input
-            try_fast_commit_certificate try_fallback_metablock
+            try_fallback_metablock
             now me chorus_timer (cls_chorus st) in
         let '(outputs, st', routed_sent, routed_timers) :=
           cadence_finish_chorus_step

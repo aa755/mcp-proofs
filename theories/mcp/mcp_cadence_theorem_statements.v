@@ -1464,8 +1464,15 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_timer_fairness :
       @bounded_local_timer_fairness
         CadenceTimedParamsT timer_lag tr (tn_time net);
+    (**
+      Reliable partially synchronous packet delivery.  An honest-to-honest
+      packet sent at global time [r], including before GST, is delivered by
+      [max GST r + network_delta] whenever the finite trace reaches that
+      deadline.  This is the paper's reliable-channel model; it does not depend
+      on protocol retransmission.
+    *)
     cadence_public_liveness_network_delivery :
-      @bounded_delivery_after
+      @reliable_delivery_across_gst
         CadenceTimedParamsT
         GST network_delta
         cadence_reliable_packet tr (tn_time net);
@@ -2002,7 +2009,8 @@ Section McpCadencePublicSafetyStatement.
     Public finite-observation liveness theorem for the executable
     Cadence/Conductor--Chorus composition.
 
-    [CadenceLivenessPublicEnvironment] supplies only clock, timer, post-GST
+    [CadenceLivenessPublicEnvironment] supplies only clock, timer, reliable
+    partially synchronous
     network, validator-set, DA, ACS, MVBA, and verifier contracts.  The
     additional [CadenceSafetyEnvironment] premise supplies the cryptographic
     binding and third-party agreement contracts needed to establish causal

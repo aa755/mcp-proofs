@@ -5466,13 +5466,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     mls_log st' = mls_log st.
   Proof.
@@ -5502,13 +5502,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     mcp_local_state_wf st'.
   Proof.
@@ -5539,13 +5539,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     mcp_local_state_uses_slots slot_ok st'.
   Proof.
@@ -5578,13 +5578,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     mcp_local_state_vectors_satisfy P st'.
   Proof.
@@ -5616,13 +5616,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     mcp_local_state_log_resolution_wf st'.
   Proof.
@@ -5652,13 +5652,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     completed_slots_source st outs st'.
   Proof.
@@ -5690,13 +5690,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     opened_slots_source st outs st'.
   Proof.
@@ -5800,13 +5800,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     exact_opened_slots_source st outs st'.
   Proof.
@@ -5838,13 +5838,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     completed_slots_preserved st st'.
   Proof.
@@ -5876,13 +5876,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     opened_slots_preserved st st'.
   Proof.
@@ -5914,13 +5914,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     skipped_slots_preserved st st'.
   Proof.
@@ -5952,13 +5952,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     skipped_slots_source st outs st'.
   Proof.
@@ -5990,13 +5990,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     mls_log st' = mls_log st.
   Proof.
@@ -6010,13 +6010,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     exact_opened_slots_source st outs st'.
   Proof.
@@ -6031,13 +6031,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     mcp_local_state_wf st'.
   Proof.
@@ -6053,13 +6053,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     mcp_local_state_uses_slots slot_ok st'.
   Proof.
@@ -6075,13 +6075,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     mcp_local_state_vectors_satisfy P st'.
   Proof.
@@ -6096,13 +6096,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     mcp_local_state_log_resolution_wf st'.
   Proof.
@@ -6116,13 +6116,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     completed_slots_source st outs st'.
   Proof.
@@ -6136,13 +6136,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     opened_slots_source st outs st'.
   Proof.
@@ -6156,13 +6156,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     completed_slots_preserved st st'.
   Proof.
@@ -6176,13 +6176,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     opened_slots_preserved st st'.
   Proof.
@@ -6196,13 +6196,13 @@ Section McpTimerHandlerProofs.
     let '(_, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     skipped_slots_preserved st st'.
   Proof.
@@ -6216,13 +6216,13 @@ Section McpTimerHandlerProofs.
     let '(outs, st', _, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     skipped_slots_source st outs st'.
   Proof.
@@ -6238,161 +6238,6 @@ Section McpTimerHandlerProofs.
     reflexivity.
   Qed.
 
-  Lemma retry_stored_message_sent_length_le
-      {Message : Type}
-      (wrap : Message -> McpMessageT) (stored : option Message) :
-    length (retry_stored_message validators wrap stored) <=
-    length validators.
-  Proof.
-    destruct stored as [msg|]; simpl.
-    {
-      rewrite broadcast_length.
-      lia.
-    }
-    {
-      lia.
-    }
-  Qed.
-
-  Lemma retry_fast_commit_certificate_sent_length_le
-      (s : SlotT) (candidates all_votes : list CommitVoteRecordT) :
-    length
-      (@retry_fast_commit_certificate
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         validators try_fast_commit_certificate s candidates all_votes) <=
-    length validators.
-  Proof.
-    induction candidates as [|vote rest IH]; simpl.
-    {
-      lia.
-    }
-    destruct
-      (try_fast_commit_certificate
-         s (commit_vote_entries vote) all_votes) as [cert|].
-    {
-      rewrite broadcast_length.
-      lia.
-    }
-    {
-      exact IH.
-    }
-  Qed.
-
-  Lemma retry_fallback_commit_certificate_sent_length_le
-      (s : SlotT)
-      (candidates all_votes : list FallbackCommitVoteRecord) :
-    length
-      (@retry_fallback_commit_certificate
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
-         s candidates all_votes) <=
-    length validators.
-  Proof.
-    induction candidates as [|vote rest IH]; simpl.
-    {
-      lia.
-    }
-    destruct
-      (try_fallback_commit_certificate
-         validators sign_fallback_entry sign_commit_entries
-         s (fallback_commit_vote_entries vote) all_votes) as [cert|].
-    {
-      rewrite broadcast_length.
-      lia.
-    }
-    {
-      exact IH.
-    }
-  Qed.
-
-  Lemma retry_fast_block_sent_length_le
-      (s : SlotT) (slot_state : McpSlotStateT) :
-    length
-      (@retry_fast_block
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
-         validators s slot_state) <=
-    length validators.
-  Proof.
-    unfold retry_fast_block.
-    destruct (mss_fast_block_sent slot_state); simpl.
-    {
-      destruct
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state)) as [mb|];
-        simpl.
-      {
-        rewrite broadcast_length.
-        lia.
-      }
-      {
-        lia.
-      }
-    }
-    {
-      lia.
-    }
-  Qed.
-
-  Lemma retry_own_vote_sent_length_le
-      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
-    length
-      (@retry_own_vote
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
-         validators decrypt_share sign_entry me s slot_state) <=
-    length validators.
-  Proof.
-    unfold retry_own_vote.
-    destruct (mss_own_vote_sent slot_state); simpl.
-    {
-      rewrite broadcast_length.
-      lia.
-    }
-    {
-      lia.
-    }
-  Qed.
-
-  Lemma retry_slot_messages_sent_length_le
-      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
-    length
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state) <=
-    7 * length validators.
-  Proof.
-    unfold retry_slot_messages.
-    repeat rewrite List.length_app.
-    pose proof
-      (retry_own_vote_sent_length_le me s slot_state) as Hvote.
-    pose proof
-      (retry_stored_message_sent_length_le
-         MMsgFallbackVote (own_fallback_vote_message me s slot_state))
-      as Hfallback.
-    pose proof (retry_fast_block_sent_length_le s slot_state) as Hfast.
-    pose proof
-      (retry_stored_message_sent_length_le
-         MMsgCommitVote (own_commit_vote_message me s slot_state))
-      as Hcommit.
-    pose proof
-      (retry_stored_message_sent_length_le
-         MMsgFallbackCommitVote
-         (own_fallback_commit_vote_message me s slot_state))
-      as Hfallback_commit.
-    pose proof
-      (retry_fast_commit_certificate_sent_length_le
-         s (mss_commit_votes slot_state) (mss_commit_votes slot_state))
-      as Hfast_cert.
-    pose proof
-      (retry_fallback_commit_certificate_sent_length_le
-         s
-         (mss_fallback_commit_votes slot_state)
-         (mss_fallback_commit_votes slot_state))
-      as Hfallback_cert.
-    lia.
-  Qed.
-
   Lemma broadcast_message_body
       (dst : Validator) (body msg : McpMessageT) :
     In (dst, body) (broadcast validators msg) ->
@@ -6404,361 +6249,6 @@ Section McpTimerHandlerProofs.
     destruct Hin as [dst' [Heq _]].
     inversion Heq.
     reflexivity.
-  Qed.
-
-  Lemma retry_stored_message_body
-      {Message : Type}
-      (wrap : Message -> McpMessageT) (stored : option Message)
-      (dst : Validator) (body : McpMessageT) :
-    In (dst, body) (retry_stored_message validators wrap stored) ->
-    exists msg,
-      stored = Some msg /\
-      body = wrap msg.
-  Proof.
-    destruct stored as [msg|]; simpl.
-    {
-      intros Hin.
-      exists msg.
-      split.
-      {
-        reflexivity.
-      }
-      {
-        eapply broadcast_message_body.
-        exact Hin.
-      }
-    }
-    {
-      contradiction.
-    }
-  Qed.
-
-  Lemma retry_own_vote_body
-      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (dst : Validator) (body : McpMessageT) :
-    In
-      (dst, body)
-      (@retry_own_vote
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
-         validators decrypt_share sign_entry me s slot_state) ->
-    body =
-      MMsgVote
-        (vote_message_for decrypt_share sign_entry me s slot_state).
-  Proof.
-    unfold retry_own_vote.
-    destruct (mss_own_vote_sent slot_state); simpl.
-    {
-      apply broadcast_message_body.
-    }
-    {
-      contradiction.
-    }
-  Qed.
-
-  Lemma retry_fast_block_body
-      (s : SlotT) (slot_state : McpSlotStateT)
-      (dst : Validator) (body : McpMessageT) :
-    In
-      (dst, body)
-      (@retry_fast_block
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
-         validators s slot_state) ->
-    exists mb,
-      body = MMsgFastBlock s mb.
-  Proof.
-    unfold retry_fast_block.
-    destruct (mss_fast_block_sent slot_state); simpl.
-    {
-      destruct
-        (fast_metablock_from_evidence
-           s (mss_evidence slot_state)) as [mb|]; simpl.
-      {
-        intros Hin.
-        exists mb.
-        eapply broadcast_message_body.
-        exact Hin.
-      }
-      {
-        contradiction.
-      }
-    }
-    {
-      contradiction.
-    }
-  Qed.
-
-  Lemma retry_fast_commit_certificate_body
-      (s : SlotT) (candidates all_votes : list CommitVoteRecordT)
-      (dst : Validator) (body : McpMessageT) :
-    In
-      (dst, body)
-      (@retry_fast_commit_certificate
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         validators try_fast_commit_certificate s candidates all_votes) ->
-    exists entries cert,
-      body = MMsgFastCommitQC s entries cert.
-  Proof.
-    induction candidates as [|vote rest IH]; simpl.
-    {
-      contradiction.
-    }
-    destruct
-      (try_fast_commit_certificate
-         s (commit_vote_entries vote) all_votes) as [cert|].
-    {
-      intros Hin.
-      exists (commit_vote_entries vote), cert.
-      eapply broadcast_message_body.
-      exact Hin.
-    }
-    {
-      exact IH.
-    }
-  Qed.
-
-  Lemma retry_fallback_commit_certificate_body
-      (s : SlotT)
-      (candidates all_votes : list FallbackCommitVoteRecord)
-      (dst : Validator) (body : McpMessageT) :
-    In
-      (dst, body)
-      (@retry_fallback_commit_certificate
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
-         s candidates all_votes) ->
-    exists entries cert,
-      body = MMsgFallbackCommitQC s entries cert.
-  Proof.
-    induction candidates as [|vote rest IH]; simpl.
-    {
-      contradiction.
-    }
-    destruct
-      (try_fallback_commit_certificate
-         validators sign_fallback_entry sign_commit_entries
-         s (fallback_commit_vote_entries vote) all_votes) as [cert|].
-    {
-      intros Hin.
-      exists (fallback_commit_vote_entries vote), cert.
-      eapply broadcast_message_body.
-      exact Hin.
-    }
-    {
-      exact IH.
-    }
-  Qed.
-
-  Lemma retry_slot_messages_vote_source
-      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (vote : VoteMessageT) :
-    In
-      (dst, MMsgVote vote)
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state) ->
-    vote =
-      vote_message_for decrypt_share sign_entry me s slot_state.
-  Proof.
-    unfold retry_slot_messages.
-    intro Hin.
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hvote | Hin].
-    {
-      pose proof
-        (retry_own_vote_body me s slot_state dst (MMsgVote vote) Hvote)
-        as Hbody.
-      inversion Hbody.
-      reflexivity.
-    }
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hfast | Hin].
-    {
-      destruct
-        (retry_fast_block_body s slot_state dst (MMsgVote vote) Hfast)
-        as [mb Hbody].
-      pose proof
-        (f_equal
-           (fun msg =>
-              match msg with
-              | MMsgVote _ => true
-              | _ => false
-              end)
-           Hbody) as Htag.
-      discriminate Htag.
-    }
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hfast_cert | Hfallback_cert].
-    {
-      destruct
-        (retry_fast_commit_certificate_body
-           s (mss_commit_votes slot_state) (mss_commit_votes slot_state)
-           dst (MMsgVote vote) Hfast_cert)
-        as [entries [cert Hbody]].
-      pose proof
-        (f_equal
-           (fun msg =>
-              match msg with
-              | MMsgVote _ => true
-              | _ => false
-              end)
-           Hbody) as Htag.
-      discriminate Htag.
-    }
-    {
-      destruct
-        (retry_fallback_commit_certificate_body
-           s
-           (mss_fallback_commit_votes slot_state)
-           (mss_fallback_commit_votes slot_state)
-           dst (MMsgVote vote) Hfallback_cert)
-        as [entries [cert Hbody]].
-      pose proof
-        (f_equal
-           (fun msg =>
-              match msg with
-              | MMsgVote _ => true
-              | _ => false
-              end)
-           Hbody) as Htag.
-      discriminate Htag.
-    }
-  Qed.
-
-  Lemma retry_slot_messages_body
-      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (body : McpMessageT) :
-    In
-      (dst, body)
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state) ->
-    (exists vote, body = MMsgVote vote) \/
-    (exists mb, body = MMsgFastBlock s mb) \/
-    (exists entries cert, body = MMsgFastCommitQC s entries cert) \/
-    (exists entries cert, body = MMsgFallbackCommitQC s entries cert).
-  Proof.
-    unfold retry_slot_messages.
-    intro Hin.
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hvote | Hin].
-    {
-      pose proof
-        (retry_own_vote_body me s slot_state dst body Hvote)
-        as Hbody.
-      left.
-      exists
-        (vote_message_for decrypt_share sign_entry me s slot_state).
-      exact Hbody.
-    }
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hfast | Hin].
-    {
-      destruct
-        (retry_fast_block_body s slot_state dst body Hfast)
-        as [mb Hbody].
-      right.
-      left.
-      exists mb.
-      exact Hbody.
-    }
-    apply List.in_app_or in Hin.
-    destruct Hin as [Hfast_cert | Hfallback_cert].
-    {
-      destruct
-        (retry_fast_commit_certificate_body
-           s (mss_commit_votes slot_state) (mss_commit_votes slot_state)
-           dst body Hfast_cert)
-        as [entries [cert Hbody]].
-      right.
-      right.
-      left.
-      exists entries, cert.
-      exact Hbody.
-    }
-    {
-      destruct
-        (retry_fallback_commit_certificate_body
-           s
-           (mss_fallback_commit_votes slot_state)
-           (mss_fallback_commit_votes slot_state)
-           dst body Hfallback_cert)
-        as [entries [cert Hbody]].
-      right.
-      right.
-      right.
-      exists entries, cert.
-      exact Hbody.
-    }
-  Qed.
-
-  Lemma retry_slot_messages_no_commit_vote
-      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (vote : CommitVoteRecordT) :
-    ~ In
-      (dst, MMsgCommitVote vote)
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state).
-  Proof.
-    intros Hin.
-    destruct
-      (retry_slot_messages_body
-         me dst s slot_state (MMsgCommitVote vote) Hin)
-      as [[stored Hbody] |
-          [[mb Hbody] |
-           [[entries [cert Hbody]] |
-            [entries [cert Hbody]]]]];
-      discriminate.
-  Qed.
-
-  Lemma retry_slot_messages_no_fallback_vote
-      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (vote : FallbackVoteMessageT) :
-    ~ In
-      (dst, MMsgFallbackVote vote)
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state).
-  Proof.
-    intros Hin.
-    destruct
-      (retry_slot_messages_body
-         me dst s slot_state (MMsgFallbackVote vote) Hin)
-      as [[stored Hbody] |
-          [[mb Hbody] |
-           [[entries [cert Hbody]] |
-            [entries [cert Hbody]]]]];
-      discriminate.
-  Qed.
-
-  Lemma retry_slot_messages_no_fallback_commit_vote
-      (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig) :
-    ~ In
-      (dst, MMsgFallbackCommitVote vote)
-      (@retry_slot_messages
-         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators decrypt_share sign_entry
-         sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state).
-  Proof.
-    intros Hin.
-    destruct
-      (retry_slot_messages_body
-         me dst s slot_state (MMsgFallbackCommitVote vote) Hin)
-      as [[stored Hbody] |
-          [[mb Hbody] |
-           [[entries [cert Hbody]] |
-            [entries [cert Hbody]]]]];
-      discriminate.
   Qed.
 
   Lemma dissemination_messages_length (proposal : ProposalT) :
@@ -6782,6 +6272,31 @@ Section McpTimerHandlerProofs.
     own_slot_proposal me proposal &&
     active_participating (proposal_slot proposal) st &&
     bool_decide (slot_start network_delta (proposal_slot proposal) <= now).
+
+  Lemma pending_proposal_due_not_resolved
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    pending_proposal_due_for_dissemination me now st proposal = true ->
+    slot_resolved (proposal_slot proposal) st = false.
+  Proof.
+    unfold pending_proposal_due_for_dissemination.
+    rewrite !andb_true_iff.
+    intros [[[Hnot_resolved _Hown] _Hactive] _Hstart].
+    apply Bool.negb_true_iff in Hnot_resolved.
+    exact Hnot_resolved.
+  Qed.
+
+  Lemma pending_proposal_due_active_participating
+      (me : Validator) (now : LocalTime) (st : McpLocalStateT)
+      (proposal : ProposalT) :
+    pending_proposal_due_for_dissemination me now st proposal = true ->
+    active_participating (proposal_slot proposal) st = true.
+  Proof.
+    unfold pending_proposal_due_for_dissemination.
+    rewrite !andb_true_iff.
+    intros [[[_Hnot_resolved _Hown] Hactive] _Hstart].
+    exact Hactive.
+  Qed.
 
   Lemma partition_due_proposals_sent_length_le_due
       (me : Validator) (now : LocalTime) (st : McpLocalStateT)
@@ -7351,13 +6866,13 @@ Section McpTimerHandlerProofs.
     let '(_, _, sent, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     length sent <=
     (active_slot_bound + length validators + 9) * length validators.
@@ -7403,12 +6918,7 @@ Section McpTimerHandlerProofs.
         (Hslot_bound :
           length (slot_proposers s) + 2 <= length validators + 2)
         by (pose proof (Hproposers s); lia);
-      try nia.
-    rewrite List.length_app.
-    pose proof
-      (retry_slot_messages_sent_length_le
-         me s (get_slot_state s st')) as Hretry.
-    nia.
+      nia.
   Qed.
 
   Lemma slot_phase_timer_step_sent_length_le_with_active_due_bound
@@ -7424,13 +6934,13 @@ Section McpTimerHandlerProofs.
     let '(_, _, sent, _) :=
       @slot_phase_timer_step
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock me now tm st in
     length sent <=
     (active_slot_bound + length validators + 9) * length validators.
@@ -7460,62 +6970,28 @@ Section McpTimerHandlerProofs.
       nia.
     }
     all:
-      destruct (active_participating s st) eqn:Hactive.
-    all: try
-      (pose proof (slot_phase_step_sent_length_le me now s st) as Hstep;
-       destruct
-         (@slot_phase_step
-            Validator Payload Root Chunk MerkleProof Share Sig
-            FastCommitCert MvbaCert _
-            validators phase_gap
-            fallback_reencoded_chunk fallback_reencoded_merkle_proof
-            decrypt_share fallback_decoded_root sign_entry
-            sign_fallback_entry sign_fallback_slot valid_fast_metablock
-            valid_mvba_input try_fallback_metablock me now s st)
-         as [[outs st'] sent] eqn:Hphase;
-       simpl in Hstep |- *;
-       assert
-         (Hslot_bound :
-           length (slot_proposers s) + 2 <= length validators + 2)
-         by (pose proof (Hproposers s Hactive); lia);
-       nia).
-    all: try
-      (unfold slot_phase_step;
-       rewrite Hactive;
-       simpl;
-       lia).
-    {
-      pose proof (slot_phase_step_sent_length_le me now s st) as Hstep.
-      destruct
-        (@slot_phase_step
-           Validator Payload Root Chunk MerkleProof Share Sig
-           FastCommitCert MvbaCert _
-           validators phase_gap
-           fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           decrypt_share fallback_decoded_root sign_entry
-           sign_fallback_entry sign_fallback_slot valid_fast_metablock
-           valid_mvba_input try_fallback_metablock me now s st)
-        as [[outs st'] sent] eqn:Hphase.
-      simpl in Hstep |- *.
-      rewrite List.length_app.
-      pose proof
-        (retry_slot_messages_sent_length_le
-           me s (get_slot_state s st')) as Hretry.
-      assert
-        (Hslot_bound :
-          length (slot_proposers s) + 2 <= length validators + 2)
-        by (pose proof (Hproposers s Hactive); lia).
-      nia.
-    }
-    {
-      unfold slot_phase_step.
-      rewrite Hactive.
-      simpl.
-      pose proof
-        (retry_slot_messages_sent_length_le
-           me s (get_slot_state s st)) as Hretry.
-      nia.
-    }
+      (destruct (active_participating s st) eqn:Hactive;
+       [ pose proof (slot_phase_step_sent_length_le me now s st) as Hstep;
+         destruct
+           (@slot_phase_step
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators phase_gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share fallback_decoded_root sign_entry
+              sign_fallback_entry sign_fallback_slot valid_fast_metablock
+              valid_mvba_input try_fallback_metablock me now s st)
+           as [[outs st'] sent] eqn:Hphase;
+         simpl in Hstep |- *;
+         assert
+           (Hslot_bound :
+             length (slot_proposers s) + 2 <= length validators + 2)
+           by (pose proof (Hproposers s Hactive); lia);
+         nia
+       | unfold slot_phase_step;
+         rewrite Hactive;
+         simpl;
+         lia ]).
   Qed.
 
   Lemma honest_timer_handler_sent_length_le_with_due_bound
@@ -7529,13 +7005,13 @@ Section McpTimerHandlerProofs.
     let '(_, _, sent, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     length sent <=
     (active_slot_bound + length validators + 9) * length validators.
@@ -7559,13 +7035,13 @@ Section McpTimerHandlerProofs.
     let '(_, _, sent, _) :=
       @honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _
+        FastCommitCert MvbaCert _
         validators network_delta phase_gap
         proposal_root proposal_chunk proposal_merkle_proof
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share fallback_decoded_root sign_proposal_root sign_entry
-        sign_fallback_entry sign_fallback_slot sign_commit_entries
-        valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+        sign_fallback_entry sign_fallback_slot
+        valid_fast_metablock valid_mvba_input
         try_fallback_metablock now me tm st in
     length sent <=
     (active_slot_bound + length validators + 9) * length validators.
@@ -9654,31 +9130,7 @@ Section McpNetHandlerProofs.
         }
       }
       {
-        destruct
-          (bool_decide
-             (validator_member validators (vote_message_voter vote) = true /\
-              valid_vote_message (vote_message_voter vote) vote = true /\
-              slot_finalized (vote_message_slot vote) st = true));
-          simpl.
-        {
-          unfold retry_finalization_message.
-          destruct
-            (finalization_certificate_for
-               (vote_message_slot vote)
-               (mls_finalization_certificates st));
-            simpl.
-          {
-            unfold broadcast.
-            rewrite List.length_map.
-            nia.
-          }
-          {
-            nia.
-          }
-        }
-        {
-          nia.
-        }
+        lia.
       }
     }
     {
@@ -17240,8 +16692,8 @@ Section McpWrapperExactOpenedProofs.
       proposal_merkle_proof fallback_reencoded_chunk
       fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
-      sign_commit_entries valid_fast_metablock valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+       valid_fast_metablock valid_mvba_input
+       try_fallback_metablock
       byzantine_timer_handler now me tm (McpHonestState st) =
       (outs, McpHonestState st', sent, timer_commands) ->
     exact_opened_slots_source st outs st'.
@@ -17253,8 +16705,8 @@ Section McpWrapperExactOpenedProofs.
          proposal_merkle_proof fallback_reencoded_chunk
          fallback_reencoded_merkle_proof decrypt_share
          fallback_decoded_root sign_proposal_root sign_entry
-         sign_fallback_entry sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+         sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input
          try_fallback_metablock now me tm st)
       as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
     intros Hhandler.
@@ -17262,13 +16714,13 @@ Section McpWrapperExactOpenedProofs.
     pose proof
       (@honest_timer_handler_exact_opened_slots_source
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _ _ _
+         FastCommitCert MvbaCert _
          validators network_delta phase_gap proposal_root proposal_chunk
          proposal_merkle_proof fallback_reencoded_chunk
          fallback_reencoded_merkle_proof decrypt_share
          fallback_decoded_root sign_proposal_root sign_entry
-         sign_fallback_entry sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_mvba_input try_fast_commit_certificate
+         sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input
          try_fallback_metablock
          me now tm st) as Hsource.
     rewrite Hhonest in Hsource.
@@ -17617,14 +17069,12 @@ Section McpTimedExactOpenedProofs.
         pose proof
           (@mcp_timer_handler_honest_exact_opened_slots_source
              Validator Payload Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert ByzantineData _ _ _
+             FastCommitCert MvbaCert ByzantineData _
              validators network_delta phase_gap proposal_root proposal_chunk
              proposal_merkle_proof fallback_reencoded_chunk
              fallback_reencoded_merkle_proof decrypt_share
              fallback_decoded_root sign_proposal_root sign_entry
-             sign_fallback_entry sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_mvba_input try_fast_commit_certificate
-             try_fallback_metablock
+             sign_fallback_entry sign_fallback_slot valid_fast_metablock valid_mvba_input try_fallback_metablock
              byzantine_timer_handler
              (local_clock (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled) st st'
@@ -17787,9 +17237,8 @@ Section McpTimedExactOpenedProofs.
              proposal_merkle_proof fallback_reencoded_chunk
              fallback_reencoded_merkle_proof decrypt_share
              fallback_decoded_root sign_proposal_root sign_entry
-             sign_fallback_entry sign_fallback_slot sign_commit_entries
-             valid_fast_metablock valid_mvba_input try_fast_commit_certificate
-             try_fallback_metablock
+             sign_fallback_entry sign_fallback_slot
+             valid_fast_metablock valid_mvba_input try_fallback_metablock
              (local_clock (st_owner scheduled) event_time)
              (st_owner scheduled) (st_timer scheduled) st)
           as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.

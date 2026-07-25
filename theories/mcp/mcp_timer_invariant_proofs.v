@@ -153,9 +153,9 @@ Section McpTimerInvariantProofs.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share fallback_decoded_root
       sign_proposal_root sign_entry sign_fallback_entry
-      sign_fallback_slot sign_commit_entries
+      sign_fallback_slot
       valid_fast_metablock valid_mvba_input
-      try_fast_commit_certificate try_fallback_metablock
+      try_fallback_metablock
       now me tm st.
 
   Let canonical_timer_deadline : McpTimerT -> LocalTime :=
@@ -274,20 +274,9 @@ Section McpTimerInvariantProofs.
            valid_fast_metablock valid_mvba_input try_fallback_metablock
            me now s st)
         as [[outputs0 st0] sent0].
-      destruct (slot_resolved s st0) eqn:Hresolved.
-      {
-        intros Hhandler _ Hin.
-        inversion Hhandler; subst.
-        contradiction.
-      }
-      {
-        intros Hhandler Hbase Hin.
-        inversion Hhandler; subst.
-        destruct Hin as [Hcommand | []].
-        inversion Hcommand; subst.
-        unfold retry_interval.
-        lia.
-      }
+      intros Hhandler _ Hin.
+      inversion Hhandler; subst.
+      contradiction.
     }
   Qed.
 
@@ -435,14 +424,14 @@ Section McpTimerInvariantProofs.
           (@mcp_timer_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert ByzantineData
-             _ _ _ validators network_delta phase_gap
+             _ validators network_delta phase_gap
              proposal_root proposal_chunk proposal_merkle_proof
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share fallback_decoded_root
              sign_proposal_root sign_entry sign_fallback_entry
-             sign_fallback_slot sign_commit_entries
+             sign_fallback_slot
              valid_fast_metablock valid_mvba_input
-             try_fast_commit_certificate try_fallback_metablock
+              try_fallback_metablock
              byzantine_timer_handler
              (local_clock (st_owner fired) event_time)
              (st_owner fired) (st_timer fired)

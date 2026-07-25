@@ -2140,139 +2140,6 @@ Section McpProtocol.
        sent_vote ++ sent_fallback)
     else ([], st, []).
 
-  (**
-    A retry is requested one local-clock unit after the current handler call.
-    Under bounded skew and timer lag, the existing
-    [mcp_timer_reaction_lag]-style budget [2 * epsilon + lag + 1] therefore
-    bounds the corresponding global delay; retransmission needs no new timing
-    parameter in the public liveness theorem.
-  *)
-  Definition retry_interval : LocalTime := 1.
-
-  Definition own_fallback_vote_message
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : option FallbackVoteMessage :=
-    List.find
-      (fun vote =>
-         bool_decide
-           (fallback_vote_voter vote = me /\ fallback_vote_slot vote = s))
-      (mss_fallback_votes slot_state).
-
-  Definition own_commit_vote_message
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : option CommitVoteRecord :=
-    List.find
-      (fun vote =>
-         bool_decide
-           (commit_vote_voter vote = me /\ commit_vote_slot vote = s))
-      (mss_commit_votes slot_state).
-
-  Definition own_fallback_commit_vote_message
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : option FallbackCommitVoteRecord :=
-    List.find
-      (fun vote =>
-         bool_decide
-           (fallback_commit_vote_voter vote = me /\
-            fallback_commit_vote_slot vote = s))
-      (mss_fallback_commit_votes slot_state).
-
-  Fixpoint retry_fast_commit_certificate
-      (s : SlotT)
-      (candidates all_votes : list CommitVoteRecord)
-      : list (Validator * McpMessage) :=
-    match candidates with
-    | [] => []
-    | vote :: rest =>
-        let entries := commit_vote_entries vote in
-        match try_fast_commit_certificate s entries all_votes with
-        | Some cert => broadcast (MMsgFastCommitQC s entries cert)
-        | None => retry_fast_commit_certificate s rest all_votes
-        end
-    end.
-
-  Fixpoint retry_fallback_commit_certificate
-      (s : SlotT)
-      (candidates all_votes : list FallbackCommitVoteRecord)
-      : list (Validator * McpMessage) :=
-    match candidates with
-    | [] => []
-    | vote :: rest =>
-        let entries := fallback_commit_vote_entries vote in
-        match try_fallback_commit_certificate s entries all_votes with
-        | Some cert => broadcast (MMsgFallbackCommitQC s entries cert)
-        | None => retry_fallback_commit_certificate s rest all_votes
-        end
-    end.
-
-  Definition retry_fast_block
-      (s : SlotT) (slot_state : McpSlotState)
-      : list (Validator * McpMessage) :=
-    if mss_fast_block_sent slot_state
-    then
-      match fast_metablock_from_evidence s (mss_evidence slot_state) with
-      | Some mb => broadcast (MMsgFastBlock s mb)
-      | None => []
-      end
-    else [].
-
-  Definition retry_stored_message {Message : Type}
-      (wrap : Message -> McpMessage) (stored : option Message)
-      : list (Validator * McpMessage) :=
-    match stored with
-    | Some msg => broadcast (wrap msg)
-    | None => []
-    end.
-
-  (**
-    Recompute the validator's first-round vote from its frozen voting input.
-    Once [mss_own_vote_sent] is true, receive handling never extends
-    [mss_vote_chunks], so this produces the exact same vote and signatures as
-    the original deadline action without consulting untrusted received votes.
-  *)
-  Definition retry_own_vote
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : list (Validator * McpMessage) :=
-    if mss_own_vote_sent slot_state
-    then broadcast (MMsgVote (vote_message_for me s slot_state))
-    else [].
-
-  Definition retry_finalization_message
-      (s : SlotT) (st : McpLocalState)
-      : list (Validator * McpMessage) :=
-    match
-      finalization_certificate_for
-        s (mls_finalization_certificates st)
-    with
-    | Some cert => broadcast (retained_finalization_message cert)
-    | None => []
-    end.
-
-  (**
-    Re-send only protocol evidence already produced and retained by this honest
-    validator.  This is the executable retransmission needed when packets sent
-    before GST may be lost: after GST, a retry creates fresh packets covered by
-    the ordinary bounded-delivery contract.
-
-    The helper recomputes the validator's first-round vote from the frozen
-    [mss_vote_chunks] snapshot; it never selects a vote from the mixed
-    received-vote collection.  It also re-broadcasts a fast block
-    reconstructed from stored FastQCs and any commitment certificate
-    reconstructible from the locally stored quorum.  Duplicate deliveries are
-    harmless because receive handlers deduplicate votes by validator.
-  *)
-  Definition retry_slot_messages
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : list (Validator * McpMessage) :=
-    retry_own_vote me s slot_state ++
-    retry_fast_block s slot_state ++
-    retry_fast_commit_certificate
-      s (mss_commit_votes slot_state) (mss_commit_votes slot_state) ++
-    retry_fallback_commit_certificate
-      s
-      (mss_fallback_commit_votes slot_state)
-      (mss_fallback_commit_votes slot_state).
-
   Definition slot_start_timer_step
       (me : Validator) (now : LocalTime) (s : SlotT) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -2301,16 +2168,7 @@ Section McpProtocol.
     | MTimerMvba s =>
         let '(outs, st', sent) :=
           slot_phase_step me now s st in
-        let retry_sent :=
-          retry_slot_messages me s (get_slot_state s st') in
-        let retry_timers :=
-          if slot_resolved s st'
-          then []
-          else
-            [ScheduleTimerAt
-               (now + retry_interval)
-               (MTimerMvba s)] in
-        (outs, st', sent ++ retry_sent, retry_timers)
+        (outs, st', sent, [])
     end.
 
   Definition honest_timer_handler
@@ -2579,14 +2437,7 @@ Section McpProtocol.
               let st' := put_slot_state s slot_state st in
               slot_phase_step me now s st'
           end
-        else
-          ([], st,
-           if bool_decide
-                (validator_member (vote_message_voter vote) = true /\
-                 valid_vote_message (vote_message_voter vote) vote = true /\
-                 slot_finalized s st = true)
-           then retry_finalization_message s st
-           else [])
+        else ([], st, [])
     | MMsgFastBlock s mb =>
         if bool_decide
              (valid_fast_metablock mb = true /\
