@@ -2149,15 +2149,6 @@ Section McpProtocol.
   *)
   Definition retry_interval : LocalTime := 1.
 
-  Definition own_vote_message
-      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
-      : option VoteMessage :=
-    List.find
-      (fun vote =>
-         bool_decide
-           (vote_message_voter vote = me /\ vote_message_slot vote = s))
-      (mss_votes slot_state).
-
   Definition own_fallback_vote_message
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : option FallbackVoteMessage :=
@@ -2233,6 +2224,19 @@ Section McpProtocol.
     | None => []
     end.
 
+  (**
+    Recompute the validator's first-round vote from its frozen voting input.
+    Once [mss_own_vote_sent] is true, receive handling never extends
+    [mss_vote_chunks], so this produces the exact same vote and signatures as
+    the original deadline action without consulting untrusted received votes.
+  *)
+  Definition retry_own_vote
+      (me : Validator) (s : SlotT) (slot_state : McpSlotState)
+      : list (Validator * McpMessage) :=
+    if mss_own_vote_sent slot_state
+    then broadcast (MMsgVote (vote_message_for me s slot_state))
+    else [].
+
   Definition retry_finalization_message
       (s : SlotT) (st : McpLocalState)
       : list (Validator * McpMessage) :=
@@ -2250,16 +2254,17 @@ Section McpProtocol.
     before GST may be lost: after GST, a retry creates fresh packets covered by
     the ordinary bounded-delivery contract.
 
-    The helper never creates or re-broadcasts a vote.  It re-broadcasts a fast
-    block reconstructed from stored FastQCs and any commitment certificate
-    reconstructible from the locally stored quorum.  Looking votes up in
-    received vote collections by claimed voter would let a copied signature be
-    reclassified as an honest send.  Duplicate deliveries of the retained
-    evidence are harmless because receive handlers deduplicate them.
+    The helper recomputes the validator's first-round vote from the frozen
+    [mss_vote_chunks] snapshot; it never selects a vote from the mixed
+    received-vote collection.  It also re-broadcasts a fast block
+    reconstructed from stored FastQCs and any commitment certificate
+    reconstructible from the locally stored quorum.  Duplicate deliveries are
+    harmless because receive handlers deduplicate votes by validator.
   *)
   Definition retry_slot_messages
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : list (Validator * McpMessage) :=
+    retry_own_vote me s slot_state ++
     retry_fast_block s slot_state ++
     retry_fast_commit_certificate
       s (mss_commit_votes slot_state) (mss_commit_votes slot_state) ++
@@ -2322,7 +2327,7 @@ Section McpProtocol.
     then slot_state
     else
       let vote_chunks :=
-        if eligible_for_vote
+        if eligible_for_vote && negb (mss_own_vote_sent slot_state)
         then
           if chunk_seen chunk (mss_vote_chunks slot_state)
           then mss_vote_chunks slot_state

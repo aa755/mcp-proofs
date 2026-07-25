@@ -6333,20 +6333,39 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
+  Lemma retry_own_vote_sent_length_le
+      (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
+    length
+      (@retry_own_vote
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+         validators decrypt_share sign_entry me s slot_state) <=
+    length validators.
+  Proof.
+    unfold retry_own_vote.
+    destruct (mss_own_vote_sent slot_state); simpl.
+    {
+      rewrite broadcast_length.
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
   Lemma retry_slot_messages_sent_length_le
       (me : Validator) (s : SlotT) (slot_state : McpSlotStateT) :
     length
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
          try_fast_commit_certificate me s slot_state) <=
     7 * length validators.
   Proof.
     unfold retry_slot_messages.
     repeat rewrite List.length_app.
     pose proof
-      (retry_stored_message_sent_length_le
-         MMsgVote (own_vote_message me s slot_state)) as Hvote.
+      (retry_own_vote_sent_length_le me s slot_state) as Hvote.
     pose proof
       (retry_stored_message_sent_length_le
          MMsgFallbackVote (own_fallback_vote_message me s slot_state))
@@ -6414,17 +6433,26 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
-  Lemma own_vote_message_some
+  Lemma retry_own_vote_body
       (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
-      (vote : VoteMessageT) :
-    own_vote_message me s slot_state = Some vote ->
-    vote_message_voter vote = me /\
-    vote_message_slot vote = s.
+      (dst : Validator) (body : McpMessageT) :
+    In
+      (dst, body)
+      (@retry_own_vote
+         Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert _
+         validators decrypt_share sign_entry me s slot_state) ->
+    body =
+      MMsgVote
+        (vote_message_for decrypt_share sign_entry me s slot_state).
   Proof.
-    unfold own_vote_message.
-    intros Hfind.
-    pose proof (List.find_some _ _ Hfind) as [_ Hmatches].
-    exact (bool_decide_eq_true_1 _ Hmatches).
+    unfold retry_own_vote.
+    destruct (mss_own_vote_sent slot_state); simpl.
+    {
+      apply broadcast_message_body.
+    }
+    {
+      contradiction.
+    }
   Qed.
 
   Lemma retry_fast_block_body
@@ -6520,20 +6548,32 @@ Section McpTimerHandlerProofs.
     }
   Qed.
 
-  Lemma retry_slot_messages_no_vote
+  Lemma retry_slot_messages_vote_source
       (me dst : Validator) (s : SlotT) (slot_state : McpSlotStateT)
       (vote : VoteMessageT) :
-    ~ In
+    In
       (dst, MMsgVote vote)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
-         try_fast_commit_certificate me s slot_state).
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
+         try_fast_commit_certificate me s slot_state) ->
+    vote =
+      vote_message_for decrypt_share sign_entry me s slot_state.
   Proof.
-    intros Hin.
-    unfold retry_slot_messages in Hin.
-    repeat rewrite List.in_app_iff in Hin.
-    destruct Hin as [Hfast | [Hfast_cert | Hfallback_cert]].
+    unfold retry_slot_messages.
+    intro Hin.
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hvote | Hin].
+    {
+      pose proof
+        (retry_own_vote_body me s slot_state dst (MMsgVote vote) Hvote)
+        as Hbody.
+      inversion Hbody.
+      reflexivity.
+    }
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hfast | Hin].
     {
       destruct
         (retry_fast_block_body s slot_state dst (MMsgVote vote) Hfast)
@@ -6548,6 +6588,8 @@ Section McpTimerHandlerProofs.
            Hbody) as Htag.
       discriminate Htag.
     }
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hfast_cert | Hfallback_cert].
     {
       destruct
         (retry_fast_commit_certificate_body
@@ -6591,7 +6633,8 @@ Section McpTimerHandlerProofs.
       (dst, body)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
          try_fast_commit_certificate me s slot_state) ->
     (exists vote, body = MMsgVote vote) \/
     (exists mb, body = MMsgFastBlock s mb) \/
@@ -6600,6 +6643,17 @@ Section McpTimerHandlerProofs.
   Proof.
     unfold retry_slot_messages.
     intro Hin.
+    apply List.in_app_or in Hin.
+    destruct Hin as [Hvote | Hin].
+    {
+      pose proof
+        (retry_own_vote_body me s slot_state dst body Hvote)
+        as Hbody.
+      left.
+      exists
+        (vote_message_for decrypt_share sign_entry me s slot_state).
+      exact Hbody.
+    }
     apply List.in_app_or in Hin.
     destruct Hin as [Hfast | Hin].
     {
@@ -6648,7 +6702,8 @@ Section McpTimerHandlerProofs.
       (dst, MMsgCommitVote vote)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
          try_fast_commit_certificate me s slot_state).
   Proof.
     intros Hin.
@@ -6669,7 +6724,8 @@ Section McpTimerHandlerProofs.
       (dst, MMsgFallbackVote vote)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
          try_fast_commit_certificate me s slot_state).
   Proof.
     intros Hin.
@@ -6690,7 +6746,8 @@ Section McpTimerHandlerProofs.
       (dst, MMsgFallbackCommitVote vote)
       (@retry_slot_messages
          Validator Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
-         _ _ _ validators sign_fallback_entry sign_commit_entries
+         _ _ _ validators decrypt_share sign_entry
+         sign_fallback_entry sign_commit_entries
          try_fast_commit_certificate me s slot_state).
   Proof.
     intros Hin.
