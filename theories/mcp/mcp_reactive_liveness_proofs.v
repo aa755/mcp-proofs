@@ -6608,4 +6608,223 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Replaying a valid buffered fast block through the ordinary handler creates
+    usable fast evidence, which remains usable for the rest of the execution.
+  *)
+  Lemma mcp_reactive_replayed_fast_block_usable_persists_to_network
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot
+              (merge_evidence
+                 phase_slot (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (original_src : Validator)
+      (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev tr ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p =
+      MMsgBufferedReplay original_src (BufferedFastBlock s mb) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists st_before : McpLocalStateT,
+      active_participating s st_before = true ->
+      exists st_final,
+        tn_state net (tp_dst p) = McpHonestState st_final /\
+        usable_fast_metablock_state
+          valid_fast_metablock s (get_slot_state s st_final).
+  Proof using All.
+    intros Hexec Hhonest_dst Hin Hdeliver Hbody Hvalid Hslot.
+    destruct
+      (mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets)
+         (original_src:=original_src)
+         (buffered:=BufferedFastBlock s mb) ev
+         Hexec Hhonest_dst Hin Hdeliver Hbody)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & _Htr & _Hprefix & _Hstep & Hsuffix
+        & _Hstate_before & Hstate_after & Hhandler & _Htag).
+    exists st_before.
+    intros Hactive.
+    assert
+      (Husable_after :
+        usable_fast_metablock_state
+          valid_fast_metablock s (get_slot_state s st_after)).
+    {
+      unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
+      eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
+  (**
+    A valid fast block delivered after opening is immediately merged into the
+    active slot and remains usable through the rest of the trace.
+  *)
+  Lemma mcp_reactive_fast_block_delivered_after_open_usable
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot
+              (merge_evidence
+                 phase_slot (metablock_evidence mb) evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT)
+      (s : SlotT) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    tp_body p = MMsgFastBlock s mb ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    In ev_open tr ->
+    mcp_event_outputs (tp_dst p) (MOutputOpened s) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) (tp_dst p) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) (tp_dst p) (slot_number s) ->
+    exists st_final,
+      tn_state net (tp_dst p) = McpHonestState st_final /\
+      usable_fast_metablock_state
+        valid_fast_metablock s (get_slot_state s st_final).
+  Proof using All.
+    intros Hexec Hhonest_dst Hin_delivery Hdelivery Hbody Hvalid Hslot
+      Hin_open Hopened Hopen_before_delivery Hopenings_scheduled
+      Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p)
+         (outputs:=outputs) (new_packets:=new_packets) ev_delivery
+         Hexec Hhonest_dst Hin_delivery Hdelivery)
+      as (pre & post & net_before & net_after
+        & st_before & st_after & sent & next_id & next_id'
+        & Htr & Hprefix & Hstep & Hsuffix
+        & Hstate_before & Hstate_after & Hhandler & _Htag).
+    destruct p as
+      [packet_id packet_sender packet_src packet_dst packet_body
+        packet_sent_at].
+    cbn in *.
+    subst packet_body.
+    assert
+      (Hdelivery_time_le : te_time ev_delivery <= tn_time net).
+    {
+      eapply event_time_in_initialized_execution_le; eauto.
+    }
+    assert
+      (Hnot_completed_delivery :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_delivery) packet_dst (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time; eauto.
+    }
+    assert
+      (Hnot_skipped_delivery :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_delivery) packet_dst (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time; eauto.
+    }
+    assert
+      (Hactive :
+        active_participating s st_before = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=packet_dst)
+           (ev_later:=ev_delivery)
+           (pre_later:=pre) (post_later:=post)
+           (net_before_later:=net_before)
+           (net_after_later:=net_after)
+           (st_before:=st_before) s ev_open);
+        eauto.
+    }
+    assert
+      (Husable_after :
+        usable_fast_metablock_state
+          valid_fast_metablock s (get_slot_state s st_after)).
+    {
+      unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
+      eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
+      {
+        exact fast_metablock_merge_usable.
+      }
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+    {
+      exact Hhonest_dst.
+    }
+    {
+      exact Hsuffix.
+    }
+    {
+      exists st_after.
+      split; assumption.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
