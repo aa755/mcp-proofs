@@ -580,4 +580,283 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Opening a slot turns every buffered message for that slot into a local
+    replay envelope.  This is the executable link between the receive buffer
+    and the ordinary network-handler path used after participation begins.
+  *)
+  Lemma mcp_reactive_buffered_message_in_replay
+      (me src : Validator) (s : SlotT)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    buffered_mcp_message_slot buffered = s ->
+    In (src, buffered) (mss_buffered_messages slot_state) ->
+    In
+      (me, (MMsgBufferedReplay src buffered : McpMessageT))
+      (buffered_messages_for_replay me s slot_state).
+  Proof.
+    intros Hslot Hin.
+    unfold buffered_messages_for_replay.
+    apply in_map_iff.
+    exists (src, buffered).
+    split.
+    {
+      reflexivity.
+    }
+    {
+      apply filter_In.
+      split.
+      {
+        exact
+          (proj1
+             (in_rev
+                (mss_buffered_messages slot_state) (src, buffered))
+             Hin).
+      }
+      {
+        apply decidable.bool_decide_eq_true_2.
+        exact Hslot.
+      }
+    }
+  Qed.
+
+  (**
+    An effective open either consumes a previously retained finalization
+    certificate immediately or emits every matching buffered receive as a
+    local replay packet.  The disjunction follows the executable handler:
+    completion supersedes replay when a final certificate is already known.
+  *)
+  Lemma mcp_reactive_open_input_handler_completes_or_replays
+      (me src : Validator) (s : SlotT)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @honest_input_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      me (MInputOpenSlot s) st = (outputs, st', sent) ->
+    In (MOutputOpened s) outputs ->
+    buffered_mcp_message_slot buffered = s ->
+    In
+      (src, buffered)
+      (mss_buffered_messages (get_slot_state s st)) ->
+    In (MOutputCompleted (slot_number s)) outputs \/
+    In (me, (MMsgBufferedReplay src buffered : McpMessageT)) sent.
+  Proof.
+    intros Hhandler Hopened Hslot Hbuffered.
+    unfold honest_input_handler in Hhandler.
+    destruct (slot_opened s st || slot_resolved s st) eqn:Hresolved.
+    {
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      simpl in Hopened.
+      contradiction.
+    }
+    set (st_open := open_slot_and_skip_lower s st) in *.
+    assert
+      (Hbuffered_open :
+        In
+          (src, buffered)
+          (mss_buffered_messages (get_slot_state s st_open))).
+    {
+      subst st_open.
+      rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+      exact Hbuffered.
+    }
+    assert
+      (Hreplay :
+        In
+          (me, (MMsgBufferedReplay src buffered : McpMessageT))
+          (buffered_messages_for_replay
+             me s (get_slot_state s st_open))).
+    {
+      eapply mcp_reactive_buffered_message_in_replay.
+      {
+        exact Hslot.
+      }
+      {
+        exact Hbuffered_open.
+      }
+    }
+    destruct
+      (finalization_certificate_for
+         s (mls_finalization_certificates st_open))
+      as [retained |] eqn:Hretained.
+    {
+      destruct
+        (retained_finalization_certificate_valid
+           validators sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate retained)
+        eqn:Hvalid.
+      {
+        pose proof
+          (finalization_certificate_for_slot
+             s (mls_finalization_certificates st_open) Hretained)
+          as Hretained_slot.
+        unfold finalize_retained_certificate in Hhandler.
+        destruct
+          (emit_finalization_outputs
+             (retained_finalization_slot retained)
+             (recover_proposals
+                (retained_finalization_slot retained)
+                (retained_finalization_entries retained))
+             st_open)
+          as [final_outputs final_state] eqn:Hfinalize.
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        left.
+        unfold emit_finalization_outputs in Hfinalize.
+        inversion Hfinalize; subst final_outputs final_state; clear Hfinalize.
+        rewrite Hretained_slot.
+        simpl.
+        auto.
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        right.
+        exact Hreplay.
+      }
+    }
+    {
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      right.
+      exact Hreplay.
+    }
+  Qed.
+
+  (**
+    Lift the preceding handler fact to the timed trace.  When opening does not
+    complete the slot, the replay work item is an ordinary tagged self-packet
+    sent by the open event, so the generic reliable-channel contract applies to
+    it just as it applies to protocol wire packets.
+  *)
+  Lemma mcp_reactive_open_event_completes_or_sends_replay_packet
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v original_src : Validator) (s : SlotT)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest v ->
+    In ev_open tr ->
+    mcp_open_slot_input_event v s ev_open ->
+    mcp_event_outputs v (MOutputOpened s) ev_open ->
+    buffered_mcp_message_slot buffered = s ->
+    exists st_before : McpLocalStateT,
+      In
+        (original_src, buffered)
+        (mss_buffered_messages (get_slot_state s st_before)) ->
+      mcp_event_outputs
+        v (MOutputCompleted (slot_number s)) ev_open \/
+      exists p : @timed_packet McpTimedParamsT,
+        @sent_in_trace McpTimedParamsT p tr /\
+        In p (@event_sent_packets McpTimedParamsT ev_open) /\
+        tp_sender p = v /\
+        tp_src p = v /\
+        tp_dst p = v /\
+        tp_body p =
+          (MMsgBufferedReplay original_src buffered : McpMessageT) /\
+        tp_sent_at p = te_time ev_open.
+  Proof.
+    intros Hexec Hhonest Hin_open Hinput Hopened Hslot.
+    destruct
+      (mcp_honest_input_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (v:=v) (MInputOpenSlot s) ev_open
+         Hexec Hhonest Hin_open Hinput)
+      as [st_before [outputs [st_after [sent [new_packets
+        [timer_commands [next_id [next_id'
+          [Hkind [Hhandler Htag]]]]]]]]]].
+    exists st_before.
+    intros Hbuffered.
+    assert (Hopened_in : In (MOutputOpened s) outputs).
+    {
+      unfold mcp_event_outputs in Hopened.
+      rewrite Hkind in Hopened.
+      simpl in Hopened.
+      exact (proj2 Hopened).
+    }
+    destruct
+      (mcp_reactive_open_input_handler_completes_or_replays
+         v original_src (s:=s) buffered st_before
+         (st':=st_after) (outputs:=outputs) (sent:=sent)
+         Hhandler Hopened_in Hslot Hbuffered)
+      as [Hcompleted | Hreplay].
+    {
+      left.
+      unfold mcp_event_outputs.
+      rewrite Hkind.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hcompleted.
+      }
+    }
+    {
+      right.
+      destruct
+        (@tag_packets_from_out McpTimedParamsT
+           (te_time ev_open) next_id v sent new_packets next_id'
+           v (MMsgBufferedReplay original_src buffered) Htag Hreplay)
+        as [p [Hp_in [Hsrc [Hdst [Hbody Hsent_at]]]]].
+      pose proof
+        (@tag_packets_from_sender McpTimedParamsT
+           (te_time ev_open) next_id v sent new_packets next_id'
+           p Htag Hp_in)
+        as Hsender.
+      assert
+        (Hp_event : In p (@event_sent_packets McpTimedParamsT ev_open)).
+      {
+        unfold event_sent_packets.
+        destruct ev_open as [event_time event_kind].
+        simpl in Hkind |- *.
+        subst event_kind.
+        exact Hp_in.
+      }
+      exists p.
+      split.
+      {
+        unfold sent_in_trace.
+        exists ev_open.
+        split.
+        {
+          exact Hin_open.
+        }
+        {
+          exact Hp_event.
+        }
+      }
+      split.
+      {
+        exact Hp_event.
+      }
+      split.
+      {
+        exact Hsender.
+      }
+      split.
+      {
+        exact Hsrc.
+      }
+      split.
+      {
+        exact Hdst.
+      }
+      split.
+      {
+        exact Hbody.
+      }
+      {
+        exact Hsent_at.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
