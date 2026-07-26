@@ -15510,4 +15510,209 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A vote delivery no later than a chosen trigger event is present in the
+    receiver state immediately after that trigger.
+
+    When the delivery is earlier, this is the ordinary state-preservation
+    argument.  When it is the trigger itself, the conclusion follows directly
+    from the executable vote receive rule.  This equality case is what permits
+    the last quorum-forming delivery to replace a prematurely fired phase
+    timer.
+  *)
+  Lemma mcp_reactive_vote_delivery_seen_after_trigger
+      (tr : list McpEventT) (net : McpNetworkT)
+      (ev_delivery ev_open ev_trigger : McpEventT)
+      (delivered_packet : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (vote : VoteMessageT) (bound : nat)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_before st_after : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest (tp_dst delivered_packet) ->
+    tr = pre ++ ev_trigger :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_trigger ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    tn_state net_before (tp_dst delivered_packet) =
+      McpHonestState st_before ->
+    tn_state net_after (tp_dst delivered_packet) =
+      McpHonestState st_after ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver
+        McpTimedParamsT delivered_packet outputs new_packets ->
+    tp_body delivered_packet = MMsgVote vote ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    In ev_open tr ->
+    mcp_event_outputs
+      (tp_dst delivered_packet)
+      (MOutputOpened (vote_message_slot vote)) ev_open ->
+    te_time ev_open < te_time ev_delivery ->
+    te_time ev_delivery <= te_time ev_trigger ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        tr (tn_time net) (tp_dst delivered_packet) opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    te_time ev_trigger <= bound ->
+    ~ mcp_slot_completed_by_time
+        tr bound (tp_dst delivered_packet)
+        (slot_number (vote_message_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr bound (tp_dst delivered_packet)
+        (slot_number (vote_message_slot vote)) ->
+    vote_seen vote
+      (mss_votes
+         (get_slot_state (vote_message_slot vote) st_after)) = true.
+  Proof.
+    intros Hexec Hhonest_dst Htr Hprefix Hstep Hsuffix
+      Hstate_before Hstate_after Hin_delivery Hdelivery Hbody
+      Hmember Hvalid Hin_open Hopened Hopen_before_delivery
+      Hdelivery_before_trigger Hopenings_scheduled Htrigger_bound
+      Hnot_completed Hnot_skipped.
+    destruct
+      (mcp_liveness_event_before_or_at_split
+         (tr:=tr) (pre:=pre) (post:=post)
+         (ev_middle:=ev_trigger) ev_delivery
+         (net_before_middle:=net_before)
+         (net_after_middle:=net_after) (net_final:=net)
+         Htr Hprefix Hstep Hsuffix Hin_delivery
+         Hdelivery_before_trigger)
+      as [Heq | Hstrict].
+    {
+      subst ev_delivery.
+      destruct
+        (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           (net_before:=net_before) (net_after:=net_after)
+           (p:=delivered_packet) (outputs:=outputs)
+           (new_packets:=new_packets) (ev:=ev_trigger)
+           (st_before:=st_before)
+           Hhonest_dst Hstep Hstate_before Hdelivery)
+        as (handler_after & sent & next_id'
+          & Hhandler_state & Hhandler & _Htag).
+      assert
+        (Hactive :
+          active_participating (vote_message_slot vote) st_before = true).
+      {
+        destruct
+          (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+             (tr:=tr) (pre_later:=pre) (post_later:=post)
+             (ev_later:=ev_trigger)
+             (net_before_later:=net_before)
+             (net_after_later:=net_after) (net_final:=net)
+             (v:=tp_dst delivered_packet) (st_later:=st_before)
+             (bound:=bound) ev_open (vote_message_slot vote)
+             Hhonest_dst Hin_open Hopened Htr Hprefix Hstep Hsuffix
+             Hstate_before Hopen_before_delivery Hopenings_scheduled
+             Htrigger_bound Hnot_completed Hnot_skipped)
+          as [_ [_ [_ Hactive]]].
+        exact Hactive.
+      }
+      assert
+        (Hseen :
+          vote_seen vote
+            (mss_votes
+               (get_slot_state
+                  (vote_message_slot vote) handler_after)) = true).
+      {
+        eapply mcp_liveness_honest_net_handler_vote_seen.
+        {
+          rewrite <- Hbody.
+          exact Hhandler.
+        }
+        {
+          exact Hmember.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hactive.
+        }
+      }
+      assert
+        (Heq_after :
+          @McpHonestState
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert ByzantineData handler_after =
+          McpHonestState st_after).
+      {
+        transitivity
+          (tn_state net_after (tp_dst delivered_packet)).
+        {
+          symmetry.
+          exact Hhandler_state.
+        }
+        {
+          exact Hstate_after.
+        }
+      }
+      inversion Heq_after; subst handler_after.
+      exact Hseen.
+    }
+    {
+      assert
+        (Hseen_before :
+          vote_seen vote
+            (mss_votes
+               (get_slot_state
+                  (vote_message_slot vote) st_before)) = true).
+      {
+        eapply
+          (mcp_liveness_delivered_vote_seen_in_later_state_from_open_unresolved
+             (tr:=tr) (net:=net)
+             (p:=delivered_packet) (outputs:=outputs)
+             (new_packets:=new_packets)
+             ev_delivery ev_open
+             (ev_later:=ev_trigger) (vote:=vote) (bound:=bound)
+             (pre_later:=pre) (post_later:=post)
+             (net_before_later:=net_before)
+             (net_after_later:=net_after)
+             (st_later:=st_before));
+          eauto.
+        eapply Nat.le_trans.
+        {
+          exact Hdelivery_before_trigger.
+        }
+        {
+          exact Htrigger_bound.
+        }
+      }
+      destruct
+        (mcp_liveness_timed_step_preserves_vote_seen
+           (net:=net_before) (net':=net_after)
+           (ev:=ev_trigger) (v:=tp_dst delivered_packet)
+           (vote_message_slot vote) vote Hhonest_dst Hstep)
+        as [st_after' [Hstate_after' Hseen_after]].
+      {
+        exists st_before.
+        split; assumption.
+      }
+      assert
+        (Heq_after :
+          @McpHonestState
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert ByzantineData st_after' =
+          McpHonestState st_after).
+      {
+        transitivity
+          (tn_state net_after (tp_dst delivered_packet)).
+        {
+          symmetry.
+          exact Hstate_after'.
+        }
+        {
+          exact Hstate_after.
+        }
+      }
+      inversion Heq_after; subst st_after'.
+      exact Hseen_after.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
