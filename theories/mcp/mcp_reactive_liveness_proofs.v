@@ -12724,4 +12724,289 @@ Section McpReactiveLivenessProofs.
     eapply Hmvba; eauto.
   Qed.
 
+  (**
+    A certified MVBA callback accepted by an unresolved honest participant
+    executes the concrete callback handler and broadcasts that participant's
+    fallback-commit vote.  The earlier valid proposal is used only to derive
+    the handler's [mss_mvba_invoked] guard; the vote send is not assumed.
+  *)
+  Lemma mcp_reactive_mvba_callback_broadcasts_fallback_commit_vote
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator)
+      (mb : MetaBlockT) (cert : MvbaCert)
+      (proposal_cutoff callback_start callback_deadline
+       unresolved_cutoff : nat) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @honest_node Validator node_is_honest sender ->
+    In dst validators ->
+    mcp_mvba_valid_proposal_by_time
+      tr proposal_cutoff sender s ->
+    valid_mvba_input mb = true ->
+    metablock_slot mb = s ->
+    valid_mvba_certificate mb cert = true ->
+    mcp_mvba_decision_input_between
+      tr callback_start callback_deadline sender s mb cert ->
+    (exists ev_open,
+      In ev_open tr /\
+      mcp_open_slot_input_event sender s ev_open /\
+      mcp_event_outputs sender (MOutputOpened s) ev_open /\
+      te_time ev_open <= proposal_cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall t,
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_completed_by_time tr t sender (slot_number s)) ->
+    (forall t,
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_skipped_by_time tr t sender (slot_number s)) ->
+    proposal_cutoff <= callback_start ->
+    callback_deadline <= unresolved_cutoff ->
+    exists p ev,
+      In ev tr /\
+      @sent_in_trace McpTimedParamsT p tr /\
+      In p (@event_sent_packets McpTimedParamsT ev) /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = dst /\
+      tp_body p =
+        MMsgFallbackCommitVote
+          (mcp_liveness_fallback_commit_vote_for
+             sign_fallback_entry sign_commit_entries
+             s (metablock_entries mb) sender) /\
+      callback_start <= tp_sent_at p /\
+      tp_sent_at p <= callback_deadline.
+  Proof using All.
+    intros Hexec Hhonest_sender Hdst Hproposed Hvalid_mb Hslot_mb
+      Hvalid_cert Hdecision Hopened Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hproposal_before_callback
+      Hcallback_before_unresolved.
+    destruct Hdecision as
+      [ev [Hin_ev [Hev_lower [Hev_upper Hdecision]]]].
+    assert
+      (Hinput :
+        @event_input McpTimedParamsT
+          sender (MInputMvbaDecision s mb cert) ev).
+    {
+      unfold event_input.
+      destruct ev as [event_time event_kind].
+      simpl in Hdecision |- *.
+      destruct event_kind as
+        [p outputs new_packets
+        | p outputs new_packets timer_commands
+        | h inp outputs new_packets timer_commands
+        | h outputs new_packets timer_commands
+        | h timer outputs new_packets timer_commands
+        | p_drop
+        | ];
+        simpl in Hdecision; try contradiction.
+      destruct inp as [proposal | opened_slot | s' mb' cert'];
+        try contradiction.
+      destruct Hdecision as [Hh [Hs [Hmb Hcert_eq]]].
+      subst h s' mb' cert'.
+      split; reflexivity.
+    }
+    destruct
+      (mcp_liveness_honest_input_event_split_with_packet_tags
+         (tr:=tr) (net:=net) (v:=sender)
+         (MInputMvbaDecision s mb cert) ev
+         Hexec Hhonest_sender Hin_ev Hinput)
+      as (pre & post & net_before & net_after & st_before & outputs &
+          st_after & sent & timer_commands & new_packets & next_id & next_id' &
+          Htr & Hprefix & Hstep & Hsuffix & Hstate & Hkind & Hhandler & Htag).
+    destruct Hopened as
+      [ev_open [Hin_open [Hopen_input [Hopened_output Hopen_upper]]]].
+    assert (Hopen_before : te_time ev_open < te_time ev).
+    {
+      assert (Hopen_le : te_time ev_open <= te_time ev) by lia.
+      destruct
+        (mcp_liveness_event_before_or_at_split
+           (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=ev)
+           (net_before_middle:=net_before) (net_after_middle:=net_after)
+           (net_final:=net) ev_open Htr Hprefix Hstep Hsuffix
+           Hin_open Hopen_le)
+        as [Heq | Hlt].
+      {
+        subst ev_open.
+        unfold mcp_open_slot_input_event in Hopen_input.
+        unfold event_input in Hopen_input.
+        rewrite Hkind in Hopen_input.
+        simpl in Hopen_input.
+        destruct Hopen_input as [_ Hdifferent_inputs].
+        discriminate Hdifferent_inputs.
+      }
+      {
+        exact Hlt.
+      }
+    }
+    assert
+      (Hnot_completed_ev :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev) sender (slot_number s)).
+    {
+      apply Hnot_completed.
+      lia.
+    }
+    assert
+      (Hnot_skipped_ev :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev) sender (slot_number s)).
+    {
+      apply Hnot_skipped.
+      lia.
+    }
+    destruct
+      (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+         (slot_at:=slot_at)
+         (tr:=tr) (pre_later:=pre) (post_later:=post)
+         (ev_later:=ev) (net_before_later:=net_before)
+         (net_after_later:=net_after) (net_final:=net)
+         (v:=sender) (st_later:=st_before) (bound:=te_time ev)
+         ev_open s Hhonest_sender Hin_open Hopened_output
+         Htr Hprefix Hstep Hsuffix Hstate Hopen_before
+         Hopenings_scheduled (Nat.le_refl _)
+         Hnot_completed_ev Hnot_skipped_ev)
+      as [_Hcompleted_false
+        [Hfinalized_false [_Hskipped_false Hactive]]].
+    destruct Hproposed as
+      [proposal_mb
+        [[ev_proposal
+          [Hin_proposal [Hproposal_upper Hproposal_output]]]
+         [_Hproposal_valid _Hproposal_slot]]].
+    assert (Hproposal_before : te_time ev_proposal < te_time ev).
+    {
+      assert (Hproposal_le : te_time ev_proposal <= te_time ev) by lia.
+      destruct
+        (mcp_liveness_event_before_or_at_split
+           (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=ev)
+           (net_before_middle:=net_before) (net_after_middle:=net_after)
+           (net_final:=net) ev_proposal Htr Hprefix Hstep Hsuffix
+           Hin_proposal Hproposal_le)
+        as [Heq | Hlt].
+      {
+        subst ev_proposal.
+        exfalso.
+        apply
+          (mcp_liveness_mvba_decision_event_does_not_propose
+             (tr:=tr) (net:=net) (v:=sender)
+             s mb cert s proposal_mb ev
+             Hexec Hhonest_sender Hin_ev Hinput).
+        exact Hproposal_output.
+      }
+      {
+        exact Hlt.
+      }
+    }
+    assert
+      (Hinvoked :
+        mss_mvba_invoked (get_slot_state s st_before) = true).
+    {
+      eapply mcp_liveness_mvba_output_reflected_in_later_state.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hhonest_sender.
+      }
+      {
+        exact Hin_proposal.
+      }
+      {
+        exact Hproposal_output.
+      }
+      {
+        exact Htr.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hsuffix.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hproposal_before.
+      }
+    }
+    simpl in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler.
+    2: {
+      repeat split; assumption.
+    }
+    inversion Hhandler; subst st_after outputs sent; clear Hhandler.
+    set
+      (vote :=
+         (mcp_liveness_fallback_commit_vote_for
+            sign_fallback_entry sign_commit_entries
+            s (metablock_entries mb) sender)).
+    set (vote_msg := (MMsgFallbackCommitVote vote : McpMessageT)).
+    assert
+      (Hsent :
+        In (dst, vote_msg) (broadcast validators vote_msg)).
+    {
+      apply mcp_liveness_broadcast_in.
+      exact Hdst.
+    }
+    destruct
+      (@tag_packets_from_out McpTimedParamsT
+         (te_time ev) next_id sender
+         (broadcast validators vote_msg)
+         new_packets next_id' dst vote_msg
+         Htag Hsent)
+      as [p [Hp_in [Hsrc [Hdst_packet [Hbody Hsent_at]]]]].
+    pose proof
+      (@tag_packets_from_sender McpTimedParamsT
+         (te_time ev) next_id sender
+         (broadcast validators vote_msg)
+         new_packets next_id' p Htag Hp_in)
+      as Hsender.
+    assert (Hp_event : In p (@event_sent_packets McpTimedParamsT ev)).
+    {
+      destruct ev as [event_time event_kind].
+      cbn in Hkind |- *.
+      subst event_kind.
+      simpl.
+      exact Hp_in.
+    }
+    exists p, ev.
+    repeat split.
+    {
+      exact Hin_ev.
+    }
+    {
+      unfold sent_in_trace.
+      exists ev.
+      split; assumption.
+    }
+    {
+      exact Hp_event.
+    }
+    {
+      exact Hsender.
+    }
+    {
+      exact Hsrc.
+    }
+    {
+      exact Hdst_packet.
+    }
+    {
+      subst vote_msg vote.
+      exact Hbody.
+    }
+    {
+      rewrite Hsent_at.
+      exact Hev_lower.
+    }
+    {
+      rewrite Hsent_at.
+      exact Hev_upper.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
