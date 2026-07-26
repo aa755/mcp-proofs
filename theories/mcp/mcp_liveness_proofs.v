@@ -17772,8 +17772,8 @@ Section McpLivenessProofs.
     @bounded_queue_same_contents_delivery_after McpTimedParamsT
       GST network_delta queue_capacity
       (fun p =>
-        mcp_reliable_packet p /\
-        In (mcp_message_slot (tp_body p)) watched_slots)
+        node_is_honest (tp_sender p) = true /\
+        node_is_honest (tp_dst p) = true)
       tr (tn_time net).
   Proof.
     intros Henv.
@@ -17792,7 +17792,6 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     @sent_in_trace McpTimedParamsT p tr ->
-    In (mcp_message_slot (tp_body p)) watched_slots ->
     @honest_node Validator node_is_honest (tp_sender p) ->
     @honest_node Validator node_is_honest (tp_dst p) ->
     GST <= tp_sent_at p ->
@@ -17800,7 +17799,7 @@ Section McpLivenessProofs.
     @delivered_same_contents_in_trace_by McpTimedParamsT
       p (gst_delivery_deadline GST network_delta (tp_sent_at p)) tr.
   Proof.
-    intros Henv Hsent Hwatched Hsender_honest Hdst_honest
+    intros Henv Hsent Hsender_honest Hdst_honest
       Hpost_gst Hdeadline_reached.
     pose proof (mcp_liveness_reliable_delivery Henv) as Hreliable.
     unfold same_contents_reliable_delivery_across_gst in Hreliable.
@@ -17830,7 +17829,7 @@ Section McpLivenessProofs.
     }
     pose proof
       (Hreliable p Hsent
-         (conj (conj Hsender_honest Hdst_honest) Hwatched)
+         (conj Hsender_honest Hdst_honest)
          Hreliable_deadline_reached)
       as Hdelivered.
     exact
@@ -18301,7 +18300,7 @@ Section McpLivenessProofs.
       }
       pose proof
         (Hsync p Hsent_trace
-           (conj Hreliable Hwatched_packet)
+           Hreliable
            Hpost_gst_packet
            Hdeadline_packet Hretained_packet)
         as Hdelivered.
@@ -18482,7 +18481,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p)
-           Henv Hsent Hwatched_packet Hpacket_sender_honest
+           Henv Hsent Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as [delivered_packet [Hsame
           [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]]]].
@@ -18731,23 +18730,7 @@ Section McpLivenessProofs.
         exact Hsent.
       }
       {
-        split.
-        {
-          exact Hreliable.
-        }
-        {
-          pose proof
-            (mcp_liveness_fallback_vote_and_messages_for_slot_voter
-               v s slot_state_after_vote
-               (fallback_vote:=fallback_vote) (sent_chunks:=sent_chunks)
-               Hfallback_vote)
-            as [Hvote_slot _].
-          pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
-          simpl in Hmessage_slot.
-          rewrite <- Hvote_slot in Hwatched.
-          rewrite <- Hmessage_slot in Hwatched.
-          exact Hwatched.
-        }
+        exact Hreliable.
       }
       {
         exact Hpost_gst.
@@ -19149,7 +19132,7 @@ Section McpLivenessProofs.
           exact Hwatched.
         }
         pose proof
-          (Hsync p Hsent_trace (conj Hreliable Hwatched_packet) Hpost_gst_packet
+          (Hsync p Hsent_trace Hreliable Hpost_gst_packet
              Hdeadline_packet Hretained_packet)
           as Hdelivered.
         assert
@@ -19372,7 +19355,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p)
-           Henv Hsent Hwatched_packet Hpacket_sender_honest
+           Henv Hsent Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as [delivered_packet [Hsame
           [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]]]].
@@ -19794,7 +19777,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p_commit)
-           Henv Hsent Hwatched_packet Hpacket_sender_honest
+           Henv Hsent Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as Hdelivered.
       rewrite <- Hsent_at.
@@ -22932,7 +22915,6 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     @sent_in_trace McpTimedParamsT p tr ->
-    In (mcp_message_slot (tp_body p)) watched_slots ->
     @honest_node Validator node_is_honest (tp_sender p) ->
     @honest_node Validator node_is_honest (tp_dst p) ->
     GST <= tp_sent_at p ->
@@ -22946,7 +22928,7 @@ Section McpLivenessProofs.
       te_time deliver_ev <=
         gst_delivery_deadline GST network_delta (tp_sent_at p).
   Proof.
-    intros Hexec Henv Hsent Hwatched Hsender_honest Hdst_honest
+    intros Hexec Henv Hsent Hsender_honest Hdst_honest
       Hpost_gst Hdeadline_reached.
     assert (Hpacket_reliable : mcp_reliable_packet p).
     {
@@ -22986,7 +22968,7 @@ Section McpLivenessProofs.
       exact Hdeadline_reached.
     }
     destruct
-      (Hsync p Hsent (conj Hpacket_reliable Hwatched)
+      (Hsync p Hsent Hpacket_reliable
          Hreliable_deadline_reached)
       as [delivered_packet [Hsame
         [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]]]].
@@ -52166,116 +52148,6 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_finalized_vector_for_slot_scheduled
-      (GST ell conductor_open_lag timer_lag mvba_latency
-       active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list McpEventT) (net : McpNetworkT)
-      (v : Validator) (st : McpLocalStateT)
-      (slot_no : nat) (pv : ProposalVectorT) :
-    @initialized_timed_execution McpTimedParamsT tr net ->
-    McpLivenessEnvironment
-      slot_at GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net ->
-    @honest_node Validator node_is_honest v ->
-    tn_state net v = McpHonestState st ->
-    finalized_vector_for_slot slot_no (mls_finalized_vectors st) = Some pv ->
-    mcp_slot_in_schedule slot_at (pv_slot pv).
-  Proof.
-    intros Hexec Henv Hhonest Hstate Hfound.
-    assert
-      (Hinit_state :
-        tn_state (@timed_init_network McpTimedParamsT) v =
-        McpHonestState initial_mcp_local_state).
-    {
-      replace (tn_state (@timed_init_network McpTimedParamsT) v)
-        with (@initial_node_state
-          Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-          ByzantineData
-          node_is_honest byzantine_init v)
-        by reflexivity.
-      unfold initial_node_state.
-      unfold honest_node in Hhonest.
-      rewrite Hhonest.
-      reflexivity.
-    }
-    assert
-      (Hopen_inputs :
-        forall ev s,
-          In ev tr ->
-          @event_input McpTimedParamsT v (MInputOpenSlot s) ev ->
-          @event_outputs McpTimedParamsT v (MOutputOpened s) ev ->
-          mcp_slot_in_schedule slot_at s).
-    {
-      intros ev s Hin _Hinput Hopened.
-      eapply
-        (mcp_liveness_conductor_honest_openings_scheduled
-           Henv (t := te_time ev)).
-      {
-        exact Hhonest.
-      }
-      {
-        exists ev.
-        repeat split.
-        {
-          exact Hin.
-        }
-        {
-          reflexivity.
-        }
-        {
-          exact Hopened.
-        }
-      }
-    }
-    destruct
-      (@mcp_timed_step_star_honest_local_state_uses_slots_for_node
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert ByzantineData
-         _ _ _ _ _ _ _ _
-         validators validators_all validators_nodup
-         node_is_honest network_delta phase_gap clock_epsilon
-         proposal_root proposal_chunk proposal_merkle_proof
-         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries valid_chunk_message
-         valid_vote_message valid_fast_metablock valid_commit_vote
-         valid_fast_commit_certificate valid_fallback_vote
-         valid_mvba_input valid_mvba_certificate
-         try_fast_metablock try_fast_commit_certificate
-         try_fallback_metablock byzantine_init
-         byzantine_net_handler byzantine_input_handler
-         byzantine_startup_handler byzantine_timer_handler local_clock
-         (mcp_slot_in_schedule slot_at)
-         (@timed_init_network McpTimedParamsT) net tr
-         v initial_mcp_local_state
-         (mcp_liveness_da_recovery_available Henv)
-         (mcp_liveness_fast_commit_certificate_scheduled Henv)
-         (mcp_liveness_fallback_commit_certificate_scheduled Henv)
-         (mcp_liveness_mvba_certificate_scheduled Henv)
-         Hopen_inputs
-         Hexec Hinit_state
-         (@initial_mcp_local_state_uses_slots
-            Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-            (mcp_slot_in_schedule slot_at)))
-      as [st_final [Hstate_final [_Hlog_uses Hfinalized_uses]]].
-    assert
-      (Hstate_eq :
-        McpHonestState st =
-        (@McpHonestState
-           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-           ByzantineData st_final)).
-    {
-      rewrite <- Hstate.
-      exact Hstate_final.
-    }
-    injection Hstate_eq as Hstate_eq.
-    subst st_final.
-    apply Hfinalized_uses.
-    apply (proj1 (finalized_vector_for_slot_some _ _ Hfound)).
-  Qed.
-
   Lemma mcp_liveness_completed_by_time_selects_wf_vector_for_watched_slot
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -52294,7 +52166,7 @@ Section McpLivenessProofs.
     mcp_slot_completed_by_time tr t v (slot_number s) ->
     slot_number_skipped (slot_number s) (mls_skipped_slots st) = false ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       finalized_vector_for_slot
         (slot_number s) (mls_finalized_vectors st) = Some pv.
@@ -52310,42 +52182,10 @@ Section McpLivenessProofs.
          (mcp_liveness_da_recovery_wf Henv)
          Hstate Htime Hcompleted Hnot_skipped)
       as [pv [Hpv_slot_no [Hpv_wf Hfound]]].
-    assert (Hpv_scheduled : mcp_slot_in_schedule slot_at (pv_slot pv)).
-    {
-      eapply mcp_liveness_finalized_vector_for_slot_scheduled.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hstate.
-      }
-      {
-        exact Hfound.
-      }
-    }
-    assert (Hpv_slot : pv_slot pv = s).
-    {
-      eapply mcp_liveness_scheduled_same_number_eq.
-      {
-        exact (mcp_liveness_watched_slots_scheduled Henv s Hin).
-      }
-      {
-        exact Hpv_scheduled.
-      }
-      {
-        exact Hpv_slot_no.
-      }
-    }
     exists pv.
     split.
     {
-      exact Hpv_slot.
+      exact Hpv_slot_no.
     }
     split.
     {
@@ -52743,7 +52583,7 @@ Section McpLivenessProofs.
          network_delta phase_gap conductor_open_lag mvba_latency s)
       v (slot_number s) ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       finalized_vector_for_slot
         (slot_number s) (mls_finalized_vectors st) = Some pv.
@@ -52823,7 +52663,7 @@ Section McpLivenessProofs.
          network_delta phase_gap conductor_open_lag mvba_latency s)
       v (slot_number s) ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       finalized_vector_for_slot
         (slot_number s) (mls_finalized_vectors st) = Some pv /\
@@ -52925,7 +52765,7 @@ Section McpLivenessProofs.
       v (slot_number s) ->
     exists st pv,
       tn_state net v = McpHonestState st /\
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       finalized_vector_for_slot
         (slot_number s) (mls_finalized_vectors st) = Some pv /\
@@ -53030,7 +52870,7 @@ Section McpLivenessProofs.
       v (slot_number s) ->
     exists st pv,
       tn_state net v = McpHonestState st /\
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       (S (last_log_slot_number (mls_log st)) <= slot_number s ->
        log_contains_vector pv
@@ -65960,6 +65800,7 @@ Section McpLivenessProofs.
             validators sign_fallback_entry sign_commit_entries
             s entries cert = true /\
            slot_number s = slot_number target_slot)) /\
+      mcp_message_slot (tp_body p_out) = target_slot /\
       tp_sent_at p_out = te_time ev /\
       @same_packet_contents McpTimedParamsT p_out delivered_packet /\
       In deliver_ev tr /\
@@ -65978,63 +65819,51 @@ Section McpLivenessProofs.
       as [p_out [Hsent [Hp_event [Hsender [Hsrc [Hdst
         [Hbody Hsent_at]]]]]]].
     assert
-      (Htarget_scheduled : mcp_slot_in_schedule slot_at target_slot).
+      (Hpacket_slot_number :
+        slot_number (mcp_message_slot (tp_body p_out)) =
+        slot_number target_slot).
     {
-      exact
-        (mcp_liveness_watched_slots_scheduled
-           Henv target_slot Hwatched).
-    }
-    assert
-      (Hwatched_packet :
-        In (mcp_message_slot (tp_body p_out)) watched_slots).
-    {
-      pose proof Hbody as Hbody_watched.
-      destruct Hbody_watched as
+      destruct Hbody as
         [[s [entries [cert [Hmessage [Hvalid Hslot_number]]]]]
         | [s [entries [cert [Hmessage [Hvalid Hslot_number]]]]]].
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
-        {
-          eapply mcp_liveness_fast_commit_certificate_scheduled.
-          {
-            exact Henv.
-          }
-          {
-            exact Hvalid.
-          }
-        }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_number)
-          as Hs.
-        subst s.
         pose proof (f_equal mcp_message_slot Hmessage) as Hmessage_slot.
         simpl in Hmessage_slot.
-        rewrite <- Hmessage_slot in Hwatched.
+        rewrite Hmessage_slot.
+        exact Hslot_number.
+      }
+      {
+        pose proof (f_equal mcp_message_slot Hmessage) as Hmessage_slot.
+        simpl in Hmessage_slot.
+        rewrite Hmessage_slot.
+        exact Hslot_number.
+      }
+    }
+    assert
+      (Hpacket_slot :
+        mcp_message_slot (tp_body p_out) = target_slot).
+    {
+      eapply mcp_liveness_completion_packets_match_watched_slot.
+      {
+        exact Henv.
+      }
+      {
         exact Hwatched.
       }
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
-        {
-          eapply mcp_liveness_fallback_commit_certificate_scheduled.
-          {
-            exact Henv.
-          }
-          {
-            exact Hvalid.
-          }
-        }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_number)
-          as Hs.
-        subst s.
-        pose proof (f_equal mcp_message_slot Hmessage) as Hmessage_slot.
-        simpl in Hmessage_slot.
-        rewrite <- Hmessage_slot in Hwatched.
-        exact Hwatched.
+        exact Hhonest_v.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hcompleted.
+      }
+      {
+        exact Hp_event.
+      }
+      {
+        exact Hpacket_slot_number.
       }
     }
     destruct
@@ -66046,7 +65875,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p_out)
-         Hexec Henv Hsent Hwatched_packet)
+         Hexec Henv Hsent)
       as [delivered_packet [deliver_ev [outputs [new_packets
         [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]].
     {
@@ -66072,6 +65901,7 @@ Section McpLivenessProofs.
     split; [ exact Hsrc | ].
     split; [ exact Hdst | ].
     split; [ exact Hbody | ].
+    split; [ exact Hpacket_slot | ].
     split; [ exact Hsent_at | ].
     split; [ exact Hsame | ].
     repeat split.
@@ -68341,8 +68171,8 @@ Section McpLivenessProofs.
         [deliver_ev [outputs [new_packets Hdelivered]]]]].
     destruct Hdelivered as
       [_Hsent [_Hp_event [_Hsender [_Hsrc [Hdst_packet
-        [Hevidence [Hsent_at [Hsame [Hdeliver_in [Hdeliver_kind
-          Hdeliver_time]]]]]]]]]].
+        [Hevidence [Hpacket_slot [Hsent_at
+          [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]]]]]].
     unfold same_packet_contents in Hsame.
     destruct Hsame as
       [_Hsender_same [_Hsrc_same
@@ -68353,14 +68183,7 @@ Section McpLivenessProofs.
       exact Hdst_packet.
     }
     rewrite Hbody_same in Hevidence.
-    assert
-      (Htarget_scheduled :
-        mcp_slot_in_schedule slot_at target_slot).
-    {
-      exact
-        (mcp_liveness_watched_slots_scheduled
-           Henv target_slot Hwatched).
-    }
+    rewrite Hbody_same in Hpacket_slot.
     assert
       (Hevidence_target :
         (exists entries cert,
@@ -68379,46 +68202,46 @@ Section McpLivenessProofs.
         [[s [entries [cert [Hbody [Hvalid Hslot_no]]]]]
         | [s [entries [cert [Hbody [Hvalid Hslot_no]]]]]].
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
+        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
+        simpl in Hmessage_slot.
+        assert (Hs : s = target_slot).
         {
-          eapply mcp_liveness_fast_commit_certificate_scheduled.
-          {
-            exact Henv.
-          }
-          {
-            exact Hvalid.
-          }
+          rewrite <- Hpacket_slot.
+          symmetry.
+          exact Hmessage_slot.
         }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_no)
-          as Hs.
         subst s.
+        rewrite Hpacket_slot in Hbody, Hvalid.
         left.
         exists entries, cert.
-        split; assumption.
+        split.
+        {
+          exact Hbody.
+        }
+        {
+          exact Hvalid.
+        }
       }
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
+        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
+        simpl in Hmessage_slot.
+        assert (Hs : s = target_slot).
         {
-          eapply mcp_liveness_fallback_commit_certificate_scheduled.
-          {
-            exact Henv.
-          }
-          {
-            exact Hvalid.
-          }
+          rewrite <- Hpacket_slot.
+          symmetry.
+          exact Hmessage_slot.
         }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_no)
-          as Hs.
         subst s.
+        rewrite Hpacket_slot in Hbody, Hvalid.
         right.
         exists entries, cert.
-        split; assumption.
+        split.
+        {
+          exact Hbody.
+        }
+        {
+          exact Hvalid.
+        }
       }
     }
     assert (Hdeliver_by_deadline : te_time deliver_ev <= deadline).
@@ -69932,7 +69755,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace Hwatched_packet
+         Hexec Henv Hsent_trace
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -70379,7 +70202,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace Hwatched_packet
+         Hexec Henv Hsent_trace
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -70766,7 +70589,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace Hwatched_packet
+         Hexec Henv Hsent_trace
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -71144,7 +70967,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace Hwatched_packet
+         Hexec Henv Hsent_trace
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -84242,7 +84065,7 @@ Section McpLivenessProofs.
     }
     destruct
       (mcp_liveness_honest_sent_packet_delivered_by_deadline
-         (p:=p) Hexec Henv Hsent Hwatched_packet
+         (p:=p) Hexec Henv Hsent
          Hpacket_sender_honest Hpacket_dst_honest Hpost_gst Hdeadline_reached)
       as [delivered_packet [deliver_ev [outputs [new_packets
         [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]].
@@ -85219,181 +85042,6 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_log_uses_scheduled_slots_from_environment
-      (GST ell conductor_open_lag timer_lag mvba_latency
-       active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list McpEventT) (net : McpNetworkT) :
-    @initialized_timed_execution McpTimedParamsT tr net ->
-    McpLivenessEnvironment
-      slot_at GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net ->
-    forall v t log,
-      @honest_node Validator node_is_honest v ->
-      mcp_log_output_by_time tr t v log ->
-      mcp_log_uses_scheduled_slots slot_at log.
-  Proof.
-    intros Hexec Henv v t log Hhonest Hlog_by_time.
-    destruct Hlog_by_time as [ev [Hin [_Htime Hout]]].
-    change (@event_outputs McpTimedParamsT v (MOutputLog log) ev) in Hout.
-    unfold honest_node in Hhonest.
-    unfold mcp_log_uses_scheduled_slots.
-    assert
-      (Hopen_inputs :
-        forall ev' s,
-          In ev' tr ->
-          @event_input McpTimedParamsT v (MInputOpenSlot s) ev' ->
-          @event_outputs McpTimedParamsT v (MOutputOpened s) ev' ->
-          mcp_slot_in_schedule slot_at s).
-    {
-      intros ev' s Hin' _Hinput Hopened.
-      eapply
-        (mcp_liveness_conductor_honest_openings_scheduled
-           Henv (t := te_time ev')).
-      {
-        exact Hhonest.
-      }
-      {
-        exists ev'.
-        repeat split.
-        {
-          exact Hin'.
-        }
-        {
-          reflexivity.
-        }
-        {
-          exact Hopened.
-        }
-      }
-    }
-    eapply
-      (@mcp_timed_trace_log_outputs_use_slots
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert ByzantineData
-         _ _ _ _ _ _ _ _
-         validators validators_all validators_nodup node_is_honest
-         network_delta phase_gap clock_epsilon
-         proposal_root proposal_chunk proposal_merkle_proof
-         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries
-         valid_chunk_message valid_vote_message valid_fast_metablock
-         valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
-         valid_mvba_input valid_mvba_certificate
-         try_fast_metablock try_fast_commit_certificate
-         try_fallback_metablock
-         byzantine_init byzantine_net_handler byzantine_input_handler
-         byzantine_startup_handler byzantine_timer_handler local_clock
-         (mcp_slot_in_schedule slot_at) tr net v ev log).
-    {
-      exact Hexec.
-    }
-    {
-      exact Hhonest.
-    }
-    {
-      exact (mcp_liveness_da_recovery_available Henv).
-    }
-    {
-      exact (mcp_liveness_fast_commit_certificate_scheduled Henv).
-    }
-    {
-      exact (mcp_liveness_fallback_commit_certificate_scheduled Henv).
-    }
-    {
-      exact (mcp_liveness_mvba_certificate_scheduled Henv).
-    }
-    {
-      exact Hopen_inputs.
-    }
-    {
-      exact Hin.
-    }
-    {
-      exact Hout.
-    }
-  Qed.
-
-  Lemma mcp_liveness_vector_in_log_by_time_scheduled
-      (GST ell conductor_open_lag timer_lag mvba_latency
-       active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list McpEventT) (net : McpNetworkT)
-      (v : Validator) (t : nat) (pv : ProposalVectorT) :
-    @initialized_timed_execution McpTimedParamsT tr net ->
-    McpLivenessEnvironment
-      slot_at GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net ->
-    @honest_node Validator node_is_honest v ->
-    mcp_vector_in_log_by_time tr t v pv ->
-    mcp_slot_in_schedule slot_at (pv_slot pv).
-  Proof.
-    intros Hexec Henv Hhonest Hvector.
-    destruct Hvector as [log [Hlog_by_time [_Hlog_wf Hcontains]]].
-    eapply mcp_liveness_log_contains_vector_scheduled.
-    {
-      eapply mcp_liveness_log_uses_scheduled_slots_from_environment.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hlog_by_time.
-      }
-    }
-    {
-      exact Hcontains.
-    }
-  Qed.
-
-  Lemma mcp_liveness_vector_in_log_by_time_same_watched_slot
-      (GST ell conductor_open_lag timer_lag mvba_latency
-       active_slot_bound queue_capacity : nat)
-      (watched_slots : list SlotT)
-      (tr : list McpEventT) (net : McpNetworkT)
-      (s : SlotT) (v : Validator) (t : nat) (pv : ProposalVectorT) :
-    @initialized_timed_execution McpTimedParamsT tr net ->
-    McpLivenessEnvironment
-      slot_at GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net ->
-    In s watched_slots ->
-    @honest_node Validator node_is_honest v ->
-    mcp_vector_in_log_by_time tr t v pv ->
-    slot_number (pv_slot pv) = slot_number s ->
-    pv_slot pv = s.
-  Proof.
-    intros Hexec Henv Hin Hhonest Hvector Hslot_number.
-    eapply mcp_liveness_scheduled_same_number_eq.
-    {
-      exact (mcp_liveness_watched_slots_scheduled Henv s Hin).
-    }
-    {
-      eapply mcp_liveness_vector_in_log_by_time_scheduled.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hvector.
-      }
-    }
-    {
-      exact Hslot_number.
-    }
-  Qed.
-
   Lemma mcp_liveness_output_log_contains_watched_vector_by_time
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
@@ -85413,7 +85061,7 @@ Section McpLivenessProofs.
     log_contains_vector raw_pv log ->
     slot_number (pv_slot raw_pv) = slot_number s ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       mcp_vector_in_log_by_time tr t v pv.
   Proof.
@@ -85459,27 +85107,9 @@ Section McpLivenessProofs.
     exists pv.
     split.
     {
-      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hin.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hvector.
-      }
-      {
-        destruct Hidentical as [Hslot_eq _].
-        rewrite <- Hslot_eq.
-        exact Hraw_slot.
-      }
+      destruct Hidentical as [Hslot_eq _].
+      rewrite <- Hslot_eq.
+      exact Hraw_slot.
     }
     split; [ exact Hwf | exact Hvector ].
   Qed.
@@ -85517,7 +85147,7 @@ Section McpLivenessProofs.
         (slot_number s :: mls_completed_slots st_before)
         (mls_skipped_slots st_before) = true) ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       mcp_vector_in_log_by_time tr (te_time ev) v pv.
   Proof using Type EqDecision1.
@@ -85972,7 +85602,7 @@ Section McpLivenessProofs.
     slot_number_skipped (slot_number s) (mls_skipped_slots st_before) =
       false ->
     (exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       mcp_vector_in_log_by_time tr (te_time ev_middle) v pv) \/
     S (last_log_slot_number (mls_log st_before)) <= slot_number s.
@@ -86182,25 +85812,7 @@ Section McpLivenessProofs.
     exists pv.
     split.
     {
-      eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
-      {
-        exact Hexec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hin.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hvector.
-      }
-      {
-        exact Hpv_slot.
-      }
+      exact Hpv_slot.
     }
     split; [ exact Hpv_wf | exact Hvector ].
   Qed.
@@ -86232,7 +85844,7 @@ Section McpLivenessProofs.
     mcp_event_outputs v (MOutputCompleted (slot_number s)) ev_completed ->
     te_time ev_completed < te_time ev_middle ->
     (exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       mcp_vector_in_log_by_time tr (te_time ev_middle) v pv) \/
     exists pv,
@@ -86637,7 +86249,7 @@ Section McpLivenessProofs.
          network_delta phase_gap conductor_open_lag mvba_latency s)
       v (slot_number s) ->
     exists pv,
-      pv_slot pv = s /\
+      slot_number (pv_slot pv) = slot_number s /\
       proposal_vector_wf pv /\
       mcp_vector_in_log_by_time
         tr
@@ -87248,7 +86860,7 @@ Section McpLivenessProofs.
           mcp_open_slot_input_event v opened latest ->
           mcp_event_outputs v (MOutputOpened opened) latest ->
           exists pv',
-            pv_slot pv' = s /\
+            slot_number (pv_slot pv') = slot_number s /\
             proposal_vector_wf pv' /\
             mcp_vector_in_log_by_time
               tr
@@ -87377,9 +86989,7 @@ Section McpLivenessProofs.
       exists pv.
       split.
       {
-        exact
-          (mcp_liveness_vector_in_log_by_time_same_watched_slot
-             s Hexec Henv Hin Hhonest Hlog_latest Hpv_slot).
+        exact Hpv_slot.
       }
       split.
       {
@@ -87644,25 +87254,7 @@ Section McpLivenessProofs.
       exists pv.
       split.
       {
-        eapply mcp_liveness_vector_in_log_by_time_same_watched_slot.
-        {
-          exact Hexec.
-        }
-        {
-          exact Henv.
-        }
-        {
-          exact Hin.
-        }
-        {
-          exact Hhonest.
-        }
-        {
-          exact Hlog_latest.
-        }
-        {
-          exact Hpv_slot.
-        }
+        exact Hpv_slot.
       }
       split; [ exact Hpv_wf | ].
       eapply mcp_vector_in_log_by_time_monotone.

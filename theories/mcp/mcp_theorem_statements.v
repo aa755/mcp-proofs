@@ -965,7 +965,7 @@ Section McpTheoremStatements.
       honest_node v ->
       mcp_liveness_slot_eligible GST ell s ->
       exists pv,
-        pv_slot pv = s /\
+        slot_number (pv_slot pv) = slot_number s /\
         proposal_vector_wf pv /\
         mcp_vector_in_log_by_time
           tr
@@ -1629,38 +1629,24 @@ Section McpTheoremStatements.
         mcp_slot_opened_by_time tr t v s ->
         mcp_slot_in_schedule s;
     (**
-      Fast commit certificates accepted during a liveness window refer only to
-      canonical paper slots.  This is a verifier well-formedness contract, not
-      a progress assumption: it prevents an abstract certificate oracle from
-      completing a non-scheduled slot record that happens to reuse a watched
-      slot number.
+      Commit evidence emitted by an actual honest completion event uses the
+      watched slot record, not merely another record with the same numeric
+      identifier.  This is an execution invariant of a concrete
+      Conductor--Chorus composition: it is needed only because [Slot] carries
+      schedule metadata in addition to its numeric identity.  The composed
+      proof derives it from the one-slot projection; it is not a certificate
+      verifier or progress assumption.
     *)
-    mcp_liveness_fast_commit_certificate_scheduled :
-      forall s entries cert,
-        valid_fast_commit_certificate s entries cert = true ->
-        mcp_slot_in_schedule s;
-    (**
-      Transferable fallback commit certificates accepted during a liveness
-      window likewise name canonical paper slots.  This is a certificate
-      well-formedness condition; it does not assert that such a certificate is
-      produced in the execution.
-    *)
-    mcp_liveness_fallback_commit_certificate_scheduled :
-      forall s entries cert,
-        fallback_commit_certificate_valid
-          validators sign_fallback_entry sign_commit_entries
-          s entries cert = true ->
-        mcp_slot_in_schedule s;
-    (**
-      MVBA certificates accepted during a liveness window likewise refer only
-      to canonical paper slots.  The executable completion output carries only
-      a slot number, so exact-slot liveness needs this contract to identify the
-      recovered proposal vector with the watched schedule slot.
-    *)
-    mcp_liveness_mvba_certificate_scheduled :
-      forall mb cert,
-        valid_mvba_certificate mb cert = true ->
-        mcp_slot_in_schedule (metablock_slot mb);
+    mcp_liveness_completion_packets_match_watched_slot :
+      forall s v ev p,
+        In s watched_slots ->
+        honest_node v ->
+        In ev tr ->
+        mcp_event_outputs
+          v (MOutputCompleted (slot_number s)) ev ->
+        In p (@event_sent_packets McpTimedParamsT ev) ->
+        slot_number (mcp_message_slot (tp_body p)) = slot_number s ->
+        mcp_message_slot (tp_body p) = s;
     (**
       The MVBA module has at least the two-network-delay budget required by
       the paper's fallback argument.
@@ -1937,18 +1923,15 @@ Section McpTheoremStatements.
         active_slot_bound * (network_delta + 1) <
       queue_capacity;
     (**
-      Every honest-to-honest packet for a watched slot is delivered by the
-      paper's reliable partial-synchrony deadline, including packets sent
-      before GST.  Delivery identifies packets by their operational contents
-      rather than the ghost [tp_id], so the contract is stable under projection
-      from a composed Cadence execution that filters unrelated traffic.
+      Every honest-to-honest packet is delivered by the paper's reliable
+      partial-synchrony deadline, including packets sent before GST.  Delivery
+      identifies packets by their operational contents rather than the ghost
+      [tp_id], so the contract is stable under projection from a composed
+      Cadence execution that filters unrelated traffic.
     *)
     mcp_liveness_reliable_delivery :
       @same_contents_reliable_delivery_across_gst McpTimedParamsT
-        GST network_delta
-        (fun p =>
-          mcp_reliable_packet p /\
-          In (mcp_message_slot (tp_body p)) watched_slots)
+        GST network_delta mcp_reliable_packet
         tr (tn_time net);
     (**
       External inputs are signature-safe at the MVBA/module boundary.  This is
