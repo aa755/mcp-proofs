@@ -1875,19 +1875,6 @@ Section McpConductorInterface.
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              fallback_decoded_root sign_fallback_entry sign_fallback_slot
              v s slot_state) = true;
-    mcp_liveness_module_fast_commit_aggregation_complete :
-      forall s entries votes,
-        mcp_contains_commit_quorum_for_entries
-          validators valid_commit_vote s entries votes ->
-        exists cert,
-          try_fast_commit_certificate s entries votes = Some cert /\
-          valid_fast_commit_certificate s entries cert = true;
-    mcp_liveness_module_fast_metablock_agreement :
-      forall mb mb',
-        valid_fast_metablock mb = true ->
-        valid_fast_metablock mb' = true ->
-        metablock_slot mb = metablock_slot mb' ->
-        metablock_entries mb = metablock_entries mb';
     mcp_liveness_module_fast_metablock_mvba_valid :
       forall mb,
         valid_fast_metablock mb = true ->
@@ -1931,8 +1918,6 @@ Section McpConductorInterface.
         mcp_liveness_observation_deadline
           network_delta phase_gap conductor_open_lag mvba_latency s <=
         tn_time net;
-    mcp_liveness_module_startup_deadline_positive :
-      0 < GST + ell;
     mcp_liveness_module_honest_startup :
       @startup_by McpTimedParamsT
         (honest_node node_is_honest) (fun _ => GST + ell) tr;
@@ -2034,10 +2019,6 @@ Section McpConductorInterface.
         mcp_liveness_module_honest_commit_votes_verify Hmodule;
       mcp_liveness_honest_fallback_votes_verify :=
         mcp_liveness_module_honest_fallback_votes_verify Hmodule;
-      mcp_liveness_fast_commit_aggregation_complete :=
-        mcp_liveness_module_fast_commit_aggregation_complete Hmodule;
-      mcp_liveness_fast_metablock_agreement :=
-        mcp_liveness_module_fast_metablock_agreement Hmodule;
       mcp_liveness_fast_metablock_mvba_valid :=
         mcp_liveness_module_fast_metablock_mvba_valid Hmodule;
       mcp_liveness_valid_fast_metablock_fast_qc_shape :=
@@ -2050,8 +2031,6 @@ Section McpConductorInterface.
         mcp_liveness_module_fallback_harvested_mvba_valid Hmodule;
       mcp_liveness_trace_reaches_deadline :=
         mcp_liveness_module_trace_reaches_deadline Hmodule;
-      mcp_liveness_startup_deadline_positive :=
-        mcp_liveness_module_startup_deadline_positive Hmodule;
       mcp_liveness_honest_startup :=
         mcp_liveness_module_honest_startup Hmodule;
       mcp_liveness_timer_clock :=

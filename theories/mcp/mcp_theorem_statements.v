@@ -1728,36 +1728,6 @@ Section McpTheoremStatements.
              fallback_decoded_root sign_fallback_entry sign_fallback_slot
              v s slot_state) = true;
     (**
-      The fast-commit aggregation hook is complete for any local vote list
-      containing a quorum of valid commit votes for the same slot and entries.
-      The list may contain extra Byzantine or stale votes for other entries;
-      because the hook is indexed by [entries], it cannot return a certificate
-      for one entry list and have the handler accidentally broadcast it under a
-      different one.
-    *)
-    mcp_liveness_fast_commit_aggregation_complete :
-      forall s entries votes,
-        mcp_contains_commit_quorum_for_entries s entries votes ->
-        exists cert,
-          try_fast_commit_certificate s entries votes = Some cert /\
-          valid_fast_commit_certificate s entries cert = true;
-    (**
-      Fast meta-block verification is deterministic at the paper-entry level:
-      two valid fast meta-blocks for the same slot cannot carry different
-      entries.  This is the FastQC uniqueness/quorum-intersection property
-      packaged as an abstract verifier contract.  It is needed for liveness
-      because a received valid [FastBlock] consumes the mutually exclusive
-      second-phase vote; if Byzantine nodes could send conflicting valid fast
-      meta-blocks, honest validators could split their fast commit votes and
-      also be unable to enter fallback.
-    *)
-    mcp_liveness_fast_metablock_agreement :
-      forall mb mb',
-        valid_fast_metablock mb = true ->
-        valid_fast_metablock mb' = true ->
-        metablock_slot mb = metablock_slot mb' ->
-        metablock_entries mb = metablock_entries mb';
-    (**
       Any meta-block accepted as a fast meta-block is also externally valid for
       MVBA.  This is a consistency contract between the two abstract verifiers,
       not a claim that a fast meta-block has appeared.  The executable MVBA
@@ -1852,15 +1822,6 @@ Section McpTheoremStatements.
         mcp_liveness_observation_deadline
           conductor_open_lag mvba_latency s <=
         tn_time net;
-    (**
-      The startup deadline is after the timed network's initial time.  Startup
-      is represented by a real event, and every real event has timestamp
-      strictly greater than the previous network time.  Since the initial time
-      is 0, a "startup by 0" assumption would make the liveness environment
-      impossible to satisfy for any honest validator.
-    *)
-    mcp_liveness_startup_deadline_positive :
-      0 < GST + ell;
     (**
       Honest nodes have started by the beginning of the post-GST eligibility
       boundary.  This is intentionally not "by time 0": the timed semantics
