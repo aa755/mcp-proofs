@@ -1524,21 +1524,6 @@ Section McpCadenceTheoremStatements.
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
-    (**
-      Fallback votes produced by honest handlers pass the abstract fallback
-      verifier.  This is the fallback-domain analogue of the first-round and
-      commit-vote verifier compatibility fields above.
-    *)
-    cadence_public_liveness_honest_fallback_votes_verify :
-      forall v s slot_state,
-        cadence_honest_node v ->
-        valid_fallback_vote v
-          (@fallback_vote_for
-             Validator Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _ validators
-             fallback_reencoded_chunk fallback_reencoded_merkle_proof
-             fallback_decoded_root sign_fallback_entry sign_fallback_slot
-             v s slot_state) = true;
     cadence_public_liveness_fast_commit_certificate_scheduled :
       forall s entries cert,
         valid_fast_commit_certificate s entries cert = true ->
