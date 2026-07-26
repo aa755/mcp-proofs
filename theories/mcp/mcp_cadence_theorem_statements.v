@@ -1696,7 +1696,15 @@ Section McpCadencePublicSafetyStatement.
 
   Let cadence_try_fallback_metablock :
       SlotT -> list FallbackVoteMessageT -> option MetaBlockT :=
-    fun s votes => Some (fallback_metablock_from_votes validators s votes).
+    fun s votes =>
+      Some
+        (fallback_metablock_from_votes
+           validators
+           cadence_validator_sign_proposal_root
+           cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           s votes).
 
   Variable window_size readiness_threshold slot_period : nat.
   Variable slot_proposers_at : nat -> list Validator.

@@ -6166,6 +6166,27 @@ Section McpLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_liveness_record_fallback_vote_preserves_seen
+      (vote recorded_vote : FallbackVoteMessageT)
+      (slot_state : McpSlotStateT) :
+    fallback_vote_seen vote (mss_fallback_votes slot_state) = true ->
+    fallback_vote_seen vote
+      (mss_fallback_votes
+         (record_fallback_vote recorded_vote slot_state)) = true.
+  Proof.
+    intro Hseen.
+    unfold record_fallback_vote.
+    destruct
+      (fallback_vote_seen recorded_vote (mss_fallback_votes slot_state)).
+    {
+      exact Hseen.
+    }
+    {
+      apply mcp_liveness_fallback_vote_seen_cons_preserved.
+      exact Hseen.
+    }
+  Qed.
+
   Lemma mcp_liveness_fallback_vote_and_messages_for_slot_voter
       (me : Validator) (s : SlotT) (slot_state : McpSlotStateT)
       (fallback_vote : FallbackVoteMessageT)
@@ -7100,7 +7121,7 @@ Section McpLivenessProofs.
         as [fallback_vote sent_chunks].
       inversion Hfallback_step; subst; clear Hfallback_step.
       simpl.
-      apply mcp_liveness_fallback_vote_seen_cons_preserved.
+      apply mcp_liveness_record_fallback_vote_preserves_seen.
       exact Hseen_after_vote.
     }
     {
@@ -7830,7 +7851,7 @@ Section McpLivenessProofs.
     fallback_votes_valid (mss_fallback_votes slot_state) ->
     fallback_votes_valid (mss_fallback_votes slot_state').
   Proof.
-    intros Hstep Hown_valid Hvalid vote Hin.
+    intros Hstep Hown_valid Hvalid.
     unfold slot_fallback_phase_step in Hstep.
     destruct
       (decidable.bool_decide
@@ -7845,10 +7866,11 @@ Section McpLivenessProofs.
            sign_fallback_entry sign_fallback_slot me s slot_state)
         as [fallback_vote sent_chunks] eqn:Hfallback.
       inversion Hstep; subst; clear Hstep.
-      simpl in Hin.
-      destruct Hin as [Heq|Hin].
+      eapply mcp_liveness_record_fallback_vote_preserves_valid.
       {
-        subst vote.
+        exact Hvalid.
+      }
+      {
         assert
           (Hvoter : fallback_vote_voter fallback_vote = me).
         {
@@ -7867,13 +7889,10 @@ Section McpLivenessProofs.
         simpl in Hown_valid.
         exact Hown_valid.
       }
-      {
-        exact (Hvalid vote Hin).
-      }
     }
     {
       inversion Hstep; subst; clear Hstep.
-      exact (Hvalid vote Hin).
+      exact Hvalid.
     }
   Qed.
 
@@ -8167,8 +8186,10 @@ Section McpLivenessProofs.
            fallback_reencoded_merkle_proof fallback_decoded_root
            sign_fallback_entry sign_fallback_slot me s slot_state).
       inversion Hstep; subst; clear Hstep.
-      simpl in Hown.
-      exact (Hreflected Hown).
+      unfold record_fallback_vote in Hown |- *.
+      destruct (fallback_vote_seen f (mss_fallback_votes slot_state));
+        simpl in Hown;
+        exact (Hreflected Hown).
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -8276,7 +8297,9 @@ Section McpLivenessProofs.
            fallback_reencoded_merkle_proof fallback_decoded_root
            sign_fallback_entry sign_fallback_slot me s slot_state).
       inversion Hstep; subst; clear Hstep.
-      reflexivity.
+      unfold record_fallback_vote.
+      destruct (fallback_vote_seen f (mss_fallback_votes slot_state));
+        reflexivity.
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -9436,8 +9459,12 @@ Section McpLivenessProofs.
            sign_fallback_entry sign_fallback_slot me s slot_state)
         as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
-      simpl.
-      exact Hseen.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen fallback_vote
+           (mss_fallback_votes slot_state));
+        simpl;
+        exact Hseen.
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -9510,8 +9537,12 @@ Section McpLivenessProofs.
            sign_fallback_entry sign_fallback_slot me s slot_state)
         as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
-      simpl.
-      exact Hseen.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen fallback_vote
+           (mss_fallback_votes slot_state));
+        simpl;
+        exact Hseen.
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -10105,7 +10136,7 @@ Section McpLivenessProofs.
         as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
       simpl.
-      apply mcp_liveness_fallback_vote_seen_cons_preserved.
+      apply mcp_liveness_record_fallback_vote_preserves_seen.
       exact Hseen.
     }
     {
@@ -10525,12 +10556,32 @@ Section McpLivenessProofs.
            validators fallback_reencoded_chunk
            fallback_reencoded_merkle_proof fallback_decoded_root
            sign_fallback_entry sign_fallback_slot me s slot_state)
-        as [fallback_vote sent_chunks].
+        as [fallback_vote sent_chunks] eqn:Hfallback.
       inversion Hstep; subst; clear Hstep.
+      assert (Hfallback_slot : fallback_vote_slot fallback_vote = s).
+      {
+        exact
+          (proj1
+             (mcp_liveness_fallback_vote_and_messages_for_slot_voter
+                me s slot_state
+                (fallback_vote:=fallback_vote) (sent_chunks:=sent_chunks)
+                Hfallback)).
+      }
       unfold usable_fast_metablock_state in *.
-      simpl.
-      apply mcp_liveness_usable_fast_evidence_merge_preserves.
-      exact Husable.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen fallback_vote
+           (mss_fallback_votes slot_state));
+        simpl.
+      {
+        exact Husable.
+      }
+      {
+        rewrite Hfallback_slot.
+        apply
+          mcp_liveness_usable_fast_evidence_merge_fallback_harvested_preserves.
+        exact Husable.
+      }
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -11017,7 +11068,7 @@ Section McpLivenessProofs.
       split; [ exact Hslot | ].
       split; [ exact Hvoter | ].
       simpl.
-      apply mcp_liveness_fallback_vote_seen_cons_same.
+      apply mcp_liveness_record_fallback_vote_seen.
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -15769,7 +15820,10 @@ Section McpLivenessProofs.
         valid_mvba_input mb = true.
   Proof.
     intros Henv s votes Hquorum.
-    exists (fallback_metablock_from_votes validators s votes).
+    exists
+      (fallback_metablock_from_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot s votes).
     split.
     {
       exact
@@ -42013,8 +42067,9 @@ Section McpLivenessProofs.
         fallback_reencoded_merkle_proof fallback_decoded_root
         sign_fallback_entry sign_fallback_slot
         me s slot_state) as [fallback_vote sent_chunks];
-      inversion Hstep;
-      reflexivity.
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      apply mcp_liveness_record_fallback_vote_preserves_finalized.
     }
     {
       intros Hstep.
@@ -58461,9 +58516,15 @@ Section McpLivenessProofs.
         (fallback_vote_and_messages_for
            validators fallback_reencoded_chunk
            fallback_reencoded_merkle_proof fallback_decoded_root
-           sign_fallback_entry sign_fallback_slot me s slot_state).
+           sign_fallback_entry sign_fallback_slot me s slot_state)
+        as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
-      reflexivity.
+      simpl.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen fallback_vote
+           (mss_fallback_votes slot_state));
+        reflexivity.
     }
     {
       inversion Hstep; subst; clear Hstep.
@@ -82929,8 +82990,15 @@ Section McpLivenessProofs.
            validators fallback_reencoded_chunk
            fallback_reencoded_merkle_proof fallback_decoded_root
            sign_fallback_entry sign_fallback_slot
-           me s slot_state);
-        inversion Hstep; reflexivity.
+           me s slot_state)
+        as [fallback_vote sent_chunks].
+      inversion Hstep; subst; clear Hstep.
+      simpl.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen fallback_vote
+           (mss_fallback_votes slot_state));
+        reflexivity.
     }
     {
       inversion Hstep; reflexivity.

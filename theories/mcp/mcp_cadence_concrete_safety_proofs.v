@@ -15,6 +15,7 @@ Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.core_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_fallback_construction_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
@@ -591,7 +592,15 @@ Section CadenceConcreteSafety.
 
   Let cadence_try_fallback_metablock :
       SlotT -> list FallbackVoteMessageT -> option MetaBlockT :=
-    fun s votes => Some (fallback_metablock_from_votes validators s votes).
+    fun s votes =>
+      Some
+        (fallback_metablock_from_votes
+           validators
+           cadence_validator_sign_proposal_root
+           cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           s votes).
 
   Variable window_size readiness_threshold slot_period : nat.
   Variable slot_proposers_at : nat -> list Validator.
@@ -1861,36 +1870,16 @@ Section CadenceConcreteSafety.
           apply validators_all.
         }
       }
-      inversion Hvote; subst.
-      match goal with
-      | H : ConcreteMcpMessage_R _ _ _ |- _ => inversion H; subst
-      end.
-      match goal with
-      | H : FallbackVoteMessage_R _ _ _ |- _ =>
-          destruct H as [_ _ Hsignature Hnew_evidence]
-      end.
-      cadence_open_slot_signature_safety Hsafe.
+      assert
+        (Hrecorded :
+          cadence_slot_state_signatures_safe tr t
+            (record_fallback_vote fallback_vote slot_state)).
+      {
+        eapply cadence_record_fallback_vote_signatures_safe; eauto.
+      }
+      cadence_open_slot_signature_safety Hrecorded.
       simpl.
-      repeat split; try assumption.
-      {
-        eapply cadence_merge_evidence_signatures_safe.
-        {
-          eapply cadence_forall2_self_to_forall.
-          exact Hnew_evidence.
-        }
-        {
-          exact Hevidence.
-        }
-      }
-      {
-        constructor.
-        {
-          constructor; try reflexivity; assumption.
-        }
-        {
-          exact Hfallback_votes.
-        }
-      }
+      repeat split; assumption.
     }
     {
       inversion Hstep; subst.
@@ -10792,16 +10781,56 @@ Section CadenceConcreteSafety.
     @MetaBlock_R Validator Root Sig Sig
       (cadence_safe_signature_relation
          (cadence_concrete_signature_safe tr t))
-      (fallback_metablock_from_votes validators s votes)
-      (fallback_metablock_from_votes validators s votes).
+      (fallback_metablock_from_votes
+         validators
+         cadence_validator_sign_proposal_root
+         cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         s votes)
+      (fallback_metablock_from_votes
+         validators
+         cadence_validator_sign_proposal_root
+         cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         s votes).
   Proof.
     intro Hvotes.
     unfold fallback_metablock_from_votes.
     cbn zeta.
-    set (harvested := fallback_harvested_evidence_from_votes s votes []).
+    set
+      (selected_votes :=
+        select_fallback_votes
+          validators
+          cadence_validator_sign_proposal_root
+          cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          validators s votes).
+    assert
+      (Hselected_votes :
+        Forall
+          (fun vote =>
+            @FallbackVoteMessage_R Validator Root Sig Sig
+              (cadence_safe_signature_relation
+                 (cadence_concrete_signature_safe tr t)) vote vote)
+          selected_votes).
+    {
+      apply Forall_forall.
+      intros vote Hin.
+      rewrite Forall_forall in Hvotes.
+      apply Hvotes.
+      subst selected_votes.
+      eapply select_fallback_votes_in.
+      exact Hin.
+    }
+    set
+      (harvested :=
+        fallback_harvested_evidence_from_votes s selected_votes []).
     set (evidence :=
       fallback_evidence_from_votes_for_proposers
-        validators s votes harvested (slot_proposers s)).
+        validators s selected_votes harvested (slot_proposers s)).
     assert (Hharvested :
       Forall
         (fun item =>
@@ -10813,7 +10842,7 @@ Section CadenceConcreteSafety.
       subst harvested.
       eapply cadence_fallback_harvested_evidence_from_votes_signatures_safe.
       {
-        exact Hvotes.
+        exact Hselected_votes.
       }
       {
         constructor.
@@ -10848,7 +10877,7 @@ Section CadenceConcreteSafety.
       {
         apply cadence_forall_to_forall2_self.
         eapply cadence_fallback_path_vote_records_signatures_safe.
-        exact Hvotes.
+        exact Hselected_votes.
       }
     }
   Qed.
@@ -22354,7 +22383,9 @@ Section CadenceConcreteSafety.
           fallback_reencoded_merkle_proof fallback_decoded_root
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_fallback_slot me s st).
-      inversion Hstep; reflexivity.
+      inversion Hstep; subst.
+      unfold record_fallback_vote.
+      destruct (fallback_vote_seen f (mss_fallback_votes st)); reflexivity.
     }
     {
       inversion Hstep; reflexivity.
@@ -24204,8 +24235,9 @@ Section CadenceConcreteSafety.
           fallback_reencoded_merkle_proof fallback_decoded_root
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_fallback_slot me s st).
-      inversion Hstep.
-      reflexivity.
+      inversion Hstep; subst.
+      unfold record_fallback_vote.
+      destruct (fallback_vote_seen f (mss_fallback_votes st)); reflexivity.
     }
     {
       inversion Hstep.

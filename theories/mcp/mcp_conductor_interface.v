@@ -1912,13 +1912,18 @@ Section McpConductorInterface.
         mcp_contains_fallback_quorum_for_slot
           validators valid_fallback_vote s votes ->
         try_fallback_metablock s votes =
-          Some (fallback_metablock_from_votes validators s votes);
+          Some
+            (fallback_metablock_from_votes
+               validators sign_proposal_root sign_entry
+               sign_fallback_entry sign_fallback_slot s votes);
     mcp_liveness_module_fallback_harvested_mvba_valid :
       forall s votes,
         mcp_contains_fallback_quorum_for_slot
           validators valid_fallback_vote s votes ->
         valid_mvba_input
-          (fallback_metablock_from_votes validators s votes) = true;
+          (fallback_metablock_from_votes
+             validators sign_proposal_root sign_entry
+             sign_fallback_entry sign_fallback_slot s votes) = true;
     mcp_liveness_module_trace_reaches_deadline :
       forall s,
         In s watched_slots ->

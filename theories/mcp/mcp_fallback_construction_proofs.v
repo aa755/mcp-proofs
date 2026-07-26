@@ -2710,6 +2710,42 @@ Section McpFallbackConstructionProofs.
     }
   Qed.
 
+  Lemma select_fallback_votes_in
+      (registered : list Validator)
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (vote : FallbackVoteMessageT) :
+    In vote
+      (select_fallback_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot registered s votes) ->
+    In vote votes.
+  Proof.
+    induction registered as [|voter rest IH].
+    {
+      contradiction.
+    }
+    simpl.
+    destruct
+      (List.find
+         (fallback_vote_selectable
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot s voter)
+         votes)
+      as [found |] eqn:Hfind.
+    {
+      intros [<- | Hin].
+      {
+        exact (proj1 (List.find_some _ _ Hfind)).
+      }
+      {
+        exact (IH Hin).
+      }
+    }
+    {
+      exact IH.
+    }
+  Qed.
+
   Lemma select_fallback_votes_voters_in
       (registered : list Validator)
       (s : SlotT) (votes : list FallbackVoteMessageT)
