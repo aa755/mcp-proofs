@@ -1898,4 +1898,797 @@ Section McpFallbackConstructionProofs.
     }
   Qed.
 
+  Definition fallback_harvested_valid
+      (s : SlotT) (evidence : list (Validator * EvidenceT)) : Prop :=
+    forall proposer ev,
+      lookup_evidence proposer evidence = Some ev ->
+      fast_evidence_valid
+        validators sign_entry
+        s proposer ev = true.
+
+  Definition fallback_harvested_contains
+      (proposer : Validator)
+      (evidence : list (Validator * EvidenceT)) : Prop :=
+    exists ev,
+      lookup_evidence proposer evidence = Some ev.
+
+  Definition fallback_harvestable_item_valid
+      (s : SlotT) (item : Validator * EvidenceT) : Prop :=
+    match snd item with
+    | EvidenceFastQC _ _ =>
+        fast_evidence_valid
+          validators sign_entry
+          s (fst item) (snd item) = true
+    | _ => True
+    end.
+
+  Lemma fast_evidence_valid_for_slot_proposer
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT) :
+    fast_evidence_valid
+      validators sign_entry s proposer ev = true ->
+    evidence_for_slot_proposer s proposer ev = true.
+  Proof.
+    destruct ev; try discriminate.
+    simpl.
+    intros Hvalid.
+    apply andb_true_iff in Hvalid.
+    exact (proj1 Hvalid).
+  Qed.
+
+  Lemma lookup_evidence_in
+      (proposer : Validator) (ev : EvidenceT)
+      (evidence : list (Validator * EvidenceT)) :
+    lookup_evidence proposer evidence = Some ev ->
+    In (proposer, ev) evidence.
+  Proof.
+    induction evidence as [|[candidate candidate_ev] rest IH]; simpl.
+    {
+      discriminate.
+    }
+    destruct (bool_decide (candidate = proposer)) eqn:Heq.
+    {
+      apply bool_decide_eq_true_1 in Heq.
+      subst candidate.
+      intros Hlookup.
+      inversion Hlookup; subst candidate_ev.
+      left.
+      reflexivity.
+    }
+    {
+      intros Hlookup.
+      right.
+      exact (IH Hlookup).
+    }
+  Qed.
+
+  Lemma fallback_harvested_valid_nil (s : SlotT) :
+    fallback_harvested_valid s [].
+  Proof.
+    intros proposer ev Hlookup.
+    discriminate.
+  Qed.
+
+  Lemma fallback_harvested_valid_insert_fast
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT)
+      (evidence : list (Validator * EvidenceT)) :
+    fallback_harvested_valid s evidence ->
+    fast_evidence_valid
+      validators sign_entry s proposer ev = true ->
+    fallback_harvested_valid
+      s (insert_evidence s (proposer, ev) evidence).
+  Proof.
+    intros Hvalid Hev_valid candidate found Hlookup.
+    unfold insert_evidence in Hlookup.
+    rewrite
+      (fast_evidence_valid_for_slot_proposer s proposer ev Hev_valid)
+      in Hlookup.
+    destruct (lookup_evidence proposer evidence) as [old |] eqn:Hold.
+    {
+      destruct (bool_decide (evidence_rank old < evidence_rank ev));
+        [ | exact (Hvalid candidate found Hlookup) ].
+      simpl in Hlookup.
+      destruct (bool_decide (proposer = candidate)) eqn:Heq.
+      {
+        apply bool_decide_eq_true_1 in Heq.
+        subst candidate.
+        inversion Hlookup; subst found.
+        exact Hev_valid.
+      }
+      {
+        exact (Hvalid candidate found Hlookup).
+      }
+    }
+    {
+      simpl in Hlookup.
+      destruct (bool_decide (proposer = candidate)) eqn:Heq.
+      {
+        apply bool_decide_eq_true_1 in Heq.
+        subst candidate.
+        inversion Hlookup; subst found.
+        exact Hev_valid.
+      }
+      {
+        exact (Hvalid candidate found Hlookup).
+      }
+    }
+  Qed.
+
+  Lemma fallback_harvested_contains_insert_fast
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT)
+      (evidence : list (Validator * EvidenceT)) :
+    fast_evidence_valid
+      validators sign_entry s proposer ev = true ->
+    fallback_harvested_contains
+      proposer (insert_evidence s (proposer, ev) evidence).
+  Proof.
+    intros Hev_valid.
+    unfold fallback_harvested_contains, insert_evidence.
+    rewrite
+      (fast_evidence_valid_for_slot_proposer s proposer ev Hev_valid).
+    destruct (lookup_evidence proposer evidence) as [old |] eqn:Hold.
+    {
+      destruct (bool_decide (evidence_rank old < evidence_rank ev)).
+      {
+        exists ev.
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+      {
+        exists old.
+        exact Hold.
+      }
+    }
+    {
+      exists ev.
+      simpl.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+  Qed.
+
+  Lemma fallback_harvested_contains_insert_fast_preserved
+      (s : SlotT) (item_proposer proposer : Validator)
+      (item_ev : EvidenceT)
+      (evidence : list (Validator * EvidenceT)) :
+    fast_evidence_valid
+      validators sign_entry
+      s item_proposer item_ev = true ->
+    fallback_harvested_contains proposer evidence ->
+    fallback_harvested_contains
+      proposer (insert_evidence s (item_proposer, item_ev) evidence).
+  Proof.
+    intros Hitem_valid [old Hold].
+    unfold insert_evidence.
+    rewrite
+      (fast_evidence_valid_for_slot_proposer
+         s item_proposer item_ev Hitem_valid).
+    destruct (lookup_evidence item_proposer evidence) as [found |]
+      eqn:Hfound.
+    {
+      destruct (bool_decide (evidence_rank found < evidence_rank item_ev)).
+      {
+        destruct (decide (item_proposer = proposer)) as [-> | Hneq].
+        {
+          exists item_ev.
+          simpl.
+          rewrite bool_decide_eq_true_2 by reflexivity.
+          reflexivity.
+        }
+        {
+          exists old.
+          simpl.
+          rewrite bool_decide_eq_false_2 by congruence.
+          exact Hold.
+        }
+      }
+      {
+        exists old.
+        exact Hold.
+      }
+    }
+    {
+      destruct (decide (item_proposer = proposer)) as [-> | Hneq].
+      {
+        exists item_ev.
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+      {
+        exists old.
+        simpl.
+        rewrite bool_decide_eq_false_2 by congruence.
+        exact Hold.
+      }
+    }
+  Qed.
+
+  Lemma fallback_harvested_valid_insert_item
+      (s : SlotT) (item : Validator * EvidenceT)
+      (evidence : list (Validator * EvidenceT)) :
+    fallback_harvested_valid s evidence ->
+    fallback_harvestable_item_valid s item ->
+    fallback_harvested_valid
+      s (insert_fallback_harvested_evidence s item evidence).
+  Proof.
+    destruct item as [proposer ev].
+    destruct ev;
+      cbn [fallback_harvestable_item_valid
+             insert_fallback_harvested_evidence snd fst];
+      intros Hvalid Hitem_valid;
+      try exact Hvalid.
+    eapply fallback_harvested_valid_insert_fast; eauto.
+  Qed.
+
+  Lemma fallback_harvested_contains_insert_item_preserved
+      (s : SlotT) (item : Validator * EvidenceT)
+      (proposer : Validator)
+      (evidence : list (Validator * EvidenceT)) :
+    fallback_harvestable_item_valid s item ->
+    fallback_harvested_contains proposer evidence ->
+    fallback_harvested_contains proposer
+      (insert_fallback_harvested_evidence s item evidence).
+  Proof.
+    destruct item as [item_proposer item_ev].
+    destruct item_ev;
+      cbn [fallback_harvestable_item_valid
+             insert_fallback_harvested_evidence snd fst];
+      intros Hitem_valid Hcontains;
+      try exact Hcontains.
+    eapply fallback_harvested_contains_insert_fast_preserved; eauto.
+  Qed.
+
+  Lemma fallback_harvested_valid_merge
+      (s : SlotT) (items : list (Validator * EvidenceT))
+      (evidence : list (Validator * EvidenceT)) :
+    Forall (fallback_harvestable_item_valid s) items ->
+    fallback_harvested_valid s evidence ->
+    fallback_harvested_valid
+      s (merge_fallback_harvested_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [|item rest Hitem Hrest IH];
+      intros evidence Hvalid.
+    {
+      exact Hvalid.
+    }
+    {
+      simpl.
+      apply IH.
+      eapply fallback_harvested_valid_insert_item; eauto.
+    }
+  Qed.
+
+  Lemma fallback_harvested_contains_merge_preserved
+      (s : SlotT) (items : list (Validator * EvidenceT))
+      (proposer : Validator)
+      (evidence : list (Validator * EvidenceT)) :
+    Forall (fallback_harvestable_item_valid s) items ->
+    fallback_harvested_contains proposer evidence ->
+    fallback_harvested_contains proposer
+      (merge_fallback_harvested_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [|item rest Hitem Hrest IH];
+      intros evidence Hcontains.
+    {
+      exact Hcontains.
+    }
+    {
+      simpl.
+      apply IH.
+      eapply fallback_harvested_contains_insert_item_preserved; eauto.
+    }
+  Qed.
+
+  Lemma fallback_harvested_contains_fast_item
+      (s : SlotT) (items : list (Validator * EvidenceT))
+      (proposer : Validator) (entry : EntryT)
+      (cert : list (@SignedEntry Validator Root Sig))
+      (evidence : list (Validator * EvidenceT)) :
+    Forall (fallback_harvestable_item_valid s) items ->
+    fallback_harvested_valid s evidence ->
+    In (proposer, EvidenceFastQC entry cert) items ->
+    fallback_harvested_contains proposer
+      (merge_fallback_harvested_evidence s items evidence).
+  Proof.
+    intros Hitems.
+    revert evidence.
+    induction Hitems as [|item rest Hitem Hrest IH];
+      intros evidence Hvalid Hin.
+    {
+      contradiction.
+    }
+    simpl in Hin |- *.
+    destruct Hin as [Heq | Hin].
+    {
+      subst item.
+      apply fallback_harvested_contains_merge_preserved.
+      {
+        exact Hrest.
+      }
+      {
+        simpl in Hitem.
+        apply fallback_harvested_contains_insert_fast.
+        exact Hitem.
+      }
+    }
+    {
+      apply IH.
+      {
+        eapply fallback_harvested_valid_insert_item; eauto.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma fallback_vote_harvestable_items_valid
+      (s : SlotT) (vote : FallbackVoteMessageT) :
+    fallback_vote_slot vote = s ->
+    concrete_valid_fallback_vote
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot (fallback_vote_voter vote) vote = true ->
+    Forall
+      (fallback_harvestable_item_valid s)
+      (fallback_vote_evidence vote).
+  Proof.
+    intros Hslot Hvalid.
+    pose proof
+      (concrete_valid_fallback_vote_facts
+         (fallback_vote_voter vote) vote Hvalid)
+      as [_Hmember [_Hvoter [_Hsignature [_Hkeys Hitems]]]].
+    rewrite Hslot in Hitems.
+    rewrite Forall_forall in Hitems |- *.
+    intros [proposer ev] Hin.
+    specialize (Hitems (proposer, ev) Hin).
+    destruct ev;
+      cbn [fallback_harvestable_item_valid
+             fallback_vote_evidence_valid snd fst] in Hitems |- *;
+      try exact I.
+    exact Hitems.
+  Qed.
+
+  Lemma fallback_harvested_from_votes_valid
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (evidence : list (Validator * EvidenceT)) :
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    fallback_harvested_valid s evidence ->
+    fallback_harvested_valid s
+      (fallback_harvested_evidence_from_votes s votes evidence).
+  Proof.
+    intros Hvotes.
+    revert evidence.
+    induction Hvotes as [|vote rest [Hslot Hvote] Hrest IH];
+      intros evidence Hvalid.
+    {
+      exact Hvalid.
+    }
+    {
+      simpl.
+      apply IH.
+      apply fallback_harvested_valid_merge.
+      {
+        eapply fallback_vote_harvestable_items_valid; eauto.
+      }
+      {
+        exact Hvalid.
+      }
+    }
+  Qed.
+
+  Lemma fallback_harvested_from_votes_contains_preserved
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (proposer : Validator)
+      (evidence : list (Validator * EvidenceT)) :
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    fallback_harvested_contains proposer evidence ->
+    fallback_harvested_contains proposer
+      (fallback_harvested_evidence_from_votes s votes evidence).
+  Proof.
+    intros Hvotes.
+    revert evidence.
+    induction Hvotes as [|vote rest [Hslot Hvote] Hrest IH];
+      intros evidence Hcontains.
+    {
+      exact Hcontains.
+    }
+    {
+      simpl.
+      apply IH.
+      apply fallback_harvested_contains_merge_preserved.
+      {
+        eapply fallback_vote_harvestable_items_valid; eauto.
+      }
+      {
+        exact Hcontains.
+      }
+    }
+  Qed.
+
+  Lemma fallback_harvested_from_votes_contains_fast
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (proposer : Validator) (vote : FallbackVoteMessageT)
+      (entry : EntryT) (cert : list (@SignedEntry Validator Root Sig))
+      (evidence : list (Validator * EvidenceT)) :
+    Forall
+      (fun candidate =>
+         fallback_vote_slot candidate = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter candidate) candidate =
+             true)
+      votes ->
+    fallback_harvested_valid s evidence ->
+    In vote votes ->
+    lookup_evidence proposer (fallback_vote_evidence vote) =
+      Some (EvidenceFastQC entry cert) ->
+    fallback_harvested_contains proposer
+      (fallback_harvested_evidence_from_votes s votes evidence).
+  Proof.
+    intros Hvotes.
+    revert evidence.
+    induction Hvotes as [|candidate rest
+                          [Hcandidate_slot Hcandidate_valid]
+                          Hrest IH];
+      intros evidence Hvalid Hin Hlookup.
+    {
+      contradiction.
+    }
+    simpl.
+    destruct Hin as [Heq | Hin].
+    {
+      subst candidate.
+      apply fallback_harvested_from_votes_contains_preserved.
+      {
+        exact Hrest.
+      }
+      {
+        apply fallback_harvested_contains_fast_item
+          with (entry:=entry) (cert:=cert).
+        {
+          eapply fallback_vote_harvestable_items_valid; eauto.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          eapply lookup_evidence_in.
+          exact Hlookup.
+        }
+      }
+    }
+    {
+      apply IH.
+      {
+        apply fallback_harvested_valid_merge.
+        {
+          eapply fallback_vote_harvestable_items_valid; eauto.
+        }
+        {
+          exact Hvalid.
+        }
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Hlookup.
+      }
+    }
+  Qed.
+
+  Lemma fallback_evidence_from_valid_votes_for_proposer
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) :
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    In proposer (slot_proposers s) ->
+    exists ev,
+      fallback_evidence_from_votes_for_proposer
+        validators s votes
+        (fallback_harvested_evidence_from_votes s votes [])
+        proposer =
+        Some (proposer, ev) /\
+      fallback_evidence_valid
+        validators sign_proposal_root sign_entry sign_fallback_entry
+        s proposer ev = true.
+  Proof.
+    intros Hquorum Hnodup Hvotes Hproposer.
+    set
+      (harvested :=
+        fallback_harvested_evidence_from_votes s votes []).
+    assert (Hharvested_valid : fallback_harvested_valid s harvested).
+    {
+      unfold harvested.
+      apply fallback_harvested_from_votes_valid.
+      {
+        exact Hvotes.
+      }
+      {
+        apply fallback_harvested_valid_nil.
+      }
+    }
+    unfold fallback_evidence_from_votes_for_proposer.
+    destruct (lookup_evidence proposer harvested) as [found |]
+      eqn:Hlookup.
+    {
+      pose proof
+        (Hharvested_valid proposer found Hlookup)
+        as Hfound_valid.
+      destruct found as
+        [entry cert
+        |entry voter signature proposer_signature
+        |entry cert
+        |slot proposer' root1 signature1 root2 signature2];
+        try discriminate.
+      exists (EvidenceFastQC entry cert).
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hfound_valid.
+      }
+    }
+    {
+      assert
+        (Hno_fast :
+          Forall
+            (fun vote =>
+               fallback_vote_has_fast_for_proposer proposer vote = false)
+            votes).
+      {
+        rewrite Forall_forall.
+        intros vote Hin.
+        destruct
+          (fallback_vote_has_fast_for_proposer proposer vote)
+          eqn:Hfast.
+        {
+          exfalso.
+          destruct (fallback_vote_fast_item proposer vote Hfast)
+            as [entry [cert Hvote_lookup]].
+          destruct
+            (fallback_harvested_from_votes_contains_fast
+               proposer vote Hvotes (fallback_harvested_valid_nil s)
+               Hin Hvote_lookup)
+            as [found Hfound].
+          unfold harvested in Hlookup.
+          pose proof (eq_trans (eq_sym Hlookup) Hfound) as Hnone_some.
+          discriminate.
+        }
+        {
+          reflexivity.
+        }
+      }
+      destruct
+        (fallback_certified_evidence_from_valid_votes
+           proposer Hquorum Hnodup Hvotes Hproposer Hno_fast)
+        as [certified [Hcertified Hcertified_valid]].
+      rewrite Hcertified.
+      exists certified.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Hcertified_valid.
+      }
+    }
+  Qed.
+
+  Lemma fallback_evidence_from_valid_votes_for_proposers
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (proposers : list Validator) :
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    Forall (fun proposer => In proposer (slot_proposers s)) proposers ->
+    exists evidence,
+      fallback_evidence_from_votes_for_proposers
+        validators s votes
+        (fallback_harvested_evidence_from_votes s votes [])
+        proposers =
+        evidence /\
+      List.map fst evidence = proposers /\
+      Forall
+        (fun item =>
+           fallback_evidence_valid
+             validators sign_proposal_root sign_entry sign_fallback_entry
+             s (fst item) (snd item) = true)
+        evidence.
+  Proof.
+    intros Hquorum Hnodup Hvotes Hproposers.
+    induction Hproposers as
+      [|proposer rest Hproposer Hrest
+         [rest_evidence
+           [Hrest_evidence [Hrest_keys Hrest_valid]]]].
+    {
+      exists [].
+      repeat split.
+      constructor.
+    }
+    destruct
+      (fallback_evidence_from_valid_votes_for_proposer
+         proposer Hquorum Hnodup Hvotes Hproposer)
+      as [ev [Hev Hev_valid]].
+    exists ((proposer, ev) :: rest_evidence).
+    repeat split.
+    {
+      simpl.
+      rewrite Hev.
+      rewrite Hrest_evidence.
+      reflexivity.
+    }
+    {
+      simpl.
+      rewrite Hrest_keys.
+      reflexivity.
+    }
+    {
+      constructor.
+      {
+        exact Hev_valid.
+      }
+      {
+        exact Hrest_valid.
+      }
+    }
+  Qed.
+
+  Lemma fallback_evidence_from_valid_votes
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    let evidence :=
+      fallback_evidence_from_votes_for_proposers
+        validators s votes
+        (fallback_harvested_evidence_from_votes s votes [])
+        (slot_proposers s) in
+    List.map fst evidence = slot_proposers s /\
+    Forall
+      (fun item =>
+         fallback_evidence_valid
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           s (fst item) (snd item) = true)
+      evidence.
+  Proof.
+    intros Hquorum Hnodup Hvotes.
+    destruct
+      (fallback_evidence_from_valid_votes_for_proposers
+         (proposers:=slot_proposers s)
+         Hquorum Hnodup Hvotes)
+      as [evidence [Hevidence [Hkeys Hvalid]]].
+    {
+      rewrite Forall_forall.
+      auto.
+    }
+    rewrite Hevidence.
+    auto.
+  Qed.
+
+  Theorem fallback_metablock_from_valid_votes_mvba_valid
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    concrete_valid_mvba_input
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      (fallback_metablock_from_votes validators s votes) = true.
+  Proof.
+    intros Hquorum Hnodup Hvotes.
+    set
+      (harvested :=
+        fallback_harvested_evidence_from_votes s votes []).
+    set
+      (evidence :=
+        fallback_evidence_from_votes_for_proposers
+          validators s votes harvested (slot_proposers s)).
+    pose proof
+      (fallback_evidence_from_valid_votes
+         Hquorum Hnodup Hvotes)
+      as Hevidence.
+    change
+      (List.map fst evidence = slot_proposers s /\
+       Forall
+         (fun item =>
+            fallback_evidence_valid
+              validators sign_proposal_root sign_entry sign_fallback_entry
+              s (fst item) (snd item) = true)
+         evidence)
+      in Hevidence.
+    destruct Hevidence as [Hkeys Hvalid].
+    unfold fallback_metablock_from_votes.
+    fold harvested.
+    fold evidence.
+    unfold concrete_valid_mvba_input.
+    simpl.
+    destruct (List.forallb evidence_item_is_fast evidence)
+      eqn:Hall_fast.
+    {
+      unfold all_fast_evidence_valid, evidence_covers_slot_proposers.
+      apply andb_true_iff.
+      split.
+      {
+        apply bool_decide_eq_true_2.
+        exact Hkeys.
+      }
+      {
+        apply List.forallb_forall.
+        intros [proposer ev] Hin.
+        rewrite Forall_forall in Hvalid.
+        specialize (Hvalid (proposer, ev) Hin).
+        rewrite List.forallb_forall in Hall_fast.
+        specialize (Hall_fast (proposer, ev) Hin).
+        destruct ev; simpl in Hall_fast; try discriminate.
+        exact Hvalid.
+      }
+    }
+    {
+      apply andb_true_iff.
+      split.
+      {
+        unfold all_fallback_evidence_valid,
+          evidence_covers_slot_proposers.
+        apply andb_true_iff.
+        split.
+        {
+          apply bool_decide_eq_true_2.
+          exact Hkeys.
+        }
+        {
+          apply List.forallb_forall.
+          rewrite Forall_forall in Hvalid.
+          exact Hvalid.
+        }
+      }
+      {
+        eapply fallback_path_certificate_from_valid_votes; eauto.
+      }
+    }
+  Qed.
+
 End McpFallbackConstructionProofs.
