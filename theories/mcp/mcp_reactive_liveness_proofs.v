@@ -6414,6 +6414,565 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    Reachable slot states never remember that a fast block was broadcast while
+    still claiming that no commit path was selected.  The implication allows a
+    validator that had already selected fallback to relay a later fast block,
+    exactly as the executable handler does.
+  *)
+  Definition mcp_reactive_fast_sent_has_path
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) : Prop :=
+    mss_fast_block_sent slot_state = true ->
+    mss_path_vote slot_state <> PathVoteNone.
+
+  Definition mcp_reactive_state_fast_sent_has_path
+      (st : McpLocalStateT) : Prop :=
+    forall s,
+      mcp_reactive_fast_sent_has_path (get_slot_state s st).
+
+  Lemma mcp_reactive_fast_sent_has_path_not_sent
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mss_path_vote slot_state = PathVoteNone ->
+    mss_fast_block_sent slot_state = false.
+  Proof.
+    intros Hinvariant Hpath.
+    destruct (mss_fast_block_sent slot_state) eqn:Hsent.
+    {
+      exfalso.
+      exact (Hinvariant Hsent Hpath).
+    }
+    {
+      reflexivity.
+    }
+  Qed.
+
+  Lemma mcp_reactive_initial_state_fast_sent_has_path :
+    mcp_reactive_state_fast_sent_has_path
+      (initial_mcp_local_state : McpLocalStateT).
+  Proof.
+    intros s.
+    unfold mcp_reactive_fast_sent_has_path.
+    unfold initial_mcp_local_state, get_slot_state.
+    simpl.
+    discriminate.
+  Qed.
+
+  Lemma mcp_reactive_put_slot_state_fast_sent_has_path
+      (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    mcp_reactive_state_fast_sent_has_path st ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_state_fast_sent_has_path
+      (put_slot_state s slot_state st).
+  Proof.
+    intros Hstate Hslot target.
+    destruct (decide (target = s)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      exact Hslot.
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      exact (Hstate target).
+    }
+  Qed.
+
+  Lemma mcp_reactive_slot_vote_phase_fast_sent_has_path
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator * McpMessageT)) :
+    slot_vote_phase_step validators decrypt_share sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path slot_state'.
+  Proof.
+    intros Hstep Hinvariant.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst; clear Hstep;
+      exact Hinvariant.
+  Qed.
+
+  Lemma mcp_reactive_slot_fallback_phase_fast_sent_has_path
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator * McpMessageT)) :
+    slot_fallback_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      sign_fallback_entry sign_fallback_slot
+      me now s slot_state = (slot_state', sent) ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path slot_state'.
+  Proof.
+    intros Hstep Hinvariant.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    {
+      destruct
+        (fallback_vote_and_messages_for
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me s slot_state)
+        as [fallback_vote sent_chunks].
+      inversion Hstep; subst; clear Hstep.
+      unfold mcp_reactive_fast_sent_has_path.
+      intros _ Hpath.
+      discriminate.
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_slot_mvba_phase_preserves_fast_sent
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state = (slot_state', outputs) ->
+    mss_fast_block_sent slot_state' =
+      mss_fast_block_sent slot_state.
+  Proof.
+    intros Hstep.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false));
+      repeat match goal with
+      | |- context [try_fallback_metablock ?slot ?votes] =>
+          destruct (try_fallback_metablock slot votes)
+      | H : context [try_fallback_metablock ?slot ?votes] |- _ =>
+          destruct (try_fallback_metablock slot votes)
+      | |- context [decidable.bool_decide ?P] =>
+          destruct (decidable.bool_decide P)
+      | H : context [decidable.bool_decide ?P] |- _ =>
+          destruct (decidable.bool_decide P)
+      | |- context [fast_metablock_from_evidence ?slot ?evidence] =>
+          destruct (fast_metablock_from_evidence slot evidence)
+      | H : context [fast_metablock_from_evidence ?slot ?evidence] |- _ =>
+          destruct (fast_metablock_from_evidence slot evidence)
+      end;
+      inversion Hstep;
+      reflexivity.
+  Qed.
+
+  Lemma mcp_reactive_slot_mvba_phase_fast_sent_has_path
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state = (slot_state', outputs) ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path slot_state'.
+  Proof.
+    intros Hstep Hinvariant.
+    unfold mcp_reactive_fast_sent_has_path in Hinvariant |- *.
+    pose proof
+      (mcp_reactive_slot_mvba_phase_preserves_fast_sent
+         now s slot_state Hstep)
+      as Hsent.
+    pose proof
+      (mcp_liveness_slot_mvba_phase_step_preserves_path_vote
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state Hstep)
+      as Hpath.
+    rewrite Hsent, Hpath.
+    exact Hinvariant.
+  Qed.
+
+  Lemma mcp_reactive_slot_phase_fast_sent_has_path
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    mcp_reactive_state_fast_sent_has_path st ->
+    mcp_reactive_state_fast_sent_has_path st'.
+  Proof.
+    intros Hstep Hstate.
+    unfold slot_phase_step in Hstep.
+    destruct (active_participating s st) eqn:Hactive.
+    {
+      destruct
+        (slot_vote_phase_step validators decrypt_share sign_entry
+           me now s (get_slot_state s st))
+        as [slot_state_after_vote sent_vote] eqn:Hvote.
+      destruct
+        (slot_fallback_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           me now s slot_state_after_vote)
+        as [slot_state_after_fallback sent_fallback] eqn:Hfallback.
+      destruct
+        (slot_mvba_phase_step
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock now s slot_state_after_fallback)
+        as [slot_state_after_mvba outs_mvba] eqn:Hmvba.
+      inversion Hstep; subst; clear Hstep.
+      eapply mcp_reactive_put_slot_state_fast_sent_has_path.
+      {
+        exact Hstate.
+      }
+      {
+        eapply mcp_reactive_slot_mvba_phase_fast_sent_has_path.
+        {
+          exact Hmvba.
+        }
+        eapply mcp_reactive_slot_fallback_phase_fast_sent_has_path.
+        {
+          exact Hfallback.
+        }
+        eapply mcp_reactive_slot_vote_phase_fast_sent_has_path.
+        {
+          exact Hvote.
+        }
+        exact (Hstate s).
+      }
+    }
+    {
+      inversion Hstep; subst; clear Hstep.
+      exact Hstate.
+    }
+  Qed.
+
+  Lemma mcp_reactive_process_fast_metablock_fast_sent_has_path
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock
+      validators recover_proposals sign_commit_entries
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path slot_state'.
+  Proof.
+    intros Hprocess Hinvariant.
+    unfold process_fast_metablock in Hprocess.
+    cbn in Hprocess.
+    destruct
+      (decidable.bool_decide
+         (mss_fast_block_sent slot_state = false))
+      eqn:Hfast_sent.
+    {
+      destruct
+        (decidable.bool_decide
+           (mss_path_vote slot_state = PathVoteNone))
+        eqn:Hpath.
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        unfold mcp_reactive_fast_sent_has_path.
+        intros _ Hpath_after.
+        discriminate.
+      }
+      {
+        inversion Hprocess; subst; clear Hprocess.
+        apply decidable.bool_decide_eq_false_1 in Hpath.
+        unfold mcp_reactive_fast_sent_has_path in Hinvariant |- *.
+        cbn.
+        intros _.
+        exact Hpath.
+      }
+    }
+    {
+      inversion Hprocess; subst; clear Hprocess.
+      unfold mcp_reactive_fast_sent_has_path in Hinvariant |- *.
+      cbn.
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_process_fast_and_mvba_fast_sent_has_path
+      (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path slot_state'.
+  Proof.
+    intros Hprocess Hinvariant.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state_after_fast outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state_after_fast)
+      as [slot_state_after_mvba outputs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst; clear Hprocess.
+    eapply mcp_reactive_slot_mvba_phase_fast_sent_has_path.
+    {
+      exact Hmvba.
+    }
+    eapply mcp_reactive_process_fast_metablock_fast_sent_has_path.
+    {
+      exact Hfast.
+    }
+    exact Hinvariant.
+  Qed.
+
+  Lemma mcp_reactive_fast_path_fields_preserve_invariant
+      (before after :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mss_fast_block_sent after = mss_fast_block_sent before ->
+    mss_path_vote after = mss_path_vote before ->
+    mcp_reactive_fast_sent_has_path before ->
+    mcp_reactive_fast_sent_has_path after.
+  Proof.
+    intros Hsent Hpath Hinvariant.
+    unfold mcp_reactive_fast_sent_has_path in Hinvariant |- *.
+    rewrite Hsent, Hpath.
+    exact Hinvariant.
+  Qed.
+
+  Lemma mcp_reactive_record_chunk_fast_sent_has_path
+      (eligible : bool) (chunk : ChunkMessageT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path
+      (record_chunk eligible chunk slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      unfold record_chunk.
+      destruct (chunk_seen chunk (mss_chunks slot_state)); reflexivity.
+    }
+    {
+      apply mcp_liveness_record_chunk_preserves_path_vote.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_record_vote_fast_sent_has_path
+      (vote : VoteMessageT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path (record_vote vote slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      unfold record_vote.
+      destruct (vote_seen vote (mss_votes slot_state)); reflexivity.
+    }
+    {
+      apply mcp_liveness_record_vote_preserves_path_vote.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_record_commit_vote_fast_sent_has_path
+      (vote : CommitVoteRecordT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path (record_commit_vote vote slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      unfold record_commit_vote.
+      destruct (commit_vote_seen vote (mss_commit_votes slot_state));
+        reflexivity.
+    }
+    {
+      apply mcp_liveness_record_commit_vote_preserves_path_vote.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_record_fallback_vote_fast_sent_has_path
+      (vote : FallbackVoteMessageT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path (record_fallback_vote vote slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      unfold record_fallback_vote.
+      destruct (fallback_vote_seen vote (mss_fallback_votes slot_state));
+        reflexivity.
+    }
+    {
+      apply mcp_liveness_record_fallback_vote_preserves_path_vote.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_record_fallback_commit_vote_fast_sent_has_path
+      (vote :
+        @FallbackCommitVoteRecord Validator Root Sig)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path
+      (record_fallback_commit_vote vote slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      unfold record_fallback_commit_vote.
+      destruct
+        (fallback_commit_vote_seen
+           vote (mss_fallback_commit_votes slot_state));
+        reflexivity.
+    }
+    {
+      unfold record_fallback_commit_vote.
+      destruct
+        (fallback_commit_vote_seen
+           vote (mss_fallback_commit_votes slot_state));
+        reflexivity.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_mark_finalized_fast_sent_has_path
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path (mark_slot_finalized slot_state).
+  Proof.
+    intro Hinvariant.
+    eapply mcp_reactive_fast_path_fields_preserve_invariant.
+    {
+      reflexivity.
+    }
+    {
+      reflexivity.
+    }
+    {
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma mcp_reactive_set_buffer_fast_sent_has_path
+      (messages :
+        list
+          (Validator *
+           @BufferedMcpMessage
+             Validator Root Chunk MerkleProof Share Sig))
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_reactive_fast_sent_has_path slot_state ->
+    mcp_reactive_fast_sent_has_path
+      (set_buffered_messages messages slot_state).
+  Proof.
+    exact (fun Hinvariant => Hinvariant).
+  Qed.
+
+  Lemma mcp_reactive_buffer_message_fast_sent_has_path
+      (should_buffer : bool) (s : SlotT) (src : Validator)
+      (msg :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (st : McpLocalStateT) :
+    mcp_reactive_state_fast_sent_has_path st ->
+    mcp_reactive_state_fast_sent_has_path
+      (buffer_message_for_slot should_buffer s src msg st).
+  Proof.
+    intro Hstate.
+    unfold buffer_message_for_slot.
+    eapply mcp_reactive_put_slot_state_fast_sent_has_path.
+    {
+      exact Hstate.
+    }
+    {
+      apply mcp_reactive_set_buffer_fast_sent_has_path.
+      exact (Hstate s).
+    }
+  Qed.
+
+  Lemma mcp_reactive_finalize_retained_fast_sent_has_path
+      (cert :
+        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    finalize_retained_certificate
+      validators recover_proposals cert st = (outputs, st', sent) ->
+    mcp_reactive_state_fast_sent_has_path st ->
+    mcp_reactive_state_fast_sent_has_path st'.
+  Proof.
+    intros Hfinalize Hstate.
+    intros target.
+    destruct
+      (mcp_liveness_finalize_retained_certificate_slot_state_transition
+         Hfinalize target)
+      as [Hsame | Hmarked].
+    {
+      rewrite Hsame.
+      exact (Hstate target).
+    }
+    {
+      rewrite Hmarked.
+      apply mcp_reactive_mark_finalized_fast_sent_has_path.
+      exact (Hstate target).
+    }
+  Qed.
+
+  Lemma mcp_reactive_remember_certificate_fast_sent_has_path
+      (cert :
+        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+      (st : McpLocalStateT) :
+    mcp_reactive_state_fast_sent_has_path st ->
+    mcp_reactive_state_fast_sent_has_path
+      (remember_finalization_certificate cert st).
+  Proof using Type.
+    exact (fun Hstate => Hstate).
+  Qed.
+
+  (**
     An honest fallback-timer step with the executable fallback guard satisfied
     broadcasts one valid fallback vote to every validator.  The guard is stated
     over the exact handler pre-state; the preceding lemma supplies the only
