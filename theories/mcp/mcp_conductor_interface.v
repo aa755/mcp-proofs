@@ -2014,12 +2014,6 @@ Section McpConductorInterface.
         mcp_liveness_module_watched_slots_have_proposers Hmodule;
       mcp_liveness_conductor_honest_openings_scheduled :=
         mcp_conductor_liveness_openings_scheduled Hconductor;
-      mcp_liveness_fast_commit_certificate_scheduled :=
-        mcp_liveness_module_fast_commit_certificate_scheduled Hmodule;
-      mcp_liveness_fallback_commit_certificate_scheduled :=
-        mcp_liveness_module_fallback_commit_certificate_scheduled Hmodule;
-      mcp_liveness_mvba_certificate_scheduled :=
-        mcp_liveness_module_mvba_certificate_scheduled Hmodule;
       mcp_liveness_mvba_latency_lower :=
         mcp_liveness_module_mvba_latency_lower Hmodule;
       mcp_liveness_phase_gap_sufficient :=

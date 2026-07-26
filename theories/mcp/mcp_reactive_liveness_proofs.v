@@ -14335,8 +14335,8 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net) (v:=sender)
          receiver ev (slot_number target_slot)
          Hexec Hsender_honest Hin_ev Hcompleted Hreceiver_in)
-      as [p [Hsent [_Hp_event [Hpacket_sender [Hpacket_src
-        [Hpacket_dst [Hevidence Hsent_at]]]]]]].
+      as (p & Hsent & _Hp_event & Hpacket_sender & Hpacket_src
+        & Hpacket_dst & Hevidence & Hsent_at & _Hopened).
     assert
       (Hevidence_target :
         (exists entries cert,
