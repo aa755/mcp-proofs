@@ -12014,16 +12014,19 @@ Section McpCadenceSafetyProofs.
         (bool_decide
            (validator_member validators (fallback_vote_voter vote) = true /\
             valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-            active_participating (fallback_vote_slot vote) st = true /\
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st)) = false))
+            active_participating (fallback_vote_slot vote) st = true))
         eqn:Hguard;
         simpl in Hhandler.
       {
         set (slot_state :=
-          record_fallback_vote vote
-            (get_slot_state (fallback_vote_slot vote) st)).
+          if
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state (fallback_vote_slot vote) st))
+          then get_slot_state (fallback_vote_slot vote) st
+          else
+            record_fallback_vote vote
+              (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (@slot_phase_step_no_completed_output

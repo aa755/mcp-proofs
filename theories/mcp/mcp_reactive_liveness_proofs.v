@@ -1775,7 +1775,9 @@ Section McpReactiveLivenessProofs.
           (get_slot_state (fallback_vote_slot vote) st)
           as slot_state0 eqn:Hslot_state0.
         remember
-          (record_fallback_vote vote slot_state0)
+          (if fallback_vote_seen vote (mss_fallback_votes slot_state0)
+           then slot_state0
+           else record_fallback_vote vote slot_state0)
           as slot_state eqn:Hslot_state.
         destruct
           (slot_phase_step
@@ -1799,9 +1801,17 @@ Section McpReactiveLivenessProofs.
         {
           intro Heq.
           subst target_slot slot_state.
-          rewrite mcp_reactive_record_fallback_vote_preserves_buffer.
-          subst slot_state0.
-          exact Hin.
+          destruct
+            (fallback_vote_seen vote (mss_fallback_votes slot_state0)).
+          {
+            subst slot_state0.
+            exact Hin.
+          }
+          {
+            rewrite mcp_reactive_record_fallback_vote_preserves_buffer.
+            subst slot_state0.
+            exact Hin.
+          }
         }
       }
       {
@@ -2363,7 +2373,7 @@ Section McpReactiveLivenessProofs.
       destruct Hvalid as [Hmember Hvote_valid].
       rewrite decidable.bool_decide_eq_false_2 in Hhandler.
       2: {
-        intros [_ [_ [Hactive _]]].
+        intros [_ [_ Hactive]].
         rewrite Hinactive in Hactive.
         discriminate.
       }
@@ -7707,7 +7717,9 @@ Section McpReactiveLivenessProofs.
           (get_slot_state (fallback_vote_slot vote) st)
           as slot_state0 eqn:Hslot_state0.
         remember
-          (record_fallback_vote vote slot_state0)
+          (if fallback_vote_seen vote (mss_fallback_votes slot_state0)
+           then slot_state0
+           else record_fallback_vote vote slot_state0)
           as slot_state eqn:Hslot_state.
         assert
           (Hrecorded :
@@ -7720,9 +7732,17 @@ Section McpReactiveLivenessProofs.
           }
           {
             subst slot_state.
-            apply mcp_reactive_record_fallback_vote_fast_sent_has_path.
-            subst slot_state0.
-            exact (Hstate _).
+            destruct
+              (fallback_vote_seen vote (mss_fallback_votes slot_state0)).
+            {
+              subst slot_state0.
+              exact (Hstate _).
+            }
+            {
+              apply mcp_reactive_record_fallback_vote_fast_sent_has_path.
+              subst slot_state0.
+              exact (Hstate _).
+            }
           }
         }
         destruct

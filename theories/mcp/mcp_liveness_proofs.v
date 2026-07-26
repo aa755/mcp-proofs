@@ -2786,16 +2786,17 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
             active_participating (fallback_vote_slot fallback_vote) st =
-            true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false)) eqn:Hguard;
+            true)) eqn:Hguard;
         simpl in Hhandler.
       {
         set (slot_state :=
-          record_fallback_vote fallback_vote
-            (get_slot_state (fallback_vote_slot fallback_vote) st)).
+          if fallback_vote_seen fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state (fallback_vote_slot fallback_vote) st))
+          then get_slot_state (fallback_vote_slot fallback_vote) st
+          else
+            record_fallback_vote fallback_vote
+              (get_slot_state (fallback_vote_slot fallback_vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (@slot_phase_step_no_completed_output
@@ -3266,16 +3267,17 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
             active_participating (fallback_vote_slot fallback_vote) st =
-            true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false)) eqn:Hguard;
+            true)) eqn:Hguard;
         simpl in Hhandler.
       {
         set (slot_state :=
-          record_fallback_vote fallback_vote
-            (get_slot_state (fallback_vote_slot fallback_vote) st)).
+          if fallback_vote_seen fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state (fallback_vote_slot fallback_vote) st))
+          then get_slot_state (fallback_vote_slot fallback_vote) st
+          else
+            record_fallback_vote fallback_vote
+              (get_slot_state (fallback_vote_slot fallback_vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (@slot_phase_step_no_completed_output
@@ -14220,25 +14222,26 @@ Section McpLivenessProofs.
       (fallback_vote_seen vote (mss_fallback_votes slot_state0))
       eqn:Halready_seen.
     {
-      rewrite decidable.bool_decide_eq_false_2 in Hhandler.
+      rewrite decidable.bool_decide_eq_true_2 in Hhandler
+        by (repeat split; assumption).
+      set (st0 := put_slot_state s slot_state0 st) in Hhandler.
+      destruct
+        (slot_phase_step
+           validators phase_gap fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof decrypt_share
+           fallback_decoded_root sign_entry sign_fallback_entry
+           sign_fallback_slot valid_fast_metablock valid_mvba_input
+           try_fallback_metablock me now s st0)
+        as [[outs st_after] sent_phase] eqn:Hphase.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply mcp_liveness_slot_phase_step_preserves_fallback_vote_seen.
       {
-        rewrite decidable.bool_decide_eq_false_2 in Hhandler.
-        {
-          inversion Hhandler; subst; clear Hhandler.
-          unfold buffer_message_for_slot.
-          rewrite mcp_liveness_get_put_slot_state_eq.
-          simpl.
-          exact Halready_seen.
-        }
-        {
-          intros [_ [_ Hinactive]].
-          rewrite Hactive in Hinactive.
-          discriminate.
-        }
+        exact Hphase.
       }
       {
-        intros [_ [_ [_ Hnot_seen]]].
-        discriminate.
+        subst st0.
+        rewrite mcp_liveness_get_put_slot_state_eq.
+        exact Halready_seen.
       }
     }
     {
@@ -24469,45 +24472,49 @@ Section McpLivenessProofs.
     simpl in Hhandler.
     set (s := fallback_vote_slot vote) in *.
     set (slot_state0 := get_slot_state s st) in *.
-    destruct
-      (decidable.bool_decide
-         (validator_member validators (fallback_vote_voter vote) = true /\
-          valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-          active_participating s st = true /\
-          fallback_vote_seen vote
-            (mss_fallback_votes slot_state0) = false)).
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    set
+      (slot_state :=
+         if fallback_vote_seen vote (mss_fallback_votes slot_state0)
+         then slot_state0
+         else record_fallback_vote vote slot_state0) in *.
+    assert
+      (Hfallback_slot_state :
+        fallback_path_has_own_vote me s slot_state).
     {
-      set (slot_state := record_fallback_vote vote slot_state0) in *.
-      set (st0 := put_slot_state s slot_state st) in Hhandler.
+      subst slot_state.
       destruct
-        (slot_phase_step
-           validators phase_gap fallback_reencoded_chunk
-           fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
-           sign_entry sign_fallback_entry sign_fallback_slot
-           valid_fast_metablock valid_mvba_input try_fallback_metablock
-           me now s st0)
-        as [[outs_phase st_after] sent_phase] eqn:Hphase.
-      inversion Hhandler; subst; clear Hhandler.
-      eapply
-        mcp_liveness_slot_phase_step_preserves_fallback_path_has_own_vote.
+        (fallback_vote_seen vote (mss_fallback_votes slot_state0)).
       {
-        exact Hphase.
+        exact Hfallback_pre.
       }
       {
-        subst st0.
-        rewrite mcp_liveness_get_put_slot_state_eq.
-        subst slot_state slot_state0.
         apply
           mcp_liveness_record_fallback_vote_preserves_fallback_path_has_own_vote.
         exact Hfallback_pre.
       }
     }
+    fold slot_state in Hhandler.
+    set (st0 := put_slot_state s slot_state st) in Hhandler.
+    destruct
+      (slot_phase_step
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+         sign_entry sign_fallback_entry sign_fallback_slot
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         me now s st0)
+      as [[outs_phase st_after] sent_phase] eqn:Hphase.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply
+      mcp_liveness_slot_phase_step_preserves_fallback_path_has_own_vote.
     {
-      inversion Hhandler; subst; clear Hhandler.
-      unfold buffer_message_for_slot.
+      exact Hphase.
+    }
+    {
+      subst st0.
       rewrite mcp_liveness_get_put_slot_state_eq.
-      simpl.
-      exact Hfallback_pre.
+      exact Hfallback_slot_state.
     }
   Qed.
 
@@ -28450,13 +28457,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -28478,8 +28487,17 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst slot_state slot_state0.
-            apply mcp_liveness_record_fallback_vote_preserves_vote_seen.
-            exact Hseen.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              exact Hseen.
+            }
+            {
+              apply mcp_liveness_record_fallback_vote_preserves_vote_seen.
+              exact Hseen.
+            }
           }
           {
             exact Hseen.
@@ -28999,13 +29017,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -29028,8 +29048,18 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst slot_state slot_state0.
-            apply mcp_liveness_record_fallback_vote_preserves_own_vote_reflected.
-            exact Hreflected.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              exact Hreflected.
+            }
+            {
+              apply
+                mcp_liveness_record_fallback_vote_preserves_own_vote_reflected.
+              exact Hreflected.
+            }
           }
           {
             exact Hreflected.
@@ -29563,13 +29593,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -29592,9 +29624,19 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst msg_slot slot_state slot_state0.
-            apply
-              mcp_liveness_record_fallback_vote_preserves_usable_fast_state.
-            exact Husable.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state
+                       (fallback_vote_slot incoming_fallback_vote) st))).
+            {
+              exact Husable.
+            }
+            {
+              apply
+                mcp_liveness_record_fallback_vote_preserves_usable_fast_state.
+              exact Husable.
+            }
           }
           {
             exact Husable.
@@ -30109,13 +30151,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -30138,8 +30182,18 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst slot_state slot_state0.
-            apply mcp_liveness_record_fallback_vote_preserves_fallback_path_has_own_vote.
-            exact Hreflected.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              exact Hreflected.
+            }
+            {
+              apply
+                mcp_liveness_record_fallback_vote_preserves_fallback_path_has_own_vote.
+              exact Hreflected.
+            }
           }
           {
             exact Hreflected.
@@ -30553,13 +30607,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -31114,13 +31170,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         assert
           (Hslot_state_not :
             s = msg_slot ->
@@ -31128,8 +31186,17 @@ Section McpLivenessProofs.
         {
           intro Heq.
           subst s slot_state slot_state0.
-          rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
-          exact Hnot_fallback.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            exact Hnot_fallback.
+          }
+          {
+            rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
+            exact Hnot_fallback.
+          }
         }
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
@@ -31767,13 +31834,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         assert
           (Hst0_not :
@@ -31784,8 +31853,17 @@ Section McpLivenessProofs.
           {
             intro Heq.
             subst s slot_state slot_state0.
-            rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
-            exact Hnot_fast.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              exact Hnot_fast.
+            }
+            {
+              rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
+              exact Hnot_fast.
+            }
           }
           {
             exact Hnot_fast.
@@ -32395,13 +32473,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         assert
           (Hslot_state_not :
             s = msg_slot ->
@@ -32409,8 +32489,17 @@ Section McpLivenessProofs.
         {
           intro Heq.
           subst s slot_state slot_state0.
-          rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
-          exact Hnot_fallback.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            exact Hnot_fallback.
+          }
+          {
+            rewrite mcp_liveness_record_fallback_vote_preserves_path_vote.
+            exact Hnot_fallback.
+          }
         }
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
@@ -33093,20 +33182,31 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         assert
           (Hslot_state_own :
             mss_own_vote_sent slot_state =
             mss_own_vote_sent (get_slot_state msg_slot st)).
         {
           subst slot_state slot_state0.
-          apply mcp_liveness_record_fallback_vote_preserves_own_vote_sent.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            reflexivity.
+          }
+          {
+            apply mcp_liveness_record_fallback_vote_preserves_own_vote_sent.
+          }
         }
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
@@ -33622,13 +33722,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -35379,13 +35481,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -35408,8 +35512,18 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst slot_state slot_state0.
-            apply mcp_liveness_record_fallback_vote_preserves_fallback_vote_seen.
-            exact Hseen.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              exact Hseen.
+            }
+            {
+              apply
+                mcp_liveness_record_fallback_vote_preserves_fallback_vote_seen.
+              exact Hseen.
+            }
           }
           {
             exact Hseen.
@@ -35940,16 +36054,18 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false))
+            active_participating msg_slot st = true))
         eqn:Hgate.
       {
         apply decidable.bool_decide_eq_true_1 in Hgate.
-        destruct Hgate as [_ [Hincoming_valid [_ _]]].
+        destruct Hgate as [_ [Hincoming_valid _]].
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -35976,12 +36092,21 @@ Section McpLivenessProofs.
             intro Heq.
             subst target_slot.
             subst slot_state slot_state0.
-            eapply mcp_liveness_record_fallback_vote_preserves_valid.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
             {
               exact Hvalid.
             }
             {
-              exact Hincoming_valid.
+              eapply mcp_liveness_record_fallback_vote_preserves_valid.
+              {
+                exact Hvalid.
+              }
+              {
+                exact Hincoming_valid.
+              }
             }
           }
           {
@@ -43072,13 +43197,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         assert
           (Hst0 :
@@ -43091,7 +43218,16 @@ Section McpLivenessProofs.
             exact Hstate.
           }
           {
-            apply mcp_liveness_record_fallback_vote_preserves_finalized.
+            destruct
+              (fallback_vote_seen incoming_fallback_vote
+                 (mss_fallback_votes
+                    (get_slot_state msg_slot st))).
+            {
+              reflexivity.
+            }
+            {
+              apply mcp_liveness_record_fallback_vote_preserves_finalized.
+            }
           }
         }
         destruct
@@ -53742,16 +53878,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
             active_participating (fallback_vote_slot fallback_vote) st =
-            true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false)).
+            true)).
       {
         set (s := fallback_vote_slot fallback_vote).
         set
           (slot_state :=
-             record_fallback_vote fallback_vote (get_slot_state s st)).
+             if fallback_vote_seen fallback_vote
+                  (mss_fallback_votes (get_slot_state s st))
+             then get_slot_state s st
+             else record_fallback_vote fallback_vote (get_slot_state s st)).
         destruct
           (slot_phase_step
              validators phase_gap
@@ -60406,14 +60541,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen
-              incoming_fallback_vote (mss_fallback_votes slot_state0) =
-            false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         destruct
           (slot_phase_step
@@ -60883,13 +61019,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         assert
           (Hslot_forward :
@@ -60898,8 +61036,17 @@ Section McpLivenessProofs.
         {
           subst slot_state slot_state0.
           intro Hslot_invoked.
-          rewrite mcp_liveness_record_fallback_vote_preserves_mvba_invoked.
-          exact Hslot_invoked.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            exact Hslot_invoked.
+          }
+          {
+            rewrite mcp_liveness_record_fallback_vote_preserves_mvba_invoked.
+            exact Hslot_invoked.
+          }
         }
         destruct
           (slot_phase_step
@@ -61474,13 +61621,15 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false)).
+            active_participating msg_slot st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
         set (st0 := put_slot_state msg_slot slot_state st) in *.
         assert
           (Hslot_back :
@@ -61489,9 +61638,18 @@ Section McpLivenessProofs.
         {
           subst slot_state slot_state0.
           intro Hinvoked.
-          rewrite mcp_liveness_record_fallback_vote_preserves_mvba_invoked
-            in Hinvoked.
-          exact Hinvoked.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            exact Hinvoked.
+          }
+          {
+            rewrite mcp_liveness_record_fallback_vote_preserves_mvba_invoked
+              in Hinvoked.
+            exact Hinvoked.
+          }
         }
         destruct
           (slot_phase_step
@@ -64259,16 +64417,17 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
             active_participating (fallback_vote_slot fallback_vote) st =
-            true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false)) eqn:Hguard;
+            true)) eqn:Hguard;
         simpl in Hhandler.
       {
         set (slot_state :=
-          record_fallback_vote fallback_vote
-            (get_slot_state (fallback_vote_slot fallback_vote) st)).
+          if fallback_vote_seen fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state (fallback_vote_slot fallback_vote) st))
+          then get_slot_state (fallback_vote_slot fallback_vote) st
+          else
+            record_fallback_vote fallback_vote
+              (get_slot_state (fallback_vote_slot fallback_vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (@slot_phase_step_no_completed_output
@@ -66711,17 +66870,19 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
             active_participating
-              (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state
-                    (fallback_vote_slot fallback_vote) st)) = false)).
+              (fallback_vote_slot fallback_vote) st = true)).
       {
         set
           (slot_state :=
-             record_fallback_vote fallback_vote
-               (get_slot_state
-                  (fallback_vote_slot fallback_vote) st)).
+             if fallback_vote_seen fallback_vote
+                  (mss_fallback_votes
+                     (get_slot_state
+                        (fallback_vote_slot fallback_vote) st))
+             then get_slot_state (fallback_vote_slot fallback_vote) st
+             else
+               record_fallback_vote fallback_vote
+                 (get_slot_state
+                    (fallback_vote_slot fallback_vote) st)).
         destruct
           (slot_phase_step
              validators phase_gap
@@ -77124,11 +77285,7 @@ Section McpLivenessProofs.
               (fallback_vote_voter fallback_vote) = true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-              false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard;
         simpl in Hhandler.
       {
@@ -77145,8 +77302,15 @@ Section McpLivenessProofs.
              (fallback_vote_slot fallback_vote)
              (put_slot_state
                 (fallback_vote_slot fallback_vote)
-                (record_fallback_vote fallback_vote
-                   (get_slot_state (fallback_vote_slot fallback_vote) st))
+                (if fallback_vote_seen fallback_vote
+                       (mss_fallback_votes
+                          (get_slot_state
+                             (fallback_vote_slot fallback_vote) st))
+                 then get_slot_state (fallback_vote_slot fallback_vote) st
+                 else
+                   record_fallback_vote fallback_vote
+                     (get_slot_state
+                        (fallback_vote_slot fallback_vote) st))
                 st))
           as Hpreserves.
         rewrite H0 in Hpreserves.
@@ -83814,9 +83978,7 @@ Section McpLivenessProofs.
             valid_fallback_vote
               (fallback_vote_voter incoming_fallback_vote)
               incoming_fallback_vote = true /\
-            active_participating msg_slot st = true /\
-            fallback_vote_seen incoming_fallback_vote
-              (mss_fallback_votes slot_state0) = false));
+            active_participating msg_slot st = true));
         [|
           inversion Hhandler; subst; clear Hhandler;
           unfold mcp_liveness_fallback_commit_vote_present in *;
@@ -83825,7 +83987,11 @@ Section McpLivenessProofs.
           exact Hpresent].
       set
         (slot_state :=
-           record_fallback_vote incoming_fallback_vote slot_state0) in *.
+             if fallback_vote_seen incoming_fallback_vote
+                  (mss_fallback_votes slot_state0)
+             then slot_state0
+             else
+               record_fallback_vote incoming_fallback_vote slot_state0) in *.
       set (st0 := put_slot_state msg_slot slot_state st) in *.
       assert
         (Hput :
@@ -83835,9 +84001,18 @@ Section McpLivenessProofs.
         eapply mcp_liveness_put_slot_state_preserves_fallback_commit_vote.
         {
           intros Heq; subst target slot_state slot_state0.
-          rewrite
-            mcp_liveness_record_fallback_vote_preserves_fallback_commit_votes.
-          exact Hpresent.
+          destruct
+            (fallback_vote_seen incoming_fallback_vote
+               (mss_fallback_votes
+                  (get_slot_state msg_slot st))).
+          {
+            exact Hpresent.
+          }
+          {
+            rewrite
+              mcp_liveness_record_fallback_vote_preserves_fallback_commit_votes.
+            exact Hpresent.
+          }
         }
         {
           exact Hpresent.

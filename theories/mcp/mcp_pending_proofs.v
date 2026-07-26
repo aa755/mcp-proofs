@@ -1528,12 +1528,19 @@ Section McpPendingProofs.
         (decidable.bool_decide
            (validator_member validators (fallback_vote_voter vote) = true /\
             valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-            active_participating (fallback_vote_slot vote) st = true /\
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st)) = false));
+            active_participating (fallback_vote_slot vote) st = true));
         simpl.
       {
+        remember
+          (if
+             fallback_vote_seen vote
+               (mss_fallback_votes
+                  (get_slot_state (fallback_vote_slot vote) st))
+           then get_slot_state (fallback_vote_slot vote) st
+           else
+             record_fallback_vote vote
+               (get_slot_state (fallback_vote_slot vote) st))
+          as slot_state.
         destruct
           (@slot_phase_step
              Validator Payload Root Chunk MerkleProof Share Sig
@@ -1546,8 +1553,7 @@ Section McpPendingProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (record_fallback_vote vote
-                   (get_slot_state (fallback_vote_slot vote) st))
+                slot_state
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         intros Hhandler Hnodup.
