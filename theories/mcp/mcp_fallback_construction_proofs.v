@@ -1042,4 +1042,346 @@ Section McpFallbackConstructionProofs.
     }
   Qed.
 
+  Definition valid_fallback_signed_evidence
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT) : Prop :=
+    exists entry voter signature proposer_signature,
+      ev =
+        EvidenceFallbackSigned
+          entry voter signature proposer_signature /\
+      entry_slot entry = s /\
+      entry_proposer entry = proposer /\
+      signature = sign_fallback_entry voter entry /\
+      match entry_root entry, proposer_signature with
+      | Some root, Some proposer_sig =>
+          proposer_sig = sign_proposal_root proposer s root
+      | None, None => True
+      | _, _ => False
+      end.
+
+  Lemma fallback_signed_relation_valid
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    Forall (valid_fallback_signed_evidence s proposer) evidence.
+  Proof.
+    intros Hrelation.
+    induction Hrelation as
+      [|vote ev votes evidence Hitem Hrelation IH].
+    {
+      constructor.
+    }
+    {
+      constructor.
+      {
+        destruct Hitem as
+          [entry
+            [signature
+              [proposer_signature
+                [-> [_Hmember [Hslot [Hproposer [Hsignature Hroot]]]]]]]].
+        exists entry, (fallback_vote_voter vote), signature,
+          proposer_signature.
+        repeat split; assumption.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Definition fallback_signed_positive_root
+      (ev : EvidenceT) : option Root :=
+    match ev with
+    | EvidenceFallbackSigned entry _ _ (Some _) => entry_root entry
+    | _ => None
+    end.
+
+  Lemma conflicting_fallback_positive_sound
+      (s : SlotT) (proposer : Validator)
+      (first : EvidenceT) (rest : list EvidenceT) (equiv : EvidenceT) :
+    valid_fallback_signed_evidence s proposer first ->
+    Forall (valid_fallback_signed_evidence s proposer) rest ->
+    conflicting_fallback_positive first rest = Some equiv ->
+    fallback_evidence_valid
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      s proposer equiv = true.
+  Proof.
+    intros Hfirst Hrest.
+    destruct Hfirst as
+      [entry1
+        [voter1
+          [signature1
+            [proposer_signature1
+              [-> [Hslot1 [Hproposer1 [Hsignature1 Hroot1]]]]]]]].
+    destruct (entry_root entry1) as [root1 |] eqn:Hentry_root1.
+    {
+      destruct proposer_signature1 as [proposer_sig1 |].
+      {
+        simpl in Hroot1.
+        induction Hrest as [|ev2 rest Hsecond Hrest IH].
+        {
+          intros Hresult.
+          cbn [conflicting_fallback_positive] in Hresult.
+          rewrite Hentry_root1 in Hresult.
+          discriminate.
+        }
+        destruct Hsecond as
+          [entry2
+            [voter2
+              [signature2
+                [proposer_signature2
+                  [-> [Hslot2 [Hproposer2 [Hsignature2 Hroot2]]]]]]]].
+        destruct (entry_root entry2) as [root2 |] eqn:Hentry_root2;
+          destruct proposer_signature2 as [proposer_sig2 |];
+          try contradiction;
+          simpl.
+        {
+          destruct
+            (bool_decide
+               (entry_slot entry1 = entry_slot entry2 /\
+                entry_proposer entry1 = entry_proposer entry2 /\
+                root1 <> root2))
+            eqn:Hconflict.
+          {
+            intros Hresult.
+            rewrite Hentry_root1, Hentry_root2, Hconflict in Hresult.
+            inversion Hresult; subst equiv; clear Hresult.
+            apply bool_decide_eq_true_1 in Hconflict.
+            destruct Hconflict as
+              [_Hsame_slot [_Hsame_proposer Hroots_neq]].
+            unfold fallback_evidence_valid.
+            simpl.
+            apply bool_decide_eq_true_2.
+            repeat split.
+            {
+              exact Hslot1.
+            }
+            {
+              exact Hproposer1.
+            }
+            {
+              exact Hroots_neq.
+            }
+            {
+              exact Hroot1.
+            }
+            {
+              exact Hroot2.
+            }
+          }
+          {
+            intros Hresult.
+            rewrite Hentry_root1, Hentry_root2, Hconflict in Hresult.
+            exact (IH Hresult).
+          }
+        }
+        {
+          intros Hresult.
+          rewrite Hentry_root1 in Hresult.
+          exact (IH Hresult).
+        }
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      destruct proposer_signature1.
+      {
+        contradiction.
+      }
+      {
+        intros Hresult.
+        destruct rest as [|ev2 rest].
+        {
+          simpl in Hresult.
+          discriminate.
+        }
+        {
+          simpl in Hresult.
+          discriminate.
+        }
+      }
+    }
+  Qed.
+
+  Lemma first_equiv_cert_from_signed_entries_sound
+      (s : SlotT) (proposer : Validator)
+      (evidence : list EvidenceT) (equiv : EvidenceT) :
+    Forall (valid_fallback_signed_evidence s proposer) evidence ->
+    first_equiv_cert_from_signed_entries evidence = Some equiv ->
+    fallback_evidence_valid
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      s proposer equiv = true.
+  Proof.
+    intros Hvalid.
+    induction Hvalid as [|ev rest Hev Hrest IH].
+    {
+      discriminate.
+    }
+    simpl.
+    destruct (conflicting_fallback_positive ev rest)
+      as [candidate |] eqn:Hconflict.
+    {
+      intros Hresult.
+      inversion Hresult; subst candidate.
+      eapply conflicting_fallback_positive_sound; eauto.
+    }
+    {
+      exact IH.
+    }
+  Qed.
+
+  Lemma conflicting_fallback_positive_none_roots_equal
+      (s : SlotT) (proposer : Validator)
+      (first : EvidenceT) (rest : list EvidenceT) (root1 : Root) :
+    valid_fallback_signed_evidence s proposer first ->
+    Forall (valid_fallback_signed_evidence s proposer) rest ->
+    fallback_signed_positive_root first = Some root1 ->
+    conflicting_fallback_positive first rest = None ->
+    forall second root2,
+      In second rest ->
+      fallback_signed_positive_root second = Some root2 ->
+      root1 = root2.
+  Proof.
+    intros Hfirst Hrest Hfirst_root Hnone.
+    destruct Hfirst as
+      [entry1
+        [voter1
+          [signature1
+            [proposer_signature1
+              [-> [Hslot1 [Hproposer1 [Hsignature1 Hroot1_valid]]]]]]]].
+    destruct proposer_signature1 as [proposer_sig1 |];
+      simpl in Hfirst_root; try discriminate.
+    destruct (entry_root entry1) as [first_root |] eqn:Hentry_root1;
+      inversion Hfirst_root; subst first_root; clear Hfirst_root.
+    simpl in Hroot1_valid.
+    induction Hrest as [|ev2 rest Hsecond Hrest IH].
+    {
+      contradiction.
+    }
+    destruct Hsecond as
+      [entry2
+        [voter2
+          [signature2
+            [proposer_signature2
+              [-> [Hslot2 [Hproposer2 [Hsignature2 Hroot2_valid]]]]]]]].
+    destruct proposer_signature2 as [proposer_sig2 |].
+    {
+      destruct (entry_root entry2) as [head_root |] eqn:Hentry_root2.
+      {
+        simpl in Hnone.
+        rewrite Hentry_root1, Hentry_root2 in Hnone.
+        destruct
+          (bool_decide
+             (entry_slot entry1 = entry_slot entry2 /\
+              entry_proposer entry1 = entry_proposer entry2 /\
+              root1 <> head_root))
+          eqn:Hconflict.
+        {
+          discriminate.
+        }
+        {
+          apply bool_decide_eq_false_1 in Hconflict.
+          intros second root2 [Heq | Hin] Hsecond_root.
+          {
+            subst second.
+            simpl in Hsecond_root.
+            rewrite Hentry_root2 in Hsecond_root.
+            inversion Hsecond_root; subst root2.
+            destruct (decide (root1 = head_root)) as [Heq | Hneq].
+            {
+              exact Heq.
+            }
+            {
+              exfalso.
+              apply Hconflict.
+              repeat split.
+              {
+                rewrite Hslot1, Hslot2.
+                reflexivity.
+              }
+              {
+                rewrite Hproposer1, Hproposer2.
+                reflexivity.
+              }
+              {
+                exact Hneq.
+              }
+            }
+          }
+          {
+            eapply IH; eauto.
+          }
+        }
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      destruct (entry_root entry2); try contradiction.
+      simpl in Hnone.
+      rewrite Hentry_root1 in Hnone.
+      intros second root2 [Heq | Hin] Hsecond_root.
+      {
+        subst second.
+        simpl in Hsecond_root.
+        discriminate.
+      }
+      {
+        eapply IH; eauto.
+      }
+    }
+  Qed.
+
+  Lemma first_equiv_cert_none_roots_equal
+      (s : SlotT) (proposer : Validator) (evidence : list EvidenceT) :
+    Forall (valid_fallback_signed_evidence s proposer) evidence ->
+    first_equiv_cert_from_signed_entries evidence = None ->
+    forall first second root1 root2,
+      In first evidence ->
+      In second evidence ->
+      fallback_signed_positive_root first = Some root1 ->
+      fallback_signed_positive_root second = Some root2 ->
+      root1 = root2.
+  Proof.
+    intros Hvalid.
+    induction Hvalid as [|ev rest Hev Hrest IH].
+    {
+      contradiction.
+    }
+    simpl.
+    destruct (conflicting_fallback_positive ev rest)
+      as [candidate |] eqn:Hconflict; try discriminate.
+    intros Hnone first second root1 root2
+      [Hfirst | Hfirst] [Hsecond | Hsecond]
+      Hfirst_root Hsecond_root.
+    {
+      subst first second.
+      congruence.
+    }
+    {
+      subst first.
+      exact
+        (conflicting_fallback_positive_none_roots_equal
+           Hev Hrest Hfirst_root Hconflict
+           second Hsecond Hsecond_root).
+    }
+    {
+      subst second.
+      symmetry.
+      exact
+        (conflicting_fallback_positive_none_roots_equal
+           Hev Hrest Hsecond_root Hconflict
+           first Hfirst Hfirst_root).
+    }
+    {
+      exact
+        (IH Hnone first second root1 root2
+           Hfirst Hsecond Hfirst_root Hsecond_root).
+    }
+  Qed.
+
 End McpFallbackConstructionProofs.
