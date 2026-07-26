@@ -476,6 +476,31 @@ Section McpCadenceTheoremStatements.
       mb' = mb.
 
   (**
+    Causal validity of the abstract distributed MVBA module.  Every callback
+    value delivered to Cadence must previously have crossed the Cadence--MVBA
+    boundary as an [MOutputMvbaPropose] output for the same slot.  The proposer
+    may be Byzantine; this contract does not require an honest proposal or
+    select any particular honest value.
+
+    The source event is required to occur in the trace prefix before the
+    callback, rather than merely somewhere in the completed finite trace.
+    This prevents an abstract MVBA input from anticipating an honest signature
+    that is emitted only later.  It is the trace form of the usual MVBA
+    external-validity requirement that a decision is one of the values
+    submitted to that MVBA instance.
+  *)
+  Definition cadence_mvba_decisions_have_prior_proposals
+      (tr : list CadenceEventT) : Prop :=
+    forall prefix callback suffix v now s mb cert,
+      tr = prefix ++ callback :: suffix ->
+      @event_input CadenceTimedParamsT
+        v (CInputMvbaDecision now s mb cert) callback ->
+      exists proposer proposal_event,
+        In proposal_event prefix /\
+        cadence_chorus_event_outputs
+          proposer (MOutputMvbaPropose s mb) proposal_event.
+
+  (**
     Conductor submitted [first_slot] as validator [v]'s estimate to ACS window
     [window] by global time [t].  This is observed at the Cadence boundary as a
     [COutputConductor] output; the ACS implementation itself is treated as a
@@ -1542,6 +1567,13 @@ Section McpCadenceTheoremStatements.
       forall mb cert,
         valid_mvba_certificate mb cert = true ->
         cadence_slot_in_schedule (metablock_slot mb);
+    (**
+      MVBA callbacks are causally sourced from earlier proposals to the same
+      distributed instance.  This is a third-party MVBA validity contract, not
+      an assumption that Chorus produces a proposal.
+    *)
+    cadence_public_liveness_mvba_proposal_source :
+      cadence_mvba_decisions_have_prior_proposals tr;
     cadence_public_liveness_mvba_liveness :
       cadence_mvba_boundary_liveness_contract
         GST mvba_latency tr
