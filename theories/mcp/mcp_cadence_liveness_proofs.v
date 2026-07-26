@@ -6502,8 +6502,9 @@ Section McpCadenceLivenessProofs.
   Proof using Type.
     intros Hprojects Hsource_sent Hsource_body.
     destruct Hprojects as
-      (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & Hbefore & Hafter
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & _Htrace & _Hprefix & Hsource_step & Htarget_step & Hbefore & Hafter
        & Hsource_sent_by_time & _Htimer_projects & _Hschedule_projects).
     assert
       (Hsource_after :
