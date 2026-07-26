@@ -2306,4 +2306,216 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    The concrete periodic configuration discharges the remaining finite slot
+    search obligation in the generic Conductor implementation interface.
+  *)
+  Lemma cadence_public_periodic_conductor_implementation
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    @CadenceConductorImplementationObligations
+      Validator validators node_is_honest
+      network_delta clock_epsilon conductor_config.
+  Proof.
+    intros Henv.
+    eapply cadence_public_liveness_conductor_implementation.
+    {
+      apply periodic_conductor_config_first_slot_oracle_correct.
+      exact
+        (cadence_public_slot_period_positive
+           (cadence_public_liveness_recovery_timing Henv)).
+    }
+    {
+      exact Henv.
+    }
+  Qed.
+
+  (**
+    Projection does not invent additional active slots.  Every opening in the
+    standalone one-slot trace is proved by
+    [cadence_event_openings_project] to be the watched slot, so any
+    duplicate-free list of active slots has length at most one.
+  *)
+  Lemma cadence_public_projected_active_slot_bound_one
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    mcp_honest_active_slot_bound target_trace 1.
+  Proof.
+    intros Hobservations v t active_slots Hhonest Hnodup Hactive.
+    assert
+      (Honly_watched :
+        forall s,
+          In s active_slots ->
+          s = watched_slot).
+    {
+      intros s Hin.
+      destruct (Hactive s Hin) as [Hopened _Hnot_completed].
+      destruct Hopened as
+        [target_event
+          [Htarget_event [_Htarget_time Htarget_output]]].
+      destruct
+        (cadence_forall2_projected_event_in_target
+           target_event Hobservations Htarget_event)
+        as [source_event [_Hsource_event Hobservation]].
+      destruct Hobservation as [_Htime [_Hfinalization Hopening]].
+      exact (proj1 (Hopening v s Hhonest Htarget_output)).
+    }
+    destruct active_slots as [|first rest].
+    {
+      simpl.
+      lia.
+    }
+    {
+      destruct rest as [|second rest].
+      {
+        simpl.
+        lia.
+      }
+      {
+        inversion Hnodup as [|first' rest' Hfirst_not_in _Hrest_nodup];
+          subst first' rest'.
+        assert (Hfirst : first = watched_slot).
+        {
+          apply Honly_watched.
+          simpl.
+          left.
+          reflexivity.
+        }
+        assert (Hsecond : second = watched_slot).
+        {
+          apply Honly_watched.
+          simpl.
+          right.
+          left.
+          reflexivity.
+        }
+        exfalso.
+        apply Hfirst_not_in.
+        rewrite Hfirst, Hsecond.
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  (**
+    Any opening admitted by the projected one-slot execution is an opening of
+    the watched canonical slot.  Thus the standalone environment's
+    all-openings schedule condition follows from the public watched-slot
+    schedule, rather than from an assumption about projected protocol
+    behavior.
+  *)
+  Lemma cadence_public_projected_openings_scheduled
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    In watched_slot watched_slots ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall v t s,
+      node_is_honest v = true ->
+      mcp_slot_opened_by_time target_trace t v s ->
+      slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Henv Hwatched Hobservations v t s Hhonest Hopened.
+    destruct Hopened as
+      [target_event
+        [Htarget_event [_Htarget_time Htarget_output]]].
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [_Hsource_event Hobservation]].
+    destruct Hobservation as [_Htime [_Hfinalization Hopening]].
+    destruct (Hopening v s Hhonest Htarget_output)
+      as [Hs _Hsource_output].
+    subst s.
+    exact
+      (cadence_public_liveness_watched_slots_scheduled
+         Henv watched_slot Hwatched).
+  Qed.
+
+  (**
+    Honest startup transfers to the projected execution.  The public Cadence
+    contract starts honest nodes by GST; the standalone slot theorem only asks
+    for startup by the later boundary [GST + ell].
+  *)
+  Lemma cadence_public_projected_startup
+      (GST ell : nat)
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    @startup_by CadencePublicTimedParamsT
+      (fun v => node_is_honest v = true)
+      (fun _ => GST) source_trace ->
+    @startup_by
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      (fun v => node_is_honest v = true)
+      (fun _ => GST + ell) target_trace.
+  Proof.
+    intros Hsteps Hstartup.
+    eapply cadence_startup_by_projected_trace.
+    {
+      exact Hsteps.
+    }
+    {
+      intros v Hhonest.
+      destruct (Hstartup v Hhonest)
+        as [source_event
+          [Hsource_event [Hsource_startup Hsource_time]]].
+      exists source_event.
+      split.
+      {
+        exact Hsource_event.
+      }
+      split.
+      {
+        exact Hsource_startup.
+      }
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hsource_time.
+        }
+        {
+          apply Nat.le_add_r.
+        }
+      }
+    }
+  Qed.
+
 End CadencePublicLiveness.
