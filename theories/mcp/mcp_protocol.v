@@ -2191,6 +2191,33 @@ Section McpProtocol.
             fallback_vote_voter old = fallback_vote_voter vote))
       votes.
 
+  Definition record_fallback_vote
+      (vote : FallbackVoteMessage) (slot_state : McpSlotState)
+      : McpSlotState :=
+    if fallback_vote_seen vote (mss_fallback_votes slot_state)
+    then slot_state
+    else
+      {|
+        mss_slot := mss_slot slot_state;
+        mss_chunks := mss_chunks slot_state;
+        mss_vote_chunks := mss_vote_chunks slot_state;
+        mss_votes := mss_votes slot_state;
+        mss_own_vote_sent := mss_own_vote_sent slot_state;
+        mss_fast_block_sent := mss_fast_block_sent slot_state;
+        mss_evidence :=
+          merge_fallback_harvested_evidence
+            (fallback_vote_slot vote)
+            (fallback_vote_evidence vote)
+            (mss_evidence slot_state);
+        mss_fallback_votes := vote :: mss_fallback_votes slot_state;
+        mss_commit_votes := mss_commit_votes slot_state;
+        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+        mss_path_vote := mss_path_vote slot_state;
+        mss_mvba_invoked := mss_mvba_invoked slot_state;
+        mss_buffered_messages := mss_buffered_messages slot_state;
+        mss_finalized := mss_finalized slot_state;
+      |}.
+
   Definition slot_vote_phase_step
       (me : Validator) (now : nat) (s : SlotT)
       (slot_state : McpSlotState)
@@ -2231,25 +2258,25 @@ Section McpProtocol.
     then
       let '(fallback_vote, sent_chunks) :=
         fallback_vote_and_messages_for me s slot_state in
+      let slot_state_recorded :=
+        record_fallback_vote fallback_vote slot_state in
       let slot_state' :=
         {|
-          mss_slot := mss_slot slot_state;
-          mss_chunks := mss_chunks slot_state;
-          mss_vote_chunks := mss_vote_chunks slot_state;
-          mss_votes := mss_votes slot_state;
-          mss_own_vote_sent := mss_own_vote_sent slot_state;
-          mss_fast_block_sent := mss_fast_block_sent slot_state;
-          mss_evidence :=
-            merge_evidence
-              s (fallback_vote_evidence fallback_vote)
-              (mss_evidence slot_state);
-          mss_fallback_votes := fallback_vote :: mss_fallback_votes slot_state;
-          mss_commit_votes := mss_commit_votes slot_state;
-          mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
+          mss_slot := mss_slot slot_state_recorded;
+          mss_chunks := mss_chunks slot_state_recorded;
+          mss_vote_chunks := mss_vote_chunks slot_state_recorded;
+          mss_votes := mss_votes slot_state_recorded;
+          mss_own_vote_sent := mss_own_vote_sent slot_state_recorded;
+          mss_fast_block_sent := mss_fast_block_sent slot_state_recorded;
+          mss_evidence := mss_evidence slot_state_recorded;
+          mss_fallback_votes := mss_fallback_votes slot_state_recorded;
+          mss_commit_votes := mss_commit_votes slot_state_recorded;
+          mss_fallback_commit_votes :=
+            mss_fallback_commit_votes slot_state_recorded;
           mss_path_vote := PathVoteFallback;
-          mss_mvba_invoked := mss_mvba_invoked slot_state;
-          mss_buffered_messages := mss_buffered_messages slot_state;
-          mss_finalized := mss_finalized slot_state;
+          mss_mvba_invoked := mss_mvba_invoked slot_state_recorded;
+          mss_buffered_messages := mss_buffered_messages slot_state_recorded;
+          mss_finalized := mss_finalized slot_state_recorded;
         |} in
       (slot_state',
        sent_chunks ++ broadcast (MMsgFallbackVote fallback_vote))
@@ -2426,33 +2453,6 @@ Section McpProtocol.
         mss_evidence := mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := vote :: mss_commit_votes slot_state;
-        mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
-        mss_path_vote := mss_path_vote slot_state;
-        mss_mvba_invoked := mss_mvba_invoked slot_state;
-        mss_buffered_messages := mss_buffered_messages slot_state;
-        mss_finalized := mss_finalized slot_state;
-      |}.
-
-  Definition record_fallback_vote
-      (vote : FallbackVoteMessage) (slot_state : McpSlotState)
-      : McpSlotState :=
-    if fallback_vote_seen vote (mss_fallback_votes slot_state)
-    then slot_state
-    else
-      {|
-        mss_slot := mss_slot slot_state;
-        mss_chunks := mss_chunks slot_state;
-        mss_vote_chunks := mss_vote_chunks slot_state;
-        mss_votes := mss_votes slot_state;
-        mss_own_vote_sent := mss_own_vote_sent slot_state;
-        mss_fast_block_sent := mss_fast_block_sent slot_state;
-        mss_evidence :=
-          merge_fallback_harvested_evidence
-            (fallback_vote_slot vote)
-            (fallback_vote_evidence vote)
-            (mss_evidence slot_state);
-        mss_fallback_votes := vote :: mss_fallback_votes slot_state;
-        mss_commit_votes := mss_commit_votes slot_state;
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;
         mss_path_vote := mss_path_vote slot_state;
         mss_mvba_invoked := mss_mvba_invoked slot_state;
