@@ -2603,33 +2603,453 @@ Section McpFallbackConstructionProofs.
     auto.
   Qed.
 
-  Theorem fallback_metablock_from_valid_votes_mvba_valid
+  Lemma fallback_vote_selectable_true_facts
+      (s : SlotT) (voter : Validator) (vote : FallbackVoteMessageT) :
+    fallback_vote_selectable
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot s voter vote = true ->
+    fallback_vote_slot vote = s /\
+    fallback_vote_voter vote = voter /\
+    concrete_valid_fallback_vote
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot voter vote = true.
+  Proof.
+    unfold fallback_vote_selectable.
+    rewrite andb_true_iff.
+    intros [Hslot Hvalid].
+    pose proof
+      (concrete_valid_fallback_vote_facts voter vote Hvalid)
+      as [_ [Hvoter _]].
+    repeat split.
+    {
+      exact (bool_decide_eq_true_1 _ Hslot).
+    }
+    {
+      exact Hvoter.
+    }
+    {
+      exact Hvalid.
+    }
+  Qed.
+
+  Lemma find_some_of_in
+      {A : Type} (test : A -> bool) (xs : list A) (x : A) :
+    In x xs ->
+    test x = true ->
+    exists found,
+      List.find test xs = Some found.
+  Proof.
+    intros Hin Htest.
+    induction xs as [|head rest IH].
+    {
+      contradiction.
+    }
+    simpl in Hin |- *.
+    destruct Hin as [Heq | Hin].
+    {
+      subst head.
+      rewrite Htest.
+      eauto.
+    }
+    destruct (test head) eqn:Hhead.
+    {
+      eauto.
+    }
+    {
+      exact (IH Hin).
+    }
+  Qed.
+
+  Lemma select_fallback_votes_valid
+      (registered : list Validator)
       (s : SlotT) (votes : list FallbackVoteMessageT) :
-    mcp_quorum_size validators <= length votes ->
-    List.NoDup (List.map fallback_vote_voter votes) ->
     Forall
       (fun vote =>
          fallback_vote_slot vote = s /\
          concrete_valid_fallback_vote
            validators sign_proposal_root sign_entry sign_fallback_entry
            sign_fallback_slot (fallback_vote_voter vote) vote = true)
-      votes ->
+      (select_fallback_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot registered s votes).
+  Proof.
+    induction registered as [|voter rest IH].
+    {
+      constructor.
+    }
+    simpl.
+    destruct
+      (List.find
+         (fallback_vote_selectable
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot s voter)
+         votes)
+      as [vote |] eqn:Hfind.
+    {
+      pose proof (List.find_some _ _ Hfind) as [_ Hselectable].
+      pose proof
+        (fallback_vote_selectable_true_facts s voter vote Hselectable)
+        as [Hslot [Hvoter Hvalid]].
+      constructor.
+      {
+        split.
+        {
+          exact Hslot.
+        }
+        {
+          rewrite Hvoter.
+          exact Hvalid.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+    {
+      exact IH.
+    }
+  Qed.
+
+  Lemma select_fallback_votes_voters_in
+      (registered : list Validator)
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (vote : FallbackVoteMessageT) :
+    In vote
+      (select_fallback_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot registered s votes) ->
+    In (fallback_vote_voter vote) registered.
+  Proof.
+    induction registered as [|voter rest IH].
+    {
+      contradiction.
+    }
+    simpl.
+    destruct
+      (List.find
+         (fallback_vote_selectable
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot s voter)
+         votes)
+      as [found |] eqn:Hfind.
+    {
+      intros [Heq | Hin].
+      {
+        subst vote.
+        pose proof (List.find_some _ _ Hfind) as [_ Hselectable].
+        pose proof
+          (fallback_vote_selectable_true_facts s voter found Hselectable)
+          as [_ [Hvoter _]].
+        simpl.
+        auto.
+      }
+      {
+        simpl.
+        auto.
+      }
+    }
+    {
+      intros Hin.
+      simpl.
+      auto.
+    }
+  Qed.
+
+  Lemma select_fallback_votes_nodup
+      (registered : list Validator)
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    List.NoDup registered ->
+    List.NoDup
+      (List.map fallback_vote_voter
+         (select_fallback_votes
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot registered s votes)).
+  Proof.
+    induction registered as [|voter rest IH].
+    {
+      constructor.
+    }
+    intros Hnodup.
+    inversion Hnodup as [|? ? Hnotin Hrest_nodup]; subst.
+    simpl.
+    destruct
+      (List.find
+         (fallback_vote_selectable
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot s voter)
+         votes)
+      as [found |] eqn:Hfind.
+    {
+      pose proof (List.find_some _ _ Hfind) as [_ Hselectable].
+      pose proof
+        (fallback_vote_selectable_true_facts s voter found Hselectable)
+        as [_ [Hvoter _]].
+      simpl.
+      rewrite Hvoter.
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [vote [Hvote Hin]].
+        apply Hnotin.
+        rewrite <- Hvote.
+        eapply select_fallback_votes_voters_in.
+        exact Hin.
+      }
+      {
+        exact (IH Hrest_nodup).
+      }
+    }
+    {
+      exact (IH Hrest_nodup).
+    }
+  Qed.
+
+  Lemma select_fallback_votes_covers_valid_voter
+      (registered : list Validator)
+      (s : SlotT) (votes : list FallbackVoteMessageT)
+      (vote : FallbackVoteMessageT) :
+    In vote votes ->
+    fallback_vote_slot vote = s ->
+    In (fallback_vote_voter vote) registered ->
+    concrete_valid_fallback_vote
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot (fallback_vote_voter vote) vote = true ->
+    exists selected,
+      In selected
+        (select_fallback_votes
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot registered s votes) /\
+      fallback_vote_voter selected = fallback_vote_voter vote.
+  Proof.
+    intros Hin Hslot Hregistered Hvalid.
+    induction registered as [|voter rest IH].
+    {
+      contradiction.
+    }
+    simpl in Hregistered.
+    destruct Hregistered as [Heq | Hregistered].
+    {
+      subst voter.
+      assert
+        (Hselectable :
+          fallback_vote_selectable
+            validators sign_proposal_root sign_entry sign_fallback_entry
+            sign_fallback_slot s (fallback_vote_voter vote) vote = true).
+      {
+        unfold fallback_vote_selectable.
+        apply andb_true_iff.
+        split.
+        {
+          apply bool_decide_eq_true_2.
+          exact Hslot.
+        }
+        {
+          exact Hvalid.
+        }
+      }
+      destruct (find_some_of_in _ _ _ Hin Hselectable)
+        as [selected Hfind].
+      exists selected.
+      split.
+      {
+        simpl.
+        destruct
+          (List.find
+             (fallback_vote_selectable
+                validators sign_proposal_root sign_entry
+                sign_fallback_entry sign_fallback_slot
+                s (fallback_vote_voter vote))
+             votes)
+          as [found |] eqn:Hlookup.
+        {
+          left.
+          pose proof
+            (eq_trans (eq_sym Hlookup) Hfind)
+            as Hsame.
+          inversion Hsame.
+          reflexivity.
+        }
+        {
+          pose proof
+            (eq_trans (eq_sym Hlookup) Hfind)
+            as Hnone.
+          discriminate Hnone.
+        }
+      }
+      {
+        pose proof (List.find_some _ _ Hfind) as [_ Hselected].
+        pose proof
+          (fallback_vote_selectable_true_facts
+             s (fallback_vote_voter vote) selected Hselected)
+          as [_ [Hvoter _]].
+        exact Hvoter.
+      }
+    }
+    {
+      destruct (IH Hregistered) as [selected [Hselected Hvoter]].
+      exists selected.
+      split.
+      {
+        simpl.
+        destruct
+          (List.find
+             (fallback_vote_selectable
+                validators sign_proposal_root sign_entry sign_fallback_entry
+                sign_fallback_slot s voter)
+             votes).
+        {
+          right.
+          exact Hselected.
+        }
+        {
+          exact Hselected.
+        }
+      }
+      {
+        exact Hvoter.
+      }
+    }
+  Qed.
+
+  Lemma select_fallback_votes_preserves_quorum
+      (registered : list Validator)
+      (s : SlotT)
+      (votes quorum_votes : list FallbackVoteMessageT) :
+    List.NoDup (List.map fallback_vote_voter quorum_votes) ->
+    (forall vote,
+      In vote quorum_votes ->
+      In vote votes /\
+      fallback_vote_slot vote = s /\
+      In (fallback_vote_voter vote) registered /\
+      concrete_valid_fallback_vote
+        validators sign_proposal_root sign_entry sign_fallback_entry
+        sign_fallback_slot (fallback_vote_voter vote) vote = true) ->
+    length quorum_votes <=
+    length
+      (select_fallback_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot registered s votes).
+  Proof.
+    intros Hnodup Hquorum.
+    assert
+      (Hincl :
+        incl
+          (List.map fallback_vote_voter quorum_votes)
+          (List.map fallback_vote_voter
+             (select_fallback_votes
+                validators sign_proposal_root sign_entry
+                sign_fallback_entry sign_fallback_slot
+                registered s votes))).
+    {
+      intros voter Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [vote [Hvoter Hin]].
+      destruct (Hquorum vote Hin)
+        as [Hin_votes [Hslot [Hregistered Hvalid]]].
+      destruct
+        (select_fallback_votes_covers_valid_voter
+           registered (s:=s) votes vote
+           Hin_votes Hslot Hregistered Hvalid)
+        as [selected [Hselected Hselected_voter]].
+      apply List.in_map_iff.
+      exists selected.
+      split.
+      {
+        rewrite Hselected_voter.
+        exact Hvoter.
+      }
+      {
+        exact Hselected.
+      }
+    }
+    pose proof (List.NoDup_incl_length Hnodup Hincl) as Hlength.
+    repeat rewrite List.length_map in Hlength.
+    exact Hlength.
+  Qed.
+
+  Theorem fallback_metablock_from_vote_quorum_mvba_valid
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    List.NoDup validators ->
+    (exists quorum_votes,
+      mcp_quorum_size validators <= length quorum_votes /\
+      List.NoDup (List.map fallback_vote_voter quorum_votes) /\
+      forall vote,
+        In vote quorum_votes ->
+        In vote votes /\
+        fallback_vote_slot vote = s /\
+        In (fallback_vote_voter vote) validators /\
+        concrete_valid_fallback_vote
+          validators sign_proposal_root sign_entry sign_fallback_entry
+          sign_fallback_slot (fallback_vote_voter vote) vote = true) ->
     concrete_valid_mvba_input
       validators sign_proposal_root sign_entry sign_fallback_entry
       sign_fallback_slot
-      (fallback_metablock_from_votes validators s votes) = true.
+      (fallback_metablock_from_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot s votes) = true.
   Proof.
-    intros Hquorum Hnodup Hvotes.
+    intros Hvalidators_nodup
+      [quorum_votes [Hquorum [Hnodup Hquorum_votes]]].
+    set
+      (selected_votes :=
+        select_fallback_votes
+          validators sign_proposal_root sign_entry sign_fallback_entry
+          sign_fallback_slot validators s votes).
+    assert
+      (Hselected_quorum :
+        mcp_quorum_size validators <= length selected_votes).
+    {
+      etransitivity.
+      {
+        exact Hquorum.
+      }
+      {
+        unfold selected_votes.
+        eapply
+          (select_fallback_votes_preserves_quorum
+             validators (s:=s) votes quorum_votes).
+        {
+          exact Hnodup.
+        }
+        {
+          exact Hquorum_votes.
+        }
+      }
+    }
+    assert
+      (Hselected_nodup :
+        List.NoDup (List.map fallback_vote_voter selected_votes)).
+    {
+      unfold selected_votes.
+      exact
+        (select_fallback_votes_nodup
+           s votes Hvalidators_nodup).
+    }
+    assert
+      (Hselected_votes :
+        Forall
+          (fun vote =>
+             fallback_vote_slot vote = s /\
+             concrete_valid_fallback_vote
+               validators sign_proposal_root sign_entry
+               sign_fallback_entry sign_fallback_slot
+               (fallback_vote_voter vote) vote = true)
+          selected_votes).
+    {
+      unfold selected_votes.
+      exact (select_fallback_votes_valid validators s votes).
+    }
     set
       (harvested :=
-        fallback_harvested_evidence_from_votes s votes []).
+        fallback_harvested_evidence_from_votes s selected_votes []).
     set
       (evidence :=
         fallback_evidence_from_votes_for_proposers
-          validators s votes harvested (slot_proposers s)).
+          validators s selected_votes harvested (slot_proposers s)).
     pose proof
       (fallback_evidence_from_valid_votes
-         Hquorum Hnodup Hvotes)
+         Hselected_quorum Hselected_nodup Hselected_votes)
       as Hevidence.
     change
       (List.map fst evidence = slot_proposers s /\
@@ -2642,6 +3062,7 @@ Section McpFallbackConstructionProofs.
       in Hevidence.
     destruct Hevidence as [Hkeys Hvalid].
     unfold fallback_metablock_from_votes.
+    fold selected_votes.
     fold harvested.
     fold evidence.
     unfold concrete_valid_mvba_input.
@@ -2687,6 +3108,66 @@ Section McpFallbackConstructionProofs.
       }
       {
         eapply fallback_path_certificate_from_valid_votes; eauto.
+      }
+    }
+  Qed.
+
+  Corollary fallback_metablock_from_valid_votes_mvba_valid
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    List.NoDup validators ->
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    concrete_valid_mvba_input
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot
+      (fallback_metablock_from_votes
+         validators sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot s votes) = true.
+  Proof.
+    intros Hvalidators_nodup Hquorum Hnodup Hvotes.
+    apply fallback_metablock_from_vote_quorum_mvba_valid.
+    {
+      exact Hvalidators_nodup.
+    }
+    exists votes.
+    split.
+    {
+      exact Hquorum.
+    }
+    split.
+    {
+      exact Hnodup.
+    }
+    {
+      intros vote Hin.
+      rewrite Forall_forall in Hvotes.
+      specialize (Hvotes vote Hin).
+      destruct Hvotes as [Hslot Hvalid].
+      pose proof
+        (concrete_valid_fallback_vote_facts
+           (fallback_vote_voter vote) vote Hvalid)
+        as [Hmember _].
+      split.
+      {
+        exact Hin.
+      }
+      split.
+      {
+        exact Hslot.
+      }
+      split.
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
       }
     }
   Qed.

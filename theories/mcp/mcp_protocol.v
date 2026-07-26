@@ -1928,6 +1928,33 @@ Section McpProtocol.
     | _ => false
     end.
 
+  Definition fallback_vote_selectable
+      (s : SlotT) (voter : Validator)
+      (vote : FallbackVoteMessage) : bool :=
+    bool_decide (fallback_vote_slot vote = s) &&
+    concrete_valid_fallback_vote voter vote.
+
+  (**
+    Interpret the received fallback-vote list as the paper's validator-indexed
+    vote set.  At most one concretely verified same-slot vote is selected for
+    each registered validator.  This makes the pure aggregation helper robust
+    to duplicate deliveries and unrelated list entries; the receive handler
+    independently enforces the same uniqueness on reachable local state.
+  *)
+  Fixpoint select_fallback_votes
+      (registered : list Validator)
+      (s : SlotT) (votes : list FallbackVoteMessage)
+      : list FallbackVoteMessage :=
+    match registered with
+    | [] => []
+    | voter :: rest =>
+        let selected_rest := select_fallback_votes rest s votes in
+        match List.find (fallback_vote_selectable s voter) votes with
+        | Some vote => vote :: selected_rest
+        | None => selected_rest
+        end
+    end.
+
   (**
     Concrete fallback meta-block built from collected fallback votes.  The
     current paper's fallback votes carry, per proposer, only a [FastQC] or the
@@ -1938,14 +1965,19 @@ Section McpProtocol.
   *)
   Definition fallback_metablock_from_votes
       (s : SlotT) (votes : list FallbackVoteMessage) : MetaBlock :=
-    let harvested := fallback_harvested_evidence_from_votes s votes [] in
+    let selected_votes := select_fallback_votes validators s votes in
+    let harvested :=
+      fallback_harvested_evidence_from_votes s selected_votes [] in
     let evidence :=
       fallback_evidence_from_votes_for_proposers
-        s votes harvested (slot_proposers s) in
+        s selected_votes harvested (slot_proposers s) in
     let fallback_certificate :=
       if List.forallb evidence_item_is_fast evidence
       then None
-      else Some (List.map fallback_path_vote_record_of_message votes) in
+      else
+        Some
+          (List.map
+             fallback_path_vote_record_of_message selected_votes) in
     mkMetaBlock
       s
       evidence
