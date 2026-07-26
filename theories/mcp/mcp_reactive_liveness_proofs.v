@@ -17179,6 +17179,15 @@ Section McpReactiveLivenessProofs.
       @timed_step_star McpTimedParamsT net_after net post /\
       tn_state net_before receiver = McpHonestState st_before /\
       tn_state net_after receiver = McpHonestState st_after /\
+      (forall voter,
+        In voter validators ->
+        node_is_honest voter = true ->
+        exists vote,
+          vote_message_slot vote = s /\
+          vote_message_voter vote = voter /\
+          valid_vote_message voter vote = true /\
+          vote_seen vote
+            (mss_votes (get_slot_state s st_after)) = true) /\
       vote_quorum_reached
         validators (mss_votes (get_slot_state s st_after)) = true /\
       te_time latest <= cutoff.
@@ -17280,16 +17289,18 @@ Section McpReactiveLivenessProofs.
       }
     }
     assert
-      (Hquorum :
-        vote_quorum_reached
-          validators (mss_votes (get_slot_state s st_after)) = true).
+      (Hseen_all :
+        forall voter,
+          In voter validators ->
+          node_is_honest voter = true ->
+          exists vote,
+            vote_message_slot vote = s /\
+            vote_message_voter vote = voter /\
+            valid_vote_message voter vote = true /\
+            vote_seen vote
+              (mss_votes (get_slot_state s st_after)) = true).
     {
-      eapply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
-      {
-        exact Hhonest_quorum.
-      }
-      {
-        intros voter Hvoter_in Hvoter_honest.
+      intros voter Hvoter_in Hvoter_honest.
         assert
           (Hvoter_filter :
             In voter (List.filter node_is_honest validators)).
@@ -17347,9 +17358,8 @@ Section McpReactiveLivenessProofs.
           }
           subst vote.
           rewrite Hlatest_slot in Hlatest_seen.
-          rewrite <- Hvote_voter.
-          apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
-          exact Hlatest_seen.
+          exists latest_vote.
+          repeat split; try assumption.
         }
         {
           assert (Hev_before : te_time ev < te_time latest).
@@ -17450,10 +17460,26 @@ Section McpReactiveLivenessProofs.
           }
           subst st_after'.
           rewrite Hvote_slot in Hseen_after'.
-          rewrite <- Hvote_voter.
-          apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
-          exact Hseen_after'.
-        }
+          exists vote.
+          repeat split; assumption.
+      }
+    }
+    assert
+      (Hquorum :
+        vote_quorum_reached
+          validators (mss_votes (get_slot_state s st_after)) = true).
+    {
+      eapply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
+      {
+        exact Hhonest_quorum.
+      }
+      {
+        intros voter Hvoter_in Hvoter_honest.
+        destruct (Hseen_all voter Hvoter_in Hvoter_honest)
+          as [vote [_Hslot [Hvoter [_Hvalid Hseen]]]].
+        rewrite <- Hvoter.
+        apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+        exact Hseen.
       }
     }
     exists latest, latest_vote, pre, post, net_before, net_after,
