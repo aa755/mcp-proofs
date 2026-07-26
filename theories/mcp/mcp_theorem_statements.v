@@ -1396,6 +1396,31 @@ Section McpTheoremStatements.
         tr (te_time ev) s signed.
 
   (**
+    Slot-scoped form of [mcp_fast_block_honest_vote_causality].  A liveness
+    proof for one projected Chorus instance only observes FastBlock traffic for
+    that instance; it should not require a projection to explain unrelated
+    slots that the standalone execution may also contain.
+
+    This is weaker than the trace-wide predicate above: it imposes the same
+    causal requirement, but only on FastBlock packets whose body names
+    [watched_slot].
+  *)
+  Definition mcp_fast_block_honest_vote_causality_for_slot
+      (tr : list McpEventT) (watched_slot : SlotT) : Prop :=
+    forall ev p sender mb proposer entry votes signed,
+      In ev tr ->
+      In p (@event_sent_packets McpTimedParamsT ev) ->
+      tp_sender p = sender ->
+      tp_body p = MMsgFastBlock watched_slot mb ->
+      valid_fast_metablock mb = true ->
+      mcp_fast_metablock_has_fast_qc
+        watched_slot mb proposer entry votes ->
+      In signed votes ->
+      honest_node (signed_entry_voter signed) ->
+      mcp_signed_entry_sent_by_signer_by_time
+        tr (te_time ev) watched_slot signed.
+
+  (**
     A fast commit vote is usable for committing [entries] in slot [s] when the
     payload names exactly that slot and entry list, and verifies under a
     validator identity named inside the payload.

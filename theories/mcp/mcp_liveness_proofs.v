@@ -714,6 +714,18 @@ Section McpLivenessProofs.
     exact Htrace.
   Qed.
 
+  Lemma mcp_fast_block_honest_vote_causality_for_slot_from_global
+      (tr : list McpEventT) (s : SlotT) :
+    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s.
+  Proof.
+    intros Hcausal ev p sender mb proposer entry votes signed
+      Hev Hp Hsender Hbody Hvalid Hqc Hsigned Hhonest.
+    exact
+      (Hcausal ev p sender s mb proposer entry votes signed
+         Hev Hp Hsender Hbody Hvalid Hqc Hsigned Hhonest).
+  Qed.
+
   (**
     Causal FastQC bridge needed by the fast-path liveness proof.  Once the
     trace-level certificate-causality fact exposes an honest signed entry in a
@@ -727,7 +739,7 @@ Section McpLivenessProofs.
       (sender proposer : Validator) (s : SlotT) (mb : MetaBlockT)
       (entry : EntryT) (votes : list (@SignedEntry Validator Root Sig))
       (signed : @SignedEntry Validator Root Sig) :
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In ev tr ->
     In p (@event_sent_packets McpTimedParamsT ev) ->
     tp_sender p = sender ->
@@ -750,7 +762,7 @@ Section McpLivenessProofs.
     }
     {
       exact
-        (Hcausal ev p sender s mb proposer entry votes signed
+        (Hcausal ev p sender mb proposer entry votes signed
            Hev Hp Hsender Hbody Hvalid Hqc Hsigned_in
            Hsigned_honest).
     }
@@ -903,7 +915,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at0 GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In proposer (slot_proposers s) ->
     In ev tr ->
     In p (@event_sent_packets McpTimedParamsT ev) ->
@@ -979,7 +991,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at0 GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     In ev tr ->
     In p (@event_sent_packets McpTimedParamsT ev) ->
@@ -71443,7 +71455,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -71639,7 +71651,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     @honest_node Validator node_is_honest sender ->
@@ -80222,7 +80234,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     @honest_node Validator node_is_honest v ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -80851,7 +80863,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     @honest_node Validator node_is_honest v ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
@@ -81178,7 +81190,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -81874,7 +81886,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -81910,7 +81922,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -84189,7 +84201,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -84391,7 +84403,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -84917,7 +84929,7 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     In s watched_slots ->
     mcp_liveness_slot_eligible network_delta GST ell s ->
     honest_node node_is_honest receiver ->
@@ -87814,7 +87826,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_property_from_fast_block_causality
+  Lemma mcp_liveness_property_from_watched_fast_block_causality
       (GST ell conductor_open_lag timer_lag mvba_latency
        active_slot_bound queue_capacity : nat)
       (watched_slots : list SlotT)
@@ -87823,7 +87835,9 @@ Section McpLivenessProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
-    mcp_fast_block_honest_vote_causality tr ->
+    (forall s,
+      In s watched_slots ->
+      mcp_fast_block_honest_vote_causality_for_slot tr s) ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
   Proof using Type EqDecision1 validators_all validators_nodup.
@@ -87849,13 +87863,41 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_common_mvba_decision_by_callback_deadline
          (s:=s) (receiver:=v)
-         Hexec Henv Hcausal Hin Helig Hhonest (validators_all v)
+         Hexec Henv (Hcausal s Hin) Hin Helig Hhonest (validators_all v)
          Hnot_completed)
       as [mb Hcommon].
     eapply
       (mcp_liveness_common_decision_completes_receiver
          (s:=s) (receiver:=v) (mb:=mb));
       eauto using validators_all.
+  Qed.
+
+  Lemma mcp_liveness_property_from_fast_block_causality
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLivenessEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    mcp_fast_block_honest_vote_causality tr ->
+    mcp_liveness_property
+      GST ell conductor_open_lag mvba_latency watched_slots tr.
+  Proof using Type EqDecision1 validators_all validators_nodup.
+    intros Hexec Henv Hcausal.
+    eapply mcp_liveness_property_from_watched_fast_block_causality.
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
+      intros s _Hin.
+      eapply mcp_fast_block_honest_vote_causality_for_slot_from_global.
+      exact Hcausal.
+    }
   Qed.
 
   Theorem mcp_liveness_statement_holds_from_fast_block_causality :

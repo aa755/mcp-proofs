@@ -9699,7 +9699,7 @@ Section McpReactiveLivenessProofs.
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     (exists proposer, In proposer (slot_proposers s)) ->
     (forall phase_slot candidate,
@@ -9823,7 +9823,7 @@ Section McpReactiveLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
@@ -11278,7 +11278,7 @@ Section McpReactiveLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
@@ -11417,7 +11417,7 @@ Section McpReactiveLivenessProofs.
            fast_metablock_merge_usable fast_metablock_shape
            (GST:=GST) (timer_lag:=timer_lag)
            (open_deadline:=open_deadline) (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s (sender:=sender) (dst:=dst)
+           (tr:=tr) (net:=net) (sender:=sender) (dst:=dst)
            (ev_sender:=ev_sender) ev_open_dst (ev_later:=ev_later)
            (pre_sender:=pre_sender) post_sender
            (pre_later:=pre_later) (post_later:=post_later)
@@ -12047,7 +12047,7 @@ Section McpReactiveLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest dst ->
     In s watched_slots ->
@@ -12583,7 +12583,7 @@ Section McpReactiveLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest participant ->
     In s watched_slots ->
@@ -12718,7 +12718,7 @@ Section McpReactiveLivenessProofs.
            (open_deadline:=open_deadline)
            (progress_cutoff:=proposal_cutoff)
            (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s (dst:=v));
+           (tr:=tr) (net:=net) (dst:=v));
         eauto.
     }
     eapply Hmvba; eauto.
@@ -13974,7 +13974,7 @@ Section McpReactiveLivenessProofs.
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
-    mcp_fast_block_honest_vote_causality tr ->
+    mcp_fast_block_honest_vote_causality_for_slot tr s ->
     mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest receiver ->
     In receiver validators ->
@@ -14090,7 +14090,7 @@ Section McpReactiveLivenessProofs.
            (open_deadline:=open_deadline)
            (progress_cutoff:=proposal_cutoff)
            (watched_slots:=watched_slots)
-           (tr:=tr) (net:=net) s (dst:=v));
+           (tr:=tr) (net:=net) (dst:=v));
         eauto.
       lia.
     }
@@ -14149,7 +14149,7 @@ Section McpReactiveLivenessProofs.
          mvba_latency
          (callback_deadline:=callback_deadline)
          (watched_slots:=watched_slots)
-         (tr:=tr) (net:=net) s (participant:=receiver)
+         (tr:=tr) (net:=net) (participant:=receiver)
          Hexec Hclock Hreliable Hcausal Hquorum Hreceiver_honest
          Hwatched Hproposer Hgst Hopen_before_deadline Hphase_gap
          Hopened Hopenings_scheduled Hnot_completed_proposal
