@@ -13009,4 +13009,213 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    The reliable partially synchronous channel delivers the fallback-commit
+    vote produced by a common MVBA callback.  [delivery_cutoff] is an explicit
+    finite observation bound; the proof uses the packet's actual send time and
+    does not assume a post-GST send.
+  *)
+  Lemma mcp_reactive_common_mvba_decision_vote_delivered
+      (GST proposal_cutoff callback_start callback_deadline
+       unresolved_cutoff delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver sender : Validator) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest receiver ->
+    @honest_node Validator node_is_honest sender ->
+    In receiver validators ->
+    mcp_mvba_participating_by_time
+      tr proposal_cutoff sender s ->
+    mcp_mvba_valid_proposal_by_time
+      tr proposal_cutoff sender s ->
+    mcp_mvba_common_decision_between
+      tr proposal_cutoff callback_start callback_deadline s mb ->
+    (exists ev_open,
+      In ev_open tr /\
+      mcp_open_slot_input_event sender s ev_open /\
+      mcp_event_outputs sender (MOutputOpened s) ev_open /\
+      te_time ev_open <= proposal_cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall t,
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_completed_by_time tr t sender (slot_number s)) ->
+    (forall t,
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_skipped_by_time tr t sender (slot_number s)) ->
+    proposal_cutoff <= callback_start ->
+    callback_deadline <= unresolved_cutoff ->
+    reliable_delivery_deadline
+      GST network_delta callback_deadline <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    exists p ev outputs new_packets,
+      In ev tr /\
+      te_kind ev =
+        @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = receiver /\
+      tp_body p =
+        MMsgFallbackCommitVote
+          (mcp_liveness_fallback_commit_vote_for
+             sign_fallback_entry sign_commit_entries
+             s (metablock_entries mb) sender) /\
+      callback_start <= tp_sent_at p /\
+      te_time ev <= delivery_cutoff.
+  Proof using All.
+    intros Hexec Hreliable Hwatched Hhonest_receiver Hhonest_sender
+      Hreceiver_in Hparticipating Hproposed Hcommon Hopened
+      Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hproposal_before_callback Hcallback_before_unresolved
+      Hdelivery_cutoff Hcutoff_end.
+    destruct Hcommon as
+      [Hvalid_mb [Hslot_mb [Hcallbacks _Hagreement]]].
+    destruct
+      (Hcallbacks sender Hhonest_sender Hparticipating)
+      as [cert [Hvalid_cert Hdecision]].
+    destruct
+      (mcp_reactive_mvba_callback_broadcasts_fallback_commit_vote
+         (tr:=tr) (net:=net) (s:=s) (sender:=sender) receiver
+         (mb:=mb) (cert:=cert)
+         (proposal_cutoff:=proposal_cutoff)
+         (callback_start:=callback_start)
+         (callback_deadline:=callback_deadline)
+         (unresolved_cutoff:=unresolved_cutoff)
+         Hexec Hhonest_sender Hreceiver_in Hproposed
+         Hvalid_mb Hslot_mb Hvalid_cert Hdecision Hopened
+         Hopenings_scheduled Hnot_completed Hnot_skipped
+         Hproposal_before_callback Hcallback_before_unresolved)
+      as [sent_packet [callback_ev Hsent_packet]].
+    destruct Hsent_packet as
+      [Hin_callback [Hsent [Hin_sent
+        [Hpacket_sender [Hpacket_src [Hpacket_dst
+          [Hpacket_body [Hsent_lower Hsent_upper]]]]]]]].
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet sent_packet /\
+        In (mcp_message_slot (tp_body sent_packet)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          unfold honest_node in Hhonest_sender |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hpacket_sender)
+               Hhonest_sender).
+        }
+        {
+          unfold honest_node in Hhonest_receiver |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hpacket_dst)
+               Hhonest_receiver).
+        }
+      }
+      {
+        rewrite Hpacket_body.
+        simpl.
+        exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at sent_packet) <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hsent_upper.
+      }
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hdelivery_cutoff.
+        }
+        {
+          exact Hcutoff_end.
+        }
+      }
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=tr) (net:=net) (p:=sent_packet)
+         Hexec Hreliable Hsent Hpacket_reliable Hpacket_deadline)
+      as (delivered_packet & deliver_ev & outputs & new_packets
+        & Hsame & Hin_deliver & Hdeliver & Hdeliver_time).
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [Hsame_sender [Hsame_src
+        [Hsame_dst [Hsame_body Hsame_sent_at]]]].
+    exists delivered_packet, deliver_ev, outputs, new_packets.
+    split.
+    {
+      exact Hin_deliver.
+    }
+    split.
+    {
+      exact Hdeliver.
+    }
+    split.
+    {
+      rewrite <- Hsame_sender.
+      exact Hpacket_sender.
+    }
+    split.
+    {
+      rewrite <- Hsame_src.
+      exact Hpacket_src.
+    }
+    split.
+    {
+      rewrite <- Hsame_dst.
+      exact Hpacket_dst.
+    }
+    split.
+    {
+      rewrite <- Hsame_body.
+      exact Hpacket_body.
+    }
+    split.
+    {
+      rewrite <- Hsame_sent_at.
+      exact Hsent_lower.
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hdeliver_time.
+      }
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hsent_upper.
+      }
+      {
+        exact Hdelivery_cutoff.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
