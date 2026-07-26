@@ -17118,4 +17118,347 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Among a finite collection containing one effective vote-processing event
+    for every honest validator, the latest event leaves an honest receiver
+    with a first-round quorum.
+
+    Earlier processing events are reflected into the latest event's exact
+    pre-state and preserved by its step.  If two collected events have the same
+    timestamp, strict trace-time growth makes them the same event, and the
+    transport envelope uniquely determines the vote processed there.
+  *)
+  Lemma mcp_reactive_latest_vote_processing_reaches_quorum
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator)
+      (events : list McpEventT) (cutoff : nat) :
+    @honest_node Validator node_is_honest receiver ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall sender,
+      In sender (List.filter node_is_honest validators) ->
+      exists vote ev,
+        In ev events /\
+        vote_message_slot vote = s /\
+        vote_message_voter vote = sender /\
+        valid_vote_message sender vote = true /\
+        mcp_reactive_vote_processing_event
+          tr net receiver vote ev) ->
+    (forall ev,
+      In ev events ->
+      exists sender vote,
+        In sender (List.filter node_is_honest validators) /\
+        vote_message_slot vote = s /\
+        vote_message_voter vote = sender /\
+        valid_vote_message sender vote = true /\
+        mcp_reactive_vote_processing_event
+          tr net receiver vote ev) ->
+    (forall ev,
+      In ev events ->
+      te_time ev <= cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr cutoff receiver (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr cutoff receiver (slot_number s) ->
+    exists latest latest_vote
+      pre post net_before net_after
+      (st_before st_after : McpLocalStateT),
+      In latest events /\
+      vote_message_slot latest_vote = s /\
+      valid_vote_message
+        (vote_message_voter latest_vote) latest_vote = true /\
+      mcp_reactive_vote_processing_event
+        tr net receiver latest_vote latest /\
+      tr = pre ++ latest :: post /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after latest /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before receiver = McpHonestState st_before /\
+      tn_state net_after receiver = McpHonestState st_after /\
+      vote_quorum_reached
+        validators (mss_votes (get_slot_state s st_after)) = true /\
+      te_time latest <= cutoff.
+  Proof using All.
+    intros Hreceiver_honest Hhonest_quorum Hwitness Hsource Htime
+      Hopenings_scheduled Hnot_completed Hnot_skipped.
+    assert
+      (Hreceiver_filter :
+        In receiver (List.filter node_is_honest validators)).
+    {
+      apply List.filter_In.
+      split.
+      {
+        exact (validators_all receiver).
+      }
+      {
+        exact Hreceiver_honest.
+      }
+    }
+    destruct (Hwitness receiver Hreceiver_filter)
+      as (receiver_vote & receiver_event & Hreceiver_event_in & _).
+    assert (Hevents_nonempty : events <> []).
+    {
+      intros Hevents.
+      subst events.
+      contradiction.
+    }
+    destruct (mcp_liveness_event_list_latest Hevents_nonempty)
+      as [latest [Hlatest_in Hlatest_max]].
+    destruct (Hsource latest Hlatest_in)
+      as (latest_sender & latest_vote
+        & Hlatest_sender_filter & Hlatest_slot & Hlatest_voter
+        & Hlatest_valid_sender & Hlatest_process).
+    assert
+      (Hlatest_valid :
+        valid_vote_message
+          (vote_message_voter latest_vote) latest_vote = true).
+    {
+      rewrite Hlatest_voter.
+      exact Hlatest_valid_sender.
+    }
+    pose proof Hlatest_process as Hlatest_process_split.
+    destruct Hlatest_process_split as
+      (transport_packet & outputs & new_packets & original_src & sent
+       & pre & post & net_before & net_after & st_before & st_after
+       & Htr & Hprefix & Hstep & Hsuffix
+       & Hstate_before & Hstate_after & Hkind & Hdst & Hbody
+       & Hactive & Hhandler).
+    assert (Hlatest_time : te_time latest <= cutoff).
+    {
+      exact (Htime latest Hlatest_in).
+    }
+    assert
+      (Hnot_completed_latest :
+        ~ mcp_slot_completed_by_time
+            tr (te_time latest) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hnot_skipped_latest :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time latest) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hlatest_seen :
+        vote_seen latest_vote
+          (mss_votes
+             (get_slot_state
+                (vote_message_slot latest_vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        apply validator_member_true_iff.
+        exact (validators_all (vote_message_voter latest_vote)).
+      }
+      {
+        exact Hlatest_valid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    assert
+      (Hquorum :
+        vote_quorum_reached
+          validators (mss_votes (get_slot_state s st_after)) = true).
+    {
+      eapply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
+      {
+        exact Hhonest_quorum.
+      }
+      {
+        intros voter Hvoter_in Hvoter_honest.
+        assert
+          (Hvoter_filter :
+            In voter (List.filter node_is_honest validators)).
+        {
+          apply List.filter_In.
+          split; assumption.
+        }
+        destruct (Hwitness voter Hvoter_filter)
+          as (vote & ev & Hev_in & Hvote_slot & Hvote_voter
+            & Hvote_valid & Hvote_process).
+        pose proof (Hlatest_max ev Hev_in) as Hev_time.
+        destruct (PeanoNat.Nat.eq_dec (te_time ev) (te_time latest))
+          as [Hsame_time | Hdifferent_time].
+        {
+          assert (Hev_eq : ev = latest).
+          {
+            eapply mcp_liveness_event_at_split_time_is_split_event.
+            {
+              exact Htr.
+            }
+            {
+              exact Hprefix.
+            }
+            {
+              exact Hstep.
+            }
+            {
+              exact Hsuffix.
+            }
+            {
+              destruct Hvote_process as
+                (p & outs & packets & src & sent0
+                 & pre0 & post0 & net0 & net1 & st0 & st1
+                 & Htr0 & _).
+              rewrite Htr0.
+              apply in_app_iff.
+              right.
+              simpl.
+              auto.
+            }
+            {
+              exact Hsame_time.
+            }
+          }
+          subst ev.
+          assert (Hvote_eq : vote = latest_vote).
+          {
+            eapply mcp_reactive_vote_processing_event_vote_unique.
+            {
+              exact Hvote_process.
+            }
+            {
+              exact Hlatest_process.
+            }
+          }
+          subst vote.
+          rewrite Hlatest_slot in Hlatest_seen.
+          rewrite <- Hvote_voter.
+          apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+          exact Hlatest_seen.
+        }
+        {
+          assert (Hev_before : te_time ev < te_time latest).
+          {
+            apply Nat.lt_eq_cases in Hev_time.
+            destruct Hev_time as [Hev_before | Hev_eq].
+            {
+              exact Hev_before.
+            }
+            {
+              contradiction.
+            }
+          }
+          assert
+            (Hseen_before :
+              vote_seen vote
+                (mss_votes
+                   (get_slot_state
+                      (vote_message_slot vote) st_before)) = true).
+          {
+            eapply mcp_reactive_processing_vote_seen_in_later_prestate.
+            {
+              exact Hreceiver_honest.
+            }
+            {
+              exact Hvote_process.
+            }
+            {
+              exact Htr.
+            }
+            {
+              exact Hprefix.
+            }
+            {
+              exact Hstep.
+            }
+            {
+              exact Hsuffix.
+            }
+            {
+              exact Hstate_before.
+            }
+            {
+              exact Hev_before.
+            }
+            {
+              exact Hopenings_scheduled.
+            }
+            {
+              rewrite Hvote_slot.
+              exact Hnot_completed_latest.
+            }
+            {
+              rewrite Hvote_slot.
+              exact Hnot_skipped_latest.
+            }
+            {
+              apply validator_member_true_iff.
+              rewrite Hvote_voter.
+              exact Hvoter_in.
+            }
+            {
+              rewrite Hvote_voter.
+              exact Hvote_valid.
+            }
+          }
+          destruct
+            (mcp_liveness_timed_step_preserves_vote_seen
+               (net:=net_before) (net':=net_after)
+               (ev:=latest) (v:=receiver)
+               (vote_message_slot vote) vote
+               Hreceiver_honest Hstep)
+            as [st_after' [Hstate_after' Hseen_after']].
+          {
+            exists st_before.
+            split; assumption.
+          }
+          assert (Hst_after_eq : st_after' = st_after).
+          {
+            assert
+              (Hstates :
+                @McpHonestState
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert ByzantineData st_after' =
+                McpHonestState st_after).
+            {
+              transitivity (tn_state net_after receiver).
+              {
+                symmetry.
+                exact Hstate_after'.
+              }
+              {
+                exact Hstate_after.
+              }
+            }
+            inversion Hstates.
+            reflexivity.
+          }
+          subst st_after'.
+          rewrite Hvote_slot in Hseen_after'.
+          rewrite <- Hvote_voter.
+          apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+          exact Hseen_after'.
+        }
+      }
+    }
+    exists latest, latest_vote, pre, post, net_before, net_after,
+      st_before, st_after.
+    repeat split; try assumption.
+  Qed.
+
 End McpReactiveLivenessProofs.
