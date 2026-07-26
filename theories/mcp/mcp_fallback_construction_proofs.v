@@ -1384,4 +1384,518 @@ Section McpFallbackConstructionProofs.
     }
   Qed.
 
+  Definition fallback_signed_is_negative (ev : EvidenceT) : bool :=
+    match ev with
+    | EvidenceFallbackSigned entry _ _ _ =>
+        bool_decide (entry_root entry = None)
+    | _ => false
+    end.
+
+  Lemma filter_bool_partition_length {A : Type}
+      (f : A -> bool) (xs : list A) :
+    length (List.filter f xs) +
+    length (List.filter (fun x => negb (f x)) xs) =
+    length xs.
+  Proof.
+    induction xs as [|x xs IH]; simpl.
+    {
+      reflexivity.
+    }
+    destruct (f x); simpl; lia.
+  Qed.
+
+  Lemma fallback_quorum_two_way_count (left right : nat) :
+    mcp_quorum_size validators <= left + right ->
+    mcp_fallback_qc_size validators <= left \/
+    mcp_fallback_qc_size validators <= right.
+  Proof.
+    unfold mcp_quorum_size, mcp_fallback_qc_size.
+    intros Hquorum.
+    pose proof (Nat.div_mod (length validators) 3) as Hdiv.
+    pose proof (Nat.div_mod (2 * length validators) 3) as Hdiv2.
+    assert (Hthree_nonzero : 3 <> 0) by lia.
+    specialize (Hdiv Hthree_nonzero).
+    specialize (Hdiv2 Hthree_nonzero).
+    pose proof
+      (Nat.mod_upper_bound (length validators) 3 Hthree_nonzero)
+      as Hmod.
+    pose proof
+      (Nat.mod_upper_bound (2 * length validators) 3 Hthree_nonzero)
+      as Hmod2.
+    lia.
+  Qed.
+
+  Lemma fallback_filter_matching_length
+      (s : SlotT) (proposer : Validator)
+      (predicate : EvidenceT -> bool)
+      (target : EntryT) (evidence : list EvidenceT) :
+    Forall (valid_fallback_signed_evidence s proposer) evidence ->
+    (forall ev,
+      In ev evidence ->
+      predicate ev = true ->
+      exists voter signature proposer_signature,
+        ev =
+          EvidenceFallbackSigned
+            target voter signature proposer_signature) ->
+    length (List.filter predicate evidence) <=
+      length (fallback_matching_signed_entries target evidence).
+  Proof.
+    intros Hvalid.
+    induction Hvalid as [|ev rest Hev Hrest IH].
+    {
+      simpl.
+      lia.
+    }
+    intros Hmatching.
+    assert
+      (Hmatching_rest :
+        forall candidate,
+          In candidate rest ->
+          predicate candidate = true ->
+          exists voter signature proposer_signature,
+            candidate =
+              EvidenceFallbackSigned
+                target voter signature proposer_signature).
+    {
+      intros candidate Hin Hpredicate.
+      apply Hmatching; [right; exact Hin | exact Hpredicate].
+    }
+    specialize (IH Hmatching_rest).
+    destruct Hev as
+      [entry
+        [voter
+          [signature
+            [proposer_signature
+              [-> _Hfacts]]]]].
+    simpl.
+    destruct
+      (predicate
+         (EvidenceFallbackSigned
+            entry voter signature proposer_signature))
+      eqn:Hpredicate.
+    {
+      destruct
+        (Hmatching
+           (EvidenceFallbackSigned
+              entry voter signature proposer_signature)
+           (or_introl eq_refl) Hpredicate)
+        as
+          [target_voter
+            [target_signature
+              [target_proposer_signature Heq]]].
+      inversion Heq; subst entry.
+      replace (bool_decide (target = target)) with true by
+        (symmetry; apply bool_decide_eq_true_2; reflexivity).
+      simpl.
+      lia.
+    }
+    {
+      destruct (bool_decide (entry = target)); simpl; lia.
+    }
+  Qed.
+
+  Lemma valid_negative_fallback_signed_evidence
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT) :
+    valid_fallback_signed_evidence s proposer ev ->
+    fallback_signed_is_negative ev = true ->
+    exists voter signature,
+      ev =
+        EvidenceFallbackSigned
+          (mkEntry s proposer None) voter signature None.
+  Proof.
+    intros Hvalid Hnegative.
+    destruct Hvalid as
+      [entry
+        [voter
+          [signature
+            [proposer_signature
+              [-> [Hslot [Hproposer [Hsignature Hroot]]]]]]]].
+    unfold fallback_signed_is_negative in Hnegative.
+    apply bool_decide_eq_true_1 in Hnegative.
+    destruct (entry_root entry) as [root |] eqn:Hentry_root.
+    {
+      discriminate.
+    }
+    destruct proposer_signature as [proposer_sig |].
+    {
+      contradiction.
+    }
+    exists voter, signature.
+    assert (Hentry : entry = mkEntry s proposer None).
+    {
+      destruct entry as [entry_slot0 entry_proposer0 entry_root0].
+      simpl in Hslot, Hproposer, Hentry_root |- *.
+      subst.
+      reflexivity.
+    }
+    subst entry.
+    reflexivity.
+  Qed.
+
+  Lemma valid_positive_fallback_signed_evidence
+      (s : SlotT) (proposer : Validator) (ev : EvidenceT) :
+    valid_fallback_signed_evidence s proposer ev ->
+    negb (fallback_signed_is_negative ev) = true ->
+    exists root voter signature proposer_signature,
+      ev =
+        EvidenceFallbackSigned
+          (mkEntry s proposer (Some root))
+          voter signature (Some proposer_signature) /\
+      fallback_signed_positive_root ev = Some root.
+  Proof.
+    intros Hvalid Hpositive.
+    destruct Hvalid as
+      [entry
+        [voter
+          [signature
+            [proposer_signature
+              [-> [Hslot [Hproposer [Hsignature Hroot]]]]]]]].
+    unfold fallback_signed_is_negative in Hpositive.
+    destruct (entry_root entry) as [root |] eqn:Hentry_root.
+    {
+      destruct proposer_signature as [proposer_sig |].
+      {
+        exists root, voter, signature, proposer_sig.
+        assert (Hentry : entry = mkEntry s proposer (Some root)).
+        {
+          destruct entry as [entry_slot0 entry_proposer0 entry_root0].
+          simpl in Hslot, Hproposer, Hentry_root |- *.
+          subst.
+          reflexivity.
+        }
+        subst entry.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          simpl.
+          reflexivity.
+        }
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      rewrite bool_decide_eq_true_2 in Hpositive by reflexivity.
+      discriminate.
+    }
+  Qed.
+
+  Lemma fallback_certified_evidence_from_valid_votes
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) :
+    mcp_quorum_size validators <= length votes ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true)
+      votes ->
+    In proposer (slot_proposers s) ->
+    Forall
+      (fun vote =>
+         fallback_vote_has_fast_for_proposer proposer vote = false)
+      votes ->
+    exists certified,
+      fallback_certified_evidence_from_signed_entries
+        validators
+        (fallback_signed_evidence_from_votes_for_proposer
+           s proposer votes) =
+        Some certified /\
+      fallback_evidence_valid
+        validators sign_proposal_root sign_entry sign_fallback_entry
+        s proposer certified = true.
+  Proof.
+    intros Hquorum Hnodup Hvalid_votes Hproposer Hno_fast.
+    assert
+      (Hcombined :
+        Forall
+          (fun vote =>
+             fallback_vote_slot vote = s /\
+             concrete_valid_fallback_vote
+               validators sign_proposal_root sign_entry sign_fallback_entry
+               sign_fallback_slot (fallback_vote_voter vote) vote = true /\
+             fallback_vote_has_fast_for_proposer proposer vote = false)
+          votes).
+    {
+      rewrite Forall_forall in Hvalid_votes, Hno_fast |- *.
+      intros vote Hin.
+      destruct (Hvalid_votes vote Hin) as [Hslot Hvalid].
+      repeat split.
+      {
+        exact Hslot.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact (Hno_fast vote Hin).
+      }
+    }
+    set
+      (evidence :=
+        fallback_signed_evidence_from_votes_for_proposer
+          s proposer votes).
+    change
+      (exists certified,
+        fallback_certified_evidence_from_signed_entries
+          validators evidence = Some certified /\
+        fallback_evidence_valid
+          validators sign_proposal_root sign_entry sign_fallback_entry
+          s proposer certified = true).
+    assert
+      (Hrelation :
+        Forall2
+          (valid_fallback_signed_item s proposer)
+          votes evidence).
+    {
+      unfold evidence.
+      apply fallback_signed_evidence_from_votes_relation;
+        assumption.
+    }
+    pose proof (fallback_signed_relation_valid Hrelation)
+      as Hvalid_evidence.
+    assert (Hlength : length evidence = length votes).
+    {
+      symmetry.
+      exact (Forall2_length Hrelation).
+    }
+    unfold fallback_certified_evidence_from_signed_entries.
+    destruct (first_equiv_cert_from_signed_entries evidence)
+      as [equiv |] eqn:Hequiv.
+    {
+      exists equiv.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        eapply first_equiv_cert_from_signed_entries_sound;
+          eassumption.
+      }
+    }
+    assert
+      (Htwo_way :
+        mcp_fallback_qc_size validators <=
+          length (List.filter fallback_signed_is_negative evidence) \/
+        mcp_fallback_qc_size validators <=
+          length
+            (List.filter
+               (fun ev => negb (fallback_signed_is_negative ev))
+               evidence)).
+    {
+      apply fallback_quorum_two_way_count.
+      rewrite filter_bool_partition_length.
+      eapply Nat.le_trans.
+      {
+        exact Hquorum.
+      }
+      {
+        exact
+          (eq_ind_r
+             (fun n => length votes <= n)
+             (Nat.le_refl (length votes))
+             Hlength).
+      }
+    }
+    destruct Htwo_way as [Hnegative_count | Hpositive_count].
+    {
+      destruct
+        (List.filter fallback_signed_is_negative evidence)
+        as [|target rest] eqn:Hfiltered.
+      {
+        simpl in Hnegative_count.
+        unfold mcp_fallback_qc_size in Hnegative_count.
+        lia.
+      }
+      assert
+        (Htarget_filter :
+          In target
+            (List.filter fallback_signed_is_negative evidence)).
+      {
+        rewrite Hfiltered.
+        left.
+        reflexivity.
+      }
+      apply List.filter_In in Htarget_filter.
+      destruct Htarget_filter as [Htarget_in Htarget_negative].
+      pose proof Hvalid_evidence as Hvalid_target.
+      rewrite Forall_forall in Hvalid_target.
+      specialize (Hvalid_target target Htarget_in).
+      destruct
+        (valid_negative_fallback_signed_evidence
+           Hvalid_target Htarget_negative)
+        as [target_voter [target_signature Htarget]].
+      subst target.
+      assert
+        (Hall_match :
+          forall candidate,
+            In candidate evidence ->
+            fallback_signed_is_negative candidate = true ->
+            exists voter signature proposer_signature,
+              candidate =
+                EvidenceFallbackSigned
+                  (mkEntry s proposer None)
+                  voter signature proposer_signature).
+      {
+        intros candidate Hin Hnegative.
+        pose proof Hvalid_evidence as Hvalid_candidate.
+        rewrite Forall_forall in Hvalid_candidate.
+        specialize (Hvalid_candidate candidate Hin).
+        destruct
+          (valid_negative_fallback_signed_evidence
+             Hvalid_candidate Hnegative)
+          as [voter [signature Hcandidate]].
+        exists voter, signature, None.
+        exact Hcandidate.
+      }
+      pose proof
+        (fallback_filter_matching_length
+           fallback_signed_is_negative
+           Hvalid_evidence Hall_match)
+        as Hmatching_length.
+      rewrite Hfiltered in Hmatching_length.
+      assert
+        (Hqc_length :
+          mcp_fallback_qc_size validators <=
+          length
+            (fallback_matching_signed_entries
+               (mkEntry s proposer None) evidence))
+        by lia.
+      destruct
+        (first_fallback_qc_from_signed_entries_complete
+           (mkEntry s proposer None) evidence)
+        as [qc Hqc].
+      {
+        exists target_voter, target_signature, None.
+        exact Htarget_in.
+      }
+      {
+        exact Hqc_length.
+      }
+      exists qc.
+      split.
+      {
+        rewrite Hqc.
+        reflexivity.
+      }
+      {
+        eapply first_fallback_qc_from_signed_entries_sound;
+          eassumption.
+      }
+    }
+    {
+      destruct
+        (List.filter
+           (fun ev => negb (fallback_signed_is_negative ev))
+           evidence)
+        as [|target rest] eqn:Hfiltered.
+      {
+        simpl in Hpositive_count.
+        unfold mcp_fallback_qc_size in Hpositive_count.
+        lia.
+      }
+      assert
+        (Htarget_filter :
+          In target
+            (List.filter
+               (fun ev => negb (fallback_signed_is_negative ev))
+               evidence)).
+      {
+        rewrite Hfiltered.
+        left.
+        reflexivity.
+      }
+      apply List.filter_In in Htarget_filter.
+      destruct Htarget_filter as [Htarget_in Htarget_positive].
+      pose proof Hvalid_evidence as Hvalid_target.
+      rewrite Forall_forall in Hvalid_target.
+      specialize (Hvalid_target target Htarget_in).
+      destruct
+        (valid_positive_fallback_signed_evidence
+           Hvalid_target Htarget_positive)
+        as
+          [target_root
+            [target_voter
+              [target_signature
+                [target_proposer_signature
+                  [Htarget Htarget_root]]]]].
+      subst target.
+      assert
+        (Hall_match :
+          forall candidate,
+            In candidate evidence ->
+            negb (fallback_signed_is_negative candidate) = true ->
+            exists voter signature proposer_signature,
+              candidate =
+                EvidenceFallbackSigned
+                  (mkEntry s proposer (Some target_root))
+                  voter signature proposer_signature).
+      {
+        intros candidate Hin Hpositive.
+        pose proof Hvalid_evidence as Hvalid_candidate.
+        rewrite Forall_forall in Hvalid_candidate.
+        specialize (Hvalid_candidate candidate Hin).
+        destruct
+          (valid_positive_fallback_signed_evidence
+             Hvalid_candidate Hpositive)
+          as
+            [candidate_root
+              [voter
+                [signature
+                  [proposer_signature
+                    [Hcandidate Hcandidate_root]]]]].
+        assert (Hroots : target_root = candidate_root).
+        {
+          exact
+            (first_equiv_cert_none_roots_equal
+               Hvalid_evidence Hequiv _ candidate
+               Htarget_in Hin Htarget_root Hcandidate_root).
+        }
+        subst candidate_root.
+        exists voter, signature, (Some proposer_signature).
+        exact Hcandidate.
+      }
+      pose proof
+        (fallback_filter_matching_length
+           (fun ev => negb (fallback_signed_is_negative ev))
+           Hvalid_evidence Hall_match)
+        as Hmatching_length.
+      rewrite Hfiltered in Hmatching_length.
+      assert
+        (Hqc_length :
+          mcp_fallback_qc_size validators <=
+          length
+            (fallback_matching_signed_entries
+               (mkEntry s proposer (Some target_root)) evidence))
+        by lia.
+      destruct
+        (first_fallback_qc_from_signed_entries_complete
+           (mkEntry s proposer (Some target_root)) evidence)
+        as [qc Hqc].
+      {
+        exists target_voter, target_signature,
+          (Some target_proposer_signature).
+        exact Htarget_in.
+      }
+      {
+        exact Hqc_length.
+      }
+      exists qc.
+      split.
+      {
+        rewrite Hqc.
+        reflexivity.
+      }
+      {
+        eapply first_fallback_qc_from_signed_entries_sound;
+          eassumption.
+      }
+    }
+  Qed.
+
 End McpFallbackConstructionProofs.
