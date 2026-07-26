@@ -14219,4 +14219,217 @@ Section McpReactiveLivenessProofs.
          Hdelivery_deadline Hdelivery_end).
   Qed.
 
+  (**
+    A completion output from an honest validator carries transferable commit
+    evidence to another honest validator.  This version exposes only the
+    generic reliable-channel contract and static certificate/schedule facts;
+    unlike the older bridge in [mcp_liveness_proofs], it does not take the
+    monolithic [McpLivenessEnvironment].
+
+    Canonicality of the public schedule is used to turn the certificate's slot
+    number back into the exact watched slot.  Reliable delivery covers the
+    resulting packet even when the completion occurred before GST.
+  *)
+  Lemma mcp_reactive_completion_evidence_delivered
+      (GST delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender receiver : Validator) (ev : McpEventT)
+      (target_slot : SlotT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    mcp_slot_in_schedule slot_at target_slot ->
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s entries cert,
+      fallback_commit_certificate_valid
+        validators sign_fallback_entry sign_commit_entries
+        s entries cert = true ->
+      mcp_slot_in_schedule slot_at s) ->
+    In target_slot watched_slots ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest receiver ->
+    In ev tr ->
+    mcp_event_outputs
+      sender (MOutputCompleted (slot_number target_slot)) ev ->
+    In receiver validators ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev) <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    exists delivered_packet deliver_ev outputs new_packets,
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver
+          McpTimedParamsT delivered_packet outputs new_packets /\
+      tp_dst delivered_packet = receiver /\
+      ((exists entries cert,
+          tp_body delivered_packet =
+            MMsgFastCommitQC target_slot entries cert /\
+          valid_fast_commit_certificate
+            target_slot entries cert = true) \/
+       (exists entries cert,
+          tp_body delivered_packet =
+            MMsgFallbackCommitQC target_slot entries cert /\
+          fallback_commit_certificate_valid
+            validators sign_fallback_entry sign_commit_entries
+            target_slot entries cert = true)) /\
+      te_time deliver_ev <= delivery_cutoff.
+  Proof using All.
+    intros Hexec Hreliable Htarget_scheduled Hfast_scheduled
+      Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+      Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end.
+    destruct
+      (mcp_completion_event_broadcasts_valid_commit_evidence_packet
+         (tr:=tr) (net:=net) (v:=sender)
+         receiver ev (slot_number target_slot)
+         Hexec Hsender_honest Hin_ev Hcompleted Hreceiver_in)
+      as [p [Hsent [_Hp_event [Hpacket_sender [Hpacket_src
+        [Hpacket_dst [Hevidence Hsent_at]]]]]]].
+    assert
+      (Hevidence_target :
+        (exists entries cert,
+            tp_body p =
+              MMsgFastCommitQC target_slot entries cert /\
+            valid_fast_commit_certificate
+              target_slot entries cert = true) \/
+        (exists entries cert,
+            tp_body p =
+              MMsgFallbackCommitQC target_slot entries cert /\
+            fallback_commit_certificate_valid
+              validators sign_fallback_entry sign_commit_entries
+              target_slot entries cert = true)).
+    {
+      destruct Hevidence as
+        [[s [entries [cert [Hbody [Hvalid Hslot_number]]]]]
+        | [s [entries [cert [Hbody [Hvalid Hslot_number]]]]]].
+      {
+        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
+        {
+          exact (Hfast_scheduled s entries cert Hvalid).
+        }
+        pose proof
+          (mcp_liveness_scheduled_same_number_eq
+             (s:=target_slot) (opened:=s)
+             Htarget_scheduled Hs_scheduled Hslot_number)
+          as Hs.
+        subst s.
+        left.
+        exists entries, cert.
+        split; assumption.
+      }
+      {
+        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
+        {
+          exact (Hfallback_scheduled s entries cert Hvalid).
+        }
+        pose proof
+          (mcp_liveness_scheduled_same_number_eq
+             (s:=target_slot) (opened:=s)
+             Htarget_scheduled Hs_scheduled Hslot_number)
+          as Hs.
+        subst s.
+        right.
+        exists entries, cert.
+        split; assumption.
+      }
+    }
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          rewrite Hpacket_sender.
+          exact Hsender_honest.
+        }
+        {
+          rewrite Hpacket_dst.
+          exact Hreceiver_honest.
+        }
+      }
+      {
+        destruct Hevidence_target as
+          [[entries [cert [Hbody _Hvalid]]]
+          | [entries [cert [Hbody _Hvalid]]]];
+          rewrite Hbody;
+          exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net).
+    {
+      rewrite Hsent_at.
+      eapply Nat.le_trans.
+      {
+        exact Hdelivery_deadline.
+      }
+      {
+        exact Hdelivery_end.
+      }
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=tr) (net:=net) (p:=p)
+         Hexec Hreliable Hsent Hpacket_reliable Hpacket_deadline)
+      as [delivered_packet [deliver_ev [outputs [new_packets
+        [Hsame [Hin_deliver [Hdeliver_kind Hdeliver_time]]]]]]].
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [_Hsender_same [_Hsrc_same
+        [Hdst_same [Hbody_same _Hsent_at_same]]]].
+    exists delivered_packet, deliver_ev, outputs, new_packets.
+    split.
+    {
+      exact Hin_deliver.
+    }
+    split.
+    {
+      exact Hdeliver_kind.
+    }
+    split.
+    {
+      rewrite <- Hdst_same.
+      exact Hpacket_dst.
+    }
+    split.
+    {
+      rewrite <- Hbody_same.
+      exact Hevidence_target.
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hdeliver_time.
+      }
+      pose proof
+        (f_equal
+           (reliable_delivery_deadline GST network_delta)
+           Hsent_at) as Hdeadline_eq.
+      exact
+        (eq_rect
+           _
+           (fun deadline => deadline <= delivery_cutoff)
+           Hdelivery_deadline
+           _
+           (eq_sym Hdeadline_eq)).
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
