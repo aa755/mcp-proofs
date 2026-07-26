@@ -13218,4 +13218,238 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  Definition mcp_reactive_fallback_commit_delivery
+      (callback_start : nat)
+      (tr : list McpEventT) (s : SlotT) (entries : list EntryT)
+      (receiver sender : Validator) (ev : McpEventT) : Prop :=
+    exists p outputs new_packets,
+      In ev tr /\
+      te_kind ev =
+        @TimedEventDeliver McpTimedParamsT p outputs new_packets /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = receiver /\
+      tp_body p =
+        MMsgFallbackCommitVote
+          (mcp_liveness_fallback_commit_vote_for
+             sign_fallback_entry sign_commit_entries s entries sender) /\
+      callback_start <= tp_sent_at p.
+
+  (**
+    Collect one concrete fallback-commit-vote delivery for every honest sender.
+    The resulting event list contains no invented observations: both directions
+    relate each member to an actual delivery in [tr].
+  *)
+  Lemma mcp_reactive_common_mvba_decision_delivery_witnesses
+      (GST proposal_cutoff callback_start callback_deadline
+       unresolved_cutoff delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest receiver ->
+    In receiver validators ->
+    mcp_mvba_common_decision_between
+      tr proposal_cutoff callback_start callback_deadline s mb ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      mcp_mvba_participating_by_time
+        tr proposal_cutoff sender s) ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      mcp_mvba_valid_proposal_by_time
+        tr proposal_cutoff sender s) ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event sender s ev_open /\
+        mcp_event_outputs sender (MOutputOpened s) ev_open /\
+        te_time ev_open <= proposal_cutoff) ->
+    (forall sender opened,
+      @honest_node Validator node_is_honest sender ->
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall sender t,
+      @honest_node Validator node_is_honest sender ->
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_completed_by_time tr t sender (slot_number s)) ->
+    (forall sender t,
+      @honest_node Validator node_is_honest sender ->
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_skipped_by_time tr t sender (slot_number s)) ->
+    proposal_cutoff <= callback_start ->
+    callback_deadline <= unresolved_cutoff ->
+    reliable_delivery_deadline
+      GST network_delta callback_deadline <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    exists events,
+      (forall sender,
+        In sender (List.filter node_is_honest validators) ->
+        exists ev,
+          In ev events /\
+          mcp_reactive_fallback_commit_delivery
+            callback_start tr s (metablock_entries mb)
+            receiver sender ev) /\
+      (forall ev,
+        In ev events ->
+        exists sender,
+          In sender (List.filter node_is_honest validators) /\
+          mcp_reactive_fallback_commit_delivery
+            callback_start tr s (metablock_entries mb)
+            receiver sender ev) /\
+      forall ev,
+        In ev events ->
+        te_time ev <= delivery_cutoff.
+  Proof using All.
+    intros Hexec Hreliable Hwatched Hhonest_receiver Hreceiver_in
+      Hcommon Hparticipating Hproposed Hopened Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hproposal_before_callback
+      Hcallback_before_unresolved Hdelivery_cutoff Hcutoff_end.
+    set (honest_validators := List.filter node_is_honest validators).
+    assert
+      (Hall_honest :
+        forall sender,
+          In sender honest_validators ->
+          @honest_node Validator node_is_honest sender).
+    {
+      intros sender Hsender.
+      subst honest_validators.
+      apply List.filter_In in Hsender as [_ Hsender_honest].
+      exact Hsender_honest.
+    }
+    induction honest_validators as [|sender rest IH].
+    {
+      exists [].
+      repeat split; intros; contradiction.
+    }
+    assert
+      (Hhonest_sender :
+        @honest_node Validator node_is_honest sender).
+    {
+      apply Hall_honest.
+      simpl.
+      auto.
+    }
+    destruct
+      (mcp_reactive_common_mvba_decision_vote_delivered
+         (GST:=GST) (proposal_cutoff:=proposal_cutoff)
+         (callback_start:=callback_start)
+         (callback_deadline:=callback_deadline)
+         (unresolved_cutoff:=unresolved_cutoff)
+         (delivery_cutoff:=delivery_cutoff)
+         watched_slots
+         (tr:=tr) (net:=net) (s:=s)
+         (receiver:=receiver) (sender:=sender) (mb:=mb)
+         Hexec Hreliable Hwatched Hhonest_receiver Hhonest_sender
+         Hreceiver_in
+         (Hparticipating sender Hhonest_sender)
+         (Hproposed sender Hhonest_sender)
+         Hcommon
+         (Hopened sender Hhonest_sender)
+         (fun opened =>
+            Hopenings_scheduled sender opened Hhonest_sender)
+         (fun t =>
+            Hnot_completed sender t Hhonest_sender)
+         (fun t =>
+            Hnot_skipped sender t Hhonest_sender)
+         Hproposal_before_callback Hcallback_before_unresolved
+         Hdelivery_cutoff Hcutoff_end)
+      as [p [deliver_ev [outputs [new_packets Hdelivery]]]].
+    destruct Hdelivery as
+      [Hin_deliver [Hdeliver [Hsender [Hsrc [Hdst
+        [Hbody [Hsent_lower Hdeliver_time]]]]]]].
+    destruct IH as [rest_events [Hrest_witness [Hrest_source Hrest_time]]].
+    {
+      intros other Hother.
+      apply Hall_honest.
+      simpl.
+      auto.
+    }
+    exists (deliver_ev :: rest_events).
+    split.
+    {
+      intros other Hother.
+      simpl in Hother.
+      destruct Hother as [Heq | Hother].
+      {
+        subst other.
+        exists deliver_ev.
+        split.
+        {
+          simpl.
+          auto.
+        }
+        {
+          exists p, outputs, new_packets.
+          repeat split; assumption.
+        }
+      }
+      {
+        destruct (Hrest_witness other Hother)
+          as [ev [Hin_ev Hdelivery_ev]].
+        exists ev.
+        split.
+        {
+          simpl.
+          auto.
+        }
+        {
+          exact Hdelivery_ev.
+        }
+      }
+    }
+    split.
+    {
+      intros ev Hin_ev.
+      simpl in Hin_ev.
+      destruct Hin_ev as [Heq | Hin_ev].
+      {
+        subst ev.
+        exists sender.
+        split.
+        {
+          simpl.
+          auto.
+        }
+        {
+          exists p, outputs, new_packets.
+          repeat split; assumption.
+        }
+      }
+      {
+        destruct (Hrest_source ev Hin_ev)
+          as [other [Hother Hdelivery_ev]].
+        exists other.
+        split.
+        {
+          simpl.
+          auto.
+        }
+        {
+          exact Hdelivery_ev.
+        }
+      }
+    }
+    {
+      intros ev Hin_ev.
+      simpl in Hin_ev.
+      destruct Hin_ev as [Heq | Hin_ev].
+      {
+        subst ev.
+        exact Hdeliver_time.
+      }
+      {
+        exact (Hrest_time ev Hin_ev).
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
