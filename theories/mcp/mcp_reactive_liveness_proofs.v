@@ -955,7 +955,10 @@ Section McpReactiveLivenessProofs.
            fallback_reencoded_chunk fallback_reencoded_merkle_proof
            fallback_decoded_root sign_fallback_entry sign_fallback_slot
            me s slot_state);
-        inversion Hstep;
+        inversion Hstep; subst; clear Hstep.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen f (mss_fallback_votes slot_state));
         reflexivity.
     }
     {
@@ -5805,25 +5808,46 @@ Section McpReactiveLivenessProofs.
            phase_gap valid_fast_metablock valid_mvba_input
            try_fallback_metablock now s
            {|
-             mss_slot := mss_slot slot_state_after_vote;
-             mss_chunks := mss_chunks slot_state_after_vote;
-             mss_vote_chunks := mss_vote_chunks slot_state_after_vote;
-             mss_votes := mss_votes slot_state_after_vote;
-             mss_own_vote_sent := mss_own_vote_sent slot_state_after_vote;
-             mss_fast_block_sent := mss_fast_block_sent slot_state_after_vote;
+             mss_slot :=
+               mss_slot
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_chunks :=
+               mss_chunks
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_vote_chunks :=
+               mss_vote_chunks
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_votes :=
+               mss_votes
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_own_vote_sent :=
+               mss_own_vote_sent
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_fast_block_sent :=
+               mss_fast_block_sent
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_evidence :=
-               merge_evidence s (fallback_vote_evidence fallback_vote)
-                 (mss_evidence slot_state_after_vote);
+               mss_evidence
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_fallback_votes :=
-               fallback_vote :: mss_fallback_votes slot_state_after_vote;
-             mss_commit_votes := mss_commit_votes slot_state_after_vote;
+               mss_fallback_votes
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_commit_votes :=
+               mss_commit_votes
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_fallback_commit_votes :=
-               mss_fallback_commit_votes slot_state_after_vote;
+               mss_fallback_commit_votes
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_path_vote := PathVoteFallback;
-             mss_mvba_invoked := mss_mvba_invoked slot_state_after_vote;
+             mss_mvba_invoked :=
+               mss_mvba_invoked
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_buffered_messages :=
-               mss_buffered_messages slot_state_after_vote;
-             mss_finalized := mss_finalized slot_state_after_vote
+               mss_buffered_messages
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_finalized :=
+               mss_finalized
+                 (record_fallback_vote fallback_vote slot_state_after_vote)
            |})
         as [slot_state_after_mvba outs_mvba] eqn:Hmvba_step.
       inversion Hstep; subst; clear Hstep.
