@@ -7999,6 +7999,107 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_reactive_reachable_vote_handler_due_none_has_no_quorum
+      (net : McpNetworkT) (pre : list McpEventT)
+      (now : LocalTime) (me src : Validator)
+      (vote : VoteMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @honest_node Validator node_is_honest me ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net pre ->
+    tn_state net me = McpHonestState st ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgVote vote) st = (outputs, st', sent) ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    active_participating (vote_message_slot vote) st = true ->
+    mss_path_vote
+      (get_slot_state (vote_message_slot vote) st) = PathVoteNone ->
+    slot_deadline (vote_message_slot vote) + phase_gap <= now ->
+    mss_path_vote
+      (get_slot_state (vote_message_slot vote) st') = PathVoteNone ->
+    vote_quorum_reached validators
+      (mss_votes (get_slot_state (vote_message_slot vote) st')) = false.
+  Proof.
+    intros Hhonest Hprefix Hstate Hhandler Hmember Hvalid Hactive
+      Hpath_before Hdeadline Hpath_after.
+    destruct
+      (mcp_reactive_reachable_fast_sent_has_path
+         (net:=net) (tr:=pre) (v:=me) Hhonest Hprefix)
+      as [reachable_state [Hreachable_state Hinvariant]].
+    rewrite Hstate in Hreachable_state.
+    inversion Hreachable_state; subst reachable_state.
+    eapply mcp_reactive_honest_vote_handler_due_none_has_no_quorum;
+      eauto.
+    eapply mcp_reactive_fast_sent_has_path_not_sent.
+    {
+      exact (Hinvariant (vote_message_slot vote)).
+    }
+    {
+      exact Hpath_before.
+    }
+  Qed.
+
+  Lemma mcp_reactive_reachable_due_vote_quorum_selects_path
+      (net : McpNetworkT) (pre : list McpEventT)
+      (now : LocalTime) (me src : Validator)
+      (vote : VoteMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @honest_node Validator node_is_honest me ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net pre ->
+    tn_state net me = McpHonestState st ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgVote vote) st = (outputs, st', sent) ->
+    validator_member validators (vote_message_voter vote) = true ->
+    valid_vote_message (vote_message_voter vote) vote = true ->
+    active_participating (vote_message_slot vote) st = true ->
+    mss_path_vote
+      (get_slot_state (vote_message_slot vote) st) = PathVoteNone ->
+    slot_deadline (vote_message_slot vote) + phase_gap <= now ->
+    vote_quorum_reached validators
+      (mss_votes (get_slot_state (vote_message_slot vote) st')) = true ->
+    mss_path_vote
+      (get_slot_state (vote_message_slot vote) st') <> PathVoteNone.
+  Proof.
+    intros Hhonest Hprefix Hstate Hhandler Hmember Hvalid Hactive
+      Hpath_before Hdeadline Hquorum Hpath_after.
+    pose proof
+      (mcp_reactive_reachable_vote_handler_due_none_has_no_quorum
+         (net:=net) (pre:=pre) (now:=now) (me:=me)
+         (vote:=vote) (st:=st) (st':=st')
+         (outputs:=outputs) (sent:=sent)
+         src Hhonest Hprefix Hstate Hhandler Hmember Hvalid Hactive
+         Hpath_before Hdeadline Hpath_after)
+      as Hno_quorum.
+    rewrite Hquorum in Hno_quorum.
+    discriminate.
+  Qed.
+
   (**
     An honest fallback-timer step with the executable fallback guard satisfied
     broadcasts one valid fallback vote to every validator.  The guard is stated
