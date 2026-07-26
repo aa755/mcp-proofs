@@ -9,27 +9,14 @@
   argument is the paper's counting step: absent a fast certificate, conflicting
   positive roots yield an equivocation certificate; otherwise the entries have
   at most two values, so one value has enough signatures for a fallback QC.
+
+  Most names in these HTML files are hyperlinks to their definitions.
 *)
 
 From Stdlib Require Import Arith List Lia.
 From stdpp Require Import base decidable.
 
 Require Import monad.proofs.consensus.mcp.core.
-(**
-  Validity of the concrete fallback construction.
-
-  The paper's fallback path collects one verified fallback vote from each
-  participating validator.  This file proves the construction facts that must
-  come from those votes rather than from a liveness assumption.  In
-  particular, [fallback_path_certificate_from_valid_votes] turns a quorum of
-  uniquely identified concrete votes into a valid fallback-path certificate.
-  Later results in this file establish that the executable evidence builder
-  supplies valid evidence for every proposer and therefore produces a valid
-  MVBA input.
-
-  Most names in these HTML files are hyperlinks to their definitions.
-*)
-
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 
@@ -266,6 +253,191 @@ Section McpFallbackConstructionProofs.
         simpl.
         rewrite Hslot in Hsignature.
         exact Hsignature.
+      }
+    }
+  Qed.
+
+  Lemma lookup_evidence_complete
+      (proposer : Validator) (evidence : list (Validator * EvidenceT)) :
+    In proposer (List.map fst evidence) ->
+    exists ev,
+      lookup_evidence proposer evidence = Some ev /\
+      In (proposer, ev) evidence.
+  Proof.
+    induction evidence as [|[candidate candidate_ev] rest IH]; simpl.
+    {
+      contradiction.
+    }
+    intros [Heq | Hin].
+    {
+      subst candidate.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      exists candidate_ev.
+      split; [reflexivity | left; reflexivity].
+    }
+    {
+      destruct (decide (candidate = proposer)) as [Heq | Hneq].
+      {
+        subst candidate.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        exists candidate_ev.
+        split; [reflexivity | left; reflexivity].
+      }
+      {
+        rewrite bool_decide_eq_false_2 by exact Hneq.
+        destruct (IH Hin) as [ev [Hlookup Hev_in]].
+        exists ev.
+        split; [exact Hlookup | right; exact Hev_in].
+      }
+    }
+  Qed.
+
+  Lemma concrete_valid_fallback_vote_item
+      (s : SlotT) (vote : FallbackVoteMessageT) (proposer : Validator) :
+    fallback_vote_slot vote = s ->
+    concrete_valid_fallback_vote
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot (fallback_vote_voter vote) vote = true ->
+    In proposer (slot_proposers s) ->
+    exists ev,
+      lookup_evidence proposer (fallback_vote_evidence vote) = Some ev /\
+      fallback_vote_evidence_valid
+        validators sign_proposal_root sign_entry sign_fallback_entry
+        s (fallback_vote_voter vote) proposer ev = true.
+  Proof.
+    intros Hslot Hvalid Hproposer.
+    pose proof
+      (concrete_valid_fallback_vote_facts
+         (fallback_vote_voter vote) vote Hvalid)
+      as [_Hmember [_Hvoter [_Hsignature [Hkeys Hitems]]]].
+    rewrite Hslot in Hkeys.
+    assert
+      (Hin_key :
+        In proposer
+          (List.map fst (fallback_vote_evidence vote))).
+    {
+      rewrite Hkeys.
+      exact Hproposer.
+    }
+    destruct
+      (lookup_evidence_complete
+         proposer (fallback_vote_evidence vote) Hin_key)
+      as [ev [Hlookup Hev_in]].
+    exists ev.
+    split.
+    {
+      exact Hlookup.
+    }
+    {
+      rewrite Forall_forall in Hitems.
+      specialize (Hitems (proposer, ev) Hev_in).
+      rewrite Hslot in Hitems.
+      exact Hitems.
+    }
+  Qed.
+
+  Definition fallback_vote_has_fast_for_proposer
+      (proposer : Validator) (vote : FallbackVoteMessageT) : bool :=
+    match lookup_evidence proposer (fallback_vote_evidence vote) with
+    | Some (EvidenceFastQC _ _) => true
+    | _ => false
+    end.
+
+  Lemma fallback_vote_fast_item
+      (proposer : Validator) (vote : FallbackVoteMessageT) :
+    fallback_vote_has_fast_for_proposer proposer vote = true ->
+    exists entry cert,
+      lookup_evidence proposer (fallback_vote_evidence vote) =
+        Some (EvidenceFastQC entry cert).
+  Proof.
+    unfold fallback_vote_has_fast_for_proposer.
+    destruct (lookup_evidence proposer (fallback_vote_evidence vote))
+      as [ev |] eqn:Hlookup; try discriminate.
+    destruct ev; try discriminate.
+    intros _.
+    eauto.
+  Qed.
+
+  Lemma concrete_valid_fallback_vote_signed_item
+      (s : SlotT) (vote : FallbackVoteMessageT) (proposer : Validator) :
+    fallback_vote_slot vote = s ->
+    concrete_valid_fallback_vote
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot (fallback_vote_voter vote) vote = true ->
+    In proposer (slot_proposers s) ->
+    fallback_vote_has_fast_for_proposer proposer vote = false ->
+    exists entry signature proposer_signature,
+      lookup_evidence proposer (fallback_vote_evidence vote) =
+        Some
+          (EvidenceFallbackSigned
+             entry (fallback_vote_voter vote) signature
+             proposer_signature) /\
+      entry_slot entry = s /\
+      entry_proposer entry = proposer /\
+      signature = sign_fallback_entry (fallback_vote_voter vote) entry /\
+      (match entry_root entry, proposer_signature with
+       | Some root, Some proposer_sig =>
+           proposer_sig = sign_proposal_root proposer s root
+       | None, None => True
+       | _, _ => False
+       end) /\
+      fallback_signed_evidence_from_vote s proposer vote =
+        Some
+          (EvidenceFallbackSigned
+             entry (fallback_vote_voter vote) signature
+             proposer_signature).
+  Proof.
+    intros Hslot Hvalid Hproposer Hnot_fast.
+    destruct
+      (concrete_valid_fallback_vote_item
+         vote proposer Hslot Hvalid Hproposer)
+      as [ev [Hlookup Hev_valid]].
+    unfold fallback_vote_has_fast_for_proposer in Hnot_fast.
+    rewrite Hlookup in Hnot_fast.
+    destruct ev as
+      [entry cert
+      |entry voter signature proposer_signature
+      |entry cert
+      |slot proposer' root1 signature1 root2 signature2];
+      try discriminate.
+    pose proof
+      (fallback_vote_signed_evidence_valid_facts
+         s (fallback_vote_voter vote) proposer
+         entry voter signature proposer_signature Hev_valid)
+      as [Hentry_slot
+          [Hentry_proposer
+            [Hvoter [Hsignature Hproposer_signature]]]].
+    subst voter.
+    exists entry, signature, proposer_signature.
+    repeat split.
+    {
+      exact Hlookup.
+    }
+    {
+      exact Hentry_slot.
+    }
+    {
+      exact Hentry_proposer.
+    }
+    {
+      exact Hsignature.
+    }
+    {
+      exact Hproposer_signature.
+    }
+    {
+      unfold fallback_signed_evidence_from_vote.
+      rewrite Hlookup.
+      rewrite bool_decide_eq_true_2.
+      {
+        reflexivity.
+      }
+      {
+        split; [reflexivity |].
+        unfold evidence_for_slot_proposer.
+        simpl.
+        apply bool_decide_eq_true_2.
+        auto.
       }
     }
   Qed.
