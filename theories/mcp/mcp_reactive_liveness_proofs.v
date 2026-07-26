@@ -13452,4 +13452,468 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Once every honest MVBA participant has received the common certified
+    decision, reliable delivery of their concrete fallback-commit broadcasts
+    makes an honest receiver complete the slot.
+
+    The unresolved hypotheses cover only the callback interval: they ensure
+    that the callbacks execute the fallback-commit branch.  The conclusion is
+    allowed to occur later, at [delivery_cutoff].  The separate no-skip fact at
+    that cutoff is supplied by the surrounding Conductor proof.
+  *)
+  Lemma mcp_reactive_common_mvba_decision_completes_receiver
+      (GST proposal_cutoff callback_start callback_deadline
+       unresolved_cutoff delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator) (mb : MetaBlockT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest receiver ->
+    In receiver validators ->
+    mcp_honest_quorum validators node_is_honest ->
+    mcp_mvba_common_decision_between
+      tr proposal_cutoff callback_start callback_deadline s mb ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      mcp_mvba_participating_by_time
+        tr proposal_cutoff sender s) ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      mcp_mvba_valid_proposal_by_time
+        tr proposal_cutoff sender s) ->
+    (forall sender,
+      @honest_node Validator node_is_honest sender ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event sender s ev_open /\
+        mcp_event_outputs sender (MOutputOpened s) ev_open /\
+        te_time ev_open <= proposal_cutoff) ->
+    (forall sender opened,
+      @honest_node Validator node_is_honest sender ->
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall sender t,
+      @honest_node Validator node_is_honest sender ->
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_completed_by_time tr t sender (slot_number s)) ->
+    (forall sender t,
+      @honest_node Validator node_is_honest sender ->
+      t <= unresolved_cutoff ->
+      ~ mcp_slot_skipped_by_time tr t sender (slot_number s)) ->
+    ~ mcp_slot_skipped_by_time
+        tr delivery_cutoff receiver (slot_number s) ->
+    proposal_cutoff <= callback_start ->
+    callback_deadline <= unresolved_cutoff ->
+    reliable_delivery_deadline
+      GST network_delta callback_deadline <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    mcp_slot_completed_by_time
+      tr delivery_cutoff receiver (slot_number s).
+  Proof using All.
+    intros Hexec Hreliable Hwatched Hreceiver_honest Hreceiver_in
+      Hquorum Hcommon Hparticipating Hproposed Hopened
+      Hopenings_scheduled Hnot_completed_callback Hnot_skipped_callback
+      Hnot_skipped Hproposal_before_callback Hcallback_before_unresolved
+      Hdelivery_cutoff Hcutoff_end.
+    destruct
+      (mcp_slot_completed_by_time_decision
+         tr delivery_cutoff receiver (slot_number s))
+      as [Hcompleted | Hnot_completed].
+    {
+      exact Hcompleted.
+    }
+    destruct
+      (mcp_reactive_common_mvba_decision_delivery_witnesses
+         (GST:=GST) (proposal_cutoff:=proposal_cutoff)
+         (callback_start:=callback_start)
+         (callback_deadline:=callback_deadline)
+         (unresolved_cutoff:=unresolved_cutoff)
+         (delivery_cutoff:=delivery_cutoff)
+         watched_slots
+         (tr:=tr) (net:=net) (s:=s)
+         (receiver:=receiver) (mb:=mb)
+         Hexec Hreliable Hwatched Hreceiver_honest Hreceiver_in
+         Hcommon Hparticipating Hproposed Hopened Hopenings_scheduled
+         Hnot_completed_callback Hnot_skipped_callback
+         Hproposal_before_callback Hcallback_before_unresolved
+         Hdelivery_cutoff Hcutoff_end)
+      as [events [Hwitness [Hsource Htime]]].
+    assert
+      (Hreceiver_filter :
+        In receiver (List.filter node_is_honest validators)).
+    {
+      apply List.filter_In.
+      split; assumption.
+    }
+    destruct (Hwitness receiver Hreceiver_filter)
+      as [receiver_ev [Hreceiver_ev_in _Hreceiver_delivery]].
+    assert (Hevents_nonempty : events <> []).
+    {
+      intros Heq.
+      subst events.
+      contradiction.
+    }
+    destruct (mcp_liveness_event_list_latest Hevents_nonempty)
+      as [latest [Hlatest_in_events Hlatest_max]].
+    destruct (Hsource latest Hlatest_in_events)
+      as [latest_sender [Hlatest_sender_filter Hlatest_delivery]].
+    destruct Hlatest_delivery as
+      [p [outputs [new_packets Hlatest_delivery]]].
+    destruct Hlatest_delivery as
+      [Hlatest_in [Hlatest_kind [Hpacket_sender [Hpacket_src
+        [Hpacket_dst [Hpacket_body Hpacket_sent_lower]]]]]].
+    assert
+      (Hlatest_sender_in : In latest_sender validators).
+    {
+      apply List.filter_In in Hlatest_sender_filter as [Hmember _].
+      exact Hmember.
+    }
+    assert
+      (Hpacket_dst_honest :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hpacket_dst.
+      exact Hreceiver_honest.
+    }
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=p) (outputs:=outputs)
+         (new_packets:=new_packets) latest
+         Hexec Hpacket_dst_honest Hlatest_in Hlatest_kind)
+      as [pre [post [net_before [net_after [st_before [st_after
+        [sent [next_id [next_id' Hsplit]]]]]]]]].
+    destruct Hsplit as
+      [Htr [Hprefix [Hstep [Hsuffix
+        [Hstate_before [Hstate_after [Hhandler _Htag]]]]]]].
+    assert
+      (Hstate_before_receiver :
+        tn_state net_before receiver = McpHonestState st_before).
+    {
+      rewrite <- Hpacket_dst.
+      exact Hstate_before.
+    }
+    destruct (Hopened receiver Hreceiver_honest)
+      as [ev_open [Hopen_in [Hopen_input [Hopened_output Hopen_upper]]]].
+    assert (Hopen_before_latest : te_time ev_open < te_time latest).
+    {
+      assert (Hsent_before_delivery : tp_sent_at p < te_time latest).
+      {
+        eapply mcp_liveness_delivery_event_after_packet_sent.
+        {
+          exact Hexec.
+        }
+        {
+          exact Hlatest_in.
+        }
+        {
+          exact Hlatest_kind.
+        }
+      }
+      lia.
+    }
+    assert (Hlatest_time : te_time latest <= delivery_cutoff).
+    {
+      exact (Htime latest Hlatest_in_events).
+    }
+    assert (Hactive : active_participating s st_before = true).
+    {
+      destruct
+        (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+           (tr:=tr) (pre_later:=pre) (post_later:=post)
+           (ev_later:=latest) (net_before_later:=net_before)
+           (net_after_later:=net_after) (net_final:=net)
+           (v:=receiver) (st_later:=st_before) (bound:=delivery_cutoff)
+           ev_open s Hreceiver_honest Hopen_in Hopened_output
+           Htr Hprefix Hstep Hsuffix Hstate_before_receiver
+           Hopen_before_latest
+           (fun opened Hopened_by_time =>
+              Hopenings_scheduled
+                receiver opened Hreceiver_honest Hopened_by_time)
+           Hlatest_time Hnot_completed Hnot_skipped)
+        as [_Hcompleted_false [_Hfinalized_false
+          [_Hskipped_false Hactive]]].
+      exact Hactive.
+    }
+    set (entries := metablock_entries mb).
+    set
+      (incoming :=
+         mcp_liveness_fallback_commit_vote_for
+           sign_fallback_entry sign_commit_entries
+           s entries latest_sender).
+    assert
+      (Havailable :
+        forall v,
+          In v validators ->
+          node_is_honest v = true ->
+          exists vote,
+            In vote
+              (mss_fallback_commit_votes
+                 (record_fallback_commit_vote incoming
+                    (get_slot_state s st_before))) /\
+            fallback_commit_vote_voter vote = v /\
+            fallback_commit_vote_matches
+              sign_fallback_entry sign_commit_entries s entries vote = true).
+    {
+      intros v Hv_in Hv_honest.
+      assert (Hv_filter : In v (List.filter node_is_honest validators)).
+      {
+        apply List.filter_In.
+        split; assumption.
+      }
+      destruct (Hwitness v Hv_filter)
+        as [ev [Hev_in_events Hev_delivery]].
+      destruct Hev_delivery as
+        [p_v [outputs_v [new_packets_v Hev_delivery]]].
+      destruct Hev_delivery as
+        [Hev_in [Hev_kind [Hsender_v [Hsrc_v
+          [Hdst_v [Hbody_v Hsent_lower_v]]]]]].
+      destruct
+        (mcp_liveness_event_before_or_at_split
+           (tr:=tr) (pre:=pre) (post:=post) (ev_middle:=latest)
+           (net_before_middle:=net_before) (net_after_middle:=net_after)
+           (net_final:=net) ev Htr Hprefix Hstep Hsuffix Hev_in
+           (Hlatest_max ev Hev_in_events))
+        as [Heq | Hev_before].
+      {
+        subst ev.
+        rewrite Hlatest_kind in Hev_kind.
+        inversion Hev_kind.
+        subst p_v.
+        clear Hev_kind.
+        assert (Hv_latest : v = latest_sender) by congruence.
+        subst v.
+        assert
+          (Hvote_eq :
+            mcp_liveness_fallback_commit_vote_for
+              sign_fallback_entry sign_commit_entries
+              s entries latest_sender = incoming).
+        {
+          subst incoming entries.
+          congruence.
+        }
+        exists
+          (mcp_liveness_fallback_commit_vote_for
+             sign_fallback_entry sign_commit_entries
+             s entries latest_sender).
+        split.
+        {
+          rewrite Hvote_eq.
+          apply mcp_liveness_record_fallback_commit_vote_contains_incoming.
+        }
+        split.
+        {
+          simpl.
+          symmetry.
+          exact Hv_latest.
+        }
+        {
+          apply mcp_liveness_fallback_commit_vote_for_matches.
+        }
+      }
+      {
+        assert
+          (Hmember_v :
+            validator_member validators v = true).
+        {
+          apply validator_member_true_iff.
+          exact Hv_in.
+        }
+        assert
+          (Hvalid_v :
+            valid_fallback_commit_vote
+              sign_fallback_entry sign_commit_entries v
+              (mcp_liveness_fallback_commit_vote_for
+                 sign_fallback_entry sign_commit_entries
+                 s entries v) = true).
+        {
+          apply mcp_liveness_fallback_commit_vote_for_valid.
+        }
+        assert (Hopen_before_v : te_time ev_open < te_time ev).
+        {
+          assert (Hsent_before_delivery : tp_sent_at p_v < te_time ev).
+          {
+            eapply mcp_liveness_delivery_event_after_packet_sent.
+            {
+              exact Hexec.
+            }
+            {
+              exact Hev_in.
+            }
+            {
+              exact Hev_kind.
+            }
+          }
+          lia.
+        }
+        assert
+          (Hpresent_v :
+            mcp_liveness_fallback_commit_vote_present
+              s
+              (mcp_liveness_fallback_commit_vote_for
+                 sign_fallback_entry sign_commit_entries
+                 s entries v)
+              st_before).
+        {
+          eapply
+            (mcp_liveness_delivered_fallback_commit_vote_present_in_later_state
+               (tr:=tr) (net:=net) (p:=p_v) (outputs:=outputs_v)
+               (new_packets:=new_packets_v) ev ev_open
+               (ev_later:=latest)
+               (vote:=
+                  mcp_liveness_fallback_commit_vote_for
+                    sign_fallback_entry sign_commit_entries
+                    s entries v)
+               (bound:=delivery_cutoff) (pre_later:=pre)
+               (post_later:=post)
+               (net_before_later:=net_before)
+               (net_after_later:=net_after) (st_later:=st_before));
+            eauto.
+          {
+            pose proof Hreceiver_honest as Hreceiver_honest_v.
+            rewrite <- Hdst_v in Hreceiver_honest_v.
+            exact Hreceiver_honest_v.
+          }
+          {
+            pose proof Hstate_before_receiver as Hstate_before_v.
+            rewrite <- Hdst_v in Hstate_before_v.
+            exact Hstate_before_v.
+          }
+          {
+            pose proof Hopened_output as Hopened_output_v.
+            rewrite <- Hdst_v in Hopened_output_v.
+            exact Hopened_output_v.
+          }
+          {
+            intros opened Hopened_by_time.
+            pose proof Hreceiver_honest as Hreceiver_honest_v.
+            rewrite <- Hdst_v in Hreceiver_honest_v.
+            exact
+              (Hopenings_scheduled
+                 (tp_dst p_v) opened Hreceiver_honest_v Hopened_by_time).
+          }
+          {
+            pose proof Hnot_completed as Hnot_completed_v.
+            rewrite <- Hdst_v in Hnot_completed_v.
+            exact Hnot_completed_v.
+          }
+          {
+            pose proof Hnot_skipped as Hnot_skipped_v.
+            rewrite <- Hdst_v in Hnot_skipped_v.
+            exact Hnot_skipped_v.
+          }
+        }
+        exists
+          (mcp_liveness_fallback_commit_vote_for
+             sign_fallback_entry sign_commit_entries s entries v).
+        split.
+        {
+          apply mcp_liveness_record_fallback_commit_vote_contains_old.
+          exact Hpresent_v.
+        }
+        split.
+        {
+          reflexivity.
+        }
+        {
+          apply mcp_liveness_fallback_commit_vote_for_matches.
+        }
+      }
+    }
+    assert
+      (Hmember_incoming :
+        validator_member validators
+          (fallback_commit_vote_voter incoming) = true).
+    {
+      subst incoming.
+      simpl.
+      apply validator_member_true_iff.
+      exact Hlatest_sender_in.
+    }
+    assert
+      (Hvalid_incoming :
+        valid_fallback_commit_vote
+          sign_fallback_entry sign_commit_entries
+          (fallback_commit_vote_voter incoming) incoming = true).
+    {
+      subst incoming.
+      simpl.
+      apply mcp_liveness_fallback_commit_vote_for_valid.
+    }
+    subst incoming entries.
+    assert
+      (Hcompleted_output :
+        In (MOutputCompleted (slot_number s)) outputs).
+    {
+      eapply
+        (mcp_liveness_honest_handler_fallback_commit_quorum_completes
+           (validators:=validators)
+           (node_is_honest:=node_is_honest)
+           validators_nodup phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries valid_chunk_message valid_vote_message
+           valid_fast_metablock valid_commit_vote
+           valid_fast_commit_certificate valid_fallback_vote
+           valid_mvba_input try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           (local_clock (tp_dst p) (te_time latest))
+           (tp_dst p) (tp_src p)
+           (mcp_liveness_fallback_commit_vote_for
+              sign_fallback_entry sign_commit_entries
+              s (metablock_entries mb) latest_sender)
+           st_before (st':=st_after)
+           (outs:=outputs) (sent:=sent)).
+      {
+        exact Hmember_incoming.
+      }
+      {
+        exact Hvalid_incoming.
+      }
+      {
+        exact Hactive.
+      }
+      {
+        exact Hquorum.
+      }
+      {
+        exact Havailable.
+      }
+      {
+        rewrite <- Hpacket_body.
+        exact Hhandler.
+      }
+    }
+    exists latest.
+    split.
+    {
+      exact Hlatest_in.
+    }
+    split.
+    {
+      exact Hlatest_time.
+    }
+    {
+      unfold mcp_event_outputs.
+      destruct latest as [latest_time latest_kind].
+      cbn in Hlatest_kind |-.
+      subst latest_kind.
+      split.
+      {
+        exact Hpacket_dst.
+      }
+      {
+        exact Hcompleted_output.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
