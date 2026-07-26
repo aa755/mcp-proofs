@@ -14,6 +14,7 @@ From stdpp Require Import base decidable numbers.
 Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_fallback_construction_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
@@ -281,6 +282,327 @@ Section CadencePublicLiveness.
       cadence_public_byzantine_startup_handler
       cadence_public_byzantine_timer_handler local_clock
       source_trace watched_slot.
+
+  Lemma cadence_concrete_fast_metablock_mvba_valid
+      (mb : MetaBlockT) :
+    cadence_valid_fast_metablock mb = true ->
+    cadence_valid_mvba_input mb = true.
+  Proof.
+    unfold cadence_valid_fast_metablock, cadence_valid_mvba_input,
+      concrete_valid_fast_metablock, concrete_valid_mvba_input.
+    destruct (metablock_fallback_certificate mb); simpl; congruence.
+  Qed.
+
+  Lemma cadence_fast_evidence_for_proposers_complete
+      (s : SlotT) (proposers : list Validator)
+      (evidence : list (Validator * @Evidence Validator Root Sig)) :
+    (forall proposer,
+      In proposer proposers ->
+      exists ev,
+        lookup_evidence proposer evidence = Some ev /\
+        fast_evidence_valid
+          validators cadence_validator_sign_entry s proposer ev = true) ->
+    exists selected,
+      fast_evidence_for_proposers s proposers evidence = Some selected /\
+      List.map fst selected = proposers /\
+      Forall
+        (fun item =>
+          fast_evidence_valid
+            validators cadence_validator_sign_entry
+            s (fst item) (snd item) = true)
+        selected.
+  Proof.
+    induction proposers as [|proposer rest IH].
+    {
+      intros _Havailable.
+      exists [].
+      repeat split.
+      constructor.
+    }
+    {
+      intros Havailable.
+      destruct
+        (Havailable proposer (or_introl eq_refl))
+        as [ev [Hlookup Hvalid]].
+      assert
+        (Hvalid_for_slot :
+          evidence_for_slot_proposer s proposer ev = true).
+      {
+        eapply fast_evidence_valid_for_slot_proposer.
+        exact Hvalid.
+      }
+      assert
+        (Hvalid_fast_for_slot :
+          evidence_fast_qc_for_slot_proposer s proposer ev = true).
+      {
+        destruct ev; simpl in Hvalid_for_slot |-; try discriminate.
+        exact Hvalid_for_slot.
+      }
+      destruct IH as [selected [Hselected [Hkeys Hall]]].
+      {
+        intros proposer' Hin.
+        eapply Havailable.
+        right.
+        exact Hin.
+      }
+      exists ((proposer, ev) :: selected).
+      simpl.
+      rewrite Hlookup, Hvalid_fast_for_slot, Hselected.
+      repeat split; try reflexivity.
+      {
+        rewrite Hkeys.
+        reflexivity.
+      }
+      {
+        constructor; assumption.
+      }
+    }
+  Qed.
+
+  Lemma cadence_lookup_evidence_app_left
+      (proposer : Validator)
+      (left right : list (Validator * @Evidence Validator Root Sig))
+      (ev : @Evidence Validator Root Sig) :
+    lookup_evidence proposer left = Some ev ->
+    lookup_evidence proposer (left ++ right) = Some ev.
+  Proof.
+    induction left as [|[candidate candidate_ev] rest IH]; simpl.
+    {
+      discriminate.
+    }
+    {
+      destruct (bool_decide (candidate = proposer)).
+      {
+        exact (fun H => H).
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fast_evidence_for_proposers_app_left
+      (s : SlotT) (proposers : list Validator)
+      (left right selected :
+        list (Validator * @Evidence Validator Root Sig)) :
+    fast_evidence_for_proposers s proposers left = Some selected ->
+    fast_evidence_for_proposers s proposers (left ++ right) =
+      Some selected.
+  Proof.
+    revert left right selected.
+    induction proposers as [|proposer rest IH];
+      intros left right selected Hselected.
+    {
+      exact Hselected.
+    }
+    {
+      simpl in Hselected |- *.
+      destruct (lookup_evidence proposer left) as [ev |] eqn:Hlookup;
+        [|discriminate].
+      rewrite
+        (cadence_lookup_evidence_app_left
+           proposer left right Hlookup).
+      destruct (evidence_fast_qc_for_slot_proposer s proposer ev);
+        [|discriminate].
+      destruct (fast_evidence_for_proposers s rest left)
+        as [rest_selected |] eqn:Hrest;
+        [|discriminate].
+      inversion Hselected; subst selected.
+      rewrite (IH left right rest_selected Hrest).
+      reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_concrete_fast_metablock_merge_usable
+      (s : SlotT) (mb : MetaBlockT)
+      (evidence : list (Validator * @Evidence Validator Root Sig)) :
+    cadence_valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    exists reconstructed,
+      fast_metablock_from_evidence
+        s (metablock_evidence mb ++ evidence) =
+          Some reconstructed /\
+      cadence_valid_fast_metablock reconstructed = true.
+  Proof.
+    intros Hvalid Hslot.
+    unfold cadence_valid_fast_metablock,
+      concrete_valid_fast_metablock in Hvalid.
+    destruct (metablock_fallback_certificate mb) as [cert |]
+      eqn:Hfallback; try discriminate.
+    pose proof
+      (cadence_all_fast_evidence_valid_facts
+         validators validator_private_key sign
+         (metablock_slot mb) (metablock_evidence mb) Hvalid)
+      as [Hkeys Hall].
+    assert
+      (Havailable :
+        forall proposer,
+          In proposer (slot_proposers s) ->
+          exists ev,
+            lookup_evidence proposer (metablock_evidence mb) = Some ev /\
+            fast_evidence_valid
+              validators cadence_validator_sign_entry s proposer ev = true).
+    {
+      intros proposer Hproposer.
+      assert
+        (Hin_keys :
+          In proposer (List.map fst (metablock_evidence mb))).
+      {
+        rewrite Hkeys, Hslot.
+        exact Hproposer.
+      }
+      destruct
+        (lookup_evidence_complete
+           proposer (metablock_evidence mb) Hin_keys)
+        as [ev [Hlookup Hin]].
+      exists ev.
+      split.
+      {
+        exact Hlookup.
+      }
+      {
+        apply Forall_forall with (x:=(proposer, ev)) in Hall; [|exact Hin].
+        rewrite Hslot in Hall.
+        exact Hall.
+      }
+    }
+    destruct
+      (cadence_fast_evidence_for_proposers_complete
+         s (slot_proposers s) (metablock_evidence mb) Havailable)
+      as [selected [Hselected [Hselected_keys Hselected_valid]]].
+    exists (mkMetaBlock s selected None).
+    split.
+    {
+      unfold fast_metablock_from_evidence.
+      rewrite
+        (cadence_fast_evidence_for_proposers_app_left
+           s (slot_proposers s)
+           (metablock_evidence mb) evidence Hselected).
+      reflexivity.
+    }
+    {
+      unfold cadence_valid_fast_metablock,
+        concrete_valid_fast_metablock.
+      simpl.
+      unfold all_fast_evidence_valid, evidence_covers_slot_proposers.
+      apply andb_true_iff.
+      split.
+      {
+        apply bool_decide_eq_true_2.
+        exact Hselected_keys.
+      }
+      {
+        apply List.forallb_forall.
+        rewrite Forall_forall in Hselected_valid.
+        exact Hselected_valid.
+      }
+    }
+  Qed.
+
+  Lemma cadence_concrete_fast_metablock_shape
+      (s : SlotT) (mb : MetaBlockT) :
+    cadence_valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    mcp_fast_metablock_fast_qc_shape validators s mb.
+  Proof.
+    intros Hvalid Hslot.
+    unfold cadence_valid_fast_metablock,
+      concrete_valid_fast_metablock in Hvalid.
+    destruct (metablock_fallback_certificate mb) as [cert |]
+      eqn:Hfallback; try discriminate.
+    pose proof
+      (cadence_all_fast_evidence_valid_facts
+         validators validator_private_key sign
+         (metablock_slot mb) (metablock_evidence mb) Hvalid)
+      as [Hkeys Hall].
+    unfold mcp_fast_metablock_fast_qc_shape.
+    split.
+    {
+      exact Hslot.
+    }
+    split.
+    {
+      exact Hfallback.
+    }
+    intros proposer Hproposer.
+    assert
+      (Hkey :
+        In proposer (List.map fst (metablock_evidence mb))).
+    {
+      rewrite Hkeys, Hslot.
+      exact Hproposer.
+    }
+    apply List.in_map_iff in Hkey.
+    destruct Hkey as [[proposer' ev] [Hproposer' Hin]].
+    simpl in Hproposer'.
+    subst proposer'.
+    apply Forall_forall with (x:=(proposer, ev)) in Hall; [|exact Hin].
+    destruct
+      (cadence_fast_evidence_valid_facts
+         validators validator_private_key sign
+         (metablock_slot mb) proposer ev Hall)
+      as [entry [votes
+        [Hev [Hentry_slot [Hentry_proposer Hqc]]]]].
+    subst ev.
+    destruct
+      (cadence_fast_qc_valid_facts
+         validators validator_private_key sign entry votes Hqc)
+      as [Hquorum [Hnodup Hvotes]].
+    exists entry, votes.
+    unfold mcp_fast_metablock_has_fast_qc, mcp_fast_qc_for_entry.
+    repeat split; try assumption.
+    {
+      rewrite Hentry_slot.
+      exact Hslot.
+    }
+    {
+      rewrite Hentry_proposer.
+      exact Hproposer.
+    }
+    all:
+      apply Forall_forall with (x:=signed) in Hvotes; [|exact H];
+      tauto.
+  Qed.
+
+  Lemma cadence_concrete_fallback_aggregation_complete
+      (s : SlotT) (votes : list FallbackVoteMessageT) :
+    @mcp_contains_fallback_quorum_for_slot
+      Validator Root Sig validators cadence_valid_fallback_vote s votes ->
+    exists mb,
+      cadence_try_fallback_metablock s votes = Some mb /\
+      metablock_for_slot s mb = true /\
+      cadence_valid_mvba_input mb = true.
+  Proof.
+    intros Hquorum.
+    exists
+      (fallback_metablock_from_votes
+         validators
+         cadence_validator_sign_proposal_root
+         cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         s votes).
+    split.
+    {
+      reflexivity.
+    }
+    split.
+    {
+      unfold metablock_for_slot.
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+    {
+      unfold cadence_valid_mvba_input.
+      eapply fallback_metablock_from_vote_quorum_mvba_valid.
+      {
+        exact validators_nodup.
+      }
+      {
+        exact Hquorum.
+      }
+    }
+  Qed.
 
   Lemma cadence_valid_fast_metablock_signed_entry_facts
       (s : SlotT) (mb : MetaBlockT)

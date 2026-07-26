@@ -9795,8 +9795,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (fast_metablock_shape :
@@ -9873,6 +9872,7 @@ Section McpReactiveLivenessProofs.
          (pre:=pre_sender) (net_before:=net_before_sender)
          (sender:=sender)
          (sender_st_before:=sender_st_before)
+         fast_metablock_merge_usable
          slot_at dst s Hhonest_sender Hprefix_sender Hstate_sender
          (validators_all dst) Hpath_fast)
       as (ev_source & mb & packet
@@ -10160,8 +10160,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (tr : list McpEventT) (net : McpNetworkT)
@@ -10223,7 +10222,9 @@ Section McpReactiveLivenessProofs.
         exact Hactive.
       }
     }
-    eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+    eapply
+      (mcp_liveness_timed_step_star_preserves_usable_fast_state
+         fast_metablock_merge_usable).
     {
       exact Hhonest_dst.
     }
@@ -10248,8 +10249,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (tr : list McpEventT) (net : McpNetworkT)
@@ -10354,7 +10354,9 @@ Section McpReactiveLivenessProofs.
         exact Hactive.
       }
     }
-    eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+    eapply
+      (mcp_liveness_timed_step_star_preserves_usable_fast_state
+         fast_metablock_merge_usable).
     {
       exact Hhonest_dst.
     }
@@ -10380,8 +10382,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (GST : nat) (watched_slots : list SlotT)
@@ -10472,7 +10473,9 @@ Section McpReactiveLivenessProofs.
           exact Hactive.
         }
       }
-      eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+      eapply
+        (mcp_liveness_timed_step_star_preserves_usable_fast_state
+           fast_metablock_merge_usable).
       {
         exact Hhonest_dst.
       }
@@ -10702,7 +10705,9 @@ Section McpReactiveLivenessProofs.
           exact Hactive_replay.
         }
       }
-      eapply mcp_liveness_timed_step_star_preserves_usable_fast_state.
+      eapply
+        (mcp_liveness_timed_step_star_preserves_usable_fast_state
+           fast_metablock_merge_usable).
       {
         exact Hhonest_dst.
       }
@@ -10737,8 +10742,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (GST : nat) (watched_slots : list SlotT)
@@ -10845,8 +10849,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (GST : nat) (watched_slots : list SlotT)
@@ -11074,8 +11077,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (GST : nat) (watched_slots : list SlotT)
@@ -11140,6 +11142,7 @@ Section McpReactiveLivenessProofs.
          (pre:=pre_sender) (net_before:=net_before_sender)
          (sender:=sender)
          (sender_st_before:=sender_st_before)
+         fast_metablock_merge_usable
          slot_at dst s Hhonest_sender Hprefix_sender Hstate_sender
          (validators_all dst) Hpath_fast)
       as (ev_source & mb & p
@@ -11243,8 +11246,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (fast_metablock_mvba_valid :
@@ -12011,8 +12013,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (fast_metablock_mvba_valid :
@@ -12546,8 +12547,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (fast_metablock_mvba_valid :
@@ -13937,8 +13937,7 @@ Section McpReactiveLivenessProofs.
           exists reconstructed,
             fast_metablock_from_evidence
               phase_slot
-              (merge_evidence
-                 phase_slot (metablock_evidence mb) evidence) =
+              (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (fast_metablock_mvba_valid :

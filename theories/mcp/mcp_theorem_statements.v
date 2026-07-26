@@ -1839,7 +1839,7 @@ Section McpTheoremStatements.
         metablock_slot mb = s ->
         exists reconstructed,
           fast_metablock_from_evidence
-            s (merge_evidence s (metablock_evidence mb) evidence) =
+            s (metablock_evidence mb ++ evidence) =
               Some reconstructed /\
           valid_fast_metablock reconstructed = true;
     (**

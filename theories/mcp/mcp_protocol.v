@@ -2547,8 +2547,14 @@ Section McpProtocol.
         mss_votes := mss_votes slot_state;
         mss_own_vote_sent := mss_own_vote_sent slot_state;
         mss_fast_block_sent := mss_fast_block_sent slot_state;
+        (*
+          [lookup_evidence] selects the first value for a proposer, so placing
+          the verified FastBlock evidence first implements the paper's
+          per-proposer assignment [Ev(pid) <- B(pid)].  Older cached evidence
+          remains observationally shadowed.
+        *)
         mss_evidence :=
-          merge_evidence s (metablock_evidence mb) (mss_evidence slot_state);
+          metablock_evidence mb ++ mss_evidence slot_state;
         mss_fallback_votes := mss_fallback_votes slot_state;
         mss_commit_votes := mss_commit_votes slot_state;
         mss_fallback_commit_votes := mss_fallback_commit_votes slot_state;

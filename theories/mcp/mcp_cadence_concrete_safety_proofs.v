@@ -2137,7 +2137,8 @@ Section CadenceConcreteSafety.
         }
         simpl.
         repeat split; try assumption.
-        eapply cadence_merge_evidence_signatures_safe.
+        apply Forall_app.
+        split.
         {
           eapply cadence_forall2_self_to_forall.
           exact Hmb_evidence.
@@ -2150,7 +2151,8 @@ Section CadenceConcreteSafety.
         inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
         simpl.
         repeat split; try assumption.
-        eapply cadence_merge_evidence_signatures_safe.
+        apply Forall_app.
+        split.
         {
           eapply cadence_forall2_self_to_forall.
           exact Hmb_evidence.
@@ -2164,7 +2166,8 @@ Section CadenceConcreteSafety.
       inversion Hprocess; subst slot_state' outputs sent; clear Hprocess.
       simpl.
       repeat split; try assumption.
-      eapply cadence_merge_evidence_signatures_safe.
+      apply Forall_app.
+      split.
       {
         eapply cadence_forall2_self_to_forall.
         exact Hmb_evidence.

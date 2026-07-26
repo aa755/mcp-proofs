@@ -3836,6 +3836,8 @@ Section McpParametricPublicSafetyProofs.
            me s slot_state)
         as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
+      eapply
+        mcp_record_fallback_vote_preserves_slot_buffered_messages_sigs_safe.
       exact Hsafe.
     }
     {
@@ -3994,26 +3996,9 @@ Section McpParametricPublicSafetyProofs.
                    validator_private_key sign_commit_entries_with_key
                    me s (metablock_entries mb);
              |}
-             (mss_commit_votes
-                {|
-                  mss_slot := mss_slot slot_state;
-                  mss_chunks := mss_chunks slot_state;
-                  mss_vote_chunks := mss_vote_chunks slot_state;
-                  mss_votes := mss_votes slot_state;
-                  mss_own_vote_sent := mss_own_vote_sent slot_state;
-                  mss_fast_block_sent := true;
-                  mss_evidence :=
-                    merge_evidence
-                      s (metablock_evidence mb) (mss_evidence slot_state);
-                  mss_fallback_votes := mss_fallback_votes slot_state;
-                  mss_commit_votes := mss_commit_votes slot_state;
-                  mss_fallback_commit_votes :=
-                    mss_fallback_commit_votes slot_state;
-                  mss_path_vote := mss_path_vote slot_state;
-                  mss_mvba_invoked := mss_mvba_invoked slot_state;
-                  mss_buffered_messages := mss_buffered_messages slot_state;
-                  mss_finalized := mss_finalized slot_state;
-                |}));
+             (mss_commit_votes slot_state)) eqn:Hseen;
+          simpl;
+          rewrite Hseen;
           simpl;
           exact Hsafe.
       }
@@ -8192,7 +8177,7 @@ Section McpParametricPublicSafetyProofs.
            me s slot_state) as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
       unfold mcp_slot_votes_sigs_safe_for_vote_provenance_by_time in *.
-      simpl.
+      eapply mcp_record_fallback_vote_preserves_slot_votes_sigs_safe.
       exact Hsafe.
     }
     {
@@ -8239,6 +8224,7 @@ Section McpParametricPublicSafetyProofs.
               validator_private_key sign_fallback_slot_with_key)
            me s slot_state) as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
+      eapply mcp_record_fallback_vote_preserves_slot_chunks_sigs_safe.
       exact Hsafe.
     }
     {
@@ -8284,7 +8270,8 @@ Section McpParametricPublicSafetyProofs.
            me s slot_state) as [fallback_vote sent_chunks].
       inversion Hstep; subst; clear Hstep.
       unfold mcp_slot_votes_vote_provenance_by_time in *.
-      simpl.
+      eapply
+        mcp_record_fallback_vote_preserves_slot_votes_vote_provenance_by_time.
       exact Hprovenance.
     }
     {
@@ -8395,10 +8382,10 @@ Section McpParametricPublicSafetyProofs.
       (Hmerged :
         Forall
           (mcp_evidence_item_sigs_safe_for_vote_provenance_by_time tr t)
-          (merge_evidence s (metablock_evidence mb)
-             (mss_evidence slot_state))).
+          (metablock_evidence mb ++ mss_evidence slot_state)).
     {
-      eapply mcp_merge_evidence_sigs_safe_for_vote_provenance_by_time.
+      apply Forall_app.
+      split.
       {
         eapply mcp_fast_block_evidence_sigs_safe_from_message_sigs_safe.
         exact Hmsg_safe.
@@ -10908,21 +10895,12 @@ Section McpParametricPublicSafetyProofs.
            me s slot_state)
         as [fallback_vote sent_chunks] eqn:Hfallback.
       inversion Hstep; subst; clear Hstep.
-      simpl.
-      unfold fallback_vote_and_messages_for in Hfallback.
-      destruct
-        (fallback_evidence_and_messages_for_proposers
-           validators fallback_reencoded_chunk fallback_reencoded_merkle_proof
-           fallback_decoded_root
-           (mcp_validator_sign_fallback_entry
-              validator_private_key sign_fallback_entry_with_key)
-           me s slot_state (slot_proposers s))
-        as [evidence messages] eqn:Hevidence.
-      inversion Hfallback; subst fallback_vote sent_chunks; clear Hfallback.
-      eapply mcp_merge_evidence_sigs_safe_for_vote_provenance_by_time.
+      assert
+        (Hfallback_message_safe :
+          mcp_message_sigs_safe_for_vote_provenance_by_time
+            tr t (MMsgFallbackVote fallback_vote)).
       {
-        eapply mcp_forall2_self_forall.
-        eapply mcp_fallback_evidence_for_proposers_sigs_safe.
+        eapply mcp_fallback_vote_for_message_sigs_safe.
         {
           exact Henv.
         }
@@ -10943,8 +10921,31 @@ Section McpParametricPublicSafetyProofs.
           exact Hdecoded_safe.
         }
         {
-          exact Hevidence.
+          exact Hfallback.
         }
+      }
+      assert
+        (Hfallback_safe :
+          @FallbackVoteMessage_R
+            Validator Root Sig Sig
+            (mcp_signature_safe_R
+               (mcp_signature_vote_provenance_by_time tr t))
+            fallback_vote fallback_vote).
+      {
+        unfold
+          mcp_message_sigs_safe_for_vote_provenance_by_time
+          in Hfallback_message_safe.
+        inversion Hfallback_message_safe; subst.
+        match goal with
+        | H : @FallbackVoteMessage_R _ _ _ _ _ _ _ |- _ => exact H
+        end.
+      }
+      change
+        (mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
+           tr t (record_fallback_vote fallback_vote slot_state)).
+      apply mcp_record_fallback_vote_preserves_slot_evidence_sigs_safe.
+      {
+        exact Hfallback_safe.
       }
       {
         exact Hsafe.
@@ -27699,10 +27700,19 @@ Section McpParametricPublicSafetyProofs.
       byzantine_startup_handler byzantine_timer_handler local_clock.
   Proof.
     intros Hparametric.
-    unfold mcp_parametric_liveness_statement.
-    eapply mcp_liveness_statement_holds_from_fast_block_causality.
+    unfold mcp_parametric_liveness_statement, mcp_liveness_statement.
     intros GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
+    eapply
+      (mcp_liveness_property_from_fast_block_causality
+         (mcp_liveness_valid_fast_metablock_merge_usable Henv)).
+    {
+      exact Hexec.
+    }
+    {
+      exact Henv.
+    }
+    {
     eapply mcp_fast_block_honest_vote_causality_from_sent_fast_block_sigs_safe.
     intros ev p s mb Hev Hp Hbody.
     eapply mcp_parametric_sent_fast_block_sigs_safe_from_liveness_prefix.
@@ -27723,6 +27733,7 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hbody.
+    }
     }
   Qed.
 
@@ -28762,7 +28773,7 @@ Section McpParametricPublicSafetyProofs.
       Hprefix_agreement Hprefix_resolution
       Hexec Hmodule_safety Hmodule_liveness.
     eapply
-      (@mcp_properties_from_executable_acs_replay
+	      (@mcp_properties_from_executable_acs_replay
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
          _ _ _ _ _ _ _ _ _
@@ -28783,9 +28794,11 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_commit_entries_with_key)
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
-         valid_mvba_input valid_mvba_certificate
-         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
-         (mcp_parametric_byzantine_init
+	         valid_mvba_input valid_mvba_certificate
+	         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+	         (mcp_liveness_module_valid_fast_metablock_merge_usable
+	            Hmodule_liveness)
+	         (mcp_parametric_byzantine_init
             validators node_is_honest validator_private_key byzantine_init)
          (mcp_parametric_byzantine_net_handler
             sign_proposal_root_with_key
@@ -28910,7 +28923,7 @@ Section McpParametricPublicSafetyProofs.
       Hprefix_agreement Hno_lower
       Hexec Hmodule_safety Hmodule_liveness.
     eapply
-      (@mcp_properties_from_executable_acs_replay_no_lower_open_before
+	      (@mcp_properties_from_executable_acs_replay_no_lower_open_before
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
          _ _ _ _ _ _ _ _ _
@@ -28931,9 +28944,11 @@ Section McpParametricPublicSafetyProofs.
             validator_private_key sign_commit_entries_with_key)
          valid_chunk_message valid_vote_message valid_fast_metablock
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
-         valid_mvba_input valid_mvba_certificate
-         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
-         (mcp_parametric_byzantine_init
+	         valid_mvba_input valid_mvba_certificate
+	         try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+	         (mcp_liveness_module_valid_fast_metablock_merge_usable
+	            Hmodule_liveness)
+	         (mcp_parametric_byzantine_init
             validators node_is_honest validator_private_key byzantine_init)
          (mcp_parametric_byzantine_net_handler
             sign_proposal_root_with_key
@@ -29088,6 +29103,8 @@ Section McpParametricPublicSafetyProofs.
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input valid_mvba_certificate
          try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (mcp_liveness_module_valid_fast_metablock_merge_usable
+            Hmodule_liveness)
          (mcp_parametric_byzantine_init
             validators node_is_honest validator_private_key byzantine_init)
          (mcp_parametric_byzantine_net_handler
@@ -29238,6 +29255,8 @@ Section McpParametricPublicSafetyProofs.
          valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
          valid_mvba_input valid_mvba_certificate
          try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+         (mcp_liveness_module_valid_fast_metablock_merge_usable
+            Hmodule_liveness)
          (mcp_parametric_byzantine_init
             validators node_is_honest validator_private_key byzantine_init)
          (mcp_parametric_byzantine_net_handler

@@ -110,6 +110,14 @@ Section McpConductorAcsTimedOpen.
     Slot Validator ->
     list (@FallbackVoteMessage Validator Root Sig) ->
     option (@MetaBlock Validator Root Sig).
+  Variable fast_metablock_assignment_usable :
+    forall s mb evidence,
+      valid_fast_metablock mb = true ->
+      metablock_slot mb = s ->
+      exists reconstructed,
+        fast_metablock_from_evidence
+          s (metablock_evidence mb ++ evidence) = Some reconstructed /\
+        valid_fast_metablock reconstructed = true.
 
   Variable byzantine_init : Validator -> ByzantineData.
   Variable byzantine_net_handler :
@@ -5250,7 +5258,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -5404,7 +5414,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -5551,7 +5563,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -5698,7 +5712,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -5843,7 +5859,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -5990,7 +6008,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -6121,7 +6141,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }
@@ -6258,7 +6280,9 @@ Section McpConductorAcsTimedOpen.
       }
     }
     {
-      eapply mcp_liveness_property_from_fast_block_causality.
+      eapply
+        (mcp_liveness_property_from_fast_block_causality
+           fast_metablock_assignment_usable).
       {
         exact Hexec.
       }

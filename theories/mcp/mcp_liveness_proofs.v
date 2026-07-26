@@ -121,6 +121,14 @@ Section McpLivenessProofs.
     list McpOutputT * ByzantineData * list (Validator * McpMessageT) *
       list (timer_command McpTimerT).
   Variable local_clock : Validator -> GlobalTime -> LocalTime.
+  Variable fast_metablock_assignment_usable :
+    forall s mb evidence,
+      valid_fast_metablock mb = true ->
+      metablock_slot mb = s ->
+      exists reconstructed,
+        fast_metablock_from_evidence
+          s (metablock_evidence mb ++ evidence) = Some reconstructed /\
+        valid_fast_metablock reconstructed = true.
 
   Let McpTimedParamsT : TimedParams :=
     McpTimedParams
@@ -5049,7 +5057,7 @@ Section McpLivenessProofs.
         (te_time ev) (tn_next_id net_before) v sent =
       (new_packets, next_id') /\
       tn_state net_after v = McpHonestState st_after.
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros _Hhonest Hstep Hstate_before Htimer.
     destruct Hstep as
       [ net0 event_time pre_packets post_packets p outputs d sent
@@ -10818,78 +10826,49 @@ Section McpLivenessProofs.
     process_fast_metablock
       validators recover_proposals sign_commit_entries
       me s mb slot_state = (slot_state', outs, sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
     usable_fast_metablock_state s slot_state ->
     usable_fast_metablock_state s slot_state'.
-  Proof.
-    intros Hstep Husable.
-    unfold process_fast_metablock in Hstep.
-    set
-      (merged :=
-         {|
-           mss_slot := mss_slot slot_state;
-           mss_chunks := mss_chunks slot_state;
-           mss_vote_chunks := mss_vote_chunks slot_state;
-           mss_votes := mss_votes slot_state;
-           mss_own_vote_sent := mss_own_vote_sent slot_state;
-           mss_fast_block_sent := mss_fast_block_sent slot_state;
-           mss_evidence :=
-             merge_evidence s (metablock_evidence mb)
-               (mss_evidence slot_state);
-           mss_fallback_votes := mss_fallback_votes slot_state;
-           mss_commit_votes := mss_commit_votes slot_state;
-           mss_path_vote := mss_path_vote slot_state;
-           mss_mvba_invoked := mss_mvba_invoked slot_state;
-           mss_finalized := mss_finalized slot_state;
-         |}) in *.
-    assert (Hmerged_usable : usable_fast_metablock_state s merged).
-    {
-      subst merged.
-      unfold usable_fast_metablock_state in *.
-      simpl.
-      apply mcp_liveness_usable_fast_evidence_merge_preserves.
-      exact Husable.
-    }
+  Proof using Type fast_metablock_assignment_usable.
+    intros Hstep Hvalid Hslot _Husable.
     destruct
-      (decidable.bool_decide (mss_fast_block_sent merged = false)).
+      (fast_metablock_assignment_usable
+         (s:=s) (mb:=mb) (mss_evidence slot_state) Hvalid Hslot)
+      as [reconstructed [Hreconstructed Hvalid_reconstructed]].
+    unfold process_fast_metablock in Hstep.
+    cbn in Hstep.
+    destruct
+      (decidable.bool_decide (mss_fast_block_sent slot_state = false)).
     {
-      set
-        (marked :=
-           {|
-             mss_slot := mss_slot merged;
-             mss_chunks := mss_chunks merged;
-             mss_vote_chunks := mss_vote_chunks merged;
-             mss_votes := mss_votes merged;
-             mss_own_vote_sent := mss_own_vote_sent merged;
-             mss_fast_block_sent := true;
-             mss_evidence := mss_evidence merged;
-             mss_fallback_votes := mss_fallback_votes merged;
-             mss_commit_votes := mss_commit_votes merged;
-             mss_path_vote := mss_path_vote merged;
-             mss_mvba_invoked := mss_mvba_invoked merged;
-             mss_finalized := mss_finalized merged;
-           |}) in *.
-      assert (Hmarked_usable : usable_fast_metablock_state s marked).
+      destruct
+        (decidable.bool_decide (mss_path_vote slot_state = PathVoteNone)).
       {
-        subst marked.
-        unfold usable_fast_metablock_state in *.
+        inversion Hstep; subst; clear Hstep.
+        unfold usable_fast_metablock_state,
+          usable_fast_metablock_evidence.
+        unfold record_commit_vote.
+        destruct (commit_vote_seen _ _);
+          simpl;
+          exists reconstructed;
+          split; assumption.
+      }
+      {
+        inversion Hstep; subst; clear Hstep.
+        unfold usable_fast_metablock_state,
+          usable_fast_metablock_evidence.
         simpl.
-        exact Hmerged_usable.
-      }
-      destruct (decidable.bool_decide (mss_path_vote marked = PathVoteNone)).
-      {
-        inversion Hstep; subst; clear Hstep.
-        apply mcp_liveness_set_path_vote_fast_preserves_usable_fast_state.
-        apply mcp_liveness_record_commit_vote_preserves_usable_fast_state.
-        exact Hmarked_usable.
-      }
-      {
-        inversion Hstep; subst; clear Hstep.
-        exact Hmarked_usable.
+        exists reconstructed.
+        split; assumption.
       }
     }
     {
       inversion Hstep; subst; clear Hstep.
-      exact Hmerged_usable.
+      unfold usable_fast_metablock_state,
+        usable_fast_metablock_evidence.
+      simpl.
+      exists reconstructed.
+      split; assumption.
     }
   Qed.
 
@@ -10902,10 +10881,12 @@ Section McpLivenessProofs.
       validators phase_gap recover_proposals sign_commit_entries
       valid_fast_metablock valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
     usable_fast_metablock_state s slot_state ->
     usable_fast_metablock_state s slot_state'.
-  Proof.
-    intros Hstep Husable.
+  Proof using Type fast_metablock_assignment_usable.
+    intros Hstep Hvalid Hslot Husable.
     unfold process_fast_metablock_and_due_mvba in Hstep.
     destruct
       (process_fast_metablock
@@ -10925,6 +10906,12 @@ Section McpLivenessProofs.
     eapply mcp_liveness_process_fast_metablock_preserves_usable_fast_state.
     {
       exact Hfast.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      reflexivity.
     }
     {
       exact Husable.
@@ -11909,7 +11896,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
@@ -11973,7 +11960,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (me : Validator) (s : SlotT) (mb : MetaBlockT)
@@ -12009,7 +11996,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
@@ -12065,7 +12052,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (me : Validator) (now : LocalTime) (s : SlotT) (mb : MetaBlockT)
@@ -12102,7 +12089,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (now : LocalTime) (me src : Validator) (s : SlotT)
@@ -12175,7 +12162,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (now : LocalTime) (me src : Validator) (s : SlotT)
@@ -12227,7 +12214,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (now : LocalTime) (me src : Validator) (s : SlotT)
@@ -12331,8 +12318,7 @@ Section McpLivenessProofs.
                   mss_own_vote_sent := mss_own_vote_sent slot_state;
                   mss_fast_block_sent := true;
                   mss_evidence :=
-                    merge_evidence s (metablock_evidence mb)
-                      (mss_evidence slot_state);
+                    metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
@@ -12397,8 +12383,7 @@ Section McpLivenessProofs.
                   mss_own_vote_sent := mss_own_vote_sent slot_state;
                   mss_fast_block_sent := true;
                   mss_evidence :=
-                    merge_evidence s (metablock_evidence mb)
-                      (mss_evidence slot_state);
+                    metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
@@ -12469,8 +12454,7 @@ Section McpLivenessProofs.
                   mss_own_vote_sent := mss_own_vote_sent slot_state;
                   mss_fast_block_sent := true;
                   mss_evidence :=
-                    merge_evidence s (metablock_evidence mb)
-                      (mss_evidence slot_state);
+                    metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
@@ -14062,7 +14046,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (now : LocalTime) (me src : Validator)
@@ -14447,7 +14431,7 @@ Section McpLivenessProofs.
           metablock_slot mb = s ->
           exists reconstructed,
             fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
+              s (metablock_evidence mb ++ evidence) =
                 Some reconstructed /\
             valid_fast_metablock reconstructed = true)
       (tr : list McpEventT) (net : McpNetworkT)
@@ -15409,7 +15393,7 @@ Section McpLivenessProofs.
           (vote_message_for decrypt_share sign_entry
              v s (get_slot_state s st_before)) /\
       tp_sent_at p = te_time ev.
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate Htimer Hdst Hactive Hdeadline Hnot_voted.
     destruct
       (mcp_honest_timer_step_event_runs_honest_handler_with_packet_tags
@@ -22577,7 +22561,7 @@ Section McpLivenessProofs.
                (vote_message_for decrypt_share sign_entry
                   v s (get_slot_state s sender_st_before))
                (mss_votes (get_slot_state s receiver_st_after)) = true)).
-  Proof using EqDecision1.
+  Proof using EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_fires_tight
@@ -23167,7 +23151,7 @@ Section McpLivenessProofs.
             (vote_message_for decrypt_share sign_entry
                v s (get_slot_state s sender_st_before))
             (mss_votes (get_slot_state s receiver_st_after)) = true)).
-  Proof using EqDecision1.
+  Proof using EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed_if_retained
@@ -23332,7 +23316,7 @@ Section McpLivenessProofs.
             (vote_message_for decrypt_share sign_entry
                v s (get_slot_state s sender_st_before))
             (mss_votes (get_slot_state s receiver_st_after)) = true)).
-  Proof using EqDecision1.
+  Proof using EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed_if_retained_tight
@@ -26245,7 +26229,7 @@ Section McpLivenessProofs.
     (outs, st', sent, timer_commands) ->
     usable_fast_metablock_state s (get_slot_state s st) ->
     usable_fast_metablock_state s (get_slot_state s st').
-  Proof.
+  Proof using Type fast_metablock_assignment_usable.
     intros Hhandler Husable.
     unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
     destruct tm as [phase_slot | phase_slot | phase_slot | phase_slot].
@@ -26900,7 +26884,7 @@ Section McpLivenessProofs.
         (vote_message_for decrypt_share sign_entry
            v s (get_slot_state s st_before))
         (mss_votes (get_slot_state s st_after)) = true.
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Htimer Hdst
       Hnot_voted Hvoted_after.
     destruct
@@ -27266,7 +27250,7 @@ Section McpLivenessProofs.
       valid_fallback_vote v vote = true /\
       tp_sent_at p = te_time ev /\
       slot_deadline s + phase_gap <= local_clock v (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Htimer Hdst
       Hnot_fallback Hpath_after Hvalid_own.
     destruct
@@ -28213,8 +28197,12 @@ Section McpLivenessProofs.
           destruct
             (decidable.bool_decide
                (metablock_for_slot msg_slot mb = true /\
-                valid_fast_metablock mb = true)).
+                valid_fast_metablock mb = true)) eqn:Hfast_guard.
           {
+            apply decidable.bool_decide_eq_true_1 in Hfast_guard.
+            destruct Hfast_guard as [Hfor_slot Hvalid_mb].
+            unfold metablock_for_slot in Hfor_slot.
+            apply decidable.bool_decide_eq_true_1 in Hfor_slot.
             destruct
               (process_fast_metablock_and_due_mvba
                  validators phase_gap recover_proposals sign_commit_entries
@@ -28752,8 +28740,12 @@ Section McpLivenessProofs.
           destruct
             (decidable.bool_decide
                (metablock_for_slot msg_slot mb = true /\
-                valid_fast_metablock mb = true)).
+                valid_fast_metablock mb = true)) eqn:Hfast_guard.
           {
+            apply decidable.bool_decide_eq_true_1 in Hfast_guard.
+            destruct Hfast_guard as [Hfor_slot Hvalid_mb].
+            unfold metablock_for_slot in Hfor_slot.
+            apply decidable.bool_decide_eq_true_1 in Hfor_slot.
             destruct
               (process_fast_metablock_and_due_mvba
                  validators phase_gap recover_proposals sign_commit_entries
@@ -29208,7 +29200,7 @@ Section McpLivenessProofs.
       (get_slot_state target_slot st) ->
     usable_fast_metablock_state target_slot
       (get_slot_state target_slot st').
-  Proof.
+  Proof using Type fast_metablock_assignment_usable.
     intros Hhandler Husable.
     destruct_effective_incoming_mcp_message src msg.
     {
@@ -29302,8 +29294,12 @@ Section McpLivenessProofs.
           destruct
             (decidable.bool_decide
                (metablock_for_slot msg_slot mb = true /\
-                valid_fast_metablock mb = true)).
+                valid_fast_metablock mb = true)) eqn:Hfast_guard.
           {
+            apply decidable.bool_decide_eq_true_1 in Hfast_guard.
+            destruct Hfast_guard as [Hfor_slot Hvalid_mb].
+            unfold metablock_for_slot in Hfor_slot.
+            apply decidable.bool_decide_eq_true_1 in Hfor_slot.
             destruct
               (process_fast_metablock_and_due_mvba
                  validators phase_gap recover_proposals sign_commit_entries
@@ -29319,6 +29315,12 @@ Section McpLivenessProofs.
                 mcp_liveness_process_fast_metablock_and_due_mvba_preserves_usable_fast_state.
               {
                 exact Hprocess.
+              }
+              {
+                exact Hvalid_mb.
+              }
+              {
+                exact Hfor_slot.
               }
               {
                 apply Hslot_state_usable.
@@ -29396,8 +29398,10 @@ Section McpLivenessProofs.
         (decidable.bool_decide
            (valid_fast_metablock mb = true /\
             metablock_slot mb = fast_slot /\
-            active_participating fast_slot st = true)).
+            active_participating fast_slot st = true)) eqn:Hfast_block_guard.
       {
+        apply decidable.bool_decide_eq_true_1 in Hfast_block_guard.
+        destruct Hfast_block_guard as [Hvalid_mb [Hslot_mb _Hactive]].
         destruct
           (process_fast_metablock_and_due_mvba
              validators phase_gap recover_proposals sign_commit_entries
@@ -29413,6 +29417,12 @@ Section McpLivenessProofs.
             mcp_liveness_process_fast_metablock_and_due_mvba_preserves_usable_fast_state.
           {
             exact Hprocess.
+          }
+          {
+            exact Hvalid_mb.
+          }
+          {
+            reflexivity.
           }
           {
             exact Husable.
@@ -34465,7 +34475,7 @@ Section McpLivenessProofs.
       slot_deadline s <= local_clock (tp_dst p_in) (te_time ev) /\
       vote_seen vote
         (mss_votes (get_slot_state s st_after)) = true.
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Hdeliver Hdst
       Hnot_voted Hvoted_after.
     destruct
@@ -34896,7 +34906,7 @@ Section McpLivenessProofs.
       tp_sent_at p = te_time ev /\
       slot_deadline s + phase_gap <=
         local_clock (tp_dst p_in) (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Hdeliver Hdst
       Hnot_fallback Hpath_after Hvalid_own.
     destruct
@@ -36153,7 +36163,7 @@ Section McpLivenessProofs.
       slot_deadline s <= local_clock v (te_time ev) /\
       vote_seen vote
         (mss_votes (get_slot_state s st_after)) = true.
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Hdst
       Hnot_voted Hvoted_after.
     pose proof Hstep as Hstep_original.
@@ -37076,7 +37086,7 @@ Section McpLivenessProofs.
       valid_fallback_vote v vote = true /\
       tp_sent_at p = te_time ev /\
       slot_deadline s + phase_gap <= local_clock v (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstep Hstate_before Hstate_after Hdst
       Hnot_fallback Hpath_after Hvalid_own.
     pose proof Hstep as Hstep_original.
@@ -38029,7 +38039,7 @@ Section McpLivenessProofs.
       fallback_vote_voter vote = v /\
       tp_sent_at p = te_time ev /\
       slot_deadline s + phase_gap <= local_clock v (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstar.
     revert st st'.
     induction Hstar as
@@ -38168,7 +38178,7 @@ Section McpLivenessProofs.
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
       slot_deadline s <= local_clock v (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hstar.
     revert st st'.
     induction Hstar as
@@ -38250,7 +38260,7 @@ Section McpLivenessProofs.
       vote_message_voter vote = v /\
       tp_sent_at p = te_time ev /\
       slot_deadline s <= local_clock v (te_time ev).
-  Proof using All.
+  Proof using All - fast_metablock_assignment_usable.
     intros Hhonest Hexec Hstate Hdst Hvoted.
     eapply mcp_liveness_timed_step_star_own_vote_sent_source_packet.
     {
@@ -44028,15 +44038,6 @@ Section McpLivenessProofs.
 
   Lemma
     mcp_liveness_delivered_fast_block_usable_in_later_state_from_open_unresolved
-      (fast_metablock_merge_usable :
-        forall s mb evidence,
-          valid_fast_metablock mb = true ->
-          metablock_slot mb = s ->
-          exists reconstructed,
-            fast_metablock_from_evidence
-              s (merge_evidence s (metablock_evidence mb) evidence) =
-                Some reconstructed /\
-            valid_fast_metablock reconstructed = true)
       (tr : list McpEventT) (net : McpNetworkT)
       (p : @timed_packet McpTimedParamsT)
       (outputs : list McpOutputT)
@@ -44194,7 +44195,7 @@ Section McpLivenessProofs.
       unfold usable_fast_metablock_state, usable_fast_metablock_evidence.
       eapply mcp_liveness_honest_net_handler_fast_block_merge_usable.
       {
-        exact fast_metablock_merge_usable.
+        exact fast_metablock_assignment_usable.
       }
       {
         exact Hhandler.
@@ -45495,7 +45496,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed
@@ -45703,7 +45704,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in.
     destruct
       (mcp_liveness_open_vote_timer_vote_observed_tight
@@ -46048,7 +46049,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hmvba_in _Hmvba_timer_event Hmvba_lower.
     destruct
@@ -46220,7 +46221,7 @@ Section McpLivenessProofs.
            (vote_message_for decrypt_share sign_entry
               sender s (get_slot_state s sender_st_before))
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hfallback_in _Hfallback_timer_event Hfallback_lower.
     destruct
@@ -46679,7 +46680,7 @@ Section McpLivenessProofs.
          (vote_message_for decrypt_share sign_entry
             sender s (get_slot_state s sender_st_before))
          (mss_votes (get_slot_state s st_before)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hmvba_in _Hmvba_timer_event Hmvba_lower.
@@ -46972,7 +46973,7 @@ Section McpLivenessProofs.
          (vote_message_for decrypt_share sign_entry
             sender s (get_slot_state s sender_st_before))
          (mss_votes (get_slot_state s st_before)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
       Hstate_timer Hfallback_in _Hfallback_timer_event Hfallback_lower.
@@ -58584,8 +58585,7 @@ Section McpLivenessProofs.
                   mss_own_vote_sent := mss_own_vote_sent slot_state;
                   mss_fast_block_sent := true;
                   mss_evidence :=
-                    merge_evidence s (metablock_evidence mb)
-                      (mss_evidence slot_state);
+                    metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
@@ -63028,7 +63028,7 @@ Section McpLivenessProofs.
           fallback_vote_voter expected = sender /\
           fallback_vote_seen expected
             (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_v Hv_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer
       Hmvba_in Htimer Hmvba_lower Hvote_step Hfallback_step
@@ -69487,7 +69487,7 @@ Section McpLivenessProofs.
          tn_state net_before_later dst = McpHonestState st_later /\
          vote_from_voter_seen sender
            (mss_votes (get_slot_state s st_later)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hfallback_in Hfallback_timer Hfallback_lower.
     destruct
@@ -69569,7 +69569,7 @@ Section McpLivenessProofs.
            tr (te_time ev_fallback_timer) dst (slot_number s) ->
        vote_from_voter_seen sender
          (mss_votes (get_slot_state s dst_st_before)) = true).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hfallback_in _Hfallback_timer_event Hfallback_lower Htr_timer
       Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer.
@@ -70308,7 +70308,7 @@ Section McpLivenessProofs.
         tr (te_time ev_fallback_timer) dst (slot_number s) ->
     vote_from_voter_seen sender
       (mss_votes (get_slot_state s dst_st_before)) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hvote_in Hvote_timer Htr_vote Hprefix_vote Hstep_vote
       _Hsuffix_vote Hstate_vote Hactive_sender Hnot_voted Hvote_lower
@@ -71124,7 +71124,7 @@ Section McpLivenessProofs.
     ~ mcp_slot_skipped_by_time
         tr (te_time ev_mvba_timer) dst (slot_number s) ->
     usable_fast_metablock_state s (get_slot_state s dst_st_before).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst
       Hsource_in Hp_event Hsender Hsrc Hdst_packet Hbody Hslot Hvalid
       Hsent_at Hpost_gst Hsource_lower_skew Hsource_upper Hmvba_in
@@ -71357,9 +71357,6 @@ Section McpLivenessProofs.
         (net_after_later:=net_after_mvba)
         (st_later:=dst_st_before).
     {
-      exact (mcp_liveness_valid_fast_metablock_merge_usable Henv).
-    }
-    {
       exact Hexec.
     }
     {
@@ -71488,7 +71485,7 @@ Section McpLivenessProofs.
     ~ mcp_slot_skipped_by_time
         tr (te_time ev_mvba_timer) dst (slot_number s) ->
     usable_fast_metablock_state s (get_slot_state s dst_st_before).
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig
       Hhonest_sender Hhonest_dst Hsource_in Hp_event Hsender Hsrc
       Hdst_packet Hbody Hslot Hvalid Hsent_at Hpost_gst Hsource_upper
@@ -71703,7 +71700,7 @@ Section McpLivenessProofs.
       slot_deadline s + phase_gap + 2 * clock_epsilon + timer_lag ->
     mss_path_vote (get_slot_state s sender_st_before) = PathVoteFast ->
     False.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig
       Hhonest_sender Hhonest_v Hv_in Htr_timer Hprefix_timer
       Hstep_timer Hsuffix_timer Hstate_timer Hmvba_in Htimer
@@ -71976,7 +71973,7 @@ Section McpLivenessProofs.
         tr (te_time ev_fallback_timer) dst (slot_number s) ->
     vote_from_voter_seen sender
       (mss_votes (get_slot_state s dst_st_before)) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_dst Hdst_in
       Hvote_in Hvote_timer Htr_vote Hprefix_vote Hstep_vote
       Hsuffix_vote Hstate_vote Hactive_sender Hvote_lower Hvote_upper
@@ -72290,7 +72287,7 @@ Section McpLivenessProofs.
       voter <> dst ->
       vote_from_voter_seen voter
         (mss_votes (get_slot_state s dst_st_before)) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_dst Hdst_in
       Hfallback_in Hfallback_timer Hfallback_lower Htr_fallback
       Hprefix_fallback Hstep_fallback Hsuffix_fallback Hstate_fallback
@@ -72450,7 +72447,7 @@ Section McpLivenessProofs.
       voter <> dst ->
       vote_from_voter_seen voter
         (mss_votes (get_slot_state s dst_st_before)) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_dst Hdst_in
       Hfallback_in Hfallback_timer Hfallback_lower Htr_fallback
       Hprefix_fallback Hstep_fallback Hsuffix_fallback Hstate_fallback
@@ -72763,7 +72760,7 @@ Section McpLivenessProofs.
           fallback_vote_voter expected = sender /\
           fallback_vote_seen expected
             (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_v Hv_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer
       Hmvba_in Htimer Hmvba_lower Hvote_step Hfallback_step
@@ -72902,7 +72899,7 @@ Section McpLivenessProofs.
           fallback_vote_voter expected = sender /\
           fallback_vote_seen expected
             (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_v Hv_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer
       Hmvba_in Htimer Hmvba_lower Hvote_step Hfallback_step
@@ -73930,7 +73927,7 @@ Section McpLivenessProofs.
       fallback_vote_voter expected = sender /\
       fallback_vote_seen expected
         (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hhonest_sender Hhonest_v Hv_in
       Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer Hstate_timer
       Hmvba_in Htimer Hmvba_lower Hvote_step Hfallback_step
@@ -80335,7 +80332,7 @@ Section McpLivenessProofs.
         fallback_vote_voter expected = u /\
         fallback_vote_seen expected
           (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal
       Hin Hhonest_v Helig _Hopen_in _Hinput _Hopened
       Hmvba_in Htimer Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
@@ -80647,7 +80644,7 @@ Section McpLivenessProofs.
       PathVoteFallback \/
     mss_path_vote (get_slot_state s sender_st_before) =
       PathVoteFast.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hin Helig Hsender_in Hsender_honest
       Hfallback_in Hfallback_timer Htr_fallback Hprefix_fallback
       Hstep_fallback Hsuffix_fallback Hstate_fallback Hsender_vote_step
@@ -80919,7 +80916,7 @@ Section McpLivenessProofs.
         fallback_vote_voter expected = u /\
         fallback_vote_seen expected
           (mss_fallback_votes slot_state_after_fallback) = true.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Hhonest_v Helig Hopen_in Hinput
       Hopened Hmvba_in Htimer Htr_timer Hprefix_timer Hstep_timer
       Hsuffix_timer Hstate_timer Hmvba_global Hmvba_local Hmvba_time
@@ -81207,7 +81204,7 @@ Section McpLivenessProofs.
     mcp_mvba_valid_proposal_by_time
       tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s)
       participant s.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hparticipant_honest Hparticipant.
     destruct Hparticipant as [Hopened_cutoff
@@ -81898,7 +81895,7 @@ Section McpLivenessProofs.
         receiver (slot_number s) ->
     mcp_mvba_all_participating_honest_proposed_by_time
       tr (mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s) s.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved participant Hparticipant_honest Hparticipating.
     eapply
@@ -81940,7 +81937,7 @@ Section McpLivenessProofs.
         (mcp_liveness_mvba_callback_deadline
            conductor_open_lag timer_lag mvba_latency s)
         s mb.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved.
     assert
@@ -84235,7 +84232,7 @@ Section McpLivenessProofs.
       te_time deliver_ev <=
         mcp_liveness_observation_deadline
           network_delta phase_gap conductor_open_lag mvba_latency s.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hsender_honest Hcommon.
     destruct Hcommon as [Hvalid_mb [Hslot_mb [Hcallbacks _Hagreement]]].
@@ -84440,7 +84437,7 @@ Section McpLivenessProofs.
         te_time ev <=
           mcp_liveness_observation_deadline
             network_delta phase_gap conductor_open_lag mvba_latency s.
-  Proof using Type EqDecision1.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hreceiver_unresolved Hcommon.
     set (honest_validators := List.filter node_is_honest validators).
@@ -84946,7 +84943,8 @@ Section McpLivenessProofs.
       (mcp_liveness_observation_deadline
          network_delta phase_gap conductor_open_lag mvba_latency s)
       receiver (slot_number s).
-  Proof using Type EqDecision1 validators_nodup.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable
+    validators_nodup.
     intros Hexec Henv Hcausal Hin Helig Hreceiver_honest Hreceiver_in
       Hcommon.
     set
@@ -87840,7 +87838,8 @@ Section McpLivenessProofs.
       mcp_fast_block_honest_vote_causality_for_slot tr s) ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
-  Proof using Type EqDecision1 validators_all validators_nodup.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable
+    validators_all validators_nodup.
     intros Hexec Henv Hcausal.
     eapply mcp_liveness_property_from_completed_watched_slots_by_deadline.
     {
@@ -87884,7 +87883,8 @@ Section McpLivenessProofs.
     mcp_fast_block_honest_vote_causality tr ->
     mcp_liveness_property
       GST ell conductor_open_lag mvba_latency watched_slots tr.
-  Proof using Type EqDecision1 validators_all validators_nodup.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable
+    validators_all validators_nodup.
     intros Hexec Henv Hcausal.
     eapply mcp_liveness_property_from_watched_fast_block_causality.
     {
@@ -87925,7 +87925,8 @@ Section McpLivenessProofs.
       try_fast_metablock try_fast_commit_certificate try_fallback_metablock
       byzantine_init byzantine_net_handler byzantine_input_handler
       byzantine_startup_handler byzantine_timer_handler local_clock.
-  Proof using Type EqDecision1 validators_all validators_nodup.
+  Proof using Type EqDecision1 fast_metablock_assignment_usable
+    validators_all validators_nodup.
     intros Hcausality.
     unfold mcp_liveness_statement.
     intros GST ell conductor_open_lag timer_lag mvba_latency
