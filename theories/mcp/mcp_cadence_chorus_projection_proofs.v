@@ -7158,14 +7158,19 @@ Section McpCadenceChorusProjectionProofs.
 
   (**
     Step-level witness retained for liveness transfer.  Besides pairing the
-    two real timed steps, it records the simulation invariant immediately
-    before and after them.  The remaining source suffix identifies the
-    Byzantine replay cursor at each boundary.
+    two real timed steps, it records the actual initialized source prefix and
+    the simulation invariant immediately before and after them.  The prefix
+    makes the source-state witnesses usable for trace invariants; the remaining
+    source suffix identifies the Byzantine replay cursor at each boundary.
   *)
   Definition cadence_timed_step_projects
       (source_event : SourceEventT)
       (target_event : @timed_event TargetTimedParams) : Prop :=
-    exists rest source_before source_after target_before target_after,
+    exists prefix rest
+        source_before source_after target_before target_after,
+      source_trace = prefix ++ source_event :: rest /\
+      @initialized_timed_execution
+        SourceTimedParams prefix source_before /\
       @timed_step SourceTimedParams
         source_before source_after source_event /\
       @timed_step TargetTimedParams
@@ -7226,8 +7231,10 @@ Section McpCadenceChorusProjectionProofs.
       @event_startup SourceTimedParams v source_event.
   Proof.
     intros
-      (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & Hbefore & Hafter & _Htimer) v.
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & _Htrace & _Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & _Htimer) v.
     assert
       (Hsource_started_before :
         tn_started source_before = tn_started target_before).
@@ -7324,8 +7331,10 @@ Section McpCadenceChorusProjectionProofs.
     te_time source_event = te_time target_event.
   Proof.
     intros
-      (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & _Hbefore & Hafter & _Htimer).
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & _Htrace & _Hprefix & Hsource_step & Htarget_step
+       & _Hbefore & Hafter & _Htimer).
     destruct (timed_step_time Hsource_step) as [_ Hsource_time].
     destruct (timed_step_time Htarget_step) as [_ Htarget_time].
     pose proof (cadence_projected_time Hafter) as Hfinal_time.
@@ -7347,8 +7356,9 @@ Section McpCadenceChorusProjectionProofs.
   Proof.
     intros Hprojects Htarget_sent Htarget_watched.
     destruct Hprojects as
-      (rest & source_before & source_after & target_before & target_after
-       & Hsource_step & Htarget_step & Hbefore & Hafter
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & _Htrace & _Hprefix & Hsource_step & Htarget_step & Hbefore & Hafter
        & Hsource_sent_by_time & Htimer_projects & Hschedule_projects).
     assert
       (Htarget_after :
@@ -7658,8 +7668,9 @@ Section McpCadenceChorusProjectionProofs.
     split.
     {
       destruct Hstep_projects as
-        (rest & source_before & source_after & target_before & target_after
-         & Hsource_step & Htarget_step & Hbefore & Hafter
+        (prefix & rest
+         & source_before & source_after & target_before & target_after
+         & _Htrace & _Hprefix & Hsource_step & Htarget_step & Hbefore & Hafter
          & _Hsource_sent_by_time
          & Htimer_projects & _Hschedule_projects).
       exact
@@ -7705,8 +7716,9 @@ Section McpCadenceChorusProjectionProofs.
     split.
     {
       destruct Hstep_projects as
-        (rest & source_before & source_after & target_before & target_after
-         & Hsource_step & Htarget_step & Hbefore & Hafter
+        (prefix & rest
+         & source_before & source_after & target_before & target_after
+         & _Htrace & _Hprefix & Hsource_step & Htarget_step & Hbefore & Hafter
          & _Hsource_sent_by_time
          & Htimer_projects & Hschedule_projects).
       exact
@@ -18920,7 +18932,15 @@ Section McpCadenceChorusProjectionProofs.
         {
           constructor.
           {
-            exists suffix, source0, source1, target, target1.
+            exists prefix, suffix, source0, source1, target, target1.
+            split.
+            {
+              exact Htrace.
+            }
+            split.
+            {
+              exact Hprefix.
+            }
             split.
             {
               exact Hstep.
@@ -19495,6 +19515,246 @@ Section McpCadenceChorusProjectionProofs.
     {
       exact (Houtput v pv Houtput_target).
     }
+  Qed.
+
+  Lemma cadence_network_projects_honest_states
+      (remaining : list SourceEventT)
+      (source : @timed_network SourceTimedParams)
+      (target : @timed_network TargetTimedParams)
+      (v : Validator) :
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      remaining source target ->
+    node_is_honest v = true ->
+    exists source_local target_local,
+      tn_state source v = CadenceHonestNodeState source_local /\
+      tn_state target v = McpHonestState target_local /\
+      cadence_honest_chorus_state_projects
+        watched_slot (cls_chorus source_local) target_local.
+  Proof.
+    intros Hprojects Hhonest.
+    pose proof (cadence_projected_states Hprojects v) as Hnode.
+    inversion Hnode as
+      [source_local target_local Hhonest' Hlocal
+      | source_byzantine Hbyzantine];
+      subst.
+    {
+      match goal with
+      | Hsource_generated :
+          CadenceHonestNodeState source_local = tn_state source v,
+        Htarget_generated :
+          McpHonestState target_local = tn_state target v |- _ =>
+          rename Hsource_generated into Hsource_state;
+          rename Htarget_generated into Htarget_state
+      end.
+      exists source_local, target_local.
+      split.
+      {
+        symmetry.
+        exact Hsource_state.
+      }
+      split.
+      {
+        symmetry.
+        exact Htarget_state.
+      }
+      {
+        exact Hlocal.
+      }
+    }
+    {
+      congruence.
+    }
+  Qed.
+
+  (**
+    Bounded-time completion transfers from the projected standalone Chorus
+    trace back to the executable Cadence trace.  Completion is stateful, so
+    unlike finalization this proof cannot rely only on event-output projection:
+    if the paired source step already had the slot completed, the initialized
+    source prefix recorded by [cadence_timed_step_projects] supplies the earlier
+    completion event.
+  *)
+  Lemma cadence_completed_by_time_from_projected_trace
+      (target_events : list (@timed_event TargetTimedParams))
+      (deadline : GlobalTime)
+      (v : Validator) :
+    List.Forall2
+      cadence_timed_step_projects source_trace target_events ->
+    node_is_honest v = true ->
+    mcp_slot_completed_by_time
+      target_events deadline v (slot_number watched_slot) ->
+    cadence_slot_completed_by_time
+      source_trace deadline v (slot_number watched_slot).
+  Proof.
+    intros Hsteps Hhonest Hcompleted.
+    destruct Hcompleted as
+      [target_event
+        [Hin_target [Htarget_time Htarget_completed_output]]].
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hsteps Hin_target)
+      as [source_event [Hin_source Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects)
+      as Hprojected_time.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter
+       & _Hsource_sent_by_time & _Htimer_projects & _Hschedule_projects).
+    destruct
+      (cadence_network_projects_honest_states
+         Hbefore Hhonest)
+      as [source_local_before
+        [target_local_before
+          [Hsource_state_before
+            [Htarget_state_before Hlocal_before]]]].
+    destruct
+      (mcp_timed_step_completed_output_matches_post_state
+         (net:=target_before) (net':=target_after)
+         (ev:=target_event) v (st:=target_local_before)
+         (slot_number watched_slot)
+         Htarget_step Htarget_state_before Htarget_completed_output)
+      as [target_local_after
+        [Htarget_state_after Htarget_completed_state]].
+    destruct
+      (cadence_network_projects_honest_states
+         Hafter Hhonest)
+      as [source_local_after
+        [target_local_after'
+          [Hsource_state_after
+            [Htarget_state_after' Hlocal_after]]]].
+    assert
+      (Hwrapped_target_after :
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ReplayState target_local_after) =
+        (@McpHonestState
+           Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
+           ReplayState target_local_after')).
+    {
+      exact
+        (eq_trans
+           (eq_sym Htarget_state_after)
+           Htarget_state_after').
+    }
+    inversion Hwrapped_target_after; subst target_local_after'.
+        assert
+          (Hsource_completed_state :
+            slot_number_completed
+              (slot_number watched_slot)
+              (mls_completed_slots (cls_chorus source_local_after)) = true).
+        {
+          rewrite (cadence_projected_completed Hlocal_after).
+          exact Htarget_completed_state.
+        }
+        destruct
+          (cadence_timed_step_completed_slots_source_for_node
+             (net:=source_before) (net':=source_after)
+             (ev:=source_event)
+             (st:=source_local_before) (st':=source_local_after)
+             v Hsource_step Hsource_state_before Hsource_state_after
+             (slot_number watched_slot) Hsource_completed_state)
+          as [Hsource_completed_before | Hsource_completed_output].
+        {
+          assert
+            (Hinitial_state :
+              tn_state
+                (@timed_init_network SourceTimedParams) v =
+              CadenceHonestNodeState cadence_initial_local_state).
+          {
+            replace
+              (tn_state (@timed_init_network SourceTimedParams) v)
+              with
+                (@cadence_initial_node_state
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert CadenceByzantineData
+                   node_is_honest cadence_byzantine_init v)
+              by reflexivity.
+            unfold cadence_initial_node_state.
+            rewrite Hhonest.
+            reflexivity.
+          }
+          destruct
+            (cadence_timed_step_star_completed_slots_source_for_node
+               (net:=@timed_init_network SourceTimedParams)
+               (net':=source_before) (tr:=prefix)
+               (st:=cadence_initial_local_state)
+               (st':=source_local_before)
+               v Hprefix Hinitial_state Hsource_state_before
+               (slot_number watched_slot) Hsource_completed_before)
+            as [Hinitial_completed
+               | [completed_event
+                    [Hin_completed Hcompleted_output]]].
+          {
+            cbn in Hinitial_completed.
+            discriminate.
+          }
+          {
+            exists completed_event.
+            split.
+            {
+              rewrite Htrace.
+              apply in_app_iff.
+              left.
+              exact Hin_completed.
+            }
+            split.
+            {
+              pose proof
+                (@event_time_in_timed_step_star_bounds
+                   SourceTimedParams
+                   (@timed_init_network SourceTimedParams)
+                   source_before prefix completed_event
+                   Hprefix Hin_completed)
+                as [_ Hcompleted_before_source].
+              destruct (timed_step_time Hsource_step)
+                as [Hsource_before_event _Hsource_after_event].
+              eapply Nat.le_trans.
+              {
+                exact Hcompleted_before_source.
+              }
+              eapply Nat.le_trans.
+              {
+                exact (Nat.lt_le_incl _ _ Hsource_before_event).
+              }
+              {
+                exact
+                  (@eq_ind_r nat
+                     (te_time target_event)
+                     (fun t => (t <= deadline)%nat)
+                     Htarget_time
+                     (te_time source_event)
+                     Hprojected_time).
+              }
+            }
+            {
+              exact Hcompleted_output.
+            }
+          }
+        }
+        {
+          exists source_event.
+          split.
+          {
+            exact Hin_source.
+          }
+          split.
+          {
+            exact
+              (@eq_ind_r nat
+                 (te_time target_event)
+                 (fun t => (t <= deadline)%nat)
+                 Htarget_time
+                 (te_time source_event)
+                 Hprojected_time).
+          }
+          {
+            exact Hsource_completed_output.
+          }
+        }
   Qed.
 
   Lemma cadence_public_liveness_conductor_safety_environment
