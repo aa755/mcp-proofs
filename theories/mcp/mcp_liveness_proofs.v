@@ -17772,8 +17772,8 @@ Section McpLivenessProofs.
     @bounded_queue_same_contents_delivery_after McpTimedParamsT
       GST network_delta queue_capacity
       (fun p =>
-        node_is_honest (tp_sender p) = true /\
-        node_is_honest (tp_dst p) = true)
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
       tr (tn_time net).
   Proof.
     intros Henv.
@@ -17792,6 +17792,7 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     @sent_in_trace McpTimedParamsT p tr ->
+    In (mcp_message_slot (tp_body p)) watched_slots ->
     @honest_node Validator node_is_honest (tp_sender p) ->
     @honest_node Validator node_is_honest (tp_dst p) ->
     GST <= tp_sent_at p ->
@@ -17799,7 +17800,7 @@ Section McpLivenessProofs.
     @delivered_same_contents_in_trace_by McpTimedParamsT
       p (gst_delivery_deadline GST network_delta (tp_sent_at p)) tr.
   Proof.
-    intros Henv Hsent Hsender_honest Hdst_honest
+    intros Henv Hsent Hwatched Hsender_honest Hdst_honest
       Hpost_gst Hdeadline_reached.
     pose proof (mcp_liveness_reliable_delivery Henv) as Hreliable.
     unfold same_contents_reliable_delivery_across_gst in Hreliable.
@@ -17829,7 +17830,7 @@ Section McpLivenessProofs.
     }
     pose proof
       (Hreliable p Hsent
-         (conj Hsender_honest Hdst_honest)
+         (conj (conj Hsender_honest Hdst_honest) Hwatched)
          Hreliable_deadline_reached)
       as Hdelivered.
     exact
@@ -18300,7 +18301,7 @@ Section McpLivenessProofs.
       }
       pose proof
         (Hsync p Hsent_trace
-           Hreliable
+           (conj Hreliable Hwatched_packet)
            Hpost_gst_packet
            Hdeadline_packet Hretained_packet)
         as Hdelivered.
@@ -18481,7 +18482,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p)
-           Henv Hsent Hpacket_sender_honest
+           Henv Hsent Hwatched_packet Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as [delivered_packet [Hsame
           [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]]]].
@@ -18730,7 +18731,23 @@ Section McpLivenessProofs.
         exact Hsent.
       }
       {
-        exact Hreliable.
+        split.
+        {
+          exact Hreliable.
+        }
+        {
+          pose proof
+            (mcp_liveness_fallback_vote_and_messages_for_slot_voter
+               v s slot_state_after_vote
+               (fallback_vote:=fallback_vote) (sent_chunks:=sent_chunks)
+               Hfallback_vote)
+            as [Hvote_slot _].
+          pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
+          simpl in Hmessage_slot.
+          rewrite <- Hvote_slot in Hwatched.
+          rewrite <- Hmessage_slot in Hwatched.
+          exact Hwatched.
+        }
       }
       {
         exact Hpost_gst.
@@ -19132,7 +19149,7 @@ Section McpLivenessProofs.
           exact Hwatched.
         }
         pose proof
-          (Hsync p Hsent_trace Hreliable Hpost_gst_packet
+          (Hsync p Hsent_trace (conj Hreliable Hwatched_packet) Hpost_gst_packet
              Hdeadline_packet Hretained_packet)
           as Hdelivered.
         assert
@@ -19355,7 +19372,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p)
-           Henv Hsent Hpacket_sender_honest
+           Henv Hsent Hwatched_packet Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as [delivered_packet [Hsame
           [deliver_ev [Hin_deliver [Hdelivered_event Hdeliver_time]]]]].
@@ -19777,7 +19794,7 @@ Section McpLivenessProofs.
            (queue_capacity:=queue_capacity)
            (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) (p:=p_commit)
-           Henv Hsent Hpacket_sender_honest
+           Henv Hsent Hwatched_packet Hpacket_sender_honest
            Hpacket_dst_honest Hpost_gst_packet Hdeadline_packet)
         as Hdelivered.
       rewrite <- Hsent_at.
@@ -22915,6 +22932,7 @@ Section McpLivenessProofs.
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
     @sent_in_trace McpTimedParamsT p tr ->
+    In (mcp_message_slot (tp_body p)) watched_slots ->
     @honest_node Validator node_is_honest (tp_sender p) ->
     @honest_node Validator node_is_honest (tp_dst p) ->
     GST <= tp_sent_at p ->
@@ -22928,7 +22946,7 @@ Section McpLivenessProofs.
       te_time deliver_ev <=
         gst_delivery_deadline GST network_delta (tp_sent_at p).
   Proof.
-    intros Hexec Henv Hsent Hsender_honest Hdst_honest
+    intros Hexec Henv Hsent Hwatched Hsender_honest Hdst_honest
       Hpost_gst Hdeadline_reached.
     assert (Hpacket_reliable : mcp_reliable_packet p).
     {
@@ -22968,7 +22986,7 @@ Section McpLivenessProofs.
       exact Hdeadline_reached.
     }
     destruct
-      (Hsync p Hsent Hpacket_reliable
+      (Hsync p Hsent (conj Hpacket_reliable Hwatched)
          Hreliable_deadline_reached)
       as [delivered_packet [Hsame
         [deliver_ev [Hdelivery_in [Hdelivery_kind Hdelivery_time_le]]]]].
@@ -65879,6 +65897,10 @@ Section McpLivenessProofs.
       as [delivered_packet [deliver_ev [outputs [new_packets
         [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]].
     {
+      rewrite Hpacket_slot.
+      exact Hwatched.
+    }
+    {
       rewrite Hsender.
       exact Hhonest_v.
     }
@@ -69755,7 +69777,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace
+         Hexec Henv Hsent_trace Hwatched_packet
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -70202,7 +70224,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace
+         Hexec Henv Hsent_trace Hwatched_packet
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -70589,7 +70611,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace
+         Hexec Henv Hsent_trace Hwatched_packet
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -70967,7 +70989,7 @@ Section McpLivenessProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (p:=p)
-         Hexec Henv Hsent_trace
+         Hexec Henv Hsent_trace Hwatched_packet
          (proj1 Hpacket_reliable) (proj2 Hpacket_reliable)
          Hpost_gst_packet Hdeadline_reached_packet)
       as [delivered_packet
@@ -84066,7 +84088,8 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_sent_packet_delivered_by_deadline
          (p:=p) Hexec Henv Hsent
-         Hpacket_sender_honest Hpacket_dst_honest Hpost_gst Hdeadline_reached)
+         Hwatched_packet Hpacket_sender_honest Hpacket_dst_honest
+         Hpost_gst Hdeadline_reached)
       as [delivered_packet [deliver_ev [outputs [new_packets
         [Hsame [Hdeliver_in [Hdeliver_kind Hdeliver_time]]]]]]].
     unfold same_packet_contents in Hsame.

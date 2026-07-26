@@ -1923,15 +1923,20 @@ Section McpTheoremStatements.
         active_slot_bound * (network_delta + 1) <
       queue_capacity;
     (**
-      Every honest-to-honest packet is delivered by the paper's reliable
-      partial-synchrony deadline, including packets sent before GST.  Delivery
-      identifies packets by their operational contents rather than the ghost
-      [tp_id], so the contract is stable under projection from a composed
-      Cadence execution that filters unrelated traffic.
+      Every honest-to-honest packet for a watched slot is delivered by the
+      paper's reliable partial-synchrony deadline, including packets sent
+      before GST.  Restricting this internal, watched-instance theorem to the
+      relevant packets weakens its premise; the composed Cadence theorem uses
+      the paper's global honest-channel contract and projects the covered
+      packets into each watched Chorus instance.  Delivery identifies packets
+      by their operational contents rather than the ghost [tp_id].
     *)
     mcp_liveness_reliable_delivery :
       @same_contents_reliable_delivery_across_gst McpTimedParamsT
-        GST network_delta mcp_reliable_packet
+        GST network_delta
+        (fun p =>
+          mcp_reliable_packet p /\
+          In (mcp_message_slot (tp_body p)) watched_slots)
         tr (tn_time net);
     (**
       External inputs are signature-safe at the MVBA/module boundary.  This is
