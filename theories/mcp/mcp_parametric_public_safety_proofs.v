@@ -15937,6 +15937,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     te_kind ev =
       @TimedEventInput McpParametricTimedParamsT
@@ -15944,8 +15945,9 @@ Section McpParametricPublicSafetyProofs.
     mcp_input_sigs_safe_for_vote_provenance_by_time
       tr (te_time ev) inp.
   Proof.
-    intros Henv Hev Hkind.
-    pose proof (mcp_liveness_external_input_sigs_safe Henv) as Hinputs.
+    intros _Henv Hauth Hev Hkind.
+    pose proof
+      (mcp_parametric_liveness_external_input_sigs_safe Hauth) as Hinputs.
     unfold mcp_trace_external_input_sigs_safe in Hinputs.
     eapply Hinputs.
     {
@@ -15974,6 +15976,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     te_time ev <= t ->
     te_kind ev =
@@ -15981,7 +15984,7 @@ Section McpParametricPublicSafetyProofs.
         h inp outputs new_packets timer_commands ->
     mcp_input_sigs_safe_for_vote_provenance_by_time tr t inp.
   Proof.
-    intros Henv Hev Hle Hkind.
+    intros Henv Hauth Hev Hle Hkind.
     eapply mcp_input_sigs_safe_for_vote_provenance_by_time_monotone.
     {
       exact Hle.
@@ -15990,6 +15993,9 @@ Section McpParametricPublicSafetyProofs.
       eapply mcp_liveness_environment_input_sigs_safe.
       {
         exact Henv.
+      }
+      {
+        exact Hauth.
       }
       {
         exact Hev.
@@ -16014,6 +16020,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     te_time ev <= t ->
     @slot_vote_phase_step
@@ -16029,8 +16036,9 @@ Section McpParametricPublicSafetyProofs.
     Some (root, proposer_sig) ->
     mcp_signature_vote_provenance_by_time tr t proposer_sig.
   Proof.
-    intros Henv Hev Hle Hvote_step Hin_proposer Hdecoded.
-    pose proof (mcp_liveness_fallback_decoded_sigs_safe Henv)
+    intros _Henv Hauth Hev Hle Hvote_step Hin_proposer Hdecoded.
+    pose proof
+      (mcp_parametric_liveness_fallback_decoded_sigs_safe Hauth)
       as Hdecoded_safe.
     eapply mcp_signature_vote_provenance_by_time_monotone.
     {
@@ -16734,6 +16742,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr final_net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
     tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
@@ -16741,7 +16750,7 @@ Section McpParametricPublicSafetyProofs.
       tr (te_time ev) s_sent mb_sent.
   Proof.
     intros Hparametric Hstep Hshape Hstate_safe Hpackets_safe Hlive
-      Hev Hin Hbody.
+      Hauth Hev Hin Hbody.
     eapply mcp_parametric_timed_step_sent_fast_block_sigs_safe_from_network_invariants.
     {
       exact Hparametric.
@@ -16763,6 +16772,9 @@ Section McpParametricPublicSafetyProofs.
       eapply mcp_liveness_environment_input_sigs_safe.
       {
         exact Hlive.
+      }
+      {
+        exact Hauth.
       }
       {
         exact Hev.
@@ -26689,6 +26701,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr_full final_net ->
+    McpParametricLivenessAuthenticityEnvironment tr_full ->
     @timed_step_star McpParametricTimedParamsT net net' tr ->
     mcp_parametric_network_state_shape_consistent net ->
     mcp_parametric_network_state_chunks_sigs_safe tr_full t net ->
@@ -26714,7 +26727,7 @@ Section McpParametricPublicSafetyProofs.
       mcp_message_sigs_safe_for_vote_provenance_by_time
         tr_full t (tp_body p)).
   Proof.
-    intros Henv Hlive Hstar.
+    intros Henv Hlive Hauth Hstar.
     induction Hstar as [net0 | net1 net2 net3 ev tr_tail Hstep _ IH].
     {
       intros Hshape Hchunks Hevidence Hfallback Hretained Hbuffered Hstate
@@ -26746,6 +26759,7 @@ Section McpParametricPublicSafetyProofs.
         all:
           eapply mcp_liveness_environment_input_sigs_safe_at_later_time;
           try exact Hlive;
+          try exact Hauth;
           try exact Hkind.
         all:
           try
@@ -26782,6 +26796,9 @@ Section McpParametricPublicSafetyProofs.
           mcp_liveness_environment_fallback_decoded_sigs_safe_at_later_time.
         {
           exact Hlive.
+        }
+        {
+          exact Hauth.
         }
         {
           eapply Hin_full.
@@ -27121,6 +27138,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr final_net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     (forall ev0 p,
       In ev0 tr ->
@@ -27143,7 +27161,7 @@ Section McpParametricPublicSafetyProofs.
       mcp_parametric_network_packets_sigs_safe
         tr (te_time ev) net_before.
   Proof.
-    intros Hparametric Hexec Hlive Hev Hsent.
+    intros Hparametric Hexec Hlive Hauth Hev Hsent.
     pose proof
       (@timed_step_star_event_step
          McpParametricTimedParamsT
@@ -27191,6 +27209,9 @@ Section McpParametricPublicSafetyProofs.
       eapply mcp_liveness_environment_input_sigs_safe_at_later_time.
       {
         exact Hlive.
+      }
+      {
+        exact Hauth.
       }
       {
         apply in_or_app.
@@ -27340,6 +27361,7 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr final_net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     exists pre post net_before net_after,
       tr = pre ++ ev :: post /\
@@ -27356,7 +27378,7 @@ Section McpParametricPublicSafetyProofs.
       mcp_parametric_network_packets_sigs_safe
         tr (te_time ev) net_before.
   Proof.
-    intros Hparametric Hexec Hlive Hev.
+    intros Hparametric Hexec Hlive Hauth Hev.
     pose proof
       (@timed_step_star_event_step
          McpParametricTimedParamsT
@@ -27394,7 +27416,7 @@ Section McpParametricPublicSafetyProofs.
          (net':=net_before)
          (tr:=pre)
          (t:=te_time ev)
-         Hparametric Hlive Hprefix)
+         Hparametric Hlive Hauth Hprefix)
       as [Hshape [Hchunks [_Hevidence
         [_Hfallback [_Hretained
           [_Hbuffered [Hstate [Hpackets _Hsent]]]]]]]].
@@ -27482,13 +27504,14 @@ Section McpParametricPublicSafetyProofs.
     McpLivenessEnvironment
       slot_at GST ell conductor_open_lag timer_lag mvba_latency
       active_slot_bound queue_capacity watched_slots tr net ->
+    McpParametricLivenessAuthenticityEnvironment tr ->
     In ev tr ->
     In p_sent (@event_sent_packets McpParametricTimedParamsT ev) ->
     tp_body p_sent = MMsgFastBlock s_sent mb_sent ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time
       tr (te_time ev) s_sent mb_sent.
   Proof.
-    intros Hparametric Hexec Hlive Hev Hp_sent Hbody.
+    intros Hparametric Hexec Hlive Hauth Hev Hp_sent Hbody.
     destruct
       (mcp_parametric_prefix_network_sig_invariants_from_liveness_environment_derived
          (GST:=GST) (ell:=ell)
@@ -27498,7 +27521,7 @@ Section McpParametricPublicSafetyProofs.
          (queue_capacity:=queue_capacity)
          (watched_slots:=watched_slots)
          (tr:=tr) (final_net:=net)
-         ev Hparametric Hexec Hlive Hev)
+         ev Hparametric Hexec Hlive Hauth Hev)
       as [pre [post [net_before [net_after
         [Htr [Hprefix [Hstep [_Hsuffix
           [Hshape [Hchunks [Hstate Hpackets]]]]]]]]]]].
@@ -27521,6 +27544,9 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Hlive.
+    }
+    {
+      exact Hauth.
     }
     {
       apply in_or_app.
@@ -27683,7 +27709,7 @@ Section McpParametricPublicSafetyProofs.
     intros Hparametric.
     unfold mcp_parametric_liveness_statement, mcp_liveness_statement.
     intros GST ell conductor_open_lag timer_lag mvba_latency
-      active_slot_bound queue_capacity watched_slots tr net Hexec Henv.
+      active_slot_bound queue_capacity watched_slots tr net Hexec Henv Hauth.
     eapply
       (mcp_liveness_property_from_fast_block_causality
          (mcp_liveness_valid_fast_metablock_merge_usable Henv)).
@@ -27705,6 +27731,9 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       exact Henv.
+    }
+    {
+      exact Hauth.
     }
     {
       exact Hev.
@@ -27758,6 +27787,26 @@ Section McpParametricPublicSafetyProofs.
     }
     {
       apply mcp_parametric_liveness_statement_holds.
+    }
+  Qed.
+
+  Lemma mcp_parametric_liveness_authenticity_from_module_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpParametricEventT) (net : McpParametricNetworkT) :
+    McpLivenessModuleEnvironment
+      slot_at GST ell conductor_open_lag timer_lag mvba_latency
+      active_slot_bound queue_capacity watched_slots tr net ->
+    McpParametricLivenessAuthenticityEnvironment tr.
+  Proof.
+    intros Hmodule.
+    constructor.
+    {
+      exact (mcp_liveness_module_external_input_sigs_safe Hmodule).
+    }
+    {
+      exact (mcp_liveness_module_fallback_decoded_sigs_safe Hmodule).
     }
   Qed.
 
@@ -27914,6 +27963,10 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Henv_liveness.
       }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
+      }
     }
   Qed.
 
@@ -28067,6 +28120,10 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Henv_liveness.
       }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
+      }
     }
   Qed.
 
@@ -28217,6 +28274,10 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Henv_liveness.
       }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
+      }
     }
   Qed.
 
@@ -28365,6 +28426,10 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Henv_liveness.
       }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
+      }
     }
   Qed.
 
@@ -28510,6 +28575,10 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact Henv_liveness.
+      }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
       }
     }
   Qed.
@@ -28659,6 +28728,10 @@ Section McpParametricPublicSafetyProofs.
       }
       {
         exact Henv_liveness.
+      }
+      {
+        eapply mcp_parametric_liveness_authenticity_from_module_environment.
+        exact Hmodule_liveness.
       }
     }
   Qed.

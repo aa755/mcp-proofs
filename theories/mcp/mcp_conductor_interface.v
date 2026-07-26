@@ -2062,10 +2062,6 @@ Section McpConductorInterface.
         mcp_liveness_module_queue_capacity_bound Hmodule;
       mcp_liveness_reliable_delivery :=
         mcp_liveness_module_reliable_delivery Hmodule;
-      mcp_liveness_external_input_sigs_safe :=
-        mcp_liveness_module_external_input_sigs_safe Hmodule;
-      mcp_liveness_fallback_decoded_sigs_safe :=
-        mcp_liveness_module_fallback_decoded_sigs_safe Hmodule;
       mcp_liveness_conductor_opens_watched_slots :=
         mcp_conductor_liveness_opens_watched_slots Hconductor;
       mcp_liveness_conductor_no_early_open :=

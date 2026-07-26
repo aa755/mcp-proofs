@@ -462,6 +462,30 @@ Section McpParametricTheoremStatements.
         False
   }.
 
+  Let McpParametricTimedParamsT : TimedParams :=
+    McpTimedParams
+      (validators:=validators)
+      validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      mcp_validator_sign_proposal_root
+      mcp_validator_sign_entry
+      mcp_validator_sign_fallback_entry
+      mcp_validator_sign_fallback_slot
+      mcp_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input valid_mvba_certificate
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      mcp_parametric_byzantine_init
+      mcp_parametric_byzantine_net_handler
+      mcp_parametric_byzantine_input_handler
+      mcp_parametric_byzantine_startup_handler
+      mcp_parametric_byzantine_timer_handler
+      local_clock.
+
   (**
     Safety for the key-parametric instantiation.  Unlike liveness below, this
     statement does not require [McpParametricAdversaryEnvironment]: the safety
@@ -496,33 +520,76 @@ Section McpParametricTheoremStatements.
       mcp_parametric_byzantine_timer_handler
       local_clock.
 
+  (**
+    Signature provenance needed only by the standalone parametric authenticity
+    adapter.  External module inputs and signatures returned by the abstract
+    fallback decoder are outside the Byzantine-handler parametricity theorem,
+    so their provenance must be supplied by those module boundaries.
+  *)
+  Record McpParametricLivenessAuthenticityEnvironment
+      (tr : list (@timed_event McpParametricTimedParamsT)) : Prop := {
+    mcp_parametric_liveness_external_input_sigs_safe :
+      mcp_trace_external_input_sigs_safe
+        (node_is_honest:=node_is_honest) tr;
+    mcp_parametric_liveness_fallback_decoded_sigs_safe :
+      mcp_trace_fallback_decoded_sigs_safe tr
+  }.
+
+  (**
+    Standalone key-parametric liveness.
+
+    The two signature-provenance premises belong to this authenticity adapter,
+    not to [McpLivenessEnvironment]: the protocol liveness proof does not use
+    them.  They are needed only to derive FastBlock causality for arbitrary
+    external module inputs and arbitrary values returned by the fallback
+    decoder.
+  *)
   Definition mcp_parametric_liveness_statement : Prop :=
     McpParametricAdversaryEnvironment ->
-    @mcp_liveness_statement
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
-      _ _ _ _ _ _ _ _
-      validators validators_all validators_nodup node_is_honest
-      network_delta phase_gap clock_epsilon
-      slot_at
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
-      mcp_validator_sign_proposal_root
-      mcp_validator_sign_entry
-      mcp_validator_sign_fallback_entry
-      mcp_validator_sign_fallback_slot
-      mcp_validator_sign_commit_entries
-      valid_chunk_message valid_vote_message valid_fast_metablock
-      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
-      valid_mvba_input valid_mvba_certificate
-      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
-      mcp_parametric_byzantine_init
-      mcp_parametric_byzantine_net_handler
-      mcp_parametric_byzantine_input_handler
-      mcp_parametric_byzantine_startup_handler
-      mcp_parametric_byzantine_timer_handler
-      local_clock.
+    forall
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (active_slot_bound queue_capacity : nat)
+      (watched_slots : list SlotT)
+      (tr : list (@timed_event McpParametricTimedParamsT))
+      (net : @timed_network McpParametricTimedParamsT),
+      @initialized_timed_execution McpParametricTimedParamsT tr net ->
+      @McpLivenessEnvironment
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
+        _ _ _ _ _ _ _ _
+        validators validators_all validators_nodup node_is_honest
+        network_delta phase_gap clock_epsilon slot_at
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        mcp_validator_sign_proposal_root
+        mcp_validator_sign_entry
+        mcp_validator_sign_fallback_entry
+        mcp_validator_sign_fallback_slot
+        mcp_validator_sign_commit_entries
+        valid_chunk_message valid_vote_message valid_fast_metablock
+        valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input valid_mvba_certificate
+        try_fast_metablock try_fast_commit_certificate
+        try_fallback_metablock
+        mcp_parametric_byzantine_init
+        mcp_parametric_byzantine_net_handler
+        mcp_parametric_byzantine_input_handler
+        mcp_parametric_byzantine_startup_handler
+        mcp_parametric_byzantine_timer_handler
+        local_clock
+        GST ell conductor_open_lag timer_lag mvba_latency
+        active_slot_bound queue_capacity watched_slots tr net ->
+      McpParametricLivenessAuthenticityEnvironment tr ->
+      mcp_liveness_property
+        (validators:=validators)
+        (validators_all:=validators_all)
+        (validators_nodup:=validators_nodup)
+        (node_is_honest:=node_is_honest)
+        (network_delta:=network_delta)
+        (phase_gap:=phase_gap)
+        (clock_epsilon:=clock_epsilon)
+        GST ell conductor_open_lag mvba_latency watched_slots tr.
 
   Definition mcp_parametric_correctness_statement : Prop :=
     mcp_parametric_safety_statement /\

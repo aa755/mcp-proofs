@@ -1920,24 +1920,6 @@ Section McpTheoremStatements.
           In (mcp_message_slot (tp_body p)) watched_slots)
         tr (tn_time net);
     (**
-      External inputs are signature-safe at the MVBA/module boundary.  This is
-      stronger than causal provenance for signatures already in FastQC-shaped
-      evidence: it also prevents a Byzantine handler from replaying an
-      unrelated honest signature injected by the environment as if it were a
-      valid first-round vote signature.  It does not require any MVBA decision
-      input to occur.
-    *)
-    mcp_liveness_external_input_sigs_safe :
-      mcp_trace_external_input_sigs_safe tr;
-    (**
-      Fallback decoding cannot expose a raw proposer signature that would be
-      unsafe if interpreted as an honest first-round vote signature.  This is
-      the decoder-side analogue of the external-input signature-safety field
-      above.
-    *)
-    mcp_liveness_fallback_decoded_sigs_safe :
-      mcp_trace_fallback_decoded_sigs_safe tr;
-    (**
       Conductor opens every eligible watched slot for every honest validator
       within a bounded physical-time serialization window after the slot's
       start.  The paper says these openings happen exactly at the start time;
