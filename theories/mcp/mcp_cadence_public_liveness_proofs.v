@@ -17,6 +17,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
@@ -853,6 +854,81 @@ Section CadencePublicLiveness.
     }
     exists target_vote_event, target_vote_packet.
     repeat split; assumption.
+  Qed.
+
+  Lemma cadence_projected_timer_clock_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    McpLocalTimerClockEnvironment
+      timer_lag [watched_slot] target_trace (tn_time target_net).
+  Proof.
+    intros Htarget_exec Hfinal_projects Hstep_projects Henv.
+    constructor.
+    {
+      exact (cadence_public_liveness_bounded_clock_skew Henv).
+    }
+    {
+      exact (cadence_public_liveness_monotone_local_clock Henv).
+    }
+    {
+      intros h tm ev Hhonest _Hwatched Hin Htimer.
+      eapply mcp_initialized_timer_not_early.
+      {
+        exact Htarget_exec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        exact Htimer.
+      }
+    }
+    {
+      eapply cadence_bounded_timer_fairness_projects.
+      {
+        exact Hstep_projects.
+      }
+      {
+        exact
+          (eq_rect
+             (tn_time source_net)
+             (fun end_time =>
+                @bounded_local_timer_fairness
+                  CadencePublicTimedParamsT
+                  timer_lag source_trace end_time)
+             (cadence_public_liveness_timer_fairness Henv)
+             (tn_time target_net)
+             (cadence_projected_time Hfinal_projects)).
+      }
+    }
   Qed.
 
 End CadencePublicLiveness.
