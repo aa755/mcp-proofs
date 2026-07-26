@@ -745,4 +745,301 @@ Section McpFallbackConstructionProofs.
     }
   Qed.
 
+  Lemma signed_entry_voters_unique_of_nodup
+      (cert : list (@SignedEntry Validator Root Sig)) :
+    List.NoDup (List.map signed_entry_voter cert) ->
+    signed_entry_voters_unique cert = true.
+  Proof.
+    induction cert as [|vote rest IH]; simpl.
+    {
+      reflexivity.
+    }
+    intros Hnodup.
+    inversion Hnodup as [|voter voters Hnotin Hrest]; subst.
+    apply andb_true_iff.
+    split.
+    {
+      apply Bool.negb_true_iff.
+      destruct
+        (existsb
+           (fun other =>
+              bool_decide
+                (signed_entry_voter vote = signed_entry_voter other))
+           rest)
+        eqn:Hexists.
+      {
+        apply List.existsb_exists in Hexists.
+        destruct Hexists as [other [Hin Heq]].
+        apply bool_decide_eq_true_1 in Heq.
+        exfalso.
+        apply Hnotin.
+        apply List.in_map_iff.
+        exists other.
+        split.
+        {
+          symmetry.
+          exact Heq.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        reflexivity.
+      }
+    }
+    {
+      exact (IH Hrest).
+    }
+  Qed.
+
+  Lemma fallback_qc_evidence_valid_from_relation
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT)
+      (entry : EntryT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    entry_slot entry = s ->
+    entry_proposer entry = proposer ->
+    mcp_fallback_qc_size validators <=
+      length (fallback_matching_signed_entries entry evidence) ->
+    fallback_evidence_valid
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      s proposer
+      (EvidenceFallbackQC
+         entry (fallback_matching_signed_entries entry evidence)) = true.
+  Proof.
+    intros Hrelation Hnodup Hslot Hproposer Hlength.
+    unfold fallback_evidence_valid, fallback_qc_valid.
+    apply andb_true_iff.
+    split.
+    {
+      apply bool_decide_eq_true_2.
+      auto.
+    }
+    {
+      apply andb_true_iff.
+      split.
+      {
+        apply andb_true_iff.
+        split.
+        {
+          apply bool_decide_eq_true_2.
+          exact Hlength.
+        }
+        {
+          apply signed_entry_voters_unique_of_nodup.
+          apply fallback_matching_signed_entries_voters_nodup.
+          eapply fallback_signed_evidence_voters_nodup;
+            eassumption.
+        }
+      }
+      {
+        rewrite List.forallb_forall.
+        pose proof
+          (fallback_matching_signed_entries_valid entry Hrelation)
+          as Hvalid.
+        rewrite Forall_forall in Hvalid.
+        exact Hvalid.
+      }
+    }
+  Qed.
+
+  Lemma first_fallback_qc_from_signed_entries_complete
+      (target : EntryT) (evidence : list EvidenceT) :
+    (exists voter signature proposer_signature,
+      In
+        (EvidenceFallbackSigned
+           target voter signature proposer_signature)
+        evidence) ->
+    mcp_fallback_qc_size validators <=
+      length (fallback_matching_signed_entries target evidence) ->
+    exists qc,
+      first_fallback_qc_from_signed_entries validators evidence = Some qc.
+  Proof.
+    intros Hin Hlength.
+    induction evidence as [|ev rest IH].
+    {
+      destruct Hin as [voter [signature [proposer_signature Hin]]].
+      contradiction.
+    }
+    destruct ev as
+      [fast_entry fast_votes
+      |candidate voter signature proposer_signature
+      |fallback_entry fallback_votes
+      |slot proposer root1 signature1 root2 signature2].
+    {
+      simpl.
+      apply IH;
+      [ destruct Hin as [voter0 [signature0 [proposer_signature0 [Heq | Hin]]]];
+        [ discriminate
+        |];
+        exists voter0, signature0, proposer_signature0;
+        exact Hin
+      | exact Hlength ].
+    }
+    {
+      simpl.
+      replace (bool_decide (candidate = candidate)) with true by
+        (symmetry; apply bool_decide_eq_true_2; reflexivity).
+    destruct
+      (bool_decide
+         (mcp_fallback_qc_size validators <=
+          length
+            (mkSignedEntry candidate voter signature ::
+             fallback_matching_signed_entries candidate rest)))
+      eqn:Hcandidate.
+    {
+      eexists.
+      reflexivity.
+    }
+    {
+      apply bool_decide_eq_false_1 in Hcandidate.
+      assert (Hneq : candidate <> target).
+      {
+        intros Heq.
+        subst candidate.
+        apply Hcandidate.
+        simpl in Hlength.
+        replace (bool_decide (target = target)) with true in Hlength by
+          (symmetry; apply bool_decide_eq_true_2; reflexivity).
+        exact Hlength.
+      }
+      destruct Hin as
+        [target_voter
+          [target_signature
+            [target_proposer_signature [Heq | Hin]]]].
+      {
+        inversion Heq; subst.
+        contradiction.
+      }
+      {
+        apply IH.
+        {
+          exists target_voter, target_signature, target_proposer_signature.
+          exact Hin.
+        }
+        {
+          simpl in Hlength.
+          rewrite bool_decide_eq_false_2 in Hlength by exact Hneq.
+          exact Hlength.
+        }
+      }
+    }
+    }
+    {
+      simpl.
+      apply IH;
+      [ destruct Hin as [voter0 [signature0 [proposer_signature0 [Heq | Hin]]]];
+        [ discriminate
+        |];
+        exists voter0, signature0, proposer_signature0;
+        exact Hin
+      | exact Hlength ].
+    }
+    {
+      simpl.
+      apply IH;
+      [ destruct Hin as [voter0 [signature0 [proposer_signature0 [Heq | Hin]]]];
+        [ discriminate
+        |];
+        exists voter0, signature0, proposer_signature0;
+        exact Hin
+      | exact Hlength ].
+    }
+  Qed.
+
+  Lemma first_fallback_qc_from_signed_entries_sound
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT)
+      (qc : EvidenceT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    first_fallback_qc_from_signed_entries validators evidence = Some qc ->
+    fallback_evidence_valid
+      validators sign_proposal_root sign_entry sign_fallback_entry
+      s proposer qc = true.
+  Proof.
+    intros Hrelation Hnodup.
+    induction Hrelation as
+      [|vote ev votes evidence Hitem Hrelation IH].
+    {
+      discriminate.
+    }
+    destruct Hitem as
+      [entry
+        [signature
+          [proposer_signature
+            [-> [Hmember [Hslot [Hproposer [Hsignature Hproposer_sig]]]]]]]].
+    simpl.
+    replace (bool_decide (entry = entry)) with true by
+      (symmetry; apply bool_decide_eq_true_2; reflexivity).
+    destruct
+      (bool_decide
+         (mcp_fallback_qc_size validators <=
+          length
+            (mkSignedEntry
+               entry (fallback_vote_voter vote) signature ::
+             fallback_matching_signed_entries entry evidence)))
+      eqn:Hlength.
+    {
+      intros Hqc.
+      inversion Hqc; subst qc; clear Hqc.
+      apply bool_decide_eq_true_1 in Hlength.
+      assert
+        (Hmatches :
+          fallback_matching_signed_entries
+            entry
+            (EvidenceFallbackSigned
+               entry (fallback_vote_voter vote)
+               signature proposer_signature :: evidence) =
+          mkSignedEntry entry (fallback_vote_voter vote) signature ::
+          fallback_matching_signed_entries entry evidence).
+      {
+        simpl.
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+      rewrite <- Hmatches in Hlength |- *.
+      eapply fallback_qc_evidence_valid_from_relation.
+      {
+        constructor.
+        {
+          exists entry, signature, proposer_signature.
+          repeat split; assumption.
+        }
+        {
+          exact Hrelation.
+        }
+      }
+      {
+        exact Hnodup.
+      }
+      {
+        exact Hslot.
+      }
+      {
+        exact Hproposer.
+      }
+      {
+        exact Hlength.
+      }
+    }
+    {
+      intros Hqc.
+      apply IH.
+      {
+        inversion Hnodup.
+        assumption.
+      }
+      {
+        exact Hqc.
+      }
+    }
+  Qed.
+
 End McpFallbackConstructionProofs.
