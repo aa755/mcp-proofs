@@ -14288,7 +14288,7 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
-  Theorem cadence_initialized_trace_signatures_safe
+  Lemma cadence_initialized_trace_signatures_safe_from_callbacks
       (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
         fallback_decoded_root me0 s0 proposer0 votes chunks =
           Some (root0, proposer_signature0) ->
@@ -14303,13 +14303,18 @@ Section CadenceConcreteSafety.
         byzantine_handlers)
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
     @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
-    (forall v current now s mb cert,
-      In current tr ->
+    (forall callback_prefix current callback_suffix v now s mb cert,
+      tr = callback_prefix ++ current :: callback_suffix ->
       @event_input CadenceConcreteTimedParamsT
         v (CInputMvbaDecision now s mb cert) current ->
-      @MetaBlock_R Validator Root Sig Sig
-        (cadence_safe_signature_relation
-          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
+      (@MetaBlock_R Validator Root Sig Sig
+         (cadence_safe_signature_relation
+           (cadence_concrete_signature_safe tr (tn_time net))) mb mb) \/
+      exists proposer proposal_event,
+        In proposal_event callback_prefix /\
+        @event_outputs CadenceConcreteTimedParamsT
+          proposer (COutputChorus (MOutputMvbaPropose s mb))
+          proposal_event) ->
     cadence_trace_signatures_safe tr (tn_time net).
   Proof.
     intros Hexec Hcallback.
@@ -14375,21 +14380,54 @@ Section CadenceConcreteSafety.
       intros ev Hin.
       contradiction.
     }
-    assert
-      (Hcallback_split :
-        forall callback_prefix current callback_suffix v now s mb cert,
-          tr = callback_prefix ++ current :: callback_suffix ->
-          @event_input CadenceConcreteTimedParamsT
-            v (CInputMvbaDecision now s mb cert) current ->
-          (@MetaBlock_R Validator Root Sig Sig
-             (cadence_safe_signature_relation
-               (cadence_concrete_signature_safe
-                  tr (tn_time net))) mb mb) \/
-          exists proposer proposal_event,
-            In proposal_event callback_prefix /\
-            @event_outputs CadenceConcreteTimedParamsT
-              proposer (COutputChorus (MOutputMvbaPropose s mb))
-              proposal_event).
+    pose proof
+      (cadence_timed_step_star_signatures_safe_aux
+        source parametricity (tr:=tr) [] (suffix:=tr)
+        Hcallback (net:=@timed_init_network CadenceConcreteTimedParamsT)
+        (net_final:=net) Hexec eq_refl
+        (cadence_timed_step_star_trace_nodup Hexec)
+        cadence_initial_network_state_shape_consistent
+        Hstate Hretained Hpackets Hsent_empty Houtputs_empty)
+      as Hsafe.
+    destruct Hsafe as [_ [_ [_ [_ Htrace]]]].
+    exact Htrace.
+  Qed.
+
+  Theorem cadence_initialized_trace_signatures_safe
+      (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+        fallback_decoded_root me0 s0 proposer0 votes chunks =
+          Some (root0, proposer_signature0) ->
+        exists chunk,
+          In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s0 /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+          chunk_header_root (chunk_message_header chunk) = root0 /\
+          chunk_header_signature (chunk_message_header chunk) =
+            proposer_signature0)
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    (forall v current now s mb cert,
+      In current tr ->
+      @event_input CadenceConcreteTimedParamsT
+        v (CInputMvbaDecision now s mb cert) current ->
+      @MetaBlock_R Validator Root Sig Sig
+        (cadence_safe_signature_relation
+          (cadence_concrete_signature_safe tr (tn_time net))) mb mb) ->
+    cadence_trace_signatures_safe tr (tn_time net).
+  Proof.
+    intros Hexec Hcallback.
+    eapply cadence_initialized_trace_signatures_safe_from_callbacks.
+    {
+      exact source.
+    }
+    {
+      exact parametricity.
+    }
+    {
+      exact Hexec.
+    }
     {
       intros callback_prefix current callback_suffix v now s mb cert
         Htrace Hinput.
@@ -14407,17 +14445,54 @@ Section CadenceConcreteSafety.
         exact Hinput.
       }
     }
-    pose proof
-      (cadence_timed_step_star_signatures_safe_aux
-        source parametricity (tr:=tr) [] (suffix:=tr)
-        Hcallback_split (net:=@timed_init_network CadenceConcreteTimedParamsT)
-        (net_final:=net) Hexec eq_refl
-        (cadence_timed_step_star_trace_nodup Hexec)
-        cadence_initial_network_state_shape_consistent
-        Hstate Hretained Hpackets Hsent_empty Houtputs_empty)
-      as Hsafe.
-    destruct Hsafe as [_ [_ [_ [_ Htrace]]]].
-    exact Htrace.
+  Qed.
+
+  Theorem cadence_initialized_trace_signatures_causally_safe
+      (source : forall me0 s0 proposer0 votes chunks root0 proposer_signature0,
+        fallback_decoded_root me0 s0 proposer0 votes chunks =
+          Some (root0, proposer_signature0) ->
+        exists chunk,
+          In chunk (chunks ++ List.flat_map vote_message_chunks votes) /\
+          chunk_header_slot (chunk_message_header chunk) = s0 /\
+          chunk_header_proposer (chunk_message_header chunk) = proposer0 /\
+          chunk_header_root (chunk_message_header chunk) = root0 /\
+          chunk_header_signature (chunk_message_header chunk) =
+            proposer_signature0)
+      (parametricity : CadenceByzantineHandlerRelParametricity
+        byzantine_handlers)
+      (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_mvba_decisions_have_prior_proposals tr ->
+    cadence_trace_signatures_safe tr (tn_time net).
+  Proof.
+    intros Hexec Hcallback.
+    eapply cadence_initialized_trace_signatures_safe_from_callbacks.
+    {
+      exact source.
+    }
+    {
+      exact parametricity.
+    }
+    {
+      exact Hexec.
+    }
+    {
+      intros callback_prefix current callback_suffix v now s mb cert
+        Htrace Hinput.
+      right.
+      destruct
+        (Hcallback callback_prefix current callback_suffix
+          v now s mb cert Htrace Hinput)
+        as [proposer [proposal_event [Hin Houtput]]].
+      exists proposer, proposal_event.
+      split.
+      {
+        exact Hin.
+      }
+      {
+        exact Houtput.
+      }
+    }
   Qed.
 
   Definition cadence_fast_commit_certificate_safe
