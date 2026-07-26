@@ -298,4 +298,92 @@ Section CadencePublicLiveness.
     exact (proj2 (proj2 Hfacts)).
   Qed.
 
+  Lemma cadence_mvba_prior_proposals_prefix
+      (tr prefix suffix : list CadencePublicEventT) :
+    tr = prefix ++ suffix ->
+    cadence_mvba_decisions_have_prior_proposals tr ->
+    cadence_mvba_decisions_have_prior_proposals prefix.
+  Proof.
+    intros Htrace Hsource.
+    unfold cadence_mvba_decisions_have_prior_proposals in *.
+    intros callback_prefix callback callback_suffix
+      v now s mb cert Hprefix Hinput.
+    destruct
+      (Hsource callback_prefix callback (callback_suffix ++ suffix)
+         v now s mb cert)
+      as [proposer [proposal_event [Hin Houtput]]].
+    {
+      rewrite Htrace, Hprefix.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    {
+      exact Hinput.
+    }
+    exists proposer, proposal_event.
+    split; assumption.
+  Qed.
+
+  Lemma cadence_timed_step_event_sent_src_sender
+      (net net' : CadencePublicNetworkT)
+      (ev : CadencePublicEventT)
+      (packet : CadencePublicPacketT) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
+    tp_src packet = tp_sender packet.
+  Proof.
+    intros Hstep Hpacket.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent
+          new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+          Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted Hhandler Hcommands Htag
+      | net0 event_time h outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+          new_packets next_id' Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hpackets
+      | net0 event_time Htime ].
+    {
+      destruct
+        (net_timer_commands
+           (local_time (tp_dst delivered) event_time)
+           (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+           (tn_state net0 (tp_dst delivered)));
+        cbn [event_sent_packets] in Hpacket.
+      all:
+        pose proof
+          (@tag_packets_from_sender CadencePublicTimedParamsT
+             event_time (tn_next_id net0) (tp_dst delivered)
+             sent new_packets next_id' packet Htag Hpacket)
+          as Hsender;
+        destruct
+          (@tag_packets_from_in CadencePublicTimedParamsT
+             event_time (tn_next_id net0) (tp_dst delivered)
+             sent new_packets next_id' packet Htag Hpacket)
+          as [dst [body [_ [Hsrc _]]]];
+        congruence.
+    }
+    all:
+      try (
+        cbn [event_sent_packets] in Hpacket;
+        match goal with
+        | Htag :
+            @tag_packets_from CadencePublicTimedParamsT
+              ?now ?next ?src ?sent = (?tagged, ?next') |- _ =>
+          pose proof
+            (@tag_packets_from_sender CadencePublicTimedParamsT
+               now next src sent tagged next' packet Htag Hpacket)
+            as Hsender;
+          destruct
+            (@tag_packets_from_in CadencePublicTimedParamsT
+               now next src sent tagged next' packet Htag Hpacket)
+            as [dst [body [_ [Hsrc _]]]];
+          congruence
+        end).
+    all: contradiction.
+  Qed.
+
 End CadencePublicLiveness.
