@@ -18711,4 +18711,170 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    A concrete one-shot source packet from an honest sender is eventually
+    processed by an honest receiver, including the case where its first
+    delivery precedes the receiver's open event.
+  *)
+  Lemma mcp_reactive_sent_buffered_payload_has_processing_event
+      (GST source_cutoff processing_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender receiver : Validator)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (ev_source ev_open : McpEventT)
+      (p : @timed_packet McpTimedParamsT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest receiver ->
+    In (buffered_mcp_message_slot buffered) watched_slots ->
+    In ev_source tr ->
+    In p (@event_sent_packets McpTimedParamsT ev_source) ->
+    tp_sender p = sender ->
+    tp_src p = sender ->
+    tp_dst p = receiver ->
+    tp_body p = buffered_mcp_message_payload buffered ->
+    tp_sent_at p = te_time ev_source ->
+    mcp_reactive_valid_buffered_message buffered ->
+    te_time ev_source <= source_cutoff ->
+    reliable_delivery_deadline
+      GST network_delta source_cutoff <= processing_cutoff ->
+    In ev_open tr ->
+    mcp_open_slot_input_event
+      receiver (buffered_mcp_message_slot buffered) ev_open ->
+    mcp_event_outputs
+      receiver
+      (MOutputOpened (buffered_mcp_message_slot buffered)) ev_open ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= processing_cutoff ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr processing_cutoff receiver
+        (slot_number (buffered_mcp_message_slot buffered)) ->
+    ~ mcp_slot_skipped_by_time
+        tr processing_cutoff receiver
+        (slot_number (buffered_mcp_message_slot buffered)) ->
+    processing_cutoff <= tn_time net ->
+    exists ev_process,
+      mcp_reactive_buffered_processing_event
+        tr net receiver buffered ev_process /\
+      te_time ev_process <= processing_cutoff.
+  Proof using All.
+    intros Hexec Hreliable Hsender_honest Hreceiver_honest Hwatched
+      Hin_source Hp_in Hpacket_sender Hpacket_src Hpacket_dst Hpacket_body
+      Hsent_at Hvalid Hsource_cutoff Hsource_delivery
+      Hin_open Hopen_input Hopened Hreplay_delivery
+      Hopenings_scheduled Hnot_completed Hnot_skipped Htrace_end.
+    assert (Hsent : @sent_in_trace McpTimedParamsT p tr).
+    {
+      unfold sent_in_trace.
+      exists ev_source.
+      split; assumption.
+    }
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        change
+          (@honest_node Validator node_is_honest (tp_sender p) /\
+           @honest_node Validator node_is_honest (tp_dst p)).
+        split.
+        {
+          rewrite Hpacket_sender.
+          exact Hsender_honest.
+        }
+        {
+          rewrite Hpacket_dst.
+          exact Hreceiver_honest.
+        }
+      }
+      {
+        rewrite Hpacket_body.
+        destruct buffered;
+          simpl in Hwatched |- *;
+          exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net).
+    {
+      rewrite Hsent_at.
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hsource_cutoff.
+      }
+      eapply Nat.le_trans; eauto.
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=tr) (net:=net) (p:=p)
+         Hexec Hreliable Hsent Hpacket_reliable Hpacket_deadline)
+      as (delivered_packet & ev_delivery & outputs & new_packets
+        & Hsame & Hin_delivery & Hdelivery_kind & Hdelivery_time).
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [_Hsame_sender [_Hsame_src
+        [Hsame_dst [Hsame_body _Hsame_sent_at]]]].
+    assert (Hdelivery_dst : tp_dst delivered_packet = receiver).
+    {
+      rewrite <- Hsame_dst.
+      exact Hpacket_dst.
+    }
+    assert
+      (Hdelivery_body :
+        tp_body delivered_packet = buffered_mcp_message_payload buffered).
+    {
+      rewrite <- Hsame_body.
+      exact Hpacket_body.
+    }
+    assert (Hdelivery_cutoff : te_time ev_delivery <= processing_cutoff).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hdelivery_time.
+      }
+      rewrite Hsent_at.
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hsource_cutoff.
+      }
+      exact Hsource_delivery.
+    }
+    eapply
+      (mcp_reactive_buffered_delivery_has_processing_event
+         (GST:=GST) (cutoff:=processing_cutoff)
+         watched_slots
+         (tr:=tr) (net:=net) (receiver:=receiver)
+         buffered
+         (delivered_packet:=delivered_packet)
+         (outputs:=outputs) (new_packets:=new_packets)
+         ev_delivery ev_open);
+      eauto.
+  Qed.
+
 End McpReactiveLivenessProofs.
