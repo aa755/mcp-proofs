@@ -22,6 +22,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection_proofs.
@@ -248,6 +249,36 @@ Section CadencePublicLiveness.
   Let CadencePublicNetworkT : Type :=
     @timed_network CadencePublicTimedParamsT.
 
+  Let CadencePublicProjectedMcpTimedParams
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT) : TimedParams :=
+    @CadenceProjectedMcpTimedParams
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert CadenceByzantineDataT
+      _ _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      valid_mvba_certificate
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      conductor_config acs_decision_delay
+      cadence_public_byzantine_init
+      cadence_public_byzantine_net_handler
+      cadence_public_byzantine_input_handler
+      cadence_public_byzantine_startup_handler
+      cadence_public_byzantine_timer_handler local_clock
+      source_trace watched_slot.
+
   Lemma cadence_valid_fast_metablock_signed_entry_facts
       (s : SlotT) (mb : MetaBlockT)
       (proposer : Validator) (entry : EntryT)
@@ -325,11 +356,12 @@ Section CadencePublicLiveness.
   Qed.
 
   Lemma cadence_timed_step_event_sent_src_sender
-      (net net' : CadencePublicNetworkT)
-      (ev : CadencePublicEventT)
-      (packet : CadencePublicPacketT) :
-    @timed_step CadencePublicTimedParamsT net net' ev ->
-    In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params)
+      (packet : @timed_packet params) :
+    @timed_step params net net' ev ->
+    In packet (@event_sent_packets params ev) ->
     tp_src packet = tp_sender packet.
   Proof.
     intros Hstep Hpacket.
@@ -355,12 +387,12 @@ Section CadencePublicLiveness.
         cbn [event_sent_packets] in Hpacket.
       all:
         pose proof
-          (@tag_packets_from_sender CadencePublicTimedParamsT
+          (@tag_packets_from_sender params
              event_time (tn_next_id net0) (tp_dst delivered)
              sent new_packets next_id' packet Htag Hpacket)
           as Hsender;
         destruct
-          (@tag_packets_from_in CadencePublicTimedParamsT
+          (@tag_packets_from_in params
              event_time (tn_next_id net0) (tp_dst delivered)
              sent new_packets next_id' packet Htag Hpacket)
           as [dst [body [_ [Hsrc _]]]];
@@ -371,19 +403,456 @@ Section CadencePublicLiveness.
         cbn [event_sent_packets] in Hpacket;
         match goal with
         | Htag :
-            @tag_packets_from CadencePublicTimedParamsT
+            @tag_packets_from ?params0
               ?now ?next ?src ?sent = (?tagged, ?next') |- _ =>
           pose proof
-            (@tag_packets_from_sender CadencePublicTimedParamsT
+            (@tag_packets_from_sender params0
                now next src sent tagged next' packet Htag Hpacket)
             as Hsender;
           destruct
-            (@tag_packets_from_in CadencePublicTimedParamsT
+            (@tag_packets_from_in params0
                now next src sent tagged next' packet Htag Hpacket)
             as [dst [body [_ [Hsrc _]]]];
           congruence
         end).
     all: contradiction.
+  Qed.
+
+  Lemma cadence_projected_fast_block_honest_vote_causality
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    cadence_mvba_decisions_have_prior_proposals source_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    mcp_fast_block_honest_vote_causality_for_slot
+      target_trace watched_slot.
+  Proof.
+    intros Hexec Hsafety Hmvba Hprojects.
+    intros target_event target_packet sender mb proposer entry votes signed
+      Htarget_event Htarget_packet Htarget_sender Htarget_body Hvalid Hqc
+      Hsigned_in Hsigned_honest.
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hprojects Htarget_event)
+      as [source_event [Hsource_event Hstep_projects]].
+    assert
+      (Htarget_watched :
+        mcp_message_for_slot
+          watched_slot (tp_body target_packet) = true).
+    {
+      rewrite Htarget_body.
+      unfold mcp_message_for_slot.
+      cbn [mcp_message_slot].
+      rewrite bool_decide_eq_true_2 by reflexivity.
+      reflexivity.
+    }
+    destruct
+      (cadence_projected_step_target_sent_packet
+         target_packet Hstep_projects Htarget_packet Htarget_watched)
+      as [source_packet [Hsource_packet Hpacket_projects]].
+    pose proof Hpacket_projects as Hpacket_fields.
+    destruct Hpacket_fields as
+      [Hpacket_sender [Hpacket_src [Hpacket_dst
+        [Hpacket_sent_at [Hpacket_body _Hpacket_watched]]]]].
+    assert
+      (Hsource_body :
+        tp_body source_packet =
+          CMsgChorus (MMsgFastBlock watched_slot mb)).
+    {
+      transitivity (CMsgChorus (tp_body target_packet)).
+      {
+        exact Hpacket_body.
+      }
+      {
+        f_equal.
+        exact Htarget_body.
+      }
+    }
+    pose proof Hstep_projects as Hstep_projects_full.
+    destruct Hstep_projects_full as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & Hsent_by_time
+       & Htimer_projects & Hschedule_projects).
+    assert
+      (Hprefix_exec :
+        @initialized_timed_execution CadencePublicTimedParamsT
+          (prefix ++ [source_event]) source_after).
+    {
+      unfold initialized_timed_execution in Hprefix |- *.
+      eapply cadence_timed_step_star_snoc.
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hsource_step.
+      }
+    }
+    assert
+      (Htrace_prefix :
+        source_trace = (prefix ++ [source_event]) ++ rest).
+    {
+      rewrite Htrace.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    assert
+      (Hprefix_mvba :
+        cadence_mvba_decisions_have_prior_proposals
+          (prefix ++ [source_event])).
+    {
+      eapply cadence_mvba_prior_proposals_prefix.
+      {
+        exact Htrace_prefix.
+      }
+      {
+        exact Hmvba.
+      }
+    }
+    assert
+      (Htrace_safe :
+        cadence_trace_signatures_safe
+          validator_private_key sign byzantine_handlers
+          (prefix ++ [source_event]) (tn_time source_after)).
+    {
+      eapply
+        (cadence_initialized_trace_signatures_causally_safe
+           validator_private_key sign).
+      {
+        exact (cadence_public_fallback_decode_source Hsafety).
+      }
+      {
+        exact
+          (cadence_public_byzantine_handler_parametricity Hsafety).
+      }
+      {
+        exact Hprefix_exec.
+      }
+      {
+        exact Hprefix_mvba.
+      }
+    }
+    destruct Htrace_safe as [Hsent_safe _Houtputs_safe].
+    assert
+      (Hsource_event_prefix :
+        In source_event (prefix ++ [source_event])).
+    {
+      apply in_or_app.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    pose proof
+      (Hsent_safe
+         source_event Hsource_event_prefix source_packet Hsource_packet)
+      as Hmessage_safe.
+    pose proof
+      (@eq_ind CadenceMessageT
+         (tp_body source_packet)
+         (fun msg =>
+            cadence_message_signatures_safe
+              (cadence_concrete_signature_safe
+                 (prefix ++ [source_event]) (tn_time source_after))
+              msg)
+         Hmessage_safe
+         (CMsgChorus (MMsgFastBlock watched_slot mb))
+         Hsource_body)
+      as Hfast_block_message_safe.
+    pose proof
+      (cadence_fast_block_message_safe Hfast_block_message_safe)
+      as Hmetablock_safe.
+    pose proof Hqc as Hqc_facts.
+    destruct Hqc_facts as
+      [Hmb_slot [Hproposer_in [Hevidence
+        [Hentry_proposer Hfast_qc]]]].
+    destruct Hfast_qc as
+      [Hentry_slot [Hentry_proposer_in
+        [Hquorum [Hnodup Hvoters]]]].
+    destruct (Hvoters signed Hsigned_in)
+      as [Hsigned_entry Hsigned_validator].
+    assert
+      (Hsignature_safe :
+        cadence_concrete_signature_safe
+          (prefix ++ [source_event]) (tn_time source_after)
+          (signed_entry_signature signed)).
+    {
+      eapply metablock_fast_qc_signature_safe.
+      {
+        exact Hmetablock_safe.
+      }
+      {
+        exact Hevidence.
+      }
+      {
+        exact Hsigned_in.
+      }
+    }
+    pose proof
+      (cadence_valid_fast_metablock_signed_entry_facts
+         signed Hvalid Hqc Hsigned_in)
+      as Hsignature.
+    assert
+      (Hsignature_origin :
+        cadence_honest_signature_sent_by_time
+          (prefix ++ [source_event]) (tn_time source_after)
+          (signed_entry_voter signed)
+          (SignFirstRoundEntryPayload entry)
+          (signed_entry_signature signed)).
+    {
+      eapply cadence_safe_signature_as_honest_has_direct_origin.
+      {
+        exact (cadence_public_validator_keys_registered Hsafety).
+      }
+      {
+        exact (cadence_public_signature_binding Hsafety).
+      }
+      {
+        exact Hsigned_honest.
+      }
+      {
+        exact Hsignature_safe.
+      }
+      {
+        exact Hsignature.
+      }
+    }
+    destruct
+      (cadence_honest_first_round_signature_origin Hsignature_origin)
+      as [source_vote_event [source_vote_packet [vote [source_signed
+        [Hsource_vote_event [Hsource_vote_time
+          [Hsource_vote_packet [Hsource_vote_sender
+            [Hsource_vote_body [Hvote_voter
+              [Hsource_signed_in [Hsource_signed_voter
+                [Hsource_signed_entry Hsource_signed_signature]]]]]]]]]]]]].
+    assert (Hsource_signed_eq : source_signed = signed).
+    {
+      destruct source_signed as
+        [source_signed_entry source_signed_voter source_signed_signature].
+      destruct signed as
+        [target_signed_entry target_signed_voter target_signed_signature].
+      cbn in *.
+      subst source_signed_entry.
+      subst source_signed_voter.
+      subst source_signed_signature.
+      rewrite Hsigned_entry.
+      reflexivity.
+    }
+    subst source_signed.
+    destruct
+      (cadence_initialized_honest_first_round_packet_snapshot_source
+         validator_private_key sign byzantine_handlers
+         (tr:=prefix ++ [source_event]) (net:=source_after)
+         source_vote_event source_vote_packet (vote:=vote)
+         Hprefix_exec)
+      as [vote_pre [vote_post [vote_before [vote_after
+        [vote_state_before [vote_state_after [vote_slot_state
+          [Hvote_trace [Hvote_prefix [Hvote_step [Hvote_suffix
+            [Hvote_state_before [Hvote_state_after
+              [Hvote_snapshot [Hvote_snapshot_voter
+                [Hvote_sent Hvote_chunks]]]]]]]]]]]]]]]].
+    {
+      rewrite Hsource_vote_sender.
+      exact Hsigned_honest.
+    }
+    {
+      exact Hsource_vote_event.
+    }
+    {
+      exact Hsource_vote_packet.
+    }
+    {
+      exact Hsource_vote_body.
+    }
+    assert (Hvote_slot : vote_message_slot vote = watched_slot).
+    {
+      assert
+        (Hcarried_slot :
+          entry_slot (signed_entry_entry signed) =
+            vote_message_slot vote).
+      {
+        eapply cadence_vote_message_for_entry_slot.
+        rewrite <- Hvote_snapshot.
+        exact Hsource_signed_in.
+      }
+      rewrite Hsigned_entry in Hcarried_slot.
+      rewrite <- Hcarried_slot.
+      exact Hentry_slot.
+    }
+    assert (Hsource_vote_event_full : In source_vote_event source_trace).
+    {
+      rewrite Htrace_prefix.
+      apply in_or_app.
+      left.
+      exact Hsource_vote_event.
+    }
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_vote_event Hprojects Hsource_vote_event_full)
+      as [target_vote_event
+        [Htarget_vote_event Hvote_step_projects]].
+    assert
+      (Hproject_vote_body :
+        project_cadence_packet_body watched_slot source_vote_packet =
+          Some (tp_dst source_vote_packet, MMsgVote vote)).
+    {
+      unfold project_cadence_packet_body.
+      refine
+        (@eq_ind CadenceMessageT
+           (CMsgChorus (MMsgVote vote))
+           (fun body =>
+              match body with
+              | CMsgChorus msg =>
+                  if mcp_message_for_slot watched_slot msg
+                  then Some (tp_dst source_vote_packet, msg)
+                  else None
+              | CMsgAcs _ => None
+              end =
+              Some (tp_dst source_vote_packet, MMsgVote vote))
+           _ (tp_body source_vote_packet) (eq_sym Hsource_vote_body)).
+      cbn.
+      unfold mcp_message_for_slot.
+      cbn [mcp_message_slot].
+      rewrite bool_decide_eq_true_2 by exact Hvote_slot.
+      reflexivity.
+    }
+    destruct
+      (cadence_projected_step_source_sent_packet
+         source_vote_packet Hvote_step_projects
+         Hsource_vote_packet Hproject_vote_body)
+      as [target_vote_packet
+        [Htarget_vote_packet Hvote_packet_projects]].
+    destruct Hvote_packet_projects as
+      [Hvote_packet_sender [Hvote_packet_src [Hvote_packet_dst
+        [Hvote_packet_sent_at
+          [Hvote_packet_body _Hvote_packet_watched]]]]].
+    assert
+      (Htarget_vote_body :
+        tp_body target_vote_packet = MMsgVote vote).
+    {
+      pose proof
+        (eq_trans (eq_sym Hvote_packet_body) Hsource_vote_body)
+        as Hwrapped_vote_body.
+      injection Hwrapped_vote_body.
+      tauto.
+    }
+    pose proof Hvote_step_projects as Hvote_steps.
+    destruct Hvote_steps as
+      (vote_source_prefix & vote_source_rest
+       & vote_source_before & vote_source_after
+       & vote_target_before & vote_target_after
+       & Hvote_source_trace & Hvote_source_prefix_exec
+       & Hvote_source_step & Hvote_target_step
+       & Hvote_before_projects & Hvote_after_projects
+       & Hvote_source_sent_by_time
+       & Hvote_timer_projects & Hvote_schedule_projects).
+    assert
+      (Hsource_vote_src :
+        tp_src source_vote_packet = tp_sender source_vote_packet).
+    {
+      eapply cadence_timed_step_event_sent_src_sender.
+      {
+        exact Hvote_source_step.
+      }
+      {
+        exact Hsource_vote_packet.
+      }
+    }
+    assert
+      (Hsource_vote_sent_at :
+        tp_sent_at source_vote_packet = te_time source_vote_event).
+    {
+      eapply timed_step_event_sent_at.
+      {
+        exact Hvote_source_step.
+      }
+      {
+        exact Hsource_vote_packet.
+      }
+    }
+    assert
+      (Hsource_event_time :
+        tn_time source_after = te_time source_event).
+    {
+      symmetry.
+      exact (proj2 (timed_step_time Hsource_step)).
+    }
+    assert
+      (Hvote_projection_time :
+        te_time source_vote_event = te_time target_vote_event).
+    {
+      exact (cadence_projected_step_time Hvote_step_projects).
+    }
+    assert
+      (Hfast_projection_time :
+        te_time source_event = te_time target_event).
+    {
+      exact (cadence_projected_step_time Hstep_projects).
+    }
+    exists vote.
+    split.
+    {
+      unfold mcp_vote_message_carries_signed_entry.
+      repeat split; try assumption.
+      exact (eq_sym Hvote_voter).
+    }
+    split.
+    {
+      exact Hvote_voter.
+    }
+    assert
+      (Htarget_vote_time :
+        te_time target_vote_event <= te_time target_event).
+    {
+      eapply Nat.le_trans.
+      {
+        apply Nat.eq_le_incl.
+        exact (eq_sym Hvote_projection_time).
+      }
+      eapply Nat.le_trans.
+      {
+        exact Hsource_vote_time.
+      }
+      apply Nat.eq_le_incl.
+      exact (eq_trans Hsource_event_time Hfast_projection_time).
+    }
+    assert
+      (Htarget_vote_sender :
+        tp_sender target_vote_packet = signed_entry_voter signed).
+    {
+      exact (eq_trans Hvote_packet_sender Hsource_vote_sender).
+    }
+    assert
+      (Htarget_vote_src :
+        tp_src target_vote_packet = signed_entry_voter signed).
+    {
+      exact
+        (eq_trans Hvote_packet_src
+           (eq_trans Hsource_vote_src Hsource_vote_sender)).
+    }
+    assert
+      (Htarget_vote_sent_at :
+        tp_sent_at target_vote_packet = te_time target_vote_event).
+    {
+      exact
+        (eq_trans Hvote_packet_sent_at
+           (eq_trans Hsource_vote_sent_at Hvote_projection_time)).
+    }
+    exists target_vote_event, target_vote_packet.
+    repeat split; assumption.
   Qed.
 
 End CadencePublicLiveness.
