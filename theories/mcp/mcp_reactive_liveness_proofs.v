@@ -2444,7 +2444,7 @@ Section McpReactiveLivenessProofs.
     In ev_later tr ->
     te_time ev_delivery < te_time ev_later ->
     exists receiver_st_before receiver_st_after sent
-      net_after_delivery post_delivery
+      pre_delivery post_delivery net_before_delivery net_after_delivery
       pre_later post_later net_before_later net_after_later st_later,
       tr = pre_later ++ ev_later :: post_later /\
       @timed_step_star
@@ -2455,6 +2455,14 @@ Section McpReactiveLivenessProofs.
       @timed_step_star
         McpTimedParamsT net_after_later net post_later /\
       tn_state net_before_later (tp_dst p) = McpHonestState st_later /\
+      tr = pre_delivery ++ ev_delivery :: post_delivery /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_delivery pre_delivery /\
+      @timed_step McpTimedParamsT
+        net_before_delivery net_after_delivery ev_delivery /\
+      tn_state net_before_delivery (tp_dst p) =
+        McpHonestState receiver_st_before /\
       tn_state net_after_delivery (tp_dst p) =
         McpHonestState receiver_st_after /\
       @timed_step_star
@@ -2494,7 +2502,7 @@ Section McpReactiveLivenessProofs.
       as [pre [post [net_before [net_after
         [receiver_st_before [receiver_st_after [sent [next_id [next_id'
           [Htr [Hprefix [Hstep [Hsuffix
-            [_Hstate_before [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
+            [Hstate_before [Hstate_after [Hhandler _Htag]]]]]]]]]]]]]]]].
     assert (Hin_later_post : In ev_later post).
     {
       eapply mcp_liveness_event_strictly_after_split_in_suffix.
@@ -2552,8 +2560,10 @@ Section McpReactiveLivenessProofs.
     exists receiver_st_before.
     exists receiver_st_after.
     exists sent.
-    exists net_after.
+    exists pre.
     exists post.
+    exists net_before.
+    exists net_after.
     exists pre_later.
     exists post_later.
     exists net_before_later.
@@ -2594,6 +2604,22 @@ Section McpReactiveLivenessProofs.
     split.
     {
       exact Hstate_later.
+    }
+    split.
+    {
+      exact Htr.
+    }
+    split.
+    {
+      exact Hprefix.
+    }
+    split.
+    {
+      exact Hstep.
+    }
+    split.
+    {
+      exact Hstate_before.
     }
     split.
     {
@@ -2919,14 +2945,22 @@ Section McpReactiveLivenessProofs.
       (tp_dst p)
       (MOutputOpened (buffered_mcp_message_slot buffered)) ev_open ->
     (exists receiver_st_before receiver_st_after received_sent
-        net_after_delivery post_delivery,
-      @active_participating
-        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
-        (buffered_mcp_message_slot buffered) receiver_st_before = true /\
+        pre_delivery post_delivery net_before_delivery net_after_delivery,
+      tr = pre_delivery ++ ev_delivery :: post_delivery /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before_delivery pre_delivery /\
+      @timed_step
+        McpTimedParamsT net_before_delivery net_after_delivery ev_delivery /\
+      tn_state net_before_delivery (tp_dst p) =
+        McpHonestState receiver_st_before /\
       tn_state net_after_delivery (tp_dst p) =
         McpHonestState receiver_st_after /\
       @timed_step_star
         McpTimedParamsT net_after_delivery net post_delivery /\
+      @active_participating
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert _
+        (buffered_mcp_message_slot buffered) receiver_st_before = true /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _ _ _
@@ -2968,16 +3002,20 @@ Section McpReactiveLivenessProofs.
          Hin_open Hdelivery_before_open)
       as
         (receiver_st_before & receiver_st_after & received_sent
-         & net_after_delivery & post_delivery & pre_open & post_open
+         & pre_delivery & post_delivery
+         & net_before_delivery & net_after_delivery
+         & pre_open & post_open
          & net_before_open & net_after_open & st_open
-         & Htr & _Hprefix & Hstep & _Hsuffix
-         & Hstate_before_open & Hreceived_state_after
+         & Htr_open & Hprefix_open & Hstep_open & Hsuffix_open
+         & Hstate_before_open
+         & Htr_delivery & Hprefix_delivery & Hstep_delivery
+         & Hreceived_state_before & Hreceived_state_after
          & Hreceived_suffix & Hreceived_handler & Hactive_or_buffered).
     destruct Hactive_or_buffered as [Hactive | Hbuffered].
     {
       left.
       exists receiver_st_before, receiver_st_after, received_sent,
-        net_after_delivery, post_delivery.
+        pre_delivery, post_delivery, net_before_delivery, net_after_delivery.
       repeat split; assumption.
     }
     right.
@@ -3013,7 +3051,7 @@ Section McpReactiveLivenessProofs.
                   open_outputs open_packets open_timer_commands;
             |})
          (st_before:=st_open)
-         Hhonest_dst Hstep Hstate_before_open eq_refl
+         Hhonest_dst Hstep_open Hstate_before_open eq_refl
          Hopened eq_refl Hbuffered)
       as [Hcompleted | Hreplay].
     {
@@ -3062,7 +3100,7 @@ Section McpReactiveLivenessProofs.
           |}.
         split.
         {
-          rewrite Htr.
+          rewrite Htr_open.
           apply in_app_iff.
           right.
           simpl.
@@ -3691,8 +3729,11 @@ Section McpReactiveLivenessProofs.
          Hopen_input Hopened)
       as
         [(receiver_st_before & receiver_st_after & received_sent
-          & net_after_delivery & post_delivery
-          & Hactive & Hstate_after & Hsuffix & Hhandler)
+          & pre_delivery & post_delivery
+          & net_before_delivery & net_after_delivery
+          & Htr_delivery & Hprefix_delivery & Hstep_delivery
+          & Hstate_before & Hstate_after & Hsuffix
+          & Hactive & Hhandler)
         | [Hcompleted
           | (replay_packet & Hreplay_sent & _Hreplay_in_open
              & Hreplay_sender & Hreplay_src & Hreplay_dst
@@ -4011,8 +4052,11 @@ Section McpReactiveLivenessProofs.
          Hopen_input Hopened)
       as
         [(receiver_st_before & receiver_st_after & received_sent
-          & net_after_delivery & post_delivery
-          & Hactive & Hstate_after & Hsuffix & Hhandler)
+          & pre_delivery & post_delivery
+          & net_before_delivery & net_after_delivery
+          & Htr_delivery & Hprefix_delivery & Hstep_delivery
+          & Hstate_before & Hstate_after & Hsuffix
+          & Hactive & Hhandler)
         | [Hcompleted
           | (replay_packet & Hreplay_sent & _Hreplay_in_open
              & Hreplay_sender & Hreplay_src & Hreplay_dst
@@ -10441,8 +10485,11 @@ Section McpReactiveLivenessProofs.
          Hopen_input Hopened)
       as
         [(receiver_st_before & receiver_st_after & received_sent
-          & net_after_delivery & post_delivery
-          & Hactive & Hstate_after & Hsuffix & Hhandler)
+          & pre_delivery & post_delivery
+          & net_before_delivery & net_after_delivery
+          & Htr_delivery & Hprefix_delivery & Hstep_delivery
+          & Hstate_before & Hstate_after & Hsuffix
+          & Hactive & Hhandler)
         | [Hcompleted
           | (replay_packet & Hreplay_sent & _Hreplay_in_open
              & Hreplay_sender & Hreplay_src & Hreplay_dst
