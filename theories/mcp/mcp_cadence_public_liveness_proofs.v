@@ -931,4 +931,414 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_open_chorus_slot_opening_exact
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate me s chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_opened opened chorus = false /\
+    slot_opened opened chorus' = true.
+  Proof.
+    intros Hopen Houtput.
+    assert (Hopened : opened = s).
+    {
+      eapply cadence_open_chorus_slot_opened_output_eq.
+      {
+        exact Hopen.
+      }
+      {
+        exact Houtput.
+      }
+    }
+    subst opened.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved.
+    {
+      inversion Hopen; subst; clear Hopen.
+      simpl in Houtput.
+      contradiction.
+    }
+    assert (Hnot_opened : slot_opened s chorus = false).
+    {
+      destruct (slot_opened s chorus); simpl in Hresolved.
+      {
+        discriminate.
+      }
+      {
+        reflexivity.
+      }
+    }
+    split.
+    {
+      exact Hnot_opened.
+    }
+    remember (open_slot_and_skip_lower s chorus) as opened_state.
+    destruct
+      (finalization_certificate_for
+         s (mls_finalization_certificates opened_state))
+      as [cert |] eqn:Hcertificate.
+    {
+      destruct
+        (retained_finalization_certificate_valid
+           validators cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cert)
+        eqn:Hvalid.
+      {
+        destruct
+          (finalize_retained_certificate
+             validators recover_proposals cert opened_state)
+          as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
+        assert
+          (Hopen_slots :
+            mls_open_slots cert_state = mls_open_slots opened_state).
+        {
+          eapply projection_finalize_retained_certificate_preserves_open_slots.
+          exact Hfinalize.
+        }
+        inversion Hopen; subst; clear Hopen.
+        unfold slot_opened.
+        rewrite Hopen_slots.
+        pose proof (projection_slot_opened_open_self s chorus) as Hopened.
+        unfold slot_opened in Hopened.
+        exact Hopened.
+      }
+      {
+        inversion Hopen; subst; clear Hopen.
+        exact (projection_slot_opened_open_self s chorus).
+      }
+    }
+    {
+      inversion Hopen; subst; clear Hopen.
+      exact (projection_slot_opened_open_self s chorus).
+    }
+  Qed.
+
+  Lemma cadence_public_open_chorus_slot_preserves_opened
+      (me : Validator) (s opened : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate me s chorus =
+      (outputs, chorus', sent, timers) ->
+    slot_opened opened chorus = true ->
+    slot_opened opened chorus' = true.
+  Proof.
+    intros Hopen Hopened.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus)
+      eqn:Hresolved.
+    {
+      inversion Hopen; subst; clear Hopen.
+      exact Hopened.
+    }
+    assert
+      (Hopened_after_open :
+        slot_opened opened (open_slot_and_skip_lower s chorus) = true).
+    {
+      destruct (decide (opened = s)) as [Heq | Hneq].
+      {
+        subst opened.
+        exact (projection_slot_opened_open_self s chorus).
+      }
+      {
+        rewrite projection_slot_opened_open_lower by exact Hneq.
+        exact Hopened.
+      }
+    }
+    remember (open_slot_and_skip_lower s chorus) as opened_state.
+    destruct
+      (finalization_certificate_for
+         s (mls_finalization_certificates opened_state))
+      as [cert |] eqn:Hcertificate.
+    {
+      destruct
+        (retained_finalization_certificate_valid
+           validators cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cert)
+        eqn:Hvalid.
+      {
+        destruct
+          (finalize_retained_certificate
+             validators recover_proposals cert opened_state)
+          as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
+        assert
+          (Hopen_slots :
+            mls_open_slots cert_state = mls_open_slots opened_state).
+        {
+          eapply projection_finalize_retained_certificate_preserves_open_slots.
+          exact Hfinalize.
+        }
+        inversion Hopen; subst; clear Hopen.
+        unfold slot_opened.
+        rewrite Hopen_slots.
+        unfold slot_opened in Hopened_after_open.
+        exact Hopened_after_open.
+      }
+      {
+        inversion Hopen; subst; clear Hopen.
+        exact Hopened_after_open.
+      }
+    }
+    {
+      inversion Hopen; subst; clear Hopen.
+      exact Hopened_after_open.
+    }
+  Qed.
+
+  Lemma cadence_public_open_scheduled_prefix_preserves_opened
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (opened : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    slot_opened opened chorus = true ->
+    slot_opened opened chorus' = true.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hopened.
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      exact Hopened.
+    }
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          eapply cadence_public_open_chorus_slot_preserves_opened.
+          {
+            exact Hopen.
+          }
+          {
+            exact Hopened.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Hopened.
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_public_open_scheduled_prefix_opening_exact
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat) (opened : SlotT)
+      (chorus chorus' : @McpLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputOpened opened) outputs ->
+    slot_opened opened chorus = false /\
+    slot_opened opened chorus' = true.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Houtput.
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      inversion Hprefix; subst; clear Hprefix.
+      simpl in Houtput.
+      contradiction.
+    }
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      destruct (bool_decide (slot_no <= target_slot_no)).
+      {
+        destruct
+          (cadence_open_chorus_slot
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate me
+             (acs_slot_at conductor_config slot_no) chorus)
+          as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+        destruct
+          (cadence_open_scheduled_prefix
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate conductor_config
+             me target_slot_no rest chorus1)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        unfold coalesce_prefix_open_outputs in Houtput.
+        apply in_app_or in Houtput.
+        destruct Houtput as [Houtput | Houtput].
+        {
+          assert (Houtput1 : In (MOutputOpened opened) outputs1).
+          {
+            destruct (mcp_outputs_have_log outputs2).
+            {
+              apply mcp_outputs_without_logs_opened_inv.
+              exact Houtput.
+            }
+            {
+              exact Houtput.
+            }
+          }
+          assert
+            (Hexact :
+              slot_opened opened chorus = false /\
+              slot_opened opened chorus1 = true).
+          {
+            eapply cadence_public_open_chorus_slot_opening_exact.
+            {
+              exact Hopen.
+            }
+            {
+              exact Houtput1.
+            }
+          }
+          destruct Hexact as [Hnot_opened Hopened1].
+          split.
+          {
+            exact Hnot_opened.
+          }
+          {
+            eapply cadence_public_open_scheduled_prefix_preserves_opened.
+            {
+              exact Hrest.
+            }
+            {
+              exact Hopened1.
+            }
+          }
+        }
+        {
+          destruct (IH chorus1 outputs2 chorus' sent2 timers2 Hrest Houtput)
+            as [Hnot_opened1 Hopened_after].
+          split.
+          {
+            destruct (slot_opened opened chorus) eqn:Hopened_before.
+            {
+              assert
+                (Hpreserved : slot_opened opened chorus1 = true).
+              {
+                eapply cadence_public_open_chorus_slot_preserves_opened.
+                {
+                  exact Hopen.
+                }
+                {
+                  exact Hopened_before.
+                }
+              }
+              rewrite Hnot_opened1 in Hpreserved.
+              discriminate.
+            }
+            {
+              reflexivity.
+            }
+          }
+          {
+            exact Hopened_after.
+          }
+        }
+      }
+      {
+        destruct
+          (cadence_open_scheduled_prefix
+             validators network_delta phase_gap clock_epsilon
+             recover_proposals cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate conductor_config
+             me target_slot_no rest chorus)
+          as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+        inversion Hprefix; subst; clear Hprefix.
+        rewrite coalesce_prefix_open_outputs_nil_left in Houtput.
+        eapply IH.
+        {
+          exact Hrest.
+        }
+        {
+          exact Houtput.
+        }
+      }
+    }
+  Qed.
+
 End CadencePublicLiveness.
