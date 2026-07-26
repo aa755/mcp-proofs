@@ -367,6 +367,7 @@ Section McpFallbackConstructionProofs.
     In proposer (slot_proposers s) ->
     fallback_vote_has_fast_for_proposer proposer vote = false ->
     exists entry signature proposer_signature,
+      In (fallback_vote_voter vote) validators /\
       lookup_evidence proposer (fallback_vote_evidence vote) =
         Some
           (EvidenceFallbackSigned
@@ -408,8 +409,15 @@ Section McpFallbackConstructionProofs.
           [Hentry_proposer
             [Hvoter [Hsignature Hproposer_signature]]]].
     subst voter.
+    pose proof
+      (concrete_valid_fallback_vote_facts
+         (fallback_vote_voter vote) vote Hvalid)
+      as [Hmember _].
     exists entry, signature, proposer_signature.
     repeat split.
+    {
+      exact Hmember.
+    }
     {
       exact Hlookup.
     }
@@ -439,6 +447,301 @@ Section McpFallbackConstructionProofs.
         apply bool_decide_eq_true_2.
         auto.
       }
+    }
+  Qed.
+
+  Definition valid_fallback_signed_item
+      (s : SlotT) (proposer : Validator)
+      (vote : FallbackVoteMessageT) (ev : EvidenceT) : Prop :=
+    exists entry signature proposer_signature,
+      ev =
+        EvidenceFallbackSigned
+          entry (fallback_vote_voter vote) signature proposer_signature /\
+      In (fallback_vote_voter vote) validators /\
+      entry_slot entry = s /\
+      entry_proposer entry = proposer /\
+      signature = sign_fallback_entry (fallback_vote_voter vote) entry /\
+      match entry_root entry, proposer_signature with
+      | Some root, Some proposer_sig =>
+          proposer_sig = sign_proposal_root proposer s root
+      | None, None => True
+      | _, _ => False
+      end.
+
+  Lemma fallback_signed_evidence_from_votes_relation
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) :
+    In proposer (slot_proposers s) ->
+    Forall
+      (fun vote =>
+         fallback_vote_slot vote = s /\
+         concrete_valid_fallback_vote
+           validators sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot (fallback_vote_voter vote) vote = true /\
+         fallback_vote_has_fast_for_proposer proposer vote = false)
+      votes ->
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes
+      (fallback_signed_evidence_from_votes_for_proposer s proposer votes).
+  Proof.
+    intros Hproposer Hvotes.
+    induction Hvotes as [|vote votes Hvote Hvotes IH].
+    {
+      constructor.
+    }
+    {
+      destruct Hvote as [Hslot [Hvalid Hnot_fast]].
+      destruct
+        (concrete_valid_fallback_vote_signed_item
+           vote proposer Hslot Hvalid Hproposer Hnot_fast)
+        as
+          [entry
+            [signature
+              [proposer_signature
+                [Hmember
+                  [Hlookup
+                    [Hentry_slot
+                      [Hentry_proposer
+                        [Hsignature
+                          [Hproposer_signature Hextracted]]]]]]]]].
+      simpl.
+      rewrite Hextracted.
+      constructor.
+      {
+        exists entry, signature, proposer_signature.
+        repeat split; assumption.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Definition fallback_signed_voter
+      (ev : EvidenceT) : option Validator :=
+    match ev with
+    | EvidenceFallbackSigned _ voter _ _ => Some voter
+    | _ => None
+    end.
+
+  Lemma fallback_signed_evidence_voters
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    List.map fallback_signed_voter evidence =
+      List.map (fun vote => Some (fallback_vote_voter vote)) votes.
+  Proof.
+    intros Hrelation.
+    induction Hrelation as [|vote ev votes evidence Hitem Hrelation IH].
+    {
+      reflexivity.
+    }
+    {
+      destruct Hitem as
+        [entry
+          [signature
+            [proposer_signature
+              [-> _Hfacts]]]].
+      simpl.
+      f_equal.
+      exact IH.
+    }
+  Qed.
+
+  Lemma nodup_map_some {A : Type} (xs : list A) :
+    List.NoDup xs ->
+    List.NoDup (List.map (@Some A) xs).
+  Proof.
+    intros Hnodup.
+    induction Hnodup as [|x xs Hnotin Hnodup IH].
+    {
+      constructor.
+    }
+    {
+      simpl.
+      constructor.
+      {
+        intros Hin.
+        apply List.in_map_iff in Hin.
+        destruct Hin as [y [Heq Hin]].
+        inversion Heq; subst y.
+        contradiction.
+      }
+      {
+        exact IH.
+      }
+    }
+  Qed.
+
+  Lemma fallback_signed_evidence_voters_nodup
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    List.NoDup (List.map fallback_vote_voter votes) ->
+    List.NoDup (List.map fallback_signed_voter evidence).
+  Proof.
+    intros Hrelation Hnodup.
+    rewrite (fallback_signed_evidence_voters Hrelation).
+    rewrite <- List.map_map.
+    apply nodup_map_some.
+    exact Hnodup.
+  Qed.
+
+  Lemma fallback_matching_signed_entries_voter_in
+      (entry : EntryT) (evidence : list EvidenceT) (voter : Validator) :
+    In voter
+      (List.map signed_entry_voter
+         (fallback_matching_signed_entries entry evidence)) ->
+    In (Some voter) (List.map fallback_signed_voter evidence).
+  Proof.
+    induction evidence as [|ev rest IH]; simpl.
+    {
+      contradiction.
+    }
+    destruct ev as
+      [fast_entry fast_votes
+      |fallback_entry fallback_voter signature proposer_signature
+      |fallback_entry fallback_votes
+      |slot proposer root1 signature1 root2 signature2];
+      simpl.
+    {
+      intros Hin.
+      right.
+      exact (IH Hin).
+    }
+    {
+      destruct
+        (bool_decide (fallback_entry = entry)) eqn:Hmatches;
+        simpl.
+      {
+        intros [<- | Hin].
+        {
+          left.
+          reflexivity.
+        }
+        {
+          right.
+          exact (IH Hin).
+        }
+      }
+      {
+        intros Hin.
+        right.
+        exact (IH Hin).
+      }
+    }
+    all:
+      intros Hin;
+      right;
+      exact (IH Hin).
+  Qed.
+
+  Lemma fallback_matching_signed_entries_voters_nodup
+      (entry : EntryT) (evidence : list EvidenceT) :
+    List.NoDup (List.map fallback_signed_voter evidence) ->
+    List.NoDup
+      (List.map signed_entry_voter
+         (fallback_matching_signed_entries entry evidence)).
+  Proof.
+    induction evidence as [|ev rest IH]; simpl.
+    {
+      constructor.
+    }
+    intros Hnodup.
+    inversion Hnodup as [|head tail Hnotin Hrest]; subst.
+    destruct ev as
+      [fast_entry fast_votes
+      |fallback_entry fallback_voter signature proposer_signature
+      |fallback_entry fallback_votes
+      |slot proposer root1 signature1 root2 signature2];
+      simpl in Hnotin, Hrest |- *.
+    {
+      exact (IH Hrest).
+    }
+    {
+      destruct
+        (bool_decide (fallback_entry = entry)) eqn:Hmatches;
+        simpl.
+      {
+        constructor.
+        {
+          intros Hin.
+          apply Hnotin.
+          exact
+            (fallback_matching_signed_entries_voter_in
+               entry rest fallback_voter Hin).
+        }
+        {
+          exact (IH Hrest).
+        }
+      }
+      {
+        exact (IH Hrest).
+      }
+    }
+    all:
+      exact (IH Hrest).
+  Qed.
+
+  Lemma fallback_matching_signed_entries_valid
+      (s : SlotT) (proposer : Validator)
+      (votes : list FallbackVoteMessageT) (evidence : list EvidenceT)
+      (entry : EntryT) :
+    Forall2
+      (valid_fallback_signed_item s proposer)
+      votes evidence ->
+    Forall
+      (fun signed =>
+         signed_entry_matches
+           validators sign_fallback_entry entry signed = true)
+      (fallback_matching_signed_entries entry evidence).
+  Proof.
+    intros Hrelation.
+    induction Hrelation as
+      [|vote ev votes evidence Hitem Hrelation IH].
+    {
+      constructor.
+    }
+    destruct Hitem as
+      [candidate
+        [signature
+          [proposer_signature
+            [-> [Hmember [_Hslot [_Hproposer [Hsignature _Hproposer_sig]]]]]]]].
+    simpl.
+    destruct (bool_decide (candidate = entry)) eqn:Hmatches.
+    {
+      apply bool_decide_eq_true_1 in Hmatches.
+      subst candidate.
+      constructor.
+      {
+        unfold signed_entry_matches.
+        simpl.
+        repeat rewrite andb_true_iff.
+        repeat split.
+        {
+          apply validator_member_true_iff.
+          exact Hmember.
+        }
+        {
+          apply bool_decide_eq_true_2.
+          reflexivity.
+        }
+        {
+          apply bool_decide_eq_true_2.
+          exact Hsignature.
+        }
+      }
+      {
+        exact IH.
+      }
+    }
+    {
+      exact IH.
     }
   Qed.
 
