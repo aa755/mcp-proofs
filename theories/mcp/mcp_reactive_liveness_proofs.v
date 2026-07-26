@@ -18877,4 +18877,163 @@ Section McpReactiveLivenessProofs.
       eauto.
   Qed.
 
+  (**
+    Deliver the concrete result of the latest timer/vote trigger to an honest
+    receiver.  The result remains a disjunction because an honest sender may
+    already have selected and broadcast the fast path.
+  *)
+  Lemma mcp_reactive_path_source_has_processing_event
+      (GST source_cutoff processing_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender receiver : Validator)
+      (ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest receiver ->
+    In s watched_slots ->
+    ((exists ev_source vote p,
+        In ev_source tr /\
+        In p (@event_sent_packets McpTimedParamsT ev_source) /\
+        tp_sender p = sender /\
+        tp_src p = sender /\
+        tp_dst p = receiver /\
+        tp_body p = MMsgFallbackVote vote /\
+        valid_fallback_vote sender vote = true /\
+        fallback_vote_slot vote = s /\
+        fallback_vote_voter vote = sender /\
+        tp_sent_at p = te_time ev_source /\
+        te_time ev_source <= source_cutoff) \/
+     (exists ev_source mb p,
+        In ev_source tr /\
+        In p (@event_sent_packets McpTimedParamsT ev_source) /\
+        tp_sender p = sender /\
+        tp_src p = sender /\
+        tp_dst p = receiver /\
+        tp_body p = MMsgFastBlock s mb /\
+        metablock_slot mb = s /\
+        valid_fast_metablock mb = true /\
+        tp_sent_at p = te_time ev_source /\
+        te_time ev_source <= source_cutoff)) ->
+    reliable_delivery_deadline
+      GST network_delta source_cutoff <= processing_cutoff ->
+    In ev_open tr ->
+    mcp_open_slot_input_event receiver s ev_open ->
+    mcp_event_outputs receiver (MOutputOpened s) ev_open ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= processing_cutoff ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr processing_cutoff receiver (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr processing_cutoff receiver (slot_number s) ->
+    processing_cutoff <= tn_time net ->
+    (exists vote ev_process,
+        fallback_vote_slot vote = s /\
+        fallback_vote_voter vote = sender /\
+        valid_fallback_vote sender vote = true /\
+        mcp_reactive_buffered_processing_event
+          tr net receiver (BufferedFallbackVote vote) ev_process /\
+        te_time ev_process <= processing_cutoff) \/
+    (exists mb ev_process,
+        metablock_slot mb = s /\
+        valid_fast_metablock mb = true /\
+        mcp_reactive_buffered_processing_event
+          tr net receiver (BufferedFastBlock s mb) ev_process /\
+        te_time ev_process <= processing_cutoff).
+  Proof using All.
+    intros Hexec Hreliable Hsender_honest Hreceiver_honest Hwatched
+      Hsource Hsource_delivery Hin_open Hopen_input Hopened Hreplay_delivery
+      Hopenings_scheduled Hnot_completed Hnot_skipped Htrace_end.
+    destruct Hsource as [Hfallback | Hfast].
+    {
+      destruct Hfallback as
+        (ev_source & vote & p & Hin_source & Hp_in
+          & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+          & Hvalid & Hslot & Hvoter & Hsent_at & Hsource_cutoff).
+      assert
+        (Hbuffered_valid :
+          mcp_reactive_valid_buffered_message
+            (BufferedFallbackVote vote)).
+      {
+        cbn [mcp_reactive_valid_buffered_message].
+        split.
+        {
+          apply validator_member_true_iff.
+          exact (validators_all (fallback_vote_voter vote)).
+        }
+        {
+          rewrite Hvoter.
+          exact Hvalid.
+        }
+      }
+      destruct
+        (mcp_reactive_sent_buffered_payload_has_processing_event
+           (GST:=GST) (source_cutoff:=source_cutoff)
+           (processing_cutoff:=processing_cutoff)
+           watched_slots
+           (tr:=tr) (net:=net) (sender:=sender) (receiver:=receiver)
+           (BufferedFallbackVote vote) ev_source ev_open p
+           Hexec Hreliable Hsender_honest Hreceiver_honest
+           ltac:(simpl; rewrite Hslot; exact Hwatched)
+           Hin_source Hp_in Hpacket_sender Hpacket_src Hpacket_dst
+           ltac:(simpl; exact Hpacket_body)
+           Hsent_at Hbuffered_valid Hsource_cutoff Hsource_delivery
+           Hin_open ltac:(simpl; rewrite Hslot; exact Hopen_input)
+           ltac:(simpl; rewrite Hslot; exact Hopened)
+           Hreplay_delivery Hopenings_scheduled
+           ltac:(simpl; rewrite Hslot; exact Hnot_completed)
+           ltac:(simpl; rewrite Hslot; exact Hnot_skipped)
+           Htrace_end)
+        as [ev_process [Hprocess Hprocess_cutoff]].
+      left.
+      exists vote, ev_process.
+      repeat split; assumption.
+    }
+    {
+      destruct Hfast as
+        (ev_source & mb & p & Hin_source & Hp_in
+          & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+          & Hslot & Hvalid & Hsent_at & Hsource_cutoff).
+      assert
+        (Hbuffered_valid :
+          mcp_reactive_valid_buffered_message
+            (BufferedFastBlock s mb)).
+      {
+        cbn [mcp_reactive_valid_buffered_message].
+        split; assumption.
+      }
+      destruct
+        (mcp_reactive_sent_buffered_payload_has_processing_event
+           (GST:=GST) (source_cutoff:=source_cutoff)
+           (processing_cutoff:=processing_cutoff)
+           watched_slots
+           (tr:=tr) (net:=net) (sender:=sender) (receiver:=receiver)
+           (BufferedFastBlock s mb) ev_source ev_open p
+           Hexec Hreliable Hsender_honest Hreceiver_honest
+           ltac:(simpl; exact Hwatched)
+           Hin_source Hp_in Hpacket_sender Hpacket_src Hpacket_dst
+           ltac:(simpl; exact Hpacket_body)
+           Hsent_at Hbuffered_valid Hsource_cutoff Hsource_delivery
+           Hin_open ltac:(simpl; exact Hopen_input)
+           ltac:(simpl; exact Hopened)
+           Hreplay_delivery Hopenings_scheduled
+           ltac:(simpl; exact Hnot_completed)
+           ltac:(simpl; exact Hnot_skipped)
+           Htrace_end)
+        as [ev_process [Hprocess Hprocess_cutoff]].
+      right.
+      exists mb, ev_process.
+      repeat split; assumption.
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
