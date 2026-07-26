@@ -16099,6 +16099,258 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    Collect one effective vote-processing event from every honest validator.
+
+    This refines [mcp_reactive_open_vote_delivery_witnesses]: an original
+    delivery that preceded [receiver]'s open event is replaced by the concrete
+    loopback-replay delivery that releases the buffered vote.  The cutoff is
+    unchanged and no phase-timer ordering is introduced.
+  *)
+  Lemma mcp_reactive_open_vote_processing_witnesses
+      (GST timer_lag open_cutoff cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest receiver ->
+    In s watched_slots ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_cutoff) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time tr cutoff v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time tr cutoff v (slot_number s)) ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    Nat.max
+        open_cutoff
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerVote s) +
+         clock_epsilon) +
+      timer_lag <= cutoff ->
+    reliable_delivery_deadline
+      GST network_delta
+      (Nat.max
+         open_cutoff
+         (mcp_timer_deadline
+            network_delta phase_gap clock_epsilon (MTimerVote s) +
+          clock_epsilon) +
+       timer_lag) <= cutoff ->
+    cutoff <= tn_time net ->
+    exists events,
+      (forall sender,
+        In sender (List.filter node_is_honest validators) ->
+        exists vote ev,
+          In ev events /\
+          vote_message_slot vote = s /\
+          vote_message_voter vote = sender /\
+          valid_vote_message sender vote = true /\
+          mcp_reactive_vote_processing_event
+            tr net receiver vote ev) /\
+      (forall ev,
+        In ev events ->
+        exists sender vote,
+          In sender (List.filter node_is_honest validators) /\
+          vote_message_slot vote = s /\
+          vote_message_voter vote = sender /\
+          valid_vote_message sender vote = true /\
+          mcp_reactive_vote_processing_event
+            tr net receiver vote ev) /\
+      forall ev,
+        In ev events ->
+        te_time ev <= cutoff.
+  Proof using All.
+    intros Hexec Hclock Hreliable Hreceiver_honest Hwatched
+      Hopened Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hvalid_vote Hsend_cutoff Hdelivery_cutoff Hcutoff_end.
+    destruct
+      (mcp_reactive_open_vote_delivery_witnesses
+         (GST:=GST) (timer_lag:=timer_lag)
+         (open_cutoff:=open_cutoff) (progress_cutoff:=cutoff)
+         (delivery_cutoff:=cutoff) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (receiver:=receiver)
+         s Hexec Hclock Hreliable Hreceiver_honest Hwatched
+         Hopened Hopenings_scheduled Hnot_completed Hnot_skipped
+         Hvalid_vote Hsend_cutoff Hdelivery_cutoff
+         (Nat.le_refl cutoff) Hcutoff_end)
+      as [raw_events [Hraw_witness [Hraw_source Hraw_time]]].
+    destruct
+      (Hopened receiver (validators_all receiver) Hreceiver_honest)
+      as [ev_open
+        [Hin_open [Hopen_input [Hopened_output Hopen_time]]]].
+    assert
+      (Hreplay_cutoff :
+        reliable_delivery_deadline
+          GST network_delta (te_time ev_open) <= cutoff).
+    {
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        eapply Nat.le_trans.
+        {
+          exact Hopen_time.
+        }
+        {
+          eapply Nat.le_trans.
+          {
+            apply Nat.le_max_l.
+          }
+          {
+            apply Nat.le_add_r.
+          }
+        }
+      }
+      {
+        exact Hdelivery_cutoff.
+      }
+    }
+    remember
+      (List.filter node_is_honest validators)
+      as honest_validators eqn:Hhonest_validators.
+    assert
+      (Hall_honest :
+        forall sender,
+          In sender honest_validators ->
+          @honest_node Validator node_is_honest sender).
+    {
+      intros sender Hsender.
+      subst honest_validators.
+      apply List.filter_In in Hsender as [_ Hsender_honest].
+      exact Hsender_honest.
+    }
+    clear Hhonest_validators Hraw_source.
+    induction honest_validators as [|sender rest IH].
+    {
+      exists [].
+      repeat split; intros; contradiction.
+    }
+    assert
+      (Hsender_honest :
+        @honest_node Validator node_is_honest sender).
+    {
+      apply Hall_honest.
+      simpl.
+      auto.
+    }
+    destruct
+      (Hraw_witness sender (or_introl eq_refl))
+      as [ev_delivery [Hin_raw_events Hraw_delivery]].
+    destruct
+      (mcp_reactive_vote_delivery_has_processing_event
+         (GST:=GST) (cutoff:=cutoff)
+         (tr:=tr) (net:=net) (s:=s)
+         (receiver:=receiver) (sender:=sender)
+         (ev_delivery:=ev_delivery)
+         watched_slots ev_open
+         Hexec Hreliable Hreceiver_honest Hwatched Hraw_delivery
+         Hin_open Hopen_input Hopened_output
+         (fun opened Hopened_by_time =>
+            Hopenings_scheduled
+              receiver opened Hreceiver_honest Hopened_by_time)
+         (Hnot_completed receiver Hreceiver_honest)
+         (Hnot_skipped receiver Hreceiver_honest)
+         (Hraw_time ev_delivery Hin_raw_events)
+         Hreplay_cutoff Hcutoff_end)
+      as (vote & ev_process & Hslot & Hvoter & Hvalid
+        & Hprocessed & Hprocess_time).
+    destruct IH as [rest_events [Hrest_witness [Hrest_source Hrest_time]]].
+    {
+      intros other Hother.
+      apply Hraw_witness.
+      simpl.
+      auto.
+    }
+    {
+      intros other Hother.
+      apply Hall_honest.
+      simpl.
+      auto.
+    }
+    exists (ev_process :: rest_events).
+    split.
+    {
+      intros other Hother.
+      simpl in Hother.
+      destruct Hother as [Heq | Hother].
+      {
+        subst other.
+        exists vote, ev_process.
+        repeat split; try assumption.
+        simpl.
+        auto.
+      }
+      {
+        destruct (Hrest_witness other Hother)
+          as (other_vote & other_ev & Hin_other & Hother_slot
+            & Hother_voter & Hother_valid & Hother_processed).
+        exists other_vote, other_ev.
+        repeat split; try assumption.
+        simpl.
+        auto.
+      }
+    }
+    split.
+    {
+      intros ev Hin_ev.
+      simpl in Hin_ev.
+      destruct Hin_ev as [Heq | Hin_ev].
+      {
+        subst ev.
+        exists sender, vote.
+        repeat split; try assumption.
+        simpl.
+        auto.
+      }
+      {
+        destruct (Hrest_source ev Hin_ev)
+          as (other & other_vote & Hother_in & Hother_slot
+            & Hother_voter & Hother_valid & Hother_processed).
+        exists other, other_vote.
+        repeat split; try assumption.
+        simpl.
+        auto.
+      }
+    }
+    {
+      intros ev Hin_ev.
+      simpl in Hin_ev.
+      destruct Hin_ev as [Heq | Hin_ev].
+      {
+        subst ev.
+        exact Hprocess_time.
+      }
+      {
+        exact (Hrest_time ev Hin_ev).
+      }
+    }
+  Qed.
+
+  (**
     A vote delivery no later than a chosen trigger event is present in the
     receiver state immediately after that trigger.
 
