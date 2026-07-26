@@ -18164,4 +18164,551 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    An event at which an honest receiver actually processes a valid buffered
+    payload.  The transport packet is either the original wire packet or the
+    self-directed replay emitted by [MInputOpenSlot].
+  *)
+  Definition mcp_reactive_buffered_processing_event
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (ev : McpEventT) : Prop :=
+    exists transport_packet outputs new_packets original_src sent
+      pre post net_before net_after st_before st_after,
+      tr = pre ++ ev :: post /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after ev /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before receiver = McpHonestState st_before /\
+      tn_state net_after receiver = McpHonestState st_after /\
+      te_kind ev =
+        @TimedEventDeliver
+          McpTimedParamsT transport_packet outputs new_packets /\
+      tp_dst transport_packet = receiver /\
+      (tp_body transport_packet = buffered_mcp_message_payload buffered \/
+       tp_body transport_packet =
+         MMsgBufferedReplay original_src buffered) /\
+      active_participating
+        (buffered_mcp_message_slot buffered) st_before = true /\
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote
+        valid_fast_commit_certificate valid_fallback_vote
+        valid_mvba_input try_fast_metablock
+        try_fast_commit_certificate try_fallback_metablock
+        (local_clock receiver (te_time ev))
+        receiver original_src (buffered_mcp_message_payload buffered) st_before =
+      (outputs, st_after, sent).
+
+  (**
+    Every valid delivered one-shot payload has an effective processing event.
+
+    A delivery after opening runs the handler immediately.  A delivery before
+    opening is retained and replayed by the open handler; reliability is applied
+    once more to that self-packet.  Completion at the open event contradicts the
+    unresolved-slot premise.
+  *)
+  Lemma mcp_reactive_buffered_delivery_has_processing_event
+      (GST cutoff : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig)
+      (delivered_packet : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev_delivery ev_open : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest receiver ->
+    In (buffered_mcp_message_slot buffered) watched_slots ->
+    In ev_delivery tr ->
+    te_kind ev_delivery =
+      @TimedEventDeliver
+        McpTimedParamsT delivered_packet outputs new_packets ->
+    tp_dst delivered_packet = receiver ->
+    tp_body delivered_packet = buffered_mcp_message_payload buffered ->
+    mcp_reactive_valid_buffered_message buffered ->
+    In ev_open tr ->
+    mcp_open_slot_input_event
+      receiver (buffered_mcp_message_slot buffered) ev_open ->
+    mcp_event_outputs
+      receiver
+      (MOutputOpened (buffered_mcp_message_slot buffered)) ev_open ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr cutoff receiver
+        (slot_number (buffered_mcp_message_slot buffered)) ->
+    ~ mcp_slot_skipped_by_time
+        tr cutoff receiver
+        (slot_number (buffered_mcp_message_slot buffered)) ->
+    te_time ev_delivery <= cutoff ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev_open) <= cutoff ->
+    cutoff <= tn_time net ->
+    exists ev_process,
+      mcp_reactive_buffered_processing_event
+        tr net receiver buffered ev_process /\
+      te_time ev_process <= cutoff.
+  Proof using All.
+    intros Hexec Hreliable Hreceiver_honest Hwatched
+      Hin_delivery Hdelivery_kind Hdelivery_dst Hdelivery_body Hvalid
+      Hin_open Hopen_input Hopened Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hdelivery_cutoff
+      Hreplay_cutoff Hcutoff_end.
+    assert
+      (Hdelivered_dst_honest :
+        @honest_node
+          Validator node_is_honest (tp_dst delivered_packet)).
+    {
+      rewrite Hdelivery_dst.
+      exact Hreceiver_honest.
+    }
+    assert
+      (Hopen_input_delivered :
+        mcp_open_slot_input_event
+          (tp_dst delivered_packet)
+          (buffered_mcp_message_slot buffered) ev_open).
+    {
+      rewrite Hdelivery_dst.
+      exact Hopen_input.
+    }
+    assert
+      (Hopened_delivered :
+        mcp_event_outputs
+          (tp_dst delivered_packet)
+          (MOutputOpened (buffered_mcp_message_slot buffered)) ev_open).
+    {
+      rewrite Hdelivery_dst.
+      exact Hopened.
+    }
+    destruct
+      (Nat.lt_trichotomy (te_time ev_delivery) (te_time ev_open))
+      as [Hdelivery_before | [Hsame_time | Hopen_before]].
+    {
+      destruct
+        (mcp_reactive_delivery_before_open_active_completed_or_replayed
+           (tr:=tr) (net:=net) (p:=delivered_packet)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open buffered
+           Hexec Hdelivered_dst_honest
+           Hin_delivery Hdelivery_kind Hdelivery_body Hvalid
+           Hin_open Hdelivery_before
+           Hopen_input_delivered Hopened_delivered)
+        as
+          [(st_before & st_after & sent
+            & pre & post & net_before & net_after
+            & Htr & Hprefix & Hstep & Hstate_before & Hstate_after
+            & Hsuffix & Hactive & Hhandler)
+          | [Hcompleted_open
+            | (replay_packet & Hreplay_sent & _Hreplay_in_open
+               & Hreplay_sender & Hreplay_src & Hreplay_dst
+               & Hreplay_body & Hreplay_sent_at)]].
+      {
+        exists ev_delivery.
+        split.
+        {
+          unfold mcp_reactive_buffered_processing_event.
+          exists delivered_packet, outputs, new_packets,
+            (tp_src delivered_packet), sent,
+            pre, post, net_before, net_after, st_before, st_after.
+          repeat split; try assumption.
+          {
+            rewrite Hdelivery_dst in Hstate_before.
+            exact Hstate_before.
+          }
+          {
+            rewrite Hdelivery_dst in Hstate_after.
+            exact Hstate_after.
+          }
+          {
+            left.
+            exact Hdelivery_body.
+          }
+          {
+            rewrite Hdelivery_dst in Hhandler.
+            exact Hhandler.
+          }
+        }
+        {
+          exact Hdelivery_cutoff.
+        }
+      }
+      {
+        exfalso.
+        apply Hnot_completed.
+        exists ev_open.
+        split.
+        {
+          exact Hin_open.
+        }
+        split.
+        {
+          eapply Nat.le_trans.
+          {
+            eapply Nat.le_trans.
+            {
+              apply Nat.le_max_r.
+            }
+            {
+              apply Nat.le_add_r.
+            }
+          }
+          {
+            exact Hreplay_cutoff.
+          }
+        }
+        {
+          rewrite <- Hdelivery_dst.
+          exact Hcompleted_open.
+        }
+      }
+      {
+        assert
+          (Hreplay_reliable :
+            mcp_reliable_packet replay_packet /\
+            In (mcp_message_slot (tp_body replay_packet)) watched_slots).
+        {
+          split.
+          {
+            unfold mcp_reliable_packet.
+            split.
+            {
+              unfold honest_node in Hreceiver_honest |- *.
+              exact
+                (eq_trans
+                   (f_equal node_is_honest Hreplay_sender)
+                   (eq_trans
+                      (f_equal node_is_honest Hdelivery_dst)
+                      Hreceiver_honest)).
+            }
+            {
+              unfold honest_node in Hreceiver_honest |- *.
+              exact
+                (eq_trans
+                   (f_equal node_is_honest Hreplay_dst)
+                   (eq_trans
+                      (f_equal node_is_honest Hdelivery_dst)
+                      Hreceiver_honest)).
+            }
+          }
+          {
+            rewrite Hreplay_body.
+            simpl.
+            exact Hwatched.
+          }
+        }
+        assert
+          (Hreplay_deadline :
+            reliable_delivery_deadline
+              GST network_delta (tp_sent_at replay_packet) <= tn_time net).
+        {
+          rewrite Hreplay_sent_at.
+          eapply Nat.le_trans; eauto.
+        }
+        destruct
+          (mcp_reactive_reliable_packet_delivery_event
+             (GST:=GST)
+             (reliable:=
+                fun p =>
+                  mcp_reliable_packet p /\
+                  In (mcp_message_slot (tp_body p)) watched_slots)
+             (tr:=tr) (net:=net) (p:=replay_packet)
+             Hexec Hreliable Hreplay_sent Hreplay_reliable Hreplay_deadline)
+          as (replayed_packet & ev_replay & replay_outputs & replay_packets
+            & Hsame & Hin_replay & Hreplay_kind & Hreplay_time).
+        unfold same_packet_contents in Hsame.
+        destruct Hsame as
+          [_Hsame_sender [_Hsame_src
+            [Hsame_dst [Hsame_body Hsame_sent_at]]]].
+        assert (Hreplayed_dst : tp_dst replayed_packet = receiver).
+        {
+          rewrite <- Hsame_dst.
+          rewrite Hreplay_dst.
+          exact Hdelivery_dst.
+        }
+        assert
+          (Hreplayed_body :
+            tp_body replayed_packet =
+              MMsgBufferedReplay (tp_src delivered_packet) buffered).
+        {
+          rewrite <- Hsame_body.
+          exact Hreplay_body.
+        }
+        assert (Hreplay_cutoff' : te_time ev_replay <= cutoff).
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hreplay_time.
+          }
+          rewrite Hreplay_sent_at.
+          exact Hreplay_cutoff.
+        }
+        destruct
+          (mcp_reactive_honest_replay_delivery_runs_original_handler_with_tags
+             (tr:=tr) (net:=net) (p:=replayed_packet)
+             (outputs:=replay_outputs) (new_packets:=replay_packets)
+             (original_src:=tp_src delivered_packet)
+             (buffered:=buffered) ev_replay
+             Hexec
+             (eq_ind_r
+                (fun v => @honest_node Validator node_is_honest v)
+                Hreceiver_honest Hreplayed_dst)
+             Hin_replay Hreplay_kind Hreplayed_body)
+          as (pre & post & net_before & net_after
+            & st_before & st_after & sent & next_id & next_id'
+            & Htr & Hprefix & Hstep & Hsuffix
+            & Hstate_before & Hstate_after & Hhandler & _Htag).
+        assert (Hopen_before_replay : te_time ev_open < te_time ev_replay).
+        {
+          assert
+            (Hsent_before :
+              tp_sent_at replayed_packet < te_time ev_replay).
+          {
+            exact
+              (mcp_liveness_delivery_event_after_packet_sent
+                 (tr:=tr) (net:=net) (p:=replayed_packet)
+                 (outputs:=replay_outputs) (new_packets:=replay_packets)
+                 ev_replay Hexec Hin_replay Hreplay_kind).
+          }
+          rewrite <- Hsame_sent_at in Hsent_before.
+          rewrite Hreplay_sent_at in Hsent_before.
+          exact Hsent_before.
+        }
+        assert
+          (Hnot_completed_replay :
+            ~ mcp_slot_completed_by_time
+                tr (te_time ev_replay) receiver
+                (slot_number (buffered_mcp_message_slot buffered))).
+        {
+          eapply mcp_slot_not_completed_by_later_time; eauto.
+        }
+        assert
+          (Hnot_skipped_replay :
+            ~ mcp_slot_skipped_by_time
+                tr (te_time ev_replay) receiver
+                (slot_number (buffered_mcp_message_slot buffered))).
+        {
+          eapply mcp_slot_not_skipped_by_later_time; eauto.
+        }
+        assert
+          (Hactive :
+            active_participating
+              (buffered_mcp_message_slot buffered) st_before = true).
+        {
+          eapply
+            (mcp_reactive_later_state_active_from_open
+               (tr:=tr) (net:=net) (dst:=receiver)
+               (ev_later:=ev_replay)
+               (pre_later:=pre) (post_later:=post)
+               (net_before_later:=net_before)
+               (net_after_later:=net_after)
+               (st_before:=st_before)
+               (buffered_mcp_message_slot buffered) ev_open).
+          {
+            exact Hreceiver_honest.
+          }
+          {
+            exact Hin_open.
+          }
+          {
+            exact Hopened.
+          }
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            rewrite <- Hreplayed_dst.
+            exact Hstate_before.
+          }
+          {
+            exact Hopen_before_replay.
+          }
+          {
+            exact Hopenings_scheduled.
+          }
+          {
+            exact Hnot_completed_replay.
+          }
+          {
+            exact Hnot_skipped_replay.
+          }
+        }
+        exists ev_replay.
+        split.
+        {
+          unfold mcp_reactive_buffered_processing_event.
+          exists replayed_packet, replay_outputs, replay_packets,
+            (tp_src delivered_packet), sent,
+            pre, post, net_before, net_after, st_before, st_after.
+          repeat split; try assumption.
+          {
+            rewrite <- Hreplayed_dst.
+            exact Hstate_before.
+          }
+          {
+            rewrite <- Hreplayed_dst.
+            exact Hstate_after.
+          }
+          {
+            right.
+            exact Hreplayed_body.
+          }
+          {
+            rewrite Hreplayed_dst in Hhandler.
+            exact Hhandler.
+          }
+        }
+        {
+          exact Hreplay_cutoff'.
+        }
+      }
+    }
+    {
+      exfalso.
+      eapply
+        (mcp_reactive_delivery_open_times_differ
+           (tr:=tr) (net:=net) (p:=delivered_packet)
+           (outputs:=outputs) (new_packets:=new_packets)
+           ev_delivery ev_open receiver
+           (buffered_mcp_message_slot buffered));
+        eauto.
+    }
+    {
+      destruct
+        (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+           (tr:=tr) (net:=net) (p:=delivered_packet)
+           (outputs:=outputs) (new_packets:=new_packets) ev_delivery
+           Hexec Hdelivered_dst_honest
+           Hin_delivery Hdelivery_kind)
+        as (pre & post & net_before & net_after
+          & st_before & st_after & sent & next_id & next_id'
+          & Htr & Hprefix & Hstep & Hsuffix
+          & Hstate_before & Hstate_after & Hhandler & _Htag).
+      assert
+        (Hnot_completed_delivery :
+          ~ mcp_slot_completed_by_time
+              tr (te_time ev_delivery) receiver
+              (slot_number (buffered_mcp_message_slot buffered))).
+      {
+        eapply mcp_slot_not_completed_by_later_time; eauto.
+      }
+      assert
+        (Hnot_skipped_delivery :
+          ~ mcp_slot_skipped_by_time
+              tr (te_time ev_delivery) receiver
+              (slot_number (buffered_mcp_message_slot buffered))).
+      {
+        eapply mcp_slot_not_skipped_by_later_time; eauto.
+      }
+      assert
+        (Hactive :
+          active_participating
+            (buffered_mcp_message_slot buffered) st_before = true).
+      {
+        eapply
+          (mcp_reactive_later_state_active_from_open
+             (tr:=tr) (net:=net) (dst:=receiver)
+             (ev_later:=ev_delivery)
+             (pre_later:=pre) (post_later:=post)
+             (net_before_later:=net_before)
+             (net_after_later:=net_after)
+             (st_before:=st_before)
+             (buffered_mcp_message_slot buffered) ev_open).
+        {
+          exact Hreceiver_honest.
+        }
+        {
+          exact Hin_open.
+        }
+        {
+          exact Hopened.
+        }
+        {
+          exact Htr.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hsuffix.
+        }
+        {
+          rewrite <- Hdelivery_dst.
+          exact Hstate_before.
+        }
+        {
+          exact Hopen_before.
+        }
+        {
+          exact Hopenings_scheduled.
+        }
+        {
+          exact Hnot_completed_delivery.
+        }
+        {
+          exact Hnot_skipped_delivery.
+        }
+      }
+      exists ev_delivery.
+      split.
+      {
+        unfold mcp_reactive_buffered_processing_event.
+        exists delivered_packet, outputs, new_packets,
+          (tp_src delivered_packet), sent,
+          pre, post, net_before, net_after, st_before, st_after.
+        repeat split; try assumption.
+        {
+          rewrite <- Hdelivery_dst.
+          exact Hstate_before.
+        }
+        {
+          rewrite <- Hdelivery_dst.
+          exact Hstate_after.
+        }
+        {
+          left.
+          exact Hdelivery_body.
+        }
+        {
+          rewrite <- Hdelivery_dst.
+          rewrite <- Hdelivery_body.
+          exact Hhandler.
+        }
+      }
+      {
+        exact Hdelivery_cutoff.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
