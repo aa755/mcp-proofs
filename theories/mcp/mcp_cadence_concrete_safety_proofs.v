@@ -547,7 +547,6 @@ Section CadenceConcreteSafety.
 
   Variable valid_chunk_message : ChunkMessageT -> bool.
   Variable valid_vote_message : Validator -> VoteMessageT -> bool.
-  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
   Let cadence_valid_commit_vote :
@@ -570,6 +569,15 @@ Section CadenceConcreteSafety.
 
   Let cadence_valid_mvba_input : MetaBlockT -> bool :=
     concrete_valid_mvba_input
+      validators
+      cadence_validator_sign_proposal_root
+      cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot.
+
+  Let valid_fallback_vote :
+      Validator -> FallbackVoteMessageT -> bool :=
+    concrete_valid_fallback_vote
       validators
       cadence_validator_sign_proposal_root
       cadence_validator_sign_entry
@@ -37634,8 +37642,7 @@ Section CadenceConcreteSafety.
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
       validator_private_key registered_signer sign
-      valid_chunk_message valid_vote_message valid_fallback_vote
-      valid_mvba_certificate
+      valid_chunk_message valid_vote_message valid_mvba_certificate
       window_size readiness_threshold slot_period slot_proposers_at
       acs_decision_delay
       byzantine_handlers local_clock.

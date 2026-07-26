@@ -504,6 +504,62 @@ Section McpProtocol.
            sig2 = sign_proposal_root proposer s root2)
     end.
 
+  (**
+    Acceptance check for one per-proposer item carried by a fallback vote.
+
+    The paper permits exactly two forms.  A sender may relay a concrete valid
+    [EvidenceFastQC], or it may contribute its own fallback-signed entry.  A
+    positive fallback entry must also carry the proposer's signature for the
+    named root; a negative entry carries no proposer signature.  In particular,
+    received fallback votes cannot directly inject [EvidenceFallbackQC] or
+    [EvidenceEquivCert] values: those are constructed locally after collecting
+    a fallback quorum.
+  *)
+  Definition fallback_vote_evidence_valid
+      (s : SlotT) (sender proposer : Validator) (ev : Evidence) : bool :=
+    match ev with
+    | EvidenceFastQC _ _ =>
+        fast_evidence_valid s proposer ev
+    | EvidenceFallbackSigned entry voter signature proposer_signature =>
+        bool_decide (entry_slot entry = s) &&
+        bool_decide (entry_proposer entry = proposer) &&
+        bool_decide (voter = sender) &&
+        bool_decide (signature = sign_fallback_entry sender entry) &&
+        match entry_root entry, proposer_signature with
+        | Some root, Some signature =>
+            bool_decide
+              (signature = sign_proposal_root proposer s root)
+        | None, None => true
+        | _, _ => false
+        end
+    | EvidenceFallbackQC _ _
+    | EvidenceEquivCert _ _ _ _ _ _ => false
+    end.
+
+  (**
+    Executable validation of the paper's [FallbackVote] receive rule.
+
+    Besides authenticating the fallback-path vote itself, the verifier requires
+    one item in public proposer order and checks every item with
+    [fallback_vote_evidence_valid].  Thus a Byzantine sender may equivocate or
+    sign arbitrary fallback entries under its own key, but it cannot make an
+    invalid FastQC or another validator's fallback signature enter the local
+    aggregation state as accepted evidence.
+  *)
+  Definition concrete_valid_fallback_vote
+      (sender : Validator) (vote : FallbackVoteMessage) : bool :=
+    let s := fallback_vote_slot vote in
+    validator_member sender &&
+    bool_decide (fallback_vote_voter vote = sender) &&
+    bool_decide
+      (fallback_vote_signature vote = sign_fallback_slot sender s) &&
+    bool_decide
+      (List.map fst (fallback_vote_evidence vote) = slot_proposers s) &&
+    List.forallb
+      (fun item =>
+         fallback_vote_evidence_valid s sender (fst item) (snd item))
+      (fallback_vote_evidence vote).
+
   Definition evidence_covers_slot_proposers
       (s : SlotT) (evidence : list (Validator * Evidence)) : bool :=
     bool_decide (List.map fst evidence = slot_proposers s).

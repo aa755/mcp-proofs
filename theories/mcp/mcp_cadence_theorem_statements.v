@@ -1666,7 +1666,6 @@ Section McpCadencePublicSafetyStatement.
 
   Variable valid_chunk_message : ChunkMessageT -> bool.
   Variable valid_vote_message : Validator -> VoteMessageT -> bool.
-  Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
   (** Third-party distributed MVBA certificate verifier. *)
   Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
 
@@ -1690,6 +1689,15 @@ Section McpCadencePublicSafetyStatement.
 
   Let cadence_valid_mvba_input : MetaBlockT -> bool :=
     concrete_valid_mvba_input
+      validators
+      cadence_validator_sign_proposal_root
+      cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot.
+
+  Let cadence_valid_fallback_vote :
+      Validator -> FallbackVoteMessageT -> bool :=
+    concrete_valid_fallback_vote
       validators
       cadence_validator_sign_proposal_root
       cadence_validator_sign_entry
@@ -1769,7 +1777,8 @@ Section McpCadencePublicSafetyStatement.
       cadence_validator_sign_commit_entries
       valid_chunk_message valid_vote_message cadence_valid_fast_metablock
       cadence_valid_commit_vote cadence_valid_fast_commit_certificate
-      valid_fallback_vote cadence_valid_mvba_input valid_mvba_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      valid_mvba_certificate
       cadence_try_fast_metablock cadence_try_fast_commit_certificate
       cadence_try_fallback_metablock
       conductor_config acs_decision_delay
