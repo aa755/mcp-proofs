@@ -16,6 +16,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
@@ -23,6 +24,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_concrete_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_chorus_projection.
@@ -1338,6 +1340,446 @@ Section CadencePublicLiveness.
           exact Houtput.
         }
       }
+    }
+  Qed.
+
+  Lemma cadence_public_honest_timer_opening_exact
+      (now : LocalTime) (me : Validator)
+      (tm : @CadenceTimer Validator)
+      (st st' : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (opened : SlotT) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_mvba_input cadence_try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timers) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    slot_opened opened (cls_chorus st) = false /\
+    slot_opened opened (cls_chorus st') = true.
+  Proof.
+    intros Hhandler Houtput.
+    assert
+      (Hopen_timer :
+        exists fired,
+          tm = CTimerOpenSlot fired).
+    {
+      eapply
+        (cadence_honest_timer_handler_opened_output_inv
+           (CadenceByzantineData:=CadenceByzantineDataT)).
+      {
+        exact Hhandler.
+      }
+      {
+        exact Houtput.
+      }
+    }
+    destruct Hopen_timer as [fired Htimer].
+    subst tm.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (cadence_open_scheduled_prefix
+         validators network_delta phase_gap clock_epsilon
+         recover_proposals cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate conductor_config
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         (FastCommitCert:=FastCommitCertT) (MvbaCert:=MvbaCert)
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs st_final] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert (Hmcp_output : In (MOutputOpened opened) mcp_outputs).
+    {
+      eapply cadence_finish_chorus_step_chorus_output_inv.
+      {
+        exact Hfinish.
+      }
+      {
+        exact Houtput.
+      }
+    }
+    assert
+      (Hexact :
+        slot_opened opened (cls_chorus st) = false /\
+        slot_opened opened chorus' = true).
+    {
+      eapply cadence_public_open_scheduled_prefix_opening_exact.
+      {
+        exact Hopen.
+      }
+      {
+        exact Hmcp_output.
+      }
+    }
+    unfold cadence_finish_chorus_step in Hfinish.
+    destruct
+      (cadence_feed_chorus_completions
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs (cls_conductor st) (cls_acs st))
+      as [routed_outputs routed_conductor routed_acs
+          routed_sent' routed_timers'] eqn:Hrouted.
+    inversion Hfinish; subst; clear Hfinish.
+    exact Hexact.
+  Qed.
+
+  Lemma cadence_public_timed_step_opening_exact
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator)
+      (st : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (opened : SlotT) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadencePublicTimedParamsT
+      v (COutputChorus (MOutputOpened opened)) ev ->
+    exists st',
+      tn_state net' v = CadenceHonestNodeState st' /\
+      slot_opened opened (cls_chorus st) = false /\
+      slot_opened opened (cls_chorus st') = true.
+  Proof.
+    intros Hstep Hstate Houtput.
+    assert
+      (Hopen_timer :
+        exists fired,
+          cadence_open_slot_timer_event v fired ev).
+    {
+      eapply cadence_timed_step_honest_opened_output_is_open_timer.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Houtput.
+      }
+    }
+    destruct Hopen_timer as [fired Htimer_event].
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadencePublicTimedParamsT CadenceTimedParams
+         CadenceTimedProtocolParams CadenceTimedEnvironmentParams]
+        in *;
+      autorewrite with timed_network_state in *;
+      unfold cadence_open_slot_timer_event in Htimer_event;
+      simpl in Htimer_event.
+    all:
+      repeat match goal with
+      | H : context[match ?commands with [] => _ | _ :: _ => _ end] |- _ =>
+          destruct commands; simpl in H
+      end.
+    all:
+      try contradiction.
+    destruct Htimer_event as [Howner Htimer].
+    subst v.
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    simpl in Houtput.
+    destruct Houtput as [_ Houtput].
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_proposal_root cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+         cadence_valid_mvba_input cadence_try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st)
+      as [[[outputs_h st_h] sent_h] timers_h] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hexact :
+        slot_opened opened (cls_chorus st) = false /\
+        slot_opened opened (cls_chorus st_h) = true).
+    {
+      eapply cadence_public_honest_timer_opening_exact.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Houtput.
+      }
+    }
+    exists st_h.
+    split.
+    {
+      rewrite update_node_state_eq.
+      reflexivity.
+    }
+    {
+      exact Hexact.
+    }
+  Qed.
+
+  Lemma cadence_public_projected_source_opening
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (source_event : CadencePublicEventT)
+      (target_event :
+        @timed_event
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot))
+      (v : Validator) :
+    cadence_timed_step_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      source_event target_event ->
+    node_is_honest v = true ->
+    @event_outputs CadencePublicTimedParamsT
+      v (COutputChorus (MOutputOpened watched_slot)) source_event ->
+    @event_outputs
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      v (MOutputOpened watched_slot) target_event.
+  Proof.
+    intros Hstep_projects Hhonest Hsource_output.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & Hsource_sent_by_time
+       & Htimer_projects & Hschedule_projects).
+    destruct
+      (cadence_network_projects_honest_states v Hbefore Hhonest)
+      as [source_local_before
+        [target_local_before
+          [Hsource_state_before
+            [Htarget_state_before Hlocal_before]]]].
+    assert
+      (Hsource_exact :
+        exists source_local_after',
+          tn_state source_after v =
+            CadenceHonestNodeState source_local_after' /\
+          slot_opened watched_slot (cls_chorus source_local_before) = false /\
+          slot_opened watched_slot (cls_chorus source_local_after') = true).
+    {
+      eapply cadence_public_timed_step_opening_exact.
+      {
+        exact Hsource_step.
+      }
+      {
+        exact Hsource_state_before.
+      }
+      {
+        exact Hsource_output.
+      }
+    }
+    destruct Hsource_exact as
+      [source_local_after'
+        [Hsource_state_after'
+          [Hsource_not_opened Hsource_opened]]].
+    destruct
+      (cadence_network_projects_honest_states v Hafter Hhonest)
+      as [source_local_after
+        [target_local_after
+          [Hsource_state_after
+            [Htarget_state_after Hlocal_after]]]].
+    assert
+      (Hsource_local_after :
+        source_local_after' = source_local_after).
+    {
+      congruence.
+    }
+    subst source_local_after'.
+    assert
+      (Htarget_not_opened :
+        slot_opened watched_slot target_local_before = false).
+    {
+      rewrite <- (cadence_projected_opened Hlocal_before).
+      exact Hsource_not_opened.
+    }
+    assert
+      (Htarget_opened :
+        slot_opened watched_slot target_local_after = true).
+    {
+      rewrite <- (cadence_projected_opened Hlocal_after).
+      exact Hsource_opened.
+    }
+    assert
+      (Htarget_opened_in :
+        In watched_slot (mls_open_slots target_local_after)).
+    {
+      exact
+        (slot_opened_true_in
+           watched_slot target_local_after Htarget_opened).
+    }
+    assert
+      (Htarget_source :
+        In watched_slot (mls_open_slots target_local_before) \/
+        @event_outputs
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+          v (MOutputOpened watched_slot) target_event).
+    {
+      eapply mcp_timed_step_exact_opened_slots_source_for_node.
+      {
+        exact Htarget_step.
+      }
+      {
+        exact Htarget_state_before.
+      }
+      {
+        exact Htarget_state_after.
+      }
+      {
+        exact Htarget_opened_in.
+      }
+    }
+    destruct Htarget_source as
+      [Htarget_opened_before | Htarget_output].
+    {
+      assert
+        (Htarget_opened_before_true :
+          slot_opened watched_slot target_local_before = true).
+      {
+        unfold slot_opened.
+        apply List.existsb_exists.
+        exists watched_slot.
+        split.
+        {
+          exact Htarget_opened_before.
+        }
+        {
+          apply bool_decide_eq_true_2.
+          reflexivity.
+        }
+      }
+      rewrite Htarget_not_opened in Htarget_opened_before_true.
+      discriminate.
+    }
+    {
+      exact Htarget_output.
+    }
+  Qed.
+
+  Lemma cadence_public_projected_opening_by_time
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (deadline : GlobalTime) (v : Validator) :
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    cadence_slot_opened_by_time
+      source_trace deadline v watched_slot ->
+    exists target_event,
+      In target_event target_trace /\
+      @event_input
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+        v (MInputOpenSlot watched_slot) target_event /\
+      @event_outputs
+        (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+        v (MOutputOpened watched_slot) target_event /\
+      te_time target_event <= deadline.
+  Proof.
+    intros Htarget_exec Hsteps Hhonest Hopened.
+    destruct Hopened as
+      [source_event
+        [Hsource_event [Hsource_time Hsource_output]]].
+    change
+      (@event_outputs CadencePublicTimedParamsT
+         v (COutputChorus (MOutputOpened watched_slot)) source_event)
+      in Hsource_output.
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hsteps Hsource_event)
+      as [target_event [Htarget_event Hstep_projects]].
+    assert
+      (Htarget_output :
+        @event_outputs
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+          v (MOutputOpened watched_slot) target_event).
+    {
+      eapply cadence_public_projected_source_opening.
+      {
+        exact Hstep_projects.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsource_output.
+      }
+    }
+    assert
+      (Htarget_input :
+        @event_input
+          (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+          v (MInputOpenSlot watched_slot) target_event).
+    {
+      eapply mcp_opened_event_source.
+      {
+        exact Htarget_exec.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Htarget_event.
+      }
+      {
+        exact Htarget_output.
+      }
+    }
+    exists target_event.
+    repeat split; try assumption.
+    pose proof (cadence_projected_step_time Hstep_projects) as Htime.
+    eapply Nat.le_trans.
+    {
+      apply Nat.eq_le_incl.
+      symmetry.
+      exact Htime.
+    }
+    {
+      exact Hsource_time.
     }
   Qed.
 
