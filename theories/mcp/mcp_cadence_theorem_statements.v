@@ -1559,14 +1559,6 @@ Section McpCadenceTheoremStatements.
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
-    cadence_public_liveness_fast_commit_certificate_scheduled :
-      forall s entries cert,
-        valid_fast_commit_certificate s entries cert = true ->
-        cadence_slot_in_schedule s;
-    cadence_public_liveness_mvba_certificate_scheduled :
-      forall mb cert,
-        valid_mvba_certificate mb cert = true ->
-        cadence_slot_in_schedule (metablock_slot mb);
     (**
       MVBA callbacks are causally sourced from earlier proposals to the same
       distributed instance.  This is a third-party MVBA validity contract, not
