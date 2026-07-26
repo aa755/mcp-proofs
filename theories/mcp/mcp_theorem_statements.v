@@ -1484,6 +1484,8 @@ Section McpTheoremStatements.
     mcp_local_clock_skew :
       @bounded_clock_skew
         McpTimedParamsT honest_node clock_epsilon;
+    mcp_local_clock_monotone :
+      @monotone_local_clock McpTimedParamsT honest_node;
     mcp_local_clock_timer_not_early :
       forall h tm ev,
         honest_node h ->
@@ -1508,8 +1510,20 @@ Section McpTheoremStatements.
       @bounded_clock_skew
         McpTimedParamsT honest_node clock_epsilon.
   Proof.
-    destruct Hclock as [Hskew _ _].
+    destruct Hclock as [Hskew _ _ _].
     exact Hskew.
+  Defined.
+
+  Definition mcp_timer_clock_monotone
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (end_time : GlobalTime)
+      (Hclock :
+        McpLocalTimerClockEnvironment
+          timer_lag watched_slots tr end_time) :
+      @monotone_local_clock McpTimedParamsT honest_node.
+  Proof.
+    destruct Hclock as [_ Hmonotone _ _].
+    exact Hmonotone.
   Defined.
 
   Definition mcp_timer_clock_not_early
@@ -1525,7 +1539,7 @@ Section McpTheoremStatements.
         @event_timer McpTimedParamsT h tm ev ->
         mcp_timer_deadline tm <= local_clock h (te_time ev).
   Proof.
-    destruct Hclock as [_ Hnot_early _].
+    destruct Hclock as [_ _ Hnot_early _].
     exact Hnot_early.
   Defined.
 
@@ -1541,7 +1555,7 @@ Section McpTheoremStatements.
         (mcp_liveness_timer_watched watched_slots)
         timer_lag tr end_time.
   Proof.
-    destruct Hclock as [_ _ Hfairness].
+    destruct Hclock as [_ _ _ Hfairness].
     exact Hfairness.
   Defined.
 

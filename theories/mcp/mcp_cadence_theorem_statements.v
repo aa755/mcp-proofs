@@ -1461,6 +1461,16 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_bounded_clock_skew :
       @bounded_clock_skew
         CadenceTimedParamsT cadence_honest_node clock_epsilon;
+    (**
+      Honest synchronized clocks do not move backward.  Bounded skew alone
+      does not imply this: a clock can remain within [clock_epsilon] of global
+      time while decreasing between two observations.  Monotonicity is needed
+      by the one-shot recovery argument when a quorum-forming packet is handled
+      after its phase timer has already fired.
+    *)
+    cadence_public_liveness_monotone_local_clock :
+      @monotone_local_clock
+        CadenceTimedParamsT cadence_honest_node;
     cadence_public_liveness_timer_fairness :
       @bounded_local_timer_fairness
         CadenceTimedParamsT timer_lag tr (tn_time net);

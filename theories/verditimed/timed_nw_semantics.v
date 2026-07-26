@@ -460,6 +460,22 @@ Section TimedNetwork.
       local_time h t <= t + clock_epsilon /\
       t <= local_time h t + clock_epsilon.
 
+  (**
+    Honest local clocks do not run backward as global physical time advances.
+
+    This is independent of bounded skew: a function can remain within
+    [clock_epsilon] of global time while briefly decreasing.  One-shot
+    protocols need both facts.  If a phase timer runs before a quorum-forming
+    packet delivery, monotonicity ensures that the later packet handler still
+    observes the phase deadline as due.
+  *)
+  Definition monotone_local_clock
+      (Eligible : name -> Prop) : Prop :=
+    forall h t t',
+      Eligible h ->
+      t <= t' ->
+      local_time h t <= local_time h t'.
+
   Definition timer_fired_after_schedule_before
       (h : name) (tm : timer_payload) (due_time : GlobalTime)
       (ev_sched : timed_event) (tr : list timed_event) : Prop :=

@@ -5467,6 +5467,9 @@ Section McpReactiveLivenessProofs.
       exact (mcp_timer_clock_skew Hclock).
     }
     {
+      exact (mcp_timer_clock_monotone Hclock).
+    }
+    {
       intros h tm ev Hhonest Htracked Hin_pre Htimer.
       eapply mcp_timer_clock_not_early.
       {
