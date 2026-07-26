@@ -811,7 +811,8 @@ Section CadencePublicLiveness.
        & source_before & source_after & target_before & target_after
        & Htrace & Hprefix & Hsource_step & Htarget_step
        & Hbefore & Hafter & Hsent_by_time
-       & Htimer_projects & Hschedule_projects).
+       & Htimer_projects & Hschedule_projects
+       & _Hmvba_proposals & _Hmvba_inputs).
     assert
       (Hprefix_exec :
         @initialized_timed_execution CadencePublicTimedParamsT
@@ -1083,7 +1084,8 @@ Section CadencePublicLiveness.
        & Hvote_source_step & Hvote_target_step
        & Hvote_before_projects & Hvote_after_projects
        & Hvote_source_sent_by_time
-       & Hvote_timer_projects & Hvote_schedule_projects).
+       & Hvote_timer_projects & Hvote_schedule_projects
+       & _Hvote_mvba_proposals & _Hvote_mvba_inputs).
     assert
       (Hsource_vote_src :
         tp_src source_vote_packet = tp_sender source_vote_packet).
@@ -1896,7 +1898,8 @@ Section CadencePublicLiveness.
        & source_before & source_after & target_before & target_after
        & Htrace & Hprefix & Hsource_step & Htarget_step
        & Hbefore & Hafter & Hsource_sent_by_time
-       & Htimer_projects & Hschedule_projects).
+       & Htimer_projects & Hschedule_projects
+       & _Hmvba_proposals & _Hmvba_inputs).
     destruct
       (cadence_network_projects_honest_states v Hbefore Hhonest)
       as [source_local_before
