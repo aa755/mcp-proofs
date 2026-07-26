@@ -14432,4 +14432,469 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Active-aware propagation of an honest completion.
+
+    If the receiver has already opened the slot when the certificate arrives,
+    its network handler completes immediately.  If delivery precedes opening,
+    the handler retains the valid certificate and the later open handler
+    consumes it.  Thus this lemma handles arbitrary delivery/open ordering
+    without assuming a protocol retransmission.
+  *)
+  Lemma
+    mcp_reactive_completion_event_propagates_to_honest_receiver
+      (GST open_cutoff delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (sender receiver : Validator) (ev : McpEventT)
+      (target_slot : SlotT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    mcp_slot_in_schedule slot_at target_slot ->
+    (forall s entries cert,
+      valid_fast_commit_certificate s entries cert = true ->
+      mcp_slot_in_schedule slot_at s) ->
+    (forall s entries cert,
+      fallback_commit_certificate_valid
+        validators sign_fallback_entry sign_commit_entries
+        s entries cert = true ->
+      mcp_slot_in_schedule slot_at s) ->
+    In target_slot watched_slots ->
+    @honest_node Validator node_is_honest sender ->
+    @honest_node Validator node_is_honest receiver ->
+    In ev tr ->
+    mcp_event_outputs
+      sender (MOutputCompleted (slot_number target_slot)) ev ->
+    In receiver validators ->
+    reliable_delivery_deadline
+      GST network_delta (te_time ev) <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    (exists ev_open,
+      In ev_open tr /\
+      mcp_open_slot_input_event receiver target_slot ev_open /\
+      mcp_event_outputs receiver (MOutputOpened target_slot) ev_open /\
+      te_time ev_open <= open_cutoff) ->
+    open_cutoff <= delivery_cutoff ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr delivery_cutoff receiver (slot_number target_slot) ->
+    ~ mcp_slot_skipped_by_time
+        tr delivery_cutoff receiver (slot_number target_slot) ->
+    mcp_slot_completed_by_time
+      tr delivery_cutoff receiver (slot_number target_slot).
+  Proof using All.
+    intros Hexec Hreliable Htarget_scheduled Hfast_scheduled
+      Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+      Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end
+      Hopened Hopen_deadline Hopenings_scheduled
+      Hnot_completed_deadline Hnot_skipped_deadline.
+    destruct Hopened as
+      [ev_open [Hopen_in [Hopen_input [Hopened_output Hopen_upper]]]].
+    destruct
+      (mcp_reactive_completion_evidence_delivered
+         (GST:=GST) (delivery_cutoff:=delivery_cutoff)
+         watched_slots
+         (tr:=tr) (net:=net)
+         (sender:=sender) (receiver:=receiver)
+         ev (target_slot:=target_slot)
+         Hexec Hreliable Htarget_scheduled Hfast_scheduled
+         Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+         Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end)
+      as [delivered_packet [deliver_ev [outputs [new_packets
+        [Hdeliver_in [Hdeliver_kind [Hpacket_dst
+          [Hevidence Hdeliver_by_deadline]]]]]]]].
+    assert
+      (Hhonest_delivered_dst :
+        @honest_node
+          Validator node_is_honest (tp_dst delivered_packet)).
+    {
+      rewrite Hpacket_dst.
+      exact Hreceiver_honest.
+    }
+    destruct
+      (mcp_honest_deliver_event_runs_honest_handler_with_packet_tags
+         (tr:=tr) (net:=net) (p:=delivered_packet)
+         (outputs:=outputs) (new_packets:=new_packets)
+         deliver_ev
+         Hexec Hhonest_delivered_dst Hdeliver_in Hdeliver_kind)
+      as [pre [post [net_before [net_after [st_before [st_after
+        [sent [next_id [next_id' Hbridge]]]]]]]]].
+    destruct Hbridge as
+      [Htr [Hprefix [Hstep [Hsuffix
+        [Hstate_before [Hstate_after [Hhandler _Htag]]]]]]].
+    assert
+      (Hstate_before_receiver :
+        tn_state net_before receiver = McpHonestState st_before).
+    {
+      rewrite <- Hpacket_dst.
+      exact Hstate_before.
+    }
+    assert
+      (Hstate_after_receiver :
+        tn_state net_after receiver = McpHonestState st_after).
+    {
+      rewrite <- Hpacket_dst.
+      exact Hstate_after.
+    }
+    clear Hstate_before Hstate_after.
+    rename Hstate_before_receiver into Hstate_before.
+    rename Hstate_after_receiver into Hstate_after.
+    destruct
+      (PeanoNat.Nat.lt_ge_cases
+         (te_time ev_open) (te_time deliver_ev))
+      as [Hopen_before | Hopen_ge].
+    {
+      destruct
+        (mcp_liveness_open_output_unresolved_state_components_by_time_bound
+           (tr:=tr) (pre_later:=pre) (post_later:=post)
+           (ev_later:=deliver_ev)
+           (net_before_later:=net_before)
+           (net_after_later:=net_after) (net_final:=net)
+           (v:=receiver) (st_later:=st_before)
+           (bound:=delivery_cutoff)
+           ev_open target_slot
+           Hreceiver_honest Hopen_in Hopened_output
+           Htr Hprefix Hstep Hsuffix Hstate_before Hopen_before
+           Hopenings_scheduled Hdeliver_by_deadline
+           Hnot_completed_deadline Hnot_skipped_deadline)
+        as [_Hcompleted_state
+          [Hnot_finalized [Hnot_skipped_number Hactive]]].
+      assert
+        (Hout :
+          In
+            (MOutputCompleted (slot_number target_slot))
+            outputs).
+      {
+        destruct Hevidence as
+          [[entries [cert [Hbody Hvalid]]]
+          | [entries [cert [Hbody Hvalid]]]].
+        {
+          eapply
+            mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed.
+          {
+            exact Hvalid.
+          }
+          {
+            exact Hnot_finalized.
+          }
+          {
+            exact Hnot_skipped_number.
+          }
+          {
+            exact Hactive.
+          }
+          {
+            rewrite <- Hbody.
+            exact Hhandler.
+          }
+        }
+        {
+          eapply
+            mcp_liveness_honest_net_handler_fallback_commit_qc_outputs_completed.
+          {
+            exact Hvalid.
+          }
+          {
+            exact Hnot_finalized.
+          }
+          {
+            exact Hnot_skipped_number.
+          }
+          {
+            exact Hactive.
+          }
+          {
+            rewrite <- Hbody.
+            exact Hhandler.
+          }
+        }
+      }
+      exists deliver_ev.
+      split.
+      {
+        exact Hdeliver_in.
+      }
+      split.
+      {
+        exact Hdeliver_by_deadline.
+      }
+      {
+        unfold mcp_event_outputs.
+        destruct deliver_ev as [deliver_time deliver_kind].
+        simpl in Hdeliver_kind |- *.
+        inversion Hdeliver_kind; subst deliver_kind.
+        simpl.
+        split.
+        {
+          exact Hpacket_dst.
+        }
+        {
+          exact Hout.
+        }
+      }
+    }
+    {
+      destruct
+        (PeanoNat.Nat.eq_dec
+           (te_time ev_open) (te_time deliver_ev))
+        as [Hsame_time | Hdifferent_time].
+      {
+        assert (Hevents : ev_open = deliver_ev).
+        {
+          eapply mcp_liveness_event_at_split_time_is_split_event.
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            exact Hopen_in.
+          }
+          {
+            exact Hsame_time.
+          }
+        }
+        subst ev_open.
+        unfold mcp_open_slot_input_event, event_input in Hopen_input.
+        destruct deliver_ev as [deliver_time deliver_kind].
+        simpl in Hdeliver_kind, Hopen_input.
+        inversion Hdeliver_kind; subst deliver_kind.
+        simpl in Hopen_input.
+        contradiction.
+      }
+      {
+        assert (Hdeliver_before : te_time deliver_ev < te_time ev_open)
+          by lia.
+        assert (Hopen_in_post : In ev_open post).
+        {
+          eapply mcp_liveness_event_strictly_after_split_in_suffix.
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hopen_in.
+          }
+          {
+            exact Hdeliver_before.
+          }
+        }
+        destruct
+          (@timed_step_star_event_step
+             McpTimedParamsT net_after net post ev_open
+             Hsuffix Hopen_in_post)
+          as [between [post_open [net_before_open [net_after_open
+            [Hpost [Hbetween [Hopen_step Hafter_open]]]]]]].
+        destruct
+          (mcp_liveness_unresolved_state_components_by_time_bound
+             (tr:=tr) (pre:=pre) (post:=post) (ev:=deliver_ev)
+             (net_before:=net_before) (net_after:=net_after)
+             (net_final:=net) (v:=receiver)
+             (st:=st_before) (bound:=delivery_cutoff) target_slot
+             Htr Hprefix Hstep Hsuffix Hreceiver_honest Hstate_before
+             Hdeliver_by_deadline Hnot_completed_deadline
+             Hnot_skipped_deadline)
+          as [Hnot_finalized Hnot_skipped].
+        assert
+          (Hretained_after :
+            exists retained,
+              retained_finalization_slot retained = target_slot /\
+              In retained
+                (mls_finalization_certificates st_after)).
+        {
+          destruct Hevidence as
+            [[entries [cert [Hbody Hvalid]]]
+            | [entries [cert [Hbody Hvalid]]]].
+          {
+            exists
+              (RetainedFastCommitCertificate
+                 target_slot entries cert).
+            split.
+            {
+              reflexivity.
+            }
+            eapply
+              mcp_liveness_honest_net_handler_fast_commit_qc_retains_certificate.
+            {
+              exact Hvalid.
+            }
+            {
+              exact Hnot_finalized.
+            }
+            {
+              exact Hnot_skipped.
+            }
+            {
+              rewrite <- Hbody.
+              exact Hhandler.
+            }
+          }
+          {
+            exists
+              (RetainedFallbackCommitCertificate
+                 target_slot entries cert).
+            split.
+            {
+              reflexivity.
+            }
+            eapply
+              mcp_liveness_honest_net_handler_fallback_commit_qc_retains_certificate.
+            {
+              exact Hvalid.
+            }
+            {
+              exact Hnot_finalized.
+            }
+            {
+              exact Hnot_skipped.
+            }
+            {
+              rewrite <- Hbody.
+              exact Hhandler.
+            }
+          }
+        }
+        destruct Hretained_after as
+          [retained [Hretained_slot Hretained_after]].
+        destruct
+          (mcp_liveness_timed_step_star_retained_certificates_incl_valid
+             slot_at receiver Hbetween Hstate_after)
+          as [st_open [Hstate_open
+            [Hretained_incl _Hvalid_transform]]].
+        assert
+          (Hretained_open :
+            In retained (mls_finalization_certificates st_open)).
+        {
+          apply Hretained_incl.
+          exact Hretained_after.
+        }
+        set (pre_open := pre ++ deliver_ev :: between).
+        assert
+          (Hprefix_open :
+            @timed_step_star
+              McpTimedParamsT
+              (@timed_init_network McpTimedParamsT)
+              net_before_open pre_open).
+        {
+          subst pre_open.
+          eapply mcp_timed_step_star_app.
+          {
+            exact Hprefix.
+          }
+          {
+            econstructor.
+            {
+              exact Hstep.
+            }
+            {
+              exact Hbetween.
+            }
+          }
+        }
+        assert
+          (Hvalid_open :
+            mcp_retained_certificates_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_fast_commit_certificate st_open).
+        {
+          destruct
+            (mcp_liveness_initialized_honest_retained_certificates_valid
+               slot_at
+               (tr:=pre_open) (net:=net_before_open) (v:=receiver)
+               Hprefix_open Hreceiver_honest)
+            as [st_valid [Hstate_valid Hvalid]].
+          rewrite Hstate_open in Hstate_valid.
+          inversion Hstate_valid; subst st_valid.
+          exact Hvalid.
+        }
+        destruct
+          (mcp_honest_input_event_runs_honest_handler
+             (tr:=tr) (net:=net)
+             (v:=receiver)
+             (MInputOpenSlot target_slot) ev_open
+             Hexec Hreceiver_honest Hopen_in Hopen_input)
+          as [st_event [open_outputs [st_event_after
+            [sent_event [open_packets [open_commands
+              [Hopen_kind _Hopen_event_handler]]]]]]].
+        unfold mcp_event_outputs in Hopened_output.
+        rewrite Hopen_kind in Hopened_output.
+        simpl in Hopened_output.
+        destruct Hopened_output as [_Hopen_dst Hopened_in].
+        destruct
+          (mcp_honest_input_step_runs_honest_handler
+             (net_before:=net_before_open)
+             (net_after:=net_after_open)
+             (v:=receiver) (inp:=MInputOpenSlot target_slot)
+             (outputs:=open_outputs) (new_packets:=open_packets)
+             (timer_commands:=open_commands) (ev:=ev_open)
+             (st_before:=st_open)
+             Hreceiver_honest Hopen_step Hstate_open Hopen_kind)
+          as [st_after_open [sent_open
+            [_Hstate_after_open Hopen_handler]]].
+        pose proof
+          (mcp_liveness_honest_open_input_with_retained_certificate_completes
+             recover_proposals valid_mvba_input valid_mvba_certificate
+             receiver
+             (s:=target_slot)
+             (st:=st_open) (st':=st_after_open)
+             (outs:=open_outputs) (sent:=sent_open)
+             retained
+             Hopen_handler Hopened_in Hvalid_open Hretained_open
+             Hretained_slot)
+          as Hcompleted_open.
+        exists ev_open.
+        split.
+        {
+          exact Hopen_in.
+        }
+        split.
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hopen_upper.
+          }
+          eapply Nat.le_trans.
+          {
+            exact Hopen_deadline.
+          }
+          {
+            exact (Nat.le_refl delivery_cutoff).
+          }
+        }
+        {
+          unfold mcp_event_outputs.
+          rewrite Hopen_kind.
+          simpl.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hcompleted_open.
+          }
+        }
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
