@@ -12019,14 +12019,7 @@ Section McpCadenceSafetyProofs.
         simpl in Hhandler.
       {
         set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (@slot_phase_step_no_completed_output

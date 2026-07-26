@@ -9288,14 +9288,7 @@ Section McpNetHandlerProofs.
           (Hproposer_bound (fallback_vote_slot vote) Hactive)
           as Hproposers.
         remember
-          (if
-             fallback_vote_seen vote
-               (mss_fallback_votes
-                  (get_slot_state (fallback_vote_slot vote) st))
-           then get_slot_state (fallback_vote_slot vote) st
-           else
-             record_fallback_vote vote
-               (get_slot_state (fallback_vote_slot vote) st))
+          (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
           as slot_state.
         pose proof
           (slot_phase_step_sent_length_le_with_validator_bound
@@ -10560,14 +10553,7 @@ Section McpNetHandlerProofs.
         eqn:Hguard;
         simpl in Hhandler.
       { set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (slot_phase_step_no_log_output
@@ -10969,14 +10955,7 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       {
         set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (slot_phase_step_no_finalized_output
@@ -11374,14 +11353,7 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       {
         set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (slot_phase_step_no_completed_output
@@ -11785,14 +11757,7 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       {
         set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (slot_phase_step_no_completed_output
@@ -12177,14 +12142,7 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       {
         set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
         fold slot_state in Hhandler.
         pose proof
           (slot_phase_step_no_opened_output
@@ -14331,14 +14289,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_source.
         destruct
@@ -14351,14 +14302,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.
@@ -14730,14 +14674,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_source.
         destruct
@@ -14750,14 +14687,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.
@@ -15079,14 +15009,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_preserved.
         destruct
@@ -15099,14 +15022,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_preserved |- *.
@@ -15429,14 +15345,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_preserved.
         destruct
@@ -15449,14 +15358,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_preserved |- *.
@@ -15767,14 +15669,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_preserved.
         destruct
@@ -15787,14 +15682,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_preserved |- *.
@@ -16106,14 +15994,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_source.
         destruct
@@ -16126,14 +16007,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.
@@ -16473,14 +16347,7 @@ Section McpNetHandlerProofs.
              me now (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as Hphase_source.
         destruct
@@ -16493,14 +16360,7 @@ Section McpNetHandlerProofs.
              (fallback_vote_slot vote)
              (put_slot_state
                 (fallback_vote_slot vote)
-                (if
-                   fallback_vote_seen vote
-                     (mss_fallback_votes
-                        (get_slot_state (fallback_vote_slot vote) st))
-                 then get_slot_state (fallback_vote_slot vote) st
-                 else
-                   record_fallback_vote vote
-                     (get_slot_state (fallback_vote_slot vote) st))
+                (record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st))
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         simpl in Hphase_source |- *.

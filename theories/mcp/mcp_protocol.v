@@ -2753,16 +2753,14 @@ Section McpProtocol.
               active_participating s st = true)
         then
           (*
-            Recheck the phase guard on an exact duplicate.  Recording remains
-            idempotent, while the recheck implements the paper's independent
-            "first time the fallback-vote set reaches quorum" trigger even when
-            a stale one-shot MVBA timer fired before the quorum-forming receive.
-            [mss_mvba_invoked] prevents a second proposal.
+            Recheck the phase guard on an exact duplicate.  Since
+            [record_fallback_vote] is idempotent, this implements the paper's
+            independent "first time the fallback-vote set reaches quorum"
+            trigger even when a stale one-shot MVBA timer fired before the
+            quorum-forming receive.  [mss_mvba_invoked] prevents a second
+            proposal.
           *)
-          let slot_state :=
-            if fallback_vote_seen vote (mss_fallback_votes slot_state0)
-            then slot_state0
-            else record_fallback_vote vote slot_state0 in
+          let slot_state := record_fallback_vote vote slot_state0 in
           let st' := put_slot_state s slot_state st in
           slot_phase_step me now s st'
         else

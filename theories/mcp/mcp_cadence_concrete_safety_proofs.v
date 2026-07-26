@@ -3227,7 +3227,8 @@ Section CadenceConcreteSafety.
         remember
           (get_slot_state (fallback_vote_slot vote) st)
           as slot_state0 eqn:Hslot_state0.
-        remember (record_fallback_vote vote slot_state0)
+        remember
+          (record_fallback_vote vote slot_state0)
           as slot_state eqn:Hslot_state.
         assert
           (Hslot_safe : cadence_slot_state_signatures_safe tr t slot_state).
@@ -21325,14 +21326,7 @@ Section CadenceConcreteSafety.
         contradiction.
       }
       set (slot_state :=
-          if
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) st))
-          then get_slot_state (fallback_vote_slot vote) st
-          else
-            record_fallback_vote vote
-              (get_slot_state (fallback_vote_slot vote) st)).
+          record_fallback_vote vote (get_slot_state (fallback_vote_slot vote) st)).
       fold slot_state in Hhandler.
       pose proof
         (@slot_phase_step_no_finalized_output

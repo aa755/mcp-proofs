@@ -4165,12 +4165,11 @@ Section McpCadenceChorusProjectionProofs.
       (bool_decide
          (validator_member validators (fallback_vote_voter vote) = true /\
           valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-          active_participating watched_slot source = true /\
-          fallback_vote_seen vote
-            (mss_fallback_votes (get_slot_state watched_slot source)) = false)).
+          active_participating watched_slot source = true)).
     - set
         (slot_state :=
-           record_fallback_vote vote (get_slot_state watched_slot source)).
+           record_fallback_vote vote
+             (get_slot_state watched_slot source)).
       fold slot_state in Hsource, Htarget.
       destruct
         (cadence_honest_chorus_state_projects_slot_phase
@@ -12229,10 +12228,7 @@ Section McpCadenceChorusProjectionProofs.
         (bool_decide
            (validator_member validators (fallback_vote_voter vote) = true /\
             valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-            active_participating (fallback_vote_slot vote) source = true /\
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) source)) = false)).
+            active_participating (fallback_vote_slot vote) source = true)).
       + destruct
           (@slot_phase_step
              Validator Payload Root Chunk MerkleProof Share Sig
@@ -12722,10 +12718,7 @@ Section McpCadenceChorusProjectionProofs.
         (bool_decide
            (validator_member validators (fallback_vote_voter vote) = true /\
             valid_fallback_vote (fallback_vote_voter vote) vote = true /\
-            active_participating (fallback_vote_slot vote) source = true /\
-            fallback_vote_seen vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot vote) source)) = false)).
+            active_participating (fallback_vote_slot vote) source = true)).
       + destruct
           (@slot_phase_step
              Validator Payload Root Chunk MerkleProof Share Sig

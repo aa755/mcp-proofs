@@ -11799,14 +11799,15 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
+        set
+          (slot_state :=
+             record_fallback_vote
+               fallback_vote
+               (get_slot_state (fallback_vote_slot fallback_vote) st)).
+        fold slot_state in Hhandler.
         destruct
           (slot_phase_step
              validators phase_gap
@@ -11822,9 +11823,7 @@ Section McpParametricPublicSafetyProofs.
              me now (fallback_vote_slot fallback_vote)
              (put_slot_state
                 (fallback_vote_slot fallback_vote)
-                (record_fallback_vote
-                   fallback_vote
-                   (get_slot_state (fallback_vote_slot fallback_vote) st))
+                slot_state
                 st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -12556,12 +12555,7 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
         set (s := fallback_vote_slot fallback_vote) in *.
@@ -18657,11 +18651,7 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote (mss_fallback_votes
-                (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
         set (s := fallback_vote_slot fallback_vote) in *.
@@ -19523,11 +19513,7 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote (mss_fallback_votes
-                (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
         set (s := fallback_vote_slot fallback_vote) in *.
@@ -20178,11 +20164,7 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote (mss_fallback_votes
-                (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
         set (s := fallback_vote_slot fallback_vote) in *.
@@ -20195,7 +20177,8 @@ Section McpParametricPublicSafetyProofs.
               tr t slot_state).
         {
           subst slot_state s.
-          eapply mcp_record_fallback_vote_preserves_slot_fallback_commit_sigs_safe.
+          eapply
+            mcp_record_fallback_vote_preserves_slot_fallback_commit_sigs_safe.
           apply Hlocal.
         }
         destruct
@@ -20938,12 +20921,7 @@ Section McpParametricPublicSafetyProofs.
             true /\
             valid_fallback_vote
               (fallback_vote_voter fallback_vote) fallback_vote = true /\
-            active_participating (fallback_vote_slot fallback_vote) st = true /\
-            fallback_vote_seen
-              fallback_vote
-              (mss_fallback_votes
-                 (get_slot_state (fallback_vote_slot fallback_vote) st)) =
-            false))
+            active_participating (fallback_vote_slot fallback_vote) st = true))
         eqn:Hguard.
       {
         assert
@@ -21751,7 +21729,9 @@ Section McpParametricPublicSafetyProofs.
       {
         remember (get_slot_state (fallback_vote_slot vote) st)
           as slot_state0.
-        remember (record_fallback_vote vote slot_state0) as slot_state.
+        remember
+          (record_fallback_vote vote slot_state0)
+          as slot_state.
         destruct
           (slot_phase_step
              validators phase_gap
@@ -22270,7 +22250,8 @@ Section McpParametricPublicSafetyProofs.
       {
         remember (get_slot_state (fallback_vote_slot vote) st)
           as slot_state0 eqn:Hslot_state0.
-        remember (record_fallback_vote vote slot_state0)
+        remember
+          (record_fallback_vote vote slot_state0)
           as slot_state eqn:Hslot_state.
         assert
           (Hslot_safe :
