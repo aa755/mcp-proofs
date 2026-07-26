@@ -40,6 +40,11 @@
     completed vectors extends the observable log rather than rewriting an old
     prefix.
 
+  - [monad.proofs.consensus.mcp.mcp_fallback_construction_proofs] proves that
+    the executable fallback path constructs its certificate and MVBA evidence
+    from concretely verified fallback votes.  These are protocol facts derived
+    from the construction, not environment progress assumptions.
+
   - [monad.proofs.consensus.mcp.mcp_pending_proofs] proves the pending-proposal
     list invariant used by liveness queue accounting: honest pending proposals
     are deduplicated by [(slot, proposer)], so slot-start dissemination has a
@@ -235,6 +240,7 @@ Require Import monad.proofs.consensus.mcp.core.
 Require Import monad.proofs.consensus.mcp.core_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_fallback_construction_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_pending_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
