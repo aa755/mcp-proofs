@@ -19036,4 +19036,315 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Opening an unresolved slot eventually gives each honest sender a concrete
+    fast-block or fallback-vote source packet for an arbitrary validator.
+
+    The fallback timer need not occur after first-round vote delivery.  The
+    proof collects the effective vote-processing events and applies
+    [mcp_reactive_latest_vote_or_fallback_timer_has_path_source].
+  *)
+  Lemma mcp_reactive_open_sender_has_path_source_by_cutoff
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (GST timer_lag open_cutoff vote_cutoff source_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    In dst validators ->
+    In s watched_slots ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_cutoff) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time
+          tr source_cutoff v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time
+          tr source_cutoff v (slot_number s)) ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_fallback_vote v
+        (@fallback_vote_for
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           v phase_slot slot_state) = true) ->
+    Nat.max
+        open_cutoff
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerVote s) +
+         clock_epsilon) +
+      timer_lag <= vote_cutoff ->
+    reliable_delivery_deadline
+      GST network_delta
+      (Nat.max
+         open_cutoff
+         (mcp_timer_deadline
+            network_delta phase_gap clock_epsilon (MTimerVote s) +
+          clock_epsilon) +
+       timer_lag) <= vote_cutoff ->
+    vote_cutoff <= source_cutoff ->
+    Nat.max
+        open_cutoff
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerFallback s) +
+         clock_epsilon) +
+      timer_lag <= source_cutoff ->
+    source_cutoff <= tn_time net ->
+    (exists ev_source vote p,
+        In ev_source tr /\
+        In p (@event_sent_packets McpTimedParamsT ev_source) /\
+        tp_sender p = sender /\
+        tp_src p = sender /\
+        tp_dst p = dst /\
+        tp_body p = MMsgFallbackVote vote /\
+        valid_fallback_vote sender vote = true /\
+        fallback_vote_slot vote = s /\
+        fallback_vote_voter vote = sender /\
+        tp_sent_at p = te_time ev_source /\
+        te_time ev_source <= source_cutoff) \/
+    (exists ev_source mb p,
+        In ev_source tr /\
+        In p (@event_sent_packets McpTimedParamsT ev_source) /\
+        tp_sender p = sender /\
+        tp_src p = sender /\
+        tp_dst p = dst /\
+        tp_body p = MMsgFastBlock s mb /\
+        metablock_slot mb = s /\
+        valid_fast_metablock mb = true /\
+        tp_sent_at p = te_time ev_source /\
+        te_time ev_source <= source_cutoff).
+  Proof using All.
+    intros Hexec Hclock Hreliable Hsender_honest Hdst Hwatched
+      Hhonest_quorum Hopened_all Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hvalid_vote Hvalid_fallback
+      Hvote_send Hvote_delivery Hvote_source Hfallback_source Htrace_end.
+    assert (Hvote_end : vote_cutoff <= tn_time net).
+    {
+      lia.
+    }
+    assert
+      (Hnot_completed_vote :
+        forall v,
+          @honest_node Validator node_is_honest v ->
+          ~ mcp_slot_completed_by_time
+              tr vote_cutoff v (slot_number s)).
+    {
+      intros v Hhonest_v.
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hvote_source.
+      }
+      {
+        exact (Hnot_completed v Hhonest_v).
+      }
+    }
+    assert
+      (Hnot_skipped_vote :
+        forall v,
+          @honest_node Validator node_is_honest v ->
+          ~ mcp_slot_skipped_by_time
+              tr vote_cutoff v (slot_number s)).
+    {
+      intros v Hhonest_v.
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hvote_source.
+      }
+      {
+        exact (Hnot_skipped v Hhonest_v).
+      }
+    }
+    destruct
+      (mcp_reactive_open_vote_processing_witnesses
+         (GST:=GST) (timer_lag:=timer_lag)
+         (open_cutoff:=open_cutoff) (cutoff:=vote_cutoff)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (receiver:=sender) s
+         Hexec Hclock Hreliable Hsender_honest Hwatched
+         Hopened_all Hopenings_scheduled
+         Hnot_completed_vote Hnot_skipped_vote
+         Hvalid_vote Hvote_send Hvote_delivery Hvote_end)
+      as [events [Hevents_witness [Hevents_source Hevents_time]]].
+    destruct
+      (Hopened_all sender (validators_all sender) Hsender_honest)
+      as [ev_open
+        [Hin_open [Hopen_input [Hopened Hopen_upper]]]].
+    assert
+      (Hfallback_horizon :
+        Nat.max
+            (te_time ev_open)
+            (mcp_timer_deadline
+               network_delta phase_gap clock_epsilon (MTimerFallback s) +
+             clock_epsilon) +
+          timer_lag <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_r.
+        exact Hopen_upper.
+      }
+      eapply Nat.le_trans; eauto.
+    }
+    destruct
+      (mcp_reactive_open_phase_timer_fires
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=sender)
+         (tm:=MTimerFallback s) ev_open
+         Hexec Hclock Hsender_honest Hwatched
+         Hin_open Hopen_input Hopened
+         ltac:(unfold mcp_slot_phase_timer_for; tauto)
+         Hfallback_horizon)
+      as [ev_fallback
+        [Hin_fallback [Htimer_fallback [Hopen_le_fallback
+          [Hfallback_local Hfallback_upper]]]]].
+    destruct
+      (mcp_liveness_honest_timer_event_split_with_state
+         (tr:=tr) (net:=net) (v:=sender)
+         (MTimerFallback s) ev_fallback
+         Hexec Hsender_honest Hin_fallback Htimer_fallback)
+      as (pre_fallback & post_fallback
+        & net_before_fallback & net_after_fallback
+        & st_before_fallback & outputs_fallback & st_after_fallback
+        & sent_fallback & timer_commands_fallback & new_packets_fallback
+        & Htr_fallback & Hprefix_fallback & Hstep_fallback
+        & Hsuffix_fallback & Hstate_fallback
+        & _Hkind_fallback & _Hhandler_fallback).
+    assert (Hopen_before_fallback : te_time ev_open < te_time ev_fallback).
+    {
+      assert (Htimes_differ : te_time ev_fallback <> te_time ev_open).
+      {
+        eapply
+          (mcp_reactive_timer_open_times_differ
+             (tr:=tr) (net:=net)
+             ev_fallback ev_open sender s (MTimerFallback s));
+          eauto.
+      }
+      lia.
+    }
+    assert
+      (Hfallback_cutoff : te_time ev_fallback <= source_cutoff).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hfallback_upper.
+      }
+      eapply Nat.le_trans.
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_r.
+        exact Hopen_upper.
+      }
+      exact Hfallback_source.
+    }
+    assert
+      (Hnot_completed_fallback :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_fallback) sender (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hfallback_cutoff.
+      }
+      {
+        exact (Hnot_completed sender Hsender_honest).
+      }
+    }
+    assert
+      (Hnot_skipped_fallback :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_fallback) sender (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hfallback_cutoff.
+      }
+      {
+        exact (Hnot_skipped sender Hsender_honest).
+      }
+    }
+    assert
+      (Hactive_fallback :
+        active_participating s st_before_fallback = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=sender)
+           (ev_later:=ev_fallback)
+           (pre_later:=pre_fallback) (post_later:=post_fallback)
+           (net_before_later:=net_before_fallback)
+           (net_after_later:=net_after_fallback)
+           (st_before:=st_before_fallback) s ev_open);
+        eauto.
+    }
+    assert
+      (Hfallback_due :
+        slot_deadline s + phase_gap <=
+          local_clock sender (te_time ev_fallback)).
+    {
+      cbn [mcp_timer_deadline] in Hfallback_local.
+      lia.
+    }
+    eapply
+      (mcp_reactive_latest_vote_or_fallback_timer_has_path_source
+         fast_metablock_merge_usable
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (sender:=sender)
+         dst events (cutoff:=source_cutoff)
+         (ev_timer:=ev_fallback)
+         (pre_timer:=pre_fallback) (post_timer:=post_fallback)
+         (net_before_timer:=net_before_fallback)
+         (net_after_timer:=net_after_fallback)
+         (st_before_timer:=st_before_fallback));
+      eauto.
+    {
+      intros ev Hin_ev.
+      eapply Nat.le_trans.
+      {
+        exact (Hevents_time ev Hin_ev).
+      }
+      {
+        exact Hvote_source.
+      }
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
