@@ -4865,6 +4865,189 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    Event-witness form of first-round vote delivery.
+
+    The existing state-reflection lemma below is convenient once all packets
+    have arrived.  Recovery also needs to compare the quorum-forming delivery
+    with the one-shot fallback timer.  This version therefore retains the
+    concrete delivery event and its paper reliable-channel deadline.
+  *)
+  Lemma mcp_reactive_open_honest_vote_delivery_witness
+      (GST timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (v dst : Validator)
+      (ev_open_v : McpEventT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    @honest_node Validator node_is_honest v ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    In ev_open_v tr ->
+    mcp_open_slot_input_event v s ev_open_v ->
+    mcp_event_outputs v (MOutputOpened s) ev_open_v ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (tn_time net) v (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (tn_time net) v (slot_number s) ->
+    reliable_delivery_deadline
+        GST network_delta
+        (Nat.max
+           (te_time ev_open_v)
+           (mcp_timer_deadline
+              network_delta phase_gap clock_epsilon (MTimerVote s) +
+            clock_epsilon) +
+         timer_lag) <=
+      tn_time net ->
+    (forall phase_slot slot_state,
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    exists vote delivered_packet deliver_ev outputs new_packets,
+      vote_message_slot vote = s /\
+      vote_message_voter vote = v /\
+      valid_vote_message v vote = true /\
+      In deliver_ev tr /\
+      te_kind deliver_ev =
+        @TimedEventDeliver
+          McpTimedParamsT delivered_packet outputs new_packets /\
+      tp_dst delivered_packet = dst /\
+      tp_body delivered_packet = MMsgVote vote /\
+      te_time deliver_ev <=
+        reliable_delivery_deadline
+          GST network_delta
+          (Nat.max
+             (te_time ev_open_v)
+             (mcp_timer_deadline
+                network_delta phase_gap clock_epsilon (MTimerVote s) +
+              clock_epsilon) +
+           timer_lag).
+  Proof.
+    intros Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
+      Hin_open_v Hopen_input_v Hopened_v Hopenings_scheduled_v
+      Hnot_completed_v Hnot_skipped_v Hdelivery_horizon Hvalid_own.
+    set
+      (send_bound :=
+        Nat.max
+          (te_time ev_open_v)
+          (mcp_timer_deadline
+             network_delta phase_gap clock_epsilon (MTimerVote s) +
+           clock_epsilon) +
+        timer_lag).
+    assert (Htimer_horizon : send_bound <= tn_time net).
+    {
+      unfold reliable_delivery_deadline in Hdelivery_horizon.
+      pose proof (Nat.le_max_r GST send_bound).
+      lia.
+    }
+    destruct
+      (mcp_reactive_open_honest_vote_packet_sent
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (v:=v) s dst ev_open_v
+         Hexec Hclock Hhonest_v Hwatched
+         Hin_open_v Hopen_input_v Hopened_v
+         Hopenings_scheduled_v Hnot_completed_v Hnot_skipped_v
+         Htimer_horizon Hvalid_own (validators_all dst))
+      as (ev_source & p & vote & slot_state
+        & Hin_source & Hsent & Hin_packet & Hsender & Hsrc & Hdst
+        & Hbody & Hvote & Hslot & Hvoter & Hvalid
+        & Hsent_at & Hsource_upper).
+    assert
+      (Hpacket_reliable :
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots).
+    {
+      split.
+      {
+        unfold mcp_reliable_packet.
+        split.
+        {
+          unfold honest_node in Hhonest_v |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hsender)
+               Hhonest_v).
+        }
+        {
+          unfold honest_node in Hhonest_dst |- *.
+          exact
+            (eq_trans
+               (f_equal node_is_honest Hdst)
+               Hhonest_dst).
+        }
+      }
+      {
+        rewrite Hbody.
+        simpl.
+        rewrite Hslot.
+        exact Hwatched.
+      }
+    }
+    assert
+      (Hpacket_deadline :
+        reliable_delivery_deadline
+          GST network_delta (tp_sent_at p) <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        unfold reliable_delivery_deadline.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        rewrite Hsent_at.
+        exact Hsource_upper.
+      }
+      {
+        exact Hdelivery_horizon.
+      }
+    }
+    destruct
+      (mcp_reactive_reliable_packet_delivery_event
+         (GST:=GST)
+         (reliable:=
+            fun packet =>
+              mcp_reliable_packet packet /\
+              In (mcp_message_slot (tp_body packet)) watched_slots)
+         (tr:=tr) (net:=net) (p:=p)
+         Hexec Hreliable Hsent Hpacket_reliable Hpacket_deadline)
+      as (delivered_packet & deliver_ev & outputs & new_packets
+        & Hsame & Hin_deliver & Hdeliver & Hdeliver_time).
+    unfold same_packet_contents in Hsame.
+    destruct Hsame as
+      [Hsame_sender [Hsame_src
+        [Hsame_dst [Hsame_body _Hsame_sent_at]]]].
+    exists vote, delivered_packet, deliver_ev, outputs, new_packets.
+    repeat split; try assumption.
+    {
+      rewrite <- Hsame_dst.
+      exact Hdst.
+    }
+    {
+      rewrite <- Hsame_body.
+      exact Hbody.
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hdeliver_time.
+      }
+      unfold reliable_delivery_deadline.
+      apply Nat.add_le_mono_r.
+      apply Nat.max_le_compat_l.
+      rewrite Hsent_at.
+      exact Hsource_upper.
+    }
+  Qed.
+
+  (**
     Reliable delivery turns the emitted first-round vote into evidence in any
     honest receiver's final slot state.  The delivery deadline is computed
     from the proved upper bound on the actual send time, so this also covers a
