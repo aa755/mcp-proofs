@@ -5070,6 +5070,342 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    First-round quorum knowledge in the exact pre-state of the one-shot
+    fallback timer.
+
+    Unlike [mcp_reactive_open_honest_vote_quorum_seen_in_prestate], this lemma
+    does not require a delivery deadline to be below the prefix network's
+    stored time.  Reliable delivery supplies a concrete delivery event in the
+    full trace.  Phase spacing places that event strictly before the fallback
+    timer, and the ordinary handler-preservation proof reflects it into the
+    timer's exact pre-state.
+  *)
+  Lemma mcp_reactive_open_honest_vote_quorum_before_fallback_timer
+      (GST timer_lag open_deadline : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (dst : Validator)
+      (ev_fallback : McpEventT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_before : McpLocalStateT) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun p =>
+        mcp_reliable_packet p /\
+        In (mcp_message_slot (tp_body p)) watched_slots)
+      tr (tn_time net) ->
+    mcp_honest_quorum validators node_is_honest ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    GST <= slot_deadline s ->
+    open_deadline + clock_epsilon <= slot_deadline s ->
+    network_delta + 2 * clock_epsilon + timer_lag + 1 <= phase_gap ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_deadline) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time
+          tr (te_time ev_fallback) v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time
+          tr (te_time ev_fallback) v (slot_number s)) ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    tr = pre ++ ev_fallback :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev_fallback ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    tn_state net_before dst = McpHonestState st_before ->
+    @event_timer McpTimedParamsT dst (MTimerFallback s) ev_fallback ->
+    mcp_timer_deadline
+      network_delta phase_gap clock_epsilon (MTimerFallback s) <=
+      local_clock dst (te_time ev_fallback) ->
+    vote_quorum_reached
+      validators (mss_votes (get_slot_state s st_before)) = true.
+  Proof using EqDecision1.
+    intros Hexec Hclock Hreliable Hquorum Hhonest_dst Hwatched
+      Hgst_deadline Hopen_before_deadline Hphase_gap
+      Hopened_all Hopenings_scheduled Hnot_completed Hnot_skipped
+      Hvalid_own Htr Hprefix Hstep Hsuffix Hstate_before
+      Hfallback_timer Hfallback_local.
+    assert (Hin_fallback : In ev_fallback tr).
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    assert (Hfallback_end : te_time ev_fallback <= tn_time net).
+    {
+      eapply event_time_in_initialized_execution_le.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin_fallback.
+      }
+    }
+    assert
+      (Hfallback_global :
+        slot_deadline s + phase_gap <= te_time ev_fallback).
+    {
+      pose proof
+        (mcp_timer_clock_skew
+           Hclock (h:=dst) (te_time ev_fallback) Hhonest_dst)
+        as [Hclock_upper _Hclock_lower].
+      change
+        (local_clock dst (te_time ev_fallback) <=
+          te_time ev_fallback + clock_epsilon)
+        in Hclock_upper.
+      cbn [mcp_timer_deadline] in Hfallback_local.
+      lia.
+    }
+    apply
+      (mcp_liveness_vote_quorum_reached_from_honest_voter_seen
+         (node_is_honest:=node_is_honest)).
+    {
+      exact Hquorum.
+    }
+    intros v Hv_in Hhonest_v.
+    destruct
+      (Hopened_all v Hv_in Hhonest_v)
+      as [ev_open_v
+        [Hin_open_v [Hopen_input_v [Hopened_v Hopen_time_v]]]].
+    destruct
+      (Hopened_all dst (validators_all dst) Hhonest_dst)
+      as [ev_open_dst
+        [Hin_open_dst
+          [Hopen_input_dst [Hopened_dst Hopen_time_dst]]]].
+    set
+      (send_bound :=
+        Nat.max
+          (te_time ev_open_v)
+          (mcp_timer_deadline
+             network_delta phase_gap clock_epsilon (MTimerVote s) +
+           clock_epsilon) +
+        timer_lag).
+    assert (Hsend_before_fallback : send_bound <= te_time ev_fallback).
+    {
+      unfold send_bound.
+      cbn [mcp_timer_deadline].
+      lia.
+    }
+    assert
+      (Hdelivery_deadline_before_fallback :
+        reliable_delivery_deadline
+          GST network_delta send_bound < te_time ev_fallback).
+    {
+      assert
+        (Hmax_bound :
+          Nat.max GST send_bound <=
+            slot_deadline s + 2 * clock_epsilon + timer_lag).
+      {
+        apply Nat.max_lub.
+        {
+          lia.
+        }
+        {
+          unfold send_bound.
+          cbn [mcp_timer_deadline].
+          lia.
+        }
+      }
+      unfold reliable_delivery_deadline.
+      lia.
+    }
+    assert
+      (Hdelivery_horizon :
+        reliable_delivery_deadline GST network_delta send_bound <=
+          tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        exact
+          (Nat.lt_le_incl _ _ Hdelivery_deadline_before_fallback).
+      }
+      {
+        exact Hfallback_end.
+      }
+    }
+    destruct
+      (mcp_reactive_open_honest_vote_delivery_witness
+         (GST:=GST) (timer_lag:=timer_lag)
+         (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) s (v:=v) (dst:=dst)
+         ev_open_v (progress_cutoff:=te_time ev_fallback)
+         Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
+         Hin_open_v Hopen_input_v Hopened_v
+         (fun opened Hopened =>
+            Hopenings_scheduled v opened Hhonest_v Hopened)
+         (Hnot_completed v Hhonest_v)
+         (Hnot_skipped v Hhonest_v)
+         Hsend_before_fallback Hfallback_end Hdelivery_horizon
+         (fun phase_slot slot_state =>
+            Hvalid_own v phase_slot slot_state Hhonest_v))
+      as (vote & delivered_packet & deliver_ev & outputs & new_packets
+        & Hslot & Hvoter & Hvalid & Hin_delivery & Hdelivery
+        & Hpacket_dst & Hbody & Hsource_local & Hdelivery_upper).
+    assert
+      (Hdelivery_before_fallback :
+        te_time deliver_ev < te_time ev_fallback).
+    {
+      eapply Nat.le_lt_trans.
+      {
+        exact Hdelivery_upper.
+      }
+      {
+        exact Hdelivery_deadline_before_fallback.
+      }
+    }
+    assert
+      (Hsend_before_delivery :
+        tp_sent_at delivered_packet < te_time deliver_ev).
+    {
+      eapply
+        (mcp_liveness_delivery_event_after_packet_sent
+           (tr:=tr) (net:=net)
+           (p:=delivered_packet) (outputs:=outputs)
+           (new_packets:=new_packets) deliver_ev).
+      {
+        exact Hexec.
+      }
+      {
+        exact Hin_delivery.
+      }
+      {
+        exact Hdelivery.
+      }
+    }
+    assert (Hopen_before_delivery : te_time ev_open_dst < te_time deliver_ev).
+    {
+      pose proof
+        (mcp_timer_clock_skew
+           Hclock (h:=v) (tp_sent_at delivered_packet) Hhonest_v)
+        as [Hsource_clock_upper _Hsource_clock_lower].
+      change
+        (local_clock v (tp_sent_at delivered_packet) <=
+          tp_sent_at delivered_packet + clock_epsilon)
+        in Hsource_clock_upper.
+      lia.
+    }
+    assert
+      (Hmember :
+        validator_member validators (vote_message_voter vote) = true).
+    {
+      rewrite Hvoter.
+      apply validator_member_true_iff.
+      exact Hv_in.
+    }
+    assert
+      (Hhonest_packet_dst :
+        @honest_node Validator node_is_honest
+          (tp_dst delivered_packet)).
+    {
+      rewrite Hpacket_dst.
+      exact Hhonest_dst.
+    }
+    assert
+      (Hopened_packet_dst :
+        mcp_event_outputs
+          (tp_dst delivered_packet)
+          (MOutputOpened (vote_message_slot vote)) ev_open_dst).
+    {
+      rewrite Hpacket_dst, Hslot.
+      exact Hopened_dst.
+    }
+    assert
+      (Hopened_schedule_packet_dst :
+        forall opened,
+          mcp_slot_opened_by_time
+            tr (tn_time net) (tp_dst delivered_packet) opened ->
+          mcp_slot_in_schedule slot_at opened).
+    {
+      intros opened Hopened.
+      rewrite Hpacket_dst in Hopened.
+      exact
+        (Hopenings_scheduled dst opened Hhonest_dst Hopened).
+    }
+    assert
+      (Hnot_completed_packet_dst :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_fallback) (tp_dst delivered_packet)
+            (slot_number (vote_message_slot vote))).
+    {
+      rewrite Hpacket_dst, Hslot.
+      exact (Hnot_completed dst Hhonest_dst).
+    }
+    assert
+      (Hnot_skipped_packet_dst :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_fallback) (tp_dst delivered_packet)
+            (slot_number (vote_message_slot vote))).
+    {
+      rewrite Hpacket_dst, Hslot.
+      exact (Hnot_skipped dst Hhonest_dst).
+    }
+    assert
+      (Hstate_packet_dst :
+        tn_state net_before (tp_dst delivered_packet) =
+          McpHonestState st_before).
+    {
+      rewrite Hpacket_dst.
+      exact Hstate_before.
+    }
+    assert
+      (Hvalid_voter :
+        valid_vote_message (vote_message_voter vote) vote = true).
+    {
+      rewrite Hvoter.
+      exact Hvalid.
+    }
+    pose proof
+      (mcp_liveness_delivered_vote_seen_in_later_state_from_open_unresolved
+         (tr:=tr) (net:=net)
+         (p:=delivered_packet) (outputs:=outputs)
+         (new_packets:=new_packets)
+         deliver_ev ev_open_dst
+         (ev_later:=ev_fallback) (vote:=vote)
+         (bound:=te_time ev_fallback)
+         (pre_later:=pre) (post_later:=post)
+         (net_before_later:=net_before)
+         (net_after_later:=net_after)
+         (st_later:=st_before)
+         Hexec Hhonest_packet_dst Htr Hprefix Hstep Hsuffix
+         Hstate_packet_dst Hin_delivery Hdelivery Hbody Hmember Hvalid_voter
+         Hin_open_dst Hopened_packet_dst Hopen_before_delivery
+         Hdelivery_before_fallback Hopened_schedule_packet_dst
+         (Nat.lt_le_incl _ _ Hdelivery_before_fallback)
+         Hnot_completed_packet_dst Hnot_skipped_packet_dst)
+      as Hseen.
+    rewrite Hslot in Hseen.
+    rewrite <- Hvoter.
+    apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+    exact Hseen.
+  Qed.
+
+  (**
     Reliable delivery turns the emitted first-round vote into evidence in any
     honest receiver's final slot state.  The delivery deadline is computed
     from the proved upper bound on the actual send time, so this also covers a
