@@ -11251,7 +11251,14 @@ Section McpReactiveLivenessProofs.
         forall mb,
           valid_fast_metablock mb = true ->
           valid_mvba_input mb = true)
-      (GST : nat) (watched_slots : list SlotT)
+      (fast_metablock_shape :
+        forall phase_slot mb,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          mcp_fast_metablock_fast_qc_shape
+            validators phase_slot mb)
+      (GST timer_lag open_deadline : nat)
+      (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (sender dst : Validator)
       (ev_sender ev_open_dst ev_later : McpEventT)
@@ -11263,15 +11270,20 @@ Section McpReactiveLivenessProofs.
         @McpSlotState Validator Root Chunk MerkleProof Share Sig)
       (sent_vote sent_fallback : list (Validator * McpMessageT)) :
     @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
     @same_contents_reliable_delivery_across_gst McpTimedParamsT
       GST network_delta
       (fun packet =>
         mcp_reliable_packet packet /\
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
+    mcp_fast_block_honest_vote_causality tr ->
+    mcp_honest_quorum validators node_is_honest ->
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest dst ->
     In s watched_slots ->
+    (exists proposer, In proposer (slot_proposers s)) ->
     tr = pre_sender ++ ev_sender :: post_sender ->
     @timed_step_star
       McpTimedParamsT (@timed_init_network McpTimedParamsT)
@@ -11303,21 +11315,21 @@ Section McpReactiveLivenessProofs.
       net_before_later net_after_later ev_later ->
     @timed_step_star McpTimedParamsT net_after_later net post_later ->
     tn_state net_before_later dst = McpHonestState dst_st_before ->
-    In ev_open_dst pre_later ->
-    mcp_open_slot_input_event dst s ev_open_dst ->
+    In ev_open_dst tr ->
     mcp_event_outputs dst (MOutputOpened s) ev_open_dst ->
+    te_time ev_open_dst <= open_deadline ->
     (forall opened,
       mcp_slot_opened_by_time
-        pre_later (tn_time net_before_later) dst opened ->
+        tr (tn_time net) dst opened ->
       mcp_slot_in_schedule slot_at opened) ->
     ~ mcp_slot_completed_by_time
-        pre_later (tn_time net_before_later) dst (slot_number s) ->
+        tr (te_time ev_later) dst (slot_number s) ->
     ~ mcp_slot_skipped_by_time
-        pre_later (tn_time net_before_later) dst (slot_number s) ->
+        tr (te_time ev_later) dst (slot_number s) ->
+    open_deadline + clock_epsilon <= slot_deadline s ->
+    network_delta + 2 * clock_epsilon + timer_lag + 1 <= phase_gap ->
     reliable_delivery_deadline
-      GST network_delta (te_time ev_sender) <= tn_time net_before_later ->
-    reliable_delivery_deadline
-      GST network_delta (te_time ev_open_dst) <= tn_time net_before_later ->
+      GST network_delta (te_time ev_sender) < te_time ev_later ->
     slot_vote_phase_step validators decrypt_share sign_entry
       dst (local_clock dst (te_time ev_later)) s
       (get_slot_state s dst_st_before) =
@@ -11339,16 +11351,19 @@ Section McpReactiveLivenessProofs.
       fallback_vote_seen vote
         (mss_fallback_votes slot_state_after_fallback) = true.
   Proof using All.
-    intros Hexec Hreliable Hhonest_sender Hhonest_dst Hwatched
+    intros Hexec Hclock Hreliable Hcausal Hhonest_quorum
+      Hhonest_sender Hhonest_dst Hwatched Hhas_proposer
       Htr_sender Hprefix_sender Hstep_sender Hstate_sender Htimer_sender
       Hactive_sender Hdeadline_sender Hquorum_sender Hvalid_own
       Htr_later Hprefix_later Hstep_later Hsuffix_later Hstate_later
-      Hin_open Hopen_input Hopened Hopenings_scheduled
-      Hnot_completed Hnot_skipped Hsender_deadline Hopen_deadline
+      Hin_open Hopened Hopen_upper Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hopen_before_deadline Hphase_gap
+      Hsender_delivery_before_later
       Hvote_step Hfallback_step Hno_usable.
     destruct
-      (mcp_reactive_fallback_vote_seen_or_sender_fast
-         (GST:=GST) watched_slots
+      (mcp_reactive_fallback_vote_seen_or_sender_fast_by_delivery_event
+         (GST:=GST) (timer_lag:=timer_lag)
+         (open_deadline:=open_deadline) (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) s (sender:=sender) (dst:=dst)
          (ev_sender:=ev_sender) ev_open_dst (ev_later:=ev_later)
          (pre_sender:=pre_sender) post_sender
@@ -11359,12 +11374,13 @@ Section McpReactiveLivenessProofs.
          (net_after_later:=net_after_later)
          (sender_st_before:=sender_st_before)
          (dst_st_before:=dst_st_before)
-         Hexec Hreliable Hhonest_sender Hhonest_dst Hwatched
+         Hexec Hclock Hreliable Hhonest_sender Hhonest_dst Hwatched
          Htr_sender Hprefix_sender Hstep_sender Hstate_sender Htimer_sender
          Hactive_sender Hdeadline_sender Hquorum_sender Hvalid_own
          Htr_later Hprefix_later Hstep_later Hsuffix_later Hstate_later
-         Hin_open Hopen_input Hopened Hopenings_scheduled
-         Hnot_completed Hnot_skipped Hsender_deadline Hopen_deadline)
+         Hin_open Hopened Hopen_upper Hopenings_scheduled
+         Hnot_completed Hnot_skipped Hopen_before_deadline Hphase_gap
+         Hsender_delivery_before_later)
       as [Hseen | Hpath_fast].
     {
       destruct Hseen as (vote & Hslot & Hvoter & Hvalid & Hseen).
@@ -11397,9 +11413,10 @@ Section McpReactiveLivenessProofs.
         exact Hno_usable.
       }
       eapply
-        (mcp_reactive_sender_fast_path_usable_in_receiver_prestate
-           fast_metablock_merge_usable
-           (GST:=GST) watched_slots
+        (mcp_reactive_sender_fast_path_usable_in_receiver_prestate_by_delivery_event
+           fast_metablock_merge_usable fast_metablock_shape
+           (GST:=GST) (timer_lag:=timer_lag)
+           (open_deadline:=open_deadline) (watched_slots:=watched_slots)
            (tr:=tr) (net:=net) s (sender:=sender) (dst:=dst)
            (ev_sender:=ev_sender) ev_open_dst (ev_later:=ev_later)
            (pre_sender:=pre_sender) post_sender
