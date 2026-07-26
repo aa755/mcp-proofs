@@ -2108,4 +2108,202 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    A watched-slot MVBA proposal in the projected Chorus trace is the wrapped
+    proposal emitted by the paired executable Cadence event.  The projection
+    preserves global event time, so bounded proposal observations transfer
+    without changing their deadline.
+  *)
+  Lemma cadence_public_projected_mvba_proposal_to_source_by_time
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (deadline : GlobalTime) (v : Validator) (mb : MetaBlockT) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    mcp_mvba_proposed_by_time
+      target_trace deadline v watched_slot mb ->
+    cadence_mvba_proposed_by_time
+      source_trace deadline v watched_slot mb.
+  Proof.
+    intros Hsteps Hhonest Hproposed.
+    unfold mcp_mvba_proposed_by_time in Hproposed.
+    unfold cadence_mvba_proposed_by_time.
+    destruct Hproposed as
+      [target_event
+        [Htarget_event [Htarget_time Htarget_output]]].
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hsteps Htarget_event)
+      as [source_event [Hsource_event Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects)
+      as Htime.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & Hsource_sent_by_time
+       & Htimer_projects & Hschedule_projects
+       & Hmvba_proposals & Hmvba_inputs).
+    exists source_event.
+    split.
+    {
+      exact Hsource_event.
+    }
+    split.
+    {
+      change
+        (@te_time CadencePublicTimedParamsT source_event <= deadline)%nat.
+      eapply Nat.le_trans.
+      {
+        apply Nat.eq_le_incl.
+        exact Htime.
+      }
+      {
+        exact Htarget_time.
+      }
+    }
+    {
+      change
+        (@event_outputs CadencePublicTimedParamsT
+          v (COutputChorus (MOutputMvbaPropose watched_slot mb))
+          source_event).
+      apply Hmvba_proposals.
+      {
+        exact Hhonest.
+      }
+      {
+        change
+          (@event_outputs
+            (CadencePublicProjectedMcpTimedParams
+               source_trace watched_slot)
+            v (MOutputMvbaPropose watched_slot mb) target_event)
+          in Htarget_output.
+        exact Htarget_output.
+      }
+    }
+  Qed.
+
+  (**
+    A watched-slot MVBA callback delivered to executable Cadence is delivered
+    to the paired projected Chorus step.  Both ends retain the same global
+    event time, even though the projection erases Cadence's local-clock input
+    argument.
+  *)
+  Lemma cadence_public_projected_mvba_input_from_source_between
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (start deadline : GlobalTime)
+      (v : Validator) (mb : MetaBlockT) (cert : MvbaCert) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    cadence_mvba_decision_input_between
+      source_trace start deadline v watched_slot mb cert ->
+    mcp_mvba_decision_input_between
+      target_trace start deadline v watched_slot mb cert.
+  Proof.
+    intros Hsteps Hhonest Hdecision.
+    unfold cadence_mvba_decision_input_between in Hdecision.
+    unfold mcp_mvba_decision_input_between.
+    destruct Hdecision as
+      [source_event
+        [Hsource_event
+          [Hsource_start [Hsource_deadline Hsource_input]]]].
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hsteps Hsource_event)
+      as [target_event [Htarget_event Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects)
+      as Htime.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & Hsource_sent_by_time
+       & Htimer_projects & Hschedule_projects
+       & Hmvba_proposals & Hmvba_inputs).
+    exists target_event.
+    split.
+    {
+      exact Htarget_event.
+    }
+    split.
+    {
+      change
+        (start <=
+          @te_time
+            (CadencePublicProjectedMcpTimedParams
+               source_trace watched_slot)
+            target_event)%nat.
+      eapply Nat.le_trans.
+      {
+        exact Hsource_start.
+      }
+      {
+        apply Nat.eq_le_incl.
+        exact Htime.
+      }
+    }
+    split.
+    {
+      change
+        (@te_time
+            (CadencePublicProjectedMcpTimedParams
+               source_trace watched_slot)
+            target_event <= deadline)%nat.
+      eapply Nat.le_trans.
+      {
+        apply Nat.eq_le_incl.
+        symmetry.
+        exact Htime.
+      }
+      {
+        exact Hsource_deadline.
+      }
+    }
+    {
+      assert
+        (Htarget_input :
+          @event_input
+            (CadencePublicProjectedMcpTimedParams
+               source_trace watched_slot)
+            v (MInputMvbaDecision watched_slot mb cert) target_event).
+      {
+        apply
+          (Hmvba_inputs
+             v (local_clock v (te_time source_event)) mb cert).
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hsource_input.
+        }
+      }
+      destruct target_event as [target_time target_kind].
+      destruct target_kind;
+        cbn [event_input] in Htarget_input |- *;
+        try contradiction.
+      destruct Htarget_input as [Hdst Hinp].
+      subst.
+      repeat split; reflexivity.
+    }
+  Qed.
+
 End CadencePublicLiveness.
