@@ -1629,25 +1629,6 @@ Section McpTheoremStatements.
         mcp_slot_opened_by_time tr t v s ->
         mcp_slot_in_schedule s;
     (**
-      Commit evidence emitted by an actual honest completion event uses the
-      watched slot record, not merely another record with the same numeric
-      identifier.  This is an execution invariant of a concrete
-      Conductor--Chorus composition: it is needed only because [Slot] carries
-      schedule metadata in addition to its numeric identity.  The composed
-      proof derives it from the one-slot projection; it is not a certificate
-      verifier or progress assumption.
-    *)
-    mcp_liveness_completion_packets_match_watched_slot :
-      forall s v ev p,
-        In s watched_slots ->
-        honest_node v ->
-        In ev tr ->
-        mcp_event_outputs
-          v (MOutputCompleted (slot_number s)) ev ->
-        In p (@event_sent_packets McpTimedParamsT ev) ->
-        slot_number (mcp_message_slot (tp_body p)) = slot_number s ->
-        mcp_message_slot (tp_body p) = s;
-    (**
       The MVBA module has at least the two-network-delay budget required by
       the paper's fallback argument.
     *)

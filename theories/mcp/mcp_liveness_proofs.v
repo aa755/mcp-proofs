@@ -64145,7 +64145,10 @@ Section McpLivenessProofs.
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists retained,
+    exists retained opened,
+      inp = MInputOpenSlot opened /\
+      retained_finalization_slot retained = opened /\
+      In (MOutputOpened opened) outs /\
       retained_finalization_certificate_valid
         validators sign_fallback_entry sign_commit_entries
         valid_fast_commit_certificate retained = true /\
@@ -64195,7 +64198,26 @@ Section McpLivenessProofs.
           pose proof
             (mcp_liveness_finalize_retained_certificate_completed_slot
                slot_no Hfinalize Hcompleted) as Hslot.
-          exists retained.
+          pose proof
+            (finalization_certificate_for_slot
+               opened
+               (mls_finalization_certificates opened_state)
+               (cert:=retained) Hretained) as Hretained_slot.
+          exists retained, opened.
+          split.
+          {
+            reflexivity.
+          }
+          split.
+          {
+            exact Hretained_slot.
+          }
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
           split.
           {
             exact Hvalid.
@@ -64264,7 +64286,8 @@ Section McpLivenessProofs.
       (@mcp_honest_input_handler_completed_output_retained_certificate
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [Hvalid [Hslot Hsent]]].
+      as [retained [opened
+        [_Hinput [_Hretained_slot [_Hopened [Hvalid [Hslot Hsent]]]]]]].
     exists (retained_finalization_message retained).
     split.
     {
@@ -64300,7 +64323,10 @@ Section McpLivenessProofs.
       v inp st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     In dst validators ->
-    exists commit_msg,
+    exists commit_msg opened,
+      inp = MInputOpenSlot opened /\
+      In (MOutputOpened opened) outs /\
+      mcp_message_slot commit_msg = opened /\
       In (dst, commit_msg) sent /\
       ((exists s entries cert,
           commit_msg = MMsgFastCommitQC s entries cert /\
@@ -64318,8 +64344,21 @@ Section McpLivenessProofs.
       (@mcp_honest_input_handler_completed_output_retained_certificate
          v dst inp st st' outs sent slot_no
          Hhandler Hcompleted Hdst)
-      as [retained [Hvalid [Hslot Hsent]]].
-    exists (retained_finalization_message retained).
+      as [retained [opened
+        [Hinput [Hretained_slot [Hopened [Hvalid [Hslot Hsent]]]]]]].
+    exists (retained_finalization_message retained), opened.
+    split.
+    {
+      exact Hinput.
+    }
+    split.
+    {
+      exact Hopened.
+    }
+    split.
+    {
+      destruct retained; simpl in *; exact Hretained_slot.
+    }
     split.
     {
       exact Hsent.
@@ -64383,6 +64422,7 @@ Section McpLivenessProofs.
     In dst validators ->
     exists commit_msg,
       In (dst, commit_msg) sent /\
+      active_participating (mcp_message_slot commit_msg) st = true /\
       ((exists s entries cert,
           commit_msg = MMsgFastCommitQC s entries cert) \/
        (exists s entries cert,
@@ -64443,6 +64483,8 @@ Section McpLivenessProofs.
             false)) eqn:Hguard;
         simpl in Hhandler.
       {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [_Hmember [_Hvalid [Hactive _Hnew]]].
         set (slot_state :=
           record_commit_vote commit_vote
             (get_slot_state (commit_vote_slot commit_vote) st)).
@@ -64490,6 +64532,10 @@ Section McpLivenessProofs.
             {
               apply mcp_liveness_broadcast_in.
               exact Hdst.
+            }
+            split.
+            {
+              exact Hactive.
             }
             {
               left.
@@ -64543,6 +64589,10 @@ Section McpLivenessProofs.
               exact Hdst.
             }
           }
+          split.
+          {
+            exact Hactive.
+          }
           {
             left.
             exists s, entries, cert.
@@ -64573,6 +64623,8 @@ Section McpLivenessProofs.
               (fallback_commit_vote_slot fallback_commit_vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [_Hmember [_Hvalid Hactive]].
         set
           (slot_state :=
              record_fallback_commit_vote fallback_commit_vote
@@ -64626,6 +64678,10 @@ Section McpLivenessProofs.
             {
               apply mcp_liveness_broadcast_in.
               exact Hdst.
+            }
+            split.
+            {
+              exact Hactive.
             }
             {
               right.
@@ -64682,6 +64738,10 @@ Section McpLivenessProofs.
               exact Hdst.
             }
           }
+          split.
+          {
+            exact Hactive.
+          }
           {
             right.
             exists s, fallback_entries, fallback_cert.
@@ -64720,6 +64780,7 @@ Section McpLivenessProofs.
     In dst validators ->
     exists commit_msg,
       In (dst, commit_msg) sent /\
+      active_participating (mcp_message_slot commit_msg) st = true /\
       ((exists s entries cert,
           commit_msg = MMsgFastCommitQC s entries cert /\
           valid_fast_commit_certificate s entries cert = true /\
@@ -64786,6 +64847,8 @@ Section McpLivenessProofs.
             false)) eqn:Hguard;
         simpl in Hhandler.
       {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [_Hmember [_Hvalid [Hactive _Hnew]]].
         set (slot_state :=
           record_commit_vote commit_vote
             (get_slot_state (commit_vote_slot commit_vote) st)).
@@ -64848,6 +64911,10 @@ Section McpLivenessProofs.
               apply mcp_liveness_broadcast_in.
               exact Hdst.
             }
+            split.
+            {
+              exact Hactive.
+            }
             {
               left.
               exists
@@ -64905,6 +64972,10 @@ Section McpLivenessProofs.
               exact Hdst.
             }
           }
+          split.
+          {
+            exact Hactive.
+          }
           {
             left.
             exists s, entries, cert.
@@ -64946,6 +65017,8 @@ Section McpLivenessProofs.
               (fallback_commit_vote_slot fallback_commit_vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       {
+        apply decidable.bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [_Hmember [_Hvalid Hactive]].
         set
           (slot_state :=
              record_fallback_commit_vote fallback_commit_vote
@@ -65012,6 +65085,10 @@ Section McpLivenessProofs.
               apply mcp_liveness_broadcast_in.
               exact Hdst.
             }
+            split.
+            {
+              exact Hactive.
+            }
             {
               right.
               exists
@@ -65071,6 +65148,10 @@ Section McpLivenessProofs.
             {
               exact Hdst.
             }
+          }
+          split.
+          {
+            exact Hactive.
           }
           {
             right.
@@ -65481,7 +65562,7 @@ Section McpLivenessProofs.
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent Hcommit_kind]].
+        as [commit_msg [Hsent [_Hactive Hcommit_kind]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
@@ -65574,7 +65655,9 @@ Section McpLivenessProofs.
             validators sign_fallback_entry sign_commit_entries
             s entries cert = true /\
           slot_number s = slot_no)) /\
-      tp_sent_at p_out = te_time ev.
+      tp_sent_at p_out = te_time ev /\
+      mcp_slot_opened_by_time
+        tr (te_time ev) v (mcp_message_slot (tp_body p_out)).
   Proof.
     intros Hexec Hhonest Hin Hcompleted Hdst.
     pose proof
@@ -65606,7 +65689,8 @@ Section McpLivenessProofs.
         (@mcp_honest_input_handler_completed_output_broadcasts_valid_commit_evidence
            v dst inp st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent Hcommit_kind]].
+        as [commit_msg [opened
+          [_Hinput [Hopened_output [Hcommit_slot [Hsent Hcommit_kind]]]]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id v sent new_packets next_id_after
@@ -65625,6 +65709,37 @@ Section McpLivenessProofs.
         rewrite Hkind.
         simpl.
         exact Hp_in.
+      }
+      assert
+        (Hopened_by_time :
+          mcp_slot_opened_by_time
+            tr (te_time ev) v (mcp_message_slot (tp_body p_out))).
+      {
+        rewrite Hbody, Hcommit_slot.
+        exists ev.
+        split.
+        {
+          exact Hin.
+        }
+        split.
+        {
+          apply Nat.le_refl.
+        }
+        {
+          change
+            (@event_outputs
+               McpTimedParamsT v (MOutputOpened opened) ev).
+          unfold event_outputs.
+          rewrite Hkind.
+          simpl.
+          split.
+          {
+            reflexivity.
+          }
+          {
+            exact Hopened_output.
+          }
+        }
       }
       exists p_out.
       repeat split.
@@ -65679,6 +65794,9 @@ Section McpLivenessProofs.
       {
         exact Hsent_at.
       }
+      {
+        exact Hopened_by_time.
+      }
     }
     {
       assert
@@ -65696,15 +65814,15 @@ Section McpLivenessProofs.
         as [pre [post [net_before [net_after [st_before [st_after
           [sent [next_id [next_id' Hbridge]]]]]]]]].
       destruct Hbridge as
-        [_Htr [_Hprefix [_Hstep [_Hsuffix
-          [_Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
+        [Htr [Hprefix [Hstep [_Hsuffix
+          [Hstate_before [_Hstate_after [Hhandler Htag]]]]]]].
       destruct
         (@mcp_honest_net_handler_completed_output_broadcasts_valid_commit_evidence
            (local_clock (tp_dst p_in) (te_time ev))
            (tp_dst p_in) (tp_src p_in) dst (tp_body p_in)
            st_before st_after outputs sent slot_no
            Hhandler Hcompleted_output Hdst)
-        as [commit_msg [Hsent Hcommit_kind]].
+        as [commit_msg [Hsent [Hactive Hcommit_kind]]].
       destruct
         (@tag_packets_from_out McpTimedParamsT
            (te_time ev) next_id (tp_dst p_in) sent new_packets next_id'
@@ -65723,6 +65841,37 @@ Section McpLivenessProofs.
         rewrite Hkind.
         simpl.
         exact Hp_in.
+      }
+      unfold honest_node in Hhonest_dst.
+      destruct
+        (@mcp_liveness_active_participating_opened_by_network_time_exact
+           pre net_before (tp_dst p_in) (mcp_message_slot commit_msg)
+           st_before Hprefix Hhonest_dst Hstate_before Hactive)
+        as [opened_ev
+          [Hopened_in [Hopened_time Hopened_output]]].
+      assert
+        (Hopened_by_time :
+          mcp_slot_opened_by_time
+            tr (te_time ev) v (mcp_message_slot (tp_body p_out))).
+      {
+        exists opened_ev.
+        split.
+        {
+          rewrite Htr.
+          apply in_or_app.
+          left.
+          exact Hopened_in.
+        }
+        split.
+        {
+          destruct (timed_step_time Hstep) as [Hstep_time _].
+          lia.
+        }
+        {
+          rewrite Hdst_in in Hopened_output.
+          rewrite Hbody.
+          exact Hopened_output.
+        }
       }
       exists p_out.
       repeat split.
@@ -65778,6 +65927,9 @@ Section McpLivenessProofs.
       }
       {
         exact Hsent_at.
+      }
+      {
+        exact Hopened_by_time.
       }
     }
   Qed.
@@ -65835,7 +65987,7 @@ Section McpLivenessProofs.
          tr net v dst ev (slot_number target_slot)
          Hexec Hhonest_v Hin Hcompleted Hdst_in)
       as [p_out [Hsent [Hp_event [Hsender [Hsrc [Hdst
-        [Hbody Hsent_at]]]]]]].
+        [Hbody [Hsent_at Hpacket_opened]]]]]]]].
     assert
       (Hpacket_slot_number :
         slot_number (mcp_message_slot (tp_body p_out)) =
@@ -65861,24 +66013,23 @@ Section McpLivenessProofs.
       (Hpacket_slot :
         mcp_message_slot (tp_body p_out) = target_slot).
     {
-      eapply mcp_liveness_completion_packets_match_watched_slot.
+      eapply mcp_liveness_scheduled_same_number_eq.
       {
-        exact Henv.
+        exact
+          (mcp_liveness_watched_slots_scheduled
+             Henv target_slot Hwatched).
       }
       {
-        exact Hwatched.
-      }
-      {
-        exact Hhonest_v.
-      }
-      {
-        exact Hin.
-      }
-      {
-        exact Hcompleted.
-      }
-      {
-        exact Hp_event.
+        eapply mcp_liveness_conductor_honest_openings_scheduled.
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest_v.
+        }
+        {
+          exact Hpacket_opened.
+        }
       }
       {
         exact Hpacket_slot_number.
