@@ -4587,7 +4587,7 @@ Section McpReactiveLivenessProofs.
       (timer_lag : nat) (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (v dst : Validator)
-      (ev_open : McpEventT) :
+      (ev_open : McpEventT) (progress_cutoff : GlobalTime) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -4600,15 +4600,16 @@ Section McpReactiveLivenessProofs.
       mcp_slot_opened_by_time tr (tn_time net) v opened ->
       mcp_slot_in_schedule slot_at opened) ->
     ~ mcp_slot_completed_by_time
-        tr (tn_time net) v (slot_number s) ->
+        tr progress_cutoff v (slot_number s) ->
     ~ mcp_slot_skipped_by_time
-        tr (tn_time net) v (slot_number s) ->
+        tr progress_cutoff v (slot_number s) ->
     Nat.max
         (te_time ev_open)
         (mcp_timer_deadline
            network_delta phase_gap clock_epsilon (MTimerVote s) +
          clock_epsilon) +
-      timer_lag <= tn_time net ->
+      timer_lag <= progress_cutoff ->
+    progress_cutoff <= tn_time net ->
     (forall phase_slot slot_state,
       valid_vote_message v
         (vote_message_for decrypt_share sign_entry
@@ -4628,6 +4629,7 @@ Section McpReactiveLivenessProofs.
       vote_message_voter vote = v /\
       valid_vote_message v vote = true /\
       tp_sent_at p = te_time ev_source /\
+      slot_deadline s <= local_clock v (te_time ev_source) /\
       te_time ev_source <=
         Nat.max
           (te_time ev_open)
@@ -4638,7 +4640,7 @@ Section McpReactiveLivenessProofs.
   Proof.
     intros Hexec Hclock Hhonest Hwatched Hin_open Hopen_input Hopened
       Hopenings_scheduled Hnot_completed Hnot_skipped Htimer_horizon
-      Hvalid_own Hdst.
+      Hcutoff_end Hvalid_own Hdst.
     destruct
       (mcp_reactive_open_phase_timer_fires
          (timer_lag:=timer_lag) (watched_slots:=watched_slots)
@@ -4655,7 +4657,13 @@ Section McpReactiveLivenessProofs.
       reflexivity.
     }
     {
-      exact Htimer_horizon.
+      eapply Nat.le_trans.
+      {
+        exact Htimer_horizon.
+      }
+      {
+        exact Hcutoff_end.
+      }
     }
     assert (Hopen_before : te_time ev_open < te_time ev_fire).
     {
@@ -4698,12 +4706,16 @@ Section McpReactiveLivenessProofs.
          (net':=net_before_fire) (tr:=pre_fire)
          (st:=initial_mcp_local_state) v Hprefix Hinitial_state)
       as [st_before Hstate_before].
-    pose proof
-      (@event_time_in_timed_step_star_bounds
-         McpTimedParamsT
-         (@timed_init_network McpTimedParamsT)
-         net tr ev_fire Hexec Hin_fire)
-      as [_ Hfire_le].
+    assert (Hfire_le : te_time ev_fire <= progress_cutoff).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hfire_upper.
+      }
+      {
+        exact Htimer_horizon.
+      }
+    }
     assert
       (Hnot_completed_fire :
         ~ mcp_slot_completed_by_time
@@ -4876,7 +4888,7 @@ Section McpReactiveLivenessProofs.
       (GST timer_lag : nat) (watched_slots : list SlotT)
       (tr : list McpEventT) (net : McpNetworkT)
       (s : SlotT) (v dst : Validator)
-      (ev_open_v : McpEventT) :
+      (ev_open_v : McpEventT) (progress_cutoff : GlobalTime) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     McpLocalTimerClockEnvironment
       timer_lag watched_slots tr (tn_time net) ->
@@ -4896,9 +4908,16 @@ Section McpReactiveLivenessProofs.
       mcp_slot_opened_by_time tr (tn_time net) v opened ->
       mcp_slot_in_schedule slot_at opened) ->
     ~ mcp_slot_completed_by_time
-        tr (tn_time net) v (slot_number s) ->
+        tr progress_cutoff v (slot_number s) ->
     ~ mcp_slot_skipped_by_time
-        tr (tn_time net) v (slot_number s) ->
+        tr progress_cutoff v (slot_number s) ->
+    Nat.max
+        (te_time ev_open_v)
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerVote s) +
+         clock_epsilon) +
+      timer_lag <= progress_cutoff ->
+    progress_cutoff <= tn_time net ->
     reliable_delivery_deadline
         GST network_delta
         (Nat.max
@@ -4922,6 +4941,8 @@ Section McpReactiveLivenessProofs.
           McpTimedParamsT delivered_packet outputs new_packets /\
       tp_dst delivered_packet = dst /\
       tp_body delivered_packet = MMsgVote vote /\
+      slot_deadline s <=
+        local_clock v (tp_sent_at delivered_packet) /\
       te_time deliver_ev <=
         reliable_delivery_deadline
           GST network_delta
@@ -4934,7 +4955,8 @@ Section McpReactiveLivenessProofs.
   Proof.
     intros Hexec Hclock Hreliable Hhonest_v Hhonest_dst Hwatched
       Hin_open_v Hopen_input_v Hopened_v Hopenings_scheduled_v
-      Hnot_completed_v Hnot_skipped_v Hdelivery_horizon Hvalid_own.
+      Hnot_completed_v Hnot_skipped_v Htimer_cutoff Hcutoff_end
+      Hdelivery_horizon Hvalid_own.
     set
       (send_bound :=
         Nat.max
@@ -4943,24 +4965,19 @@ Section McpReactiveLivenessProofs.
              network_delta phase_gap clock_epsilon (MTimerVote s) +
            clock_epsilon) +
         timer_lag).
-    assert (Htimer_horizon : send_bound <= tn_time net).
-    {
-      unfold reliable_delivery_deadline in Hdelivery_horizon.
-      pose proof (Nat.le_max_r GST send_bound).
-      lia.
-    }
     destruct
       (mcp_reactive_open_honest_vote_packet_sent
          (timer_lag:=timer_lag) (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (v:=v) s dst ev_open_v
+         (progress_cutoff:=progress_cutoff)
          Hexec Hclock Hhonest_v Hwatched
          Hin_open_v Hopen_input_v Hopened_v
          Hopenings_scheduled_v Hnot_completed_v Hnot_skipped_v
-         Htimer_horizon Hvalid_own (validators_all dst))
+         Htimer_cutoff Hcutoff_end Hvalid_own (validators_all dst))
       as (ev_source & p & vote & slot_state
         & Hin_source & Hsent & Hin_packet & Hsender & Hsrc & Hdst
         & Hbody & Hvote & Hslot & Hvoter & Hvalid
-        & Hsent_at & Hsource_upper).
+        & Hsent_at & Hsource_deadline & Hsource_upper).
     assert
       (Hpacket_reliable :
         mcp_reliable_packet p /\
@@ -5023,7 +5040,7 @@ Section McpReactiveLivenessProofs.
     unfold same_packet_contents in Hsame.
     destruct Hsame as
       [Hsame_sender [Hsame_src
-        [Hsame_dst [Hsame_body _Hsame_sent_at]]]].
+        [Hsame_dst [Hsame_body Hsame_sent_at]]]].
     exists vote, delivered_packet, deliver_ev, outputs, new_packets.
     repeat split; try assumption.
     {
@@ -5033,6 +5050,11 @@ Section McpReactiveLivenessProofs.
     {
       rewrite <- Hsame_body.
       exact Hbody.
+    }
+    {
+      rewrite <- Hsame_sent_at.
+      rewrite Hsent_at.
+      exact Hsource_deadline.
     }
     {
       eapply Nat.le_trans.
@@ -5141,14 +5163,15 @@ Section McpReactiveLivenessProofs.
       (mcp_reactive_open_honest_vote_packet_sent
          (timer_lag:=timer_lag) (watched_slots:=watched_slots)
          (tr:=tr) (net:=net) (v:=v) s dst ev_open_v
+         (progress_cutoff:=tn_time net)
          Hexec Hclock Hhonest_v Hwatched
          Hin_open_v Hopen_input_v Hopened_v
          Hopenings_scheduled_v Hnot_completed_v Hnot_skipped_v
-         Htimer_horizon Hvalid_own (validators_all dst))
+         Htimer_horizon (Nat.le_refl _) Hvalid_own (validators_all dst))
       as (ev_source & p & vote & slot_state
         & Hin_source & Hsent & Hin_packet & Hsender & Hsrc & Hdst
         & Hbody & Hvote & Hslot & Hvoter & Hvalid
-        & Hsent_at & Hsource_upper).
+        & Hsent_at & _Hsource_deadline & Hsource_upper).
     assert
       (Hpacket_reliable :
         mcp_reliable_packet p /\
