@@ -17166,6 +17166,9 @@ Section McpReactiveLivenessProofs.
       pre post net_before net_after
       (st_before st_after : McpLocalStateT),
       In latest events /\
+      (forall ev,
+        In ev events ->
+        te_time ev <= te_time latest) /\
       vote_message_slot latest_vote = s /\
       valid_vote_message
         (vote_message_voter latest_vote) latest_vote = true /\
@@ -17179,6 +17182,24 @@ Section McpReactiveLivenessProofs.
       @timed_step_star McpTimedParamsT net_after net post /\
       tn_state net_before receiver = McpHonestState st_before /\
       tn_state net_after receiver = McpHonestState st_after /\
+      active_participating
+        (vote_message_slot latest_vote) st_before = true /\
+      (exists original_src outputs sent,
+        @honest_net_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert _ _ _ _ _
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          sign_entry sign_fallback_entry sign_fallback_slot
+          sign_commit_entries valid_chunk_message valid_vote_message
+          valid_fast_metablock valid_commit_vote
+          valid_fast_commit_certificate valid_fallback_vote
+          valid_mvba_input try_fast_metablock
+          try_fast_commit_certificate try_fallback_metablock
+          (local_clock receiver (te_time latest))
+          receiver original_src (MMsgVote latest_vote) st_before =
+        (outputs, st_after, sent)) /\
       (forall voter,
         In voter validators ->
         node_is_honest voter = true ->
@@ -17485,6 +17506,662 @@ Section McpReactiveLivenessProofs.
     exists latest, latest_vote, pre, post, net_before, net_after,
       st_before, st_after.
     repeat split; try assumption.
+    exists original_src, outputs, sent.
+    exact Hhandler.
+  Qed.
+
+  (**
+    The later of an honest validator's fallback timer and its last effective
+    first-round-vote processing event selects a concrete fast or fallback
+    source packet.
+
+    If the timer is later, every collected vote is reflected into its exact
+    pre-state.  If vote processing is later, monotonicity of the validator's
+    local clock transfers the timer's due-phase fact to that handler.  Thus the
+    lemma does not require the one-shot timer to wait for network delivery.
+  *)
+  Lemma mcp_reactive_latest_vote_or_fallback_timer_has_path_source
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (timer_lag : nat) (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (sender dst : Validator)
+      (events : list McpEventT) (cutoff : nat)
+      (ev_timer : McpEventT)
+      (pre_timer post_timer : list McpEventT)
+      (net_before_timer net_after_timer : McpNetworkT)
+      (st_before_timer : McpLocalStateT) :
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @honest_node Validator node_is_honest sender ->
+    In dst validators ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall voter,
+      In voter (List.filter node_is_honest validators) ->
+      exists vote ev,
+        In ev events /\
+        vote_message_slot vote = s /\
+        vote_message_voter vote = voter /\
+        valid_vote_message voter vote = true /\
+        mcp_reactive_vote_processing_event
+          tr net sender vote ev) ->
+    (forall ev,
+      In ev events ->
+      exists voter vote,
+        In voter (List.filter node_is_honest validators) /\
+        vote_message_slot vote = s /\
+        vote_message_voter vote = voter /\
+        valid_vote_message voter vote = true /\
+        mcp_reactive_vote_processing_event
+          tr net sender vote ev) ->
+    (forall ev,
+      In ev events ->
+      te_time ev <= cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr cutoff sender (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr cutoff sender (slot_number s) ->
+    (forall phase_slot slot_state,
+      valid_fallback_vote sender
+        (@fallback_vote_for
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           sign_fallback_entry sign_fallback_slot
+           sender phase_slot slot_state) = true) ->
+    tr = pre_timer ++ ev_timer :: post_timer ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_timer pre_timer ->
+    @timed_step
+      McpTimedParamsT net_before_timer net_after_timer ev_timer ->
+    @timed_step_star
+      McpTimedParamsT net_after_timer net post_timer ->
+    tn_state net_before_timer sender =
+      McpHonestState st_before_timer ->
+    @event_timer
+      McpTimedParamsT sender (MTimerFallback s) ev_timer ->
+    active_participating s st_before_timer = true ->
+    slot_deadline s + phase_gap <=
+      local_clock sender (te_time ev_timer) ->
+    te_time ev_timer <= cutoff ->
+    (exists ev_source vote p,
+      In ev_source tr /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFallbackVote vote /\
+      valid_fallback_vote sender vote = true /\
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = sender /\
+      tp_sent_at p = te_time ev_source /\
+      te_time ev_source <= cutoff) \/
+    (exists ev_source mb p,
+      In ev_source tr /\
+      In p (@event_sent_packets McpTimedParamsT ev_source) /\
+      tp_sender p = sender /\
+      tp_src p = sender /\
+      tp_dst p = dst /\
+      tp_body p = MMsgFastBlock s mb /\
+      metablock_slot mb = s /\
+      valid_fast_metablock mb = true /\
+      tp_sent_at p = te_time ev_source /\
+      te_time ev_source <= cutoff).
+  Proof using All.
+    intros Hclock Hsender_honest Hdst Hhonest_quorum
+      Hwitness Hsource Htime Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hvalid_fallback
+      Htr_timer Hprefix_timer Hstep_timer Hsuffix_timer
+      Hstate_timer Htimer Hactive_timer Hdeadline_timer Htimer_cutoff.
+    destruct
+      (mcp_reactive_latest_vote_processing_reaches_quorum
+         (tr:=tr) (net:=net) (s:=s) (receiver:=sender)
+         (cutoff:=cutoff)
+         events Hsender_honest Hhonest_quorum Hwitness Hsource Htime
+         Hopenings_scheduled Hnot_completed Hnot_skipped)
+      as (latest & latest_vote & pre & post & net_before & net_after
+        & st_before & st_after & Hlatest_in & Hlatest_max & Hlatest_slot
+        & Hlatest_valid & Hlatest_process & Htr & Hprefix & Hstep
+        & Hsuffix & Hstate_before & Hstate_after & Hactive_latest
+        & Hhandler_latest & Hseen_all
+        & Hquorum_after & Hlatest_cutoff).
+    assert (Hin_latest_trace : In latest tr).
+    {
+      pose proof Hlatest_process as Hprocess_in.
+      destruct Hprocess_in as
+        (p & outputs & packets & src & sent
+         & pre0 & post0 & net0 & net1 & st0 & st1
+         & Htr0 & _).
+      rewrite Htr0.
+      apply in_app_iff.
+      right.
+      simpl.
+      auto.
+    }
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network McpTimedParamsT) sender =
+          McpHonestState initial_mcp_local_state).
+    {
+      replace
+        (tn_state (@timed_init_network McpTimedParamsT) sender)
+      with
+        (@initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert ByzantineData
+           node_is_honest byzantine_init sender)
+      by reflexivity.
+      unfold initial_node_state, honest_node in *.
+      rewrite Hsender_honest.
+      reflexivity.
+    }
+    assert
+      (Hinitial_not_fast :
+        mss_path_vote
+          (get_slot_state s
+             (initial_mcp_local_state : McpLocalStateT)) <>
+        PathVoteFast).
+    {
+      unfold initial_mcp_local_state, get_slot_state.
+      simpl.
+      discriminate.
+    }
+    assert
+      (Hinitial_not_fallback :
+        mss_path_vote
+          (get_slot_state s
+             (initial_mcp_local_state : McpLocalStateT)) <>
+        PathVoteFallback).
+    {
+      unfold initial_mcp_local_state, get_slot_state.
+      simpl.
+      discriminate.
+    }
+    destruct
+      (Nat.lt_trichotomy (te_time latest) (te_time ev_timer))
+      as [Hlatest_before_timer | [Hsame_time | Htimer_before_latest]].
+    {
+      assert
+        (Hnot_completed_timer :
+          ~ mcp_slot_completed_by_time
+              tr (te_time ev_timer) sender (slot_number s)).
+      {
+        eapply mcp_slot_not_completed_by_later_time.
+        {
+          exact Htimer_cutoff.
+        }
+        {
+          exact Hnot_completed.
+        }
+      }
+      assert
+        (Hnot_skipped_timer :
+          ~ mcp_slot_skipped_by_time
+              tr (te_time ev_timer) sender (slot_number s)).
+      {
+        eapply mcp_slot_not_skipped_by_later_time.
+        {
+          exact Htimer_cutoff.
+        }
+        {
+          exact Hnot_skipped.
+        }
+      }
+      assert
+        (Hquorum_timer :
+          vote_quorum_reached validators
+            (mss_votes (get_slot_state s st_before_timer)) = true).
+      {
+        eapply mcp_liveness_vote_quorum_reached_from_honest_voter_seen.
+        {
+          exact Hhonest_quorum.
+        }
+        {
+          intros voter Hvoter_in Hvoter_honest.
+          assert
+            (Hvoter_filter :
+              In voter (List.filter node_is_honest validators)).
+          {
+            apply List.filter_In.
+            split; assumption.
+          }
+          destruct (Hwitness voter Hvoter_filter)
+            as (vote & ev & Hev_in & Hvote_slot & Hvote_voter
+              & Hvote_valid & Hvote_process).
+          assert (Hev_before_timer : te_time ev < te_time ev_timer).
+          {
+            pose proof (Hlatest_max ev Hev_in) as Hev_before_latest.
+            lia.
+          }
+          assert
+            (Hseen_timer :
+              vote_seen vote
+                (mss_votes
+                   (get_slot_state
+                      (vote_message_slot vote) st_before_timer)) = true).
+          {
+            eapply mcp_reactive_processing_vote_seen_in_later_prestate.
+            {
+              exact Hsender_honest.
+            }
+            {
+              exact Hvote_process.
+            }
+            {
+              exact Htr_timer.
+            }
+            {
+              exact Hprefix_timer.
+            }
+            {
+              exact Hstep_timer.
+            }
+            {
+              exact Hsuffix_timer.
+            }
+            {
+              exact Hstate_timer.
+            }
+            {
+              exact Hev_before_timer.
+            }
+            {
+              exact Hopenings_scheduled.
+            }
+            {
+              rewrite Hvote_slot.
+              exact Hnot_completed_timer.
+            }
+            {
+              rewrite Hvote_slot.
+              exact Hnot_skipped_timer.
+            }
+            {
+              apply validator_member_true_iff.
+              rewrite Hvote_voter.
+              exact Hvoter_in.
+            }
+            {
+              rewrite Hvote_voter.
+              exact Hvote_valid.
+            }
+          }
+          rewrite Hvote_slot in Hseen_timer.
+          rewrite <- Hvote_voter.
+          apply mcp_liveness_vote_seen_implies_vote_from_voter_seen.
+          exact Hseen_timer.
+        }
+      }
+      destruct
+        (mcp_reactive_fallback_timer_vote_source_or_fast
+           (net_before:=net_before_timer)
+           (net_after:=net_after_timer) (pre:=pre_timer)
+           s dst (ev:=ev_timer) (st_before:=st_before_timer)
+           Hsender_honest Hprefix_timer Hstep_timer Hstate_timer
+           Htimer Hdst Hactive_timer Hdeadline_timer Hquorum_timer
+           Hvalid_fallback)
+        as [Hfallback_source | Hfast_path].
+      {
+        left.
+        destruct Hfallback_source as
+          (ev_source & vote & p & Hin_source & Hp_in & Hpacket_sender
+            & Hpacket_src & Hpacket_dst & Hpacket_body & Hvalid
+            & Hslot & Hvoter & Hsent_at & _Hsource_deadline
+            & Hsource_time).
+        exists ev_source, vote, p.
+        repeat split; try assumption.
+        {
+          rewrite Htr_timer.
+          apply in_app_iff in Hin_source.
+          destruct Hin_source as [Hin_source | Hin_source].
+          {
+            apply in_app_iff.
+            left.
+            exact Hin_source.
+          }
+          {
+            apply in_app_iff.
+            right.
+            simpl in Hin_source |- *.
+            tauto.
+          }
+        }
+        {
+          lia.
+        }
+      }
+      {
+        right.
+        destruct
+          (mcp_liveness_sender_fast_path_prefix_source_packet
+             (pre:=pre_timer) (net_before:=net_before_timer)
+             (sender:=sender)
+             (sender_st_before:=st_before_timer)
+             fast_metablock_merge_usable slot_at dst s
+             Hsender_honest Hprefix_timer Hstate_timer Hdst Hfast_path)
+          as (ev_source & mb & p & Hin_source & Hp_in
+            & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+            & Hslot & Hvalid & Hsent_at).
+        exists ev_source, mb, p.
+        repeat split; try assumption.
+        {
+          rewrite Htr_timer.
+          apply in_app_iff.
+          left.
+          exact Hin_source.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT)
+               net_before_timer pre_timer ev_source
+               Hprefix_timer Hin_source)
+            as [_ Hsource_upper].
+          pose proof (timed_step_time Hstep_timer)
+            as [Htimer_after_prefix _].
+          lia.
+        }
+      }
+    }
+    {
+      assert (Hevents_eq : latest = ev_timer).
+      {
+        eapply mcp_liveness_event_at_split_time_is_split_event.
+        {
+          exact Htr_timer.
+        }
+        {
+          exact Hprefix_timer.
+        }
+        {
+          exact Hstep_timer.
+        }
+        {
+          exact Hsuffix_timer.
+        }
+        {
+          exact Hin_latest_trace.
+        }
+        {
+          exact Hsame_time.
+        }
+      }
+      subst latest.
+      destruct Hlatest_process as
+        (p & outputs & packets & src & sent
+         & pre0 & post0 & net0 & net1 & st0 & st1
+         & Htr0 & Hprefix0 & Hstep0 & Hsuffix0
+         & Hstate0 & Hstate1 & Hkind & Hdst0 & Hbody
+         & Hactive0 & Hhandler0).
+      unfold event_timer in Htimer.
+      rewrite Hkind in Htimer.
+      contradiction.
+    }
+    {
+      assert
+        (Hdeadline_latest :
+          slot_deadline s + phase_gap <=
+            local_clock sender (te_time latest)).
+      {
+        eapply Nat.le_trans.
+        {
+          exact Hdeadline_timer.
+        }
+        {
+          eapply mcp_timer_clock_monotone.
+          {
+            exact Hclock.
+          }
+          {
+            exact Hsender_honest.
+          }
+          {
+            lia.
+          }
+        }
+      }
+      destruct Hhandler_latest
+        as (original_src & outputs & sent & Hhandler_latest).
+      destruct (mss_path_vote (get_slot_state s st_before))
+        eqn:Hpath_before.
+      {
+        assert
+          (Hpath_after :
+            mss_path_vote (get_slot_state s st_after) <> PathVoteNone).
+        {
+          rewrite <-
+            Hlatest_slot in Hpath_before, Hdeadline_latest, Hquorum_after |- *.
+          eapply
+            (mcp_reactive_reachable_due_vote_quorum_selects_path
+               (net:=net_before) (pre:=pre)
+               (now:=local_clock sender (te_time latest))
+               (me:=sender)
+               (vote:=latest_vote) (st:=st_before) (st':=st_after)
+               (outputs:=outputs) (sent:=sent) original_src).
+          {
+            exact Hsender_honest.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstate_before.
+          }
+          {
+            exact Hhandler_latest.
+          }
+          {
+            apply validator_member_true_iff.
+            exact (validators_all (vote_message_voter latest_vote)).
+          }
+          {
+            exact Hlatest_valid.
+          }
+          {
+            exact Hactive_latest.
+          }
+          {
+            exact Hpath_before.
+          }
+          {
+            exact Hdeadline_latest.
+          }
+          {
+            exact Hquorum_after.
+          }
+        }
+        assert
+          (Hstar_after :
+            @timed_step_star
+              McpTimedParamsT (@timed_init_network McpTimedParamsT)
+              net_after (pre ++ [latest])).
+        {
+          eapply mcp_timed_step_star_app.
+          {
+            exact Hprefix.
+          }
+          {
+            econstructor.
+            {
+              exact Hstep.
+            }
+            {
+              constructor.
+            }
+          }
+        }
+        destruct (mss_path_vote (get_slot_state s st_after))
+          eqn:Hpath_after_eq.
+        {
+          contradiction.
+        }
+        {
+          right.
+          destruct
+            (mcp_liveness_timed_step_star_fast_path_source_packet
+               (net:=@timed_init_network McpTimedParamsT)
+               (net':=net_after) (tr:=pre ++ [latest])
+               (v:=sender)
+               (st:=initial_mcp_local_state) (st':=st_after)
+               fast_metablock_merge_usable slot_at dst s
+               Hsender_honest Hstar_after Hinitial_state Hstate_after
+               Hdst Hinitial_not_fast Hpath_after_eq)
+            as (ev_source & mb & p & Hin_source & Hp_in
+              & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+              & Hslot & Hvalid & Hsent_at).
+          exists ev_source, mb, p.
+          repeat split; try assumption.
+          {
+            rewrite Htr.
+            apply in_app_iff in Hin_source.
+            destruct Hin_source as [Hin_source | Hin_source].
+            {
+              apply in_app_iff.
+              left.
+              exact Hin_source.
+            }
+            {
+              apply in_app_iff.
+              right.
+              simpl in Hin_source |- *.
+              tauto.
+            }
+          }
+          {
+            pose proof
+              (@event_time_in_timed_step_star_bounds
+                 McpTimedParamsT
+                 (@timed_init_network McpTimedParamsT)
+                 net_after (pre ++ [latest]) ev_source
+                 Hstar_after Hin_source)
+              as [_ Hsource_upper].
+            pose proof (timed_step_time Hstep) as [_ Hnet_after_time].
+            lia.
+          }
+        }
+        {
+          left.
+          destruct
+            (mcp_liveness_timed_step_star_fallback_path_source_packet_guard_valid
+               slot_at
+               (net:=@timed_init_network McpTimedParamsT)
+               (net':=net_after) (tr:=pre ++ [latest])
+               dst s
+               (st:=initial_mcp_local_state) (st':=st_after)
+               Hsender_honest Hstar_after Hinitial_state Hstate_after
+               Hdst Hinitial_not_fallback Hpath_after_eq Hvalid_fallback)
+            as (ev_source & vote & p & Hin_source & Hp_in
+              & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+              & Hvalid & Hslot & Hvoter & Hsent_at & _Hsource_deadline).
+          exists ev_source, vote, p.
+          repeat split; try assumption.
+          {
+            rewrite Htr.
+            apply in_app_iff in Hin_source.
+            destruct Hin_source as [Hin_source | Hin_source].
+            {
+              apply in_app_iff.
+              left.
+              exact Hin_source.
+            }
+            {
+              apply in_app_iff.
+              right.
+              simpl in Hin_source |- *.
+              tauto.
+            }
+          }
+          {
+            pose proof
+              (@event_time_in_timed_step_star_bounds
+                 McpTimedParamsT
+                 (@timed_init_network McpTimedParamsT)
+                 net_after (pre ++ [latest]) ev_source
+                 Hstar_after Hin_source)
+              as [_ Hsource_upper].
+            pose proof (timed_step_time Hstep) as [_ Hnet_after_time].
+            lia.
+          }
+        }
+      }
+      {
+        right.
+        destruct
+          (mcp_liveness_sender_fast_path_prefix_source_packet
+             (pre:=pre) (net_before:=net_before)
+             (sender:=sender)
+             (sender_st_before:=st_before)
+             fast_metablock_merge_usable slot_at dst s
+             Hsender_honest Hprefix Hstate_before Hdst Hpath_before)
+          as (ev_source & mb & p & Hin_source & Hp_in
+            & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+            & Hslot & Hvalid & Hsent_at).
+        exists ev_source, mb, p.
+        repeat split; try assumption.
+        {
+          rewrite Htr.
+          apply in_app_iff.
+          left.
+          exact Hin_source.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT)
+               net_before pre ev_source Hprefix Hin_source)
+            as [_ Hsource_upper].
+          pose proof (timed_step_time Hstep) as [Hlatest_after_prefix _].
+          lia.
+        }
+      }
+      {
+        left.
+        destruct
+          (mcp_liveness_timed_step_star_fallback_path_source_packet_guard_valid
+             slot_at
+             (net:=@timed_init_network McpTimedParamsT)
+             (net':=net_before) (tr:=pre)
+             dst s
+             (st:=initial_mcp_local_state) (st':=st_before)
+             Hsender_honest Hprefix Hinitial_state Hstate_before
+             Hdst Hinitial_not_fallback Hpath_before Hvalid_fallback)
+          as (ev_source & vote & p & Hin_source & Hp_in
+            & Hpacket_sender & Hpacket_src & Hpacket_dst & Hpacket_body
+            & Hvalid & Hslot & Hvoter & Hsent_at & _Hsource_deadline).
+        exists ev_source, vote, p.
+        repeat split; try assumption.
+        {
+          rewrite Htr.
+          apply in_app_iff.
+          left.
+          exact Hin_source.
+        }
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               McpTimedParamsT
+               (@timed_init_network McpTimedParamsT)
+               net_before pre ev_source Hprefix Hin_source)
+            as [_ Hsource_upper].
+          pose proof (timed_step_time Hstep) as [Hlatest_after_prefix _].
+          lia.
+        }
+      }
+    }
   Qed.
 
 End McpReactiveLivenessProofs.
