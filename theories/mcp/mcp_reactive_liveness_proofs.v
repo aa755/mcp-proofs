@@ -11765,4 +11765,231 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Actual slot openings and generic timer fairness provide the one-shot
+    fallback/MVBA timer pipeline needed by recovery.
+
+    The conclusion retains the concrete timer events.  More importantly, every
+    honest sender's fallback timer occurs early enough that a packet emitted by
+    that event is due strictly before [dst]'s MVBA timer.  This is derived from
+    clock skew and phase spacing; it is not an assumption about votes or
+    fallback progress.
+  *)
+  Lemma mcp_reactive_open_timers_separate_fallback_delivery_from_mvba
+      (GST timer_lag open_deadline : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (dst : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    mcp_honest_quorum validators node_is_honest ->
+    @honest_node Validator node_is_honest dst ->
+    In s watched_slots ->
+    GST <= slot_deadline s ->
+    open_deadline + clock_epsilon <= slot_deadline s ->
+    network_delta + 2 * clock_epsilon + timer_lag + 1 <= phase_gap ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_deadline) ->
+    Nat.max
+        open_deadline
+        (mcp_timer_deadline
+           network_delta phase_gap clock_epsilon (MTimerMvba s) +
+         clock_epsilon) +
+      timer_lag <= tn_time net ->
+    exists ev_open_dst ev_mvba,
+      In ev_open_dst tr /\
+      mcp_open_slot_input_event dst s ev_open_dst /\
+      mcp_event_outputs dst (MOutputOpened s) ev_open_dst /\
+      te_time ev_open_dst <= open_deadline /\
+      In ev_mvba tr /\
+      @event_timer McpTimedParamsT dst (MTimerMvba s) ev_mvba /\
+      te_time ev_open_dst <= te_time ev_mvba /\
+      mcp_timer_deadline
+        network_delta phase_gap clock_epsilon (MTimerMvba s) <=
+        local_clock dst (te_time ev_mvba) /\
+      te_time ev_mvba <=
+        Nat.max
+          (te_time ev_open_dst)
+          (mcp_timer_deadline
+             network_delta phase_gap clock_epsilon (MTimerMvba s) +
+           clock_epsilon) +
+        timer_lag /\
+      forall sender,
+        In sender validators ->
+        @honest_node Validator node_is_honest sender ->
+        exists ev_open_sender ev_fallback,
+          In ev_open_sender tr /\
+          mcp_open_slot_input_event sender s ev_open_sender /\
+          mcp_event_outputs sender (MOutputOpened s) ev_open_sender /\
+          te_time ev_open_sender <= open_deadline /\
+          In ev_fallback tr /\
+          @event_timer
+            McpTimedParamsT sender (MTimerFallback s) ev_fallback /\
+          te_time ev_open_sender <= te_time ev_fallback /\
+          mcp_timer_deadline
+            network_delta phase_gap clock_epsilon (MTimerFallback s) <=
+            local_clock sender (te_time ev_fallback) /\
+          te_time ev_fallback <=
+            Nat.max
+              (te_time ev_open_sender)
+              (mcp_timer_deadline
+                 network_delta phase_gap clock_epsilon (MTimerFallback s) +
+               clock_epsilon) +
+            timer_lag /\
+          reliable_delivery_deadline
+            GST network_delta (te_time ev_fallback) < te_time ev_mvba.
+  Proof.
+    intros Hexec Hclock _Hquorum Hhonest_dst Hwatched Hgst
+      Hopen_before_deadline Hphase_gap Hopened_all Htrace_end.
+    destruct
+      (Hopened_all dst (validators_all dst) Hhonest_dst)
+      as [ev_open_dst
+        [Hin_open_dst [Hinput_dst [Hopened_dst Hopen_dst_upper]]]].
+    assert
+      (Hmvba_horizon :
+        Nat.max
+            (te_time ev_open_dst)
+            (mcp_timer_deadline
+               network_delta phase_gap clock_epsilon (MTimerMvba s) +
+             clock_epsilon) +
+          timer_lag <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_r.
+        exact Hopen_dst_upper.
+      }
+      {
+        exact Htrace_end.
+      }
+    }
+    destruct
+      (mcp_reactive_open_phase_timer_fires
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=dst)
+         (tm:=MTimerMvba s) ev_open_dst
+         Hexec Hclock Hhonest_dst Hwatched Hin_open_dst Hinput_dst
+         Hopened_dst ltac:(unfold mcp_slot_phase_timer_for; tauto)
+         Hmvba_horizon)
+      as [ev_mvba
+        [Hin_mvba [Htimer_mvba [Hopen_before_mvba
+          [Hmvba_local Hmvba_upper]]]]].
+    exists ev_open_dst, ev_mvba.
+    repeat split; try assumption.
+    intros sender Hsender_in Hhonest_sender.
+    destruct
+      (Hopened_all sender Hsender_in Hhonest_sender)
+      as [ev_open_sender
+        [Hin_open_sender
+          [Hinput_sender [Hopened_sender Hopen_sender_upper]]]].
+    assert
+      (Hfallback_horizon :
+        Nat.max
+            (te_time ev_open_sender)
+            (mcp_timer_deadline
+               network_delta phase_gap clock_epsilon (MTimerFallback s) +
+             clock_epsilon) +
+          timer_lag <= tn_time net).
+    {
+      assert
+        (Hfallback_due_le_mvba_due :
+          mcp_timer_deadline
+              network_delta phase_gap clock_epsilon (MTimerFallback s) +
+            clock_epsilon <=
+          mcp_timer_deadline
+              network_delta phase_gap clock_epsilon (MTimerMvba s) +
+            clock_epsilon).
+      {
+        cbn [mcp_timer_deadline].
+        lia.
+      }
+      eapply Nat.le_trans.
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_lub.
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hopen_sender_upper.
+          }
+          {
+            apply Nat.le_max_l.
+          }
+        }
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hfallback_due_le_mvba_due.
+          }
+          {
+            apply Nat.le_max_r.
+          }
+        }
+      }
+      {
+        exact Htrace_end.
+      }
+    }
+    destruct
+      (mcp_reactive_open_phase_timer_fires
+         (timer_lag:=timer_lag) (watched_slots:=watched_slots)
+         (tr:=tr) (net:=net) (s:=s) (v:=sender)
+         (tm:=MTimerFallback s) ev_open_sender
+         Hexec Hclock Hhonest_sender Hwatched Hin_open_sender Hinput_sender
+         Hopened_sender ltac:(unfold mcp_slot_phase_timer_for; tauto)
+         Hfallback_horizon)
+      as [ev_fallback
+        [Hin_fallback [Htimer_fallback [Hopen_before_fallback
+          [Hfallback_local Hfallback_upper]]]]].
+    exists ev_open_sender, ev_fallback.
+    repeat split; try assumption.
+    assert
+      (Hmvba_global :
+        slot_deadline s + 2 * phase_gap <= te_time ev_mvba).
+    {
+      pose proof
+        (mcp_timer_clock_skew
+           Hclock (h:=dst) (te_time ev_mvba) Hhonest_dst)
+        as [Hclock_upper _Hclock_lower].
+      change
+        (local_clock dst (te_time ev_mvba) <=
+          te_time ev_mvba + clock_epsilon)
+        in Hclock_upper.
+      cbn [mcp_timer_deadline] in Hmvba_local.
+      lia.
+    }
+    assert
+      (Hfallback_global_upper :
+        te_time ev_fallback <=
+          slot_deadline s + phase_gap +
+            2 * clock_epsilon + timer_lag).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hfallback_upper.
+      }
+      cbn [mcp_timer_deadline].
+      apply Nat.add_le_mono_r.
+      apply Nat.max_lub; lia.
+    }
+    unfold reliable_delivery_deadline.
+    assert
+      (Hmax_upper :
+        Nat.max GST (te_time ev_fallback) <=
+          slot_deadline s + phase_gap +
+            2 * clock_epsilon + timer_lag).
+    {
+      apply Nat.max_lub; lia.
+    }
+    lia.
+  Qed.
+
 End McpReactiveLivenessProofs.
