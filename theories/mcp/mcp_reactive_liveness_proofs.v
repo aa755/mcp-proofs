@@ -16351,6 +16351,97 @@ Section McpReactiveLivenessProofs.
   Qed.
 
   (**
+    Effective vote processing has a causally earlier slot-open output.
+
+    The processing predicate records an active handler pre-state.  Reachability
+    of that state supplies the concrete open event that made the slot active;
+    strict event-time growth then places that output before the processing
+    event.  This fact lets later proofs reconstruct activity in any split of
+    the same execution instead of comparing existential network states.
+  *)
+  Lemma mcp_reactive_vote_processing_has_prior_open
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (vote : VoteMessageT)
+      (ev_process : McpEventT) :
+    @honest_node Validator node_is_honest receiver ->
+    mcp_reactive_vote_processing_event
+      tr net receiver vote ev_process ->
+    exists ev_open,
+      In ev_open tr /\
+      mcp_event_outputs
+        receiver (MOutputOpened (vote_message_slot vote)) ev_open /\
+      te_time ev_open < te_time ev_process.
+  Proof.
+    intros Hhonest Hprocess.
+    destruct Hprocess as
+      (transport_packet & outputs & new_packets & original_src & sent
+       & pre & post & net_before & net_after & st_before & st_after
+       & Htr & Hprefix & Hstep & Hsuffix
+       & Hstate_before & Hstate_after & Hkind & Hdst & Hbody
+       & Hactive & Hhandler).
+    destruct
+      (mcp_active_participating_opened_output_by_network_time
+         (tr:=pre) (net:=net_before)
+         receiver (vote_message_slot vote) (st:=st_before)
+         Hprefix Hhonest Hstate_before Hactive)
+      as [ev_open [Hin_open [Hopen_time Hopened]]].
+    exists ev_open.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hin_open.
+    }
+    split.
+    {
+      exact Hopened.
+    }
+    {
+      pose proof (timed_step_time Hstep) as [Hprocess_after_prefix _].
+      exact (Nat.le_lt_trans _ _ _ Hopen_time Hprocess_after_prefix).
+    }
+  Qed.
+
+  (**
+    One timed delivery event cannot effectively process two different votes.
+
+    Direct deliveries and buffered replays use disjoint message constructors;
+    within either envelope, constructor injectivity identifies the embedded
+    vote.  This is used only for the equality case when selecting the latest
+    quorum-forming processing event.
+  *)
+  Lemma mcp_reactive_vote_processing_event_vote_unique
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (vote vote' : VoteMessageT)
+      (ev_process : McpEventT) :
+    mcp_reactive_vote_processing_event
+      tr net receiver vote ev_process ->
+    mcp_reactive_vote_processing_event
+      tr net receiver vote' ev_process ->
+    vote = vote'.
+  Proof.
+    intros Hprocess Hprocess'.
+    destruct Hprocess as
+      (transport_packet & outputs & new_packets & original_src & sent
+       & pre & post & net_before & net_after & st_before & st_after
+       & Htr & Hprefix & Hstep & Hsuffix
+       & Hstate_before & Hstate_after & Hkind & Hdst & Hbody
+       & Hactive & Hhandler).
+    destruct Hprocess' as
+      (transport_packet' & outputs' & new_packets' & original_src' & sent'
+       & pre' & post' & net_before' & net_after' & st_before' & st_after'
+       & Htr' & Hprefix' & Hstep' & Hsuffix'
+       & Hstate_before' & Hstate_after' & Hkind' & Hdst' & Hbody'
+       & Hactive' & Hhandler').
+    rewrite Hkind in Hkind'.
+    inversion Hkind'; subst transport_packet' outputs' new_packets'.
+    destruct Hbody as [Hdirect | Hreplay];
+      destruct Hbody' as [Hdirect' | Hreplay'];
+      congruence.
+  Qed.
+
+  (**
     A vote delivery no later than a chosen trigger event is present in the
     receiver state immediately after that trigger.
 
