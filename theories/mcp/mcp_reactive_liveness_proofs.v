@@ -7750,6 +7750,255 @@ Section McpReactiveLivenessProofs.
       eauto.
   Qed.
 
+  Lemma mcp_reactive_timed_step_fast_sent_has_path
+      (net net' : McpNetworkT) (ev : McpEventT) (v : Validator) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step McpTimedParamsT net net' ev ->
+    (exists st,
+      tn_state net v = McpHonestState st /\
+      mcp_reactive_state_fast_sent_has_path st) ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mcp_reactive_state_fast_sent_has_path st'.
+  Proof.
+    intros Hhonest Hstep [st [Hstate Hstate_invariant]].
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hstarted Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre_timers post_timers scheduled outputs d sent
+        timer_commands new_packets next_id'
+        Htime Htimers Hstarted Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_net_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _ _ _
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries valid_chunk_message valid_vote_message
+             valid_fast_metablock valid_commit_vote
+             valid_fast_commit_certificate valid_fallback_vote
+             valid_mvba_input try_fast_metablock
+             try_fast_commit_certificate try_fallback_metablock
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_after.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply mcp_reactive_honest_net_handler_fast_sent_has_path;
+            eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_after.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply mcp_reactive_honest_input_handler_fast_sent_has_path;
+            eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_input_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _ _ _
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate h inp st)
+          as [[outputs' st_after] sent'] eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_after.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply mcp_reactive_honest_input_handler_fast_sent_has_path;
+            eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st.
+        split; [reflexivity | exact Hstate_invariant].
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (@honest_timer_handler
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert MvbaCert _
+             validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot valid_fast_metablock valid_mvba_input
+             try_fallback_metablock
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outputs' st_after] sent'] timer_commands']
+          eqn:Hhonest_handler.
+        inversion Hhandler; subst; clear Hhandler.
+        exists st_after.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          eapply mcp_reactive_honest_timer_handler_fast_sent_has_path;
+            eauto.
+        }
+      }
+      {
+        rewrite update_node_state_neq by exact Hneq.
+        exists st.
+        split; assumption.
+      }
+    }
+    all:
+      exists st;
+      split; assumption.
+  Qed.
+
+  Lemma mcp_reactive_timed_step_star_fast_sent_has_path
+      (net net' : McpNetworkT) (tr : list McpEventT) (v : Validator) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star McpTimedParamsT net net' tr ->
+    (exists st,
+      tn_state net v = McpHonestState st /\
+      mcp_reactive_state_fast_sent_has_path st) ->
+    exists st',
+      tn_state net' v = McpHonestState st' /\
+      mcp_reactive_state_fast_sent_has_path st'.
+  Proof.
+    intros Hhonest Hstar Hstate.
+    induction Hstar as [net0 | net1 net2 net3 ev rest Hstep Hsuffix IH].
+    {
+      exact Hstate.
+    }
+    {
+      apply IH.
+      eapply mcp_reactive_timed_step_fast_sent_has_path;
+        eauto.
+    }
+  Qed.
+
+  Lemma mcp_reactive_reachable_fast_sent_has_path
+      (net : McpNetworkT) (tr : list McpEventT) (v : Validator) :
+    @honest_node Validator node_is_honest v ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT) net tr ->
+    exists st,
+      tn_state net v = McpHonestState st /\
+      mcp_reactive_state_fast_sent_has_path st.
+  Proof.
+    intros Hhonest Hstar.
+    eapply mcp_reactive_timed_step_star_fast_sent_has_path;
+      [exact Hhonest | exact Hstar |].
+    exists initial_mcp_local_state.
+    split.
+    {
+      replace
+        (tn_state (@timed_init_network McpTimedParamsT) v)
+      with
+        (@initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert ByzantineData
+           node_is_honest byzantine_init v)
+        by reflexivity.
+      unfold initial_node_state, honest_node in *.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    {
+      apply mcp_reactive_initial_state_fast_sent_has_path.
+    }
+  Qed.
+
   (**
     An honest fallback-timer step with the executable fallback guard satisfied
     broadcasts one valid fallback vote to every validator.  The guard is stated
