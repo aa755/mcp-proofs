@@ -14897,4 +14897,307 @@ Section McpReactiveLivenessProofs.
     }
   Qed.
 
+  (**
+    Eliminate the unresolved-case hypothesis from a receiver-progress proof.
+
+    The finite validator list gives a constructive case split.  If an honest
+    validator completed by [callback_cutoff], its certificate reaches and
+    completes [receiver].  Otherwise the supplied unresolved-branch proof
+    applies.  Callers instantiate that branch with
+    [mcp_reactive_opened_unresolved_slot_completes_receiver], so this lemma
+    introduces no protocol-progress assumption into a public theorem.
+  *)
+  Lemma mcp_reactive_completion_or_unresolved_progress
+      (GST open_cutoff callback_cutoff delivery_cutoff : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    mcp_slot_in_schedule slot_at s ->
+    (forall phase_slot entries cert,
+      valid_fast_commit_certificate phase_slot entries cert = true ->
+      mcp_slot_in_schedule slot_at phase_slot) ->
+    (forall phase_slot entries cert,
+      fallback_commit_certificate_valid
+        validators sign_fallback_entry sign_commit_entries
+        phase_slot entries cert = true ->
+      mcp_slot_in_schedule slot_at phase_slot) ->
+    In s watched_slots ->
+    @honest_node Validator node_is_honest receiver ->
+    In receiver validators ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_cutoff) ->
+    open_cutoff <= delivery_cutoff ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_skipped_by_time
+        tr delivery_cutoff receiver (slot_number s) ->
+    reliable_delivery_deadline
+      GST network_delta callback_cutoff <= delivery_cutoff ->
+    delivery_cutoff <= tn_time net ->
+    ((forall v,
+        @honest_node Validator node_is_honest v ->
+        ~ mcp_slot_completed_by_time
+            tr callback_cutoff v (slot_number s)) ->
+      mcp_slot_completed_by_time
+        tr delivery_cutoff receiver (slot_number s)) ->
+    mcp_slot_completed_by_time
+      tr delivery_cutoff receiver (slot_number s).
+  Proof using All.
+    intros Hexec Hreliable Hscheduled Hfast_scheduled
+      Hfallback_scheduled Hwatched Hreceiver_honest Hreceiver_in
+      Hopened Hopen_before_delivery Hopenings_scheduled
+      Hreceiver_not_skipped Hdelivery_deadline Hdelivery_end
+      Hunresolved_progress.
+    destruct
+      (mcp_slot_completed_by_time_decision
+         tr delivery_cutoff receiver (slot_number s))
+      as [Hreceiver_completed | Hreceiver_not_completed].
+    {
+      exact Hreceiver_completed.
+    }
+    assert
+      (Hcompletion_case :
+        (exists sender,
+          @honest_node Validator node_is_honest sender /\
+          mcp_slot_completed_by_time
+            tr callback_cutoff sender (slot_number s)) \/
+        (forall sender,
+          @honest_node Validator node_is_honest sender ->
+          ~ mcp_slot_completed_by_time
+              tr callback_cutoff sender (slot_number s))).
+    {
+      assert
+        (Hlist_case :
+          forall remaining,
+            (exists sender,
+              In sender remaining /\
+              @honest_node Validator node_is_honest sender /\
+              mcp_slot_completed_by_time
+                tr callback_cutoff sender (slot_number s)) \/
+            (forall sender,
+              In sender remaining ->
+              @honest_node Validator node_is_honest sender ->
+              ~ mcp_slot_completed_by_time
+                  tr callback_cutoff sender (slot_number s))).
+      {
+        intros remaining.
+        induction remaining as [|candidate rest IH].
+        {
+          right.
+          intros sender Hin.
+          contradiction.
+        }
+        {
+          destruct (node_is_honest candidate) eqn:Hcandidate_honest.
+          {
+            destruct
+              (mcp_slot_completed_by_time_decision
+                 tr callback_cutoff candidate (slot_number s))
+              as [Hcandidate_completed | Hcandidate_not_completed].
+            {
+              left.
+              exists candidate.
+              split.
+              {
+                simpl.
+                auto.
+              }
+              split.
+              {
+                exact Hcandidate_honest.
+              }
+              {
+                exact Hcandidate_completed.
+              }
+            }
+            {
+              destruct IH as [Hrest_completed | Hrest_not_completed].
+              {
+                left.
+                destruct Hrest_completed as
+                  [sender [Hin [Hhonest Hcompleted]]].
+                exists sender.
+                repeat split.
+                {
+                  simpl.
+                  auto.
+                }
+                {
+                  exact Hhonest.
+                }
+                {
+                  exact Hcompleted.
+                }
+              }
+              {
+                right.
+                intros sender Hin Hhonest.
+                simpl in Hin.
+                destruct Hin as [Heq | Hin].
+                {
+                  subst sender.
+                  exact Hcandidate_not_completed.
+                }
+                {
+                  exact (Hrest_not_completed sender Hin Hhonest).
+                }
+              }
+            }
+          }
+          {
+            destruct IH as [Hrest_completed | Hrest_not_completed].
+            {
+              left.
+              destruct Hrest_completed as
+                [sender [Hin [Hhonest Hcompleted]]].
+              exists sender.
+              repeat split.
+              {
+                simpl.
+                auto.
+              }
+              {
+                exact Hhonest.
+              }
+              {
+                exact Hcompleted.
+              }
+            }
+            {
+              right.
+              intros sender Hin Hhonest.
+              simpl in Hin.
+              destruct Hin as [Heq | Hin].
+              {
+                subst sender.
+                unfold honest_node in Hhonest.
+                rewrite Hcandidate_honest in Hhonest.
+                discriminate.
+              }
+              {
+                exact (Hrest_not_completed sender Hin Hhonest).
+              }
+            }
+          }
+        }
+      }
+      destruct (Hlist_case validators) as
+        [Hsome_completed | Hnone_completed].
+      {
+        left.
+        destruct Hsome_completed as
+          [sender [_Hin [Hhonest Hcompleted]]].
+        exists sender.
+        split; assumption.
+      }
+      {
+        right.
+        intros sender Hhonest.
+        exact
+          (Hnone_completed sender (validators_all sender) Hhonest).
+      }
+    }
+    destruct Hcompletion_case as
+      [Hsome_completed | Hnone_completed].
+    {
+      destruct Hsome_completed as
+        [sender [Hsender_honest Hcompleted]].
+      destruct Hcompleted as
+        [ev [Hin_ev [Hev_time Hcompleted_output]]].
+      eapply
+        (mcp_reactive_completion_event_propagates_to_honest_receiver
+           (GST:=GST) (open_cutoff:=open_cutoff)
+           (delivery_cutoff:=delivery_cutoff)
+           watched_slots
+           (tr:=tr) (net:=net)
+           (sender:=sender) (receiver:=receiver)
+           ev (target_slot:=s)).
+      {
+        exact Hexec.
+      }
+      {
+        exact Hreliable.
+      }
+      {
+        exact Hscheduled.
+      }
+      {
+        exact Hfast_scheduled.
+      }
+      {
+        exact Hfallback_scheduled.
+      }
+      {
+        exact Hwatched.
+      }
+      {
+        exact Hsender_honest.
+      }
+      {
+        exact Hreceiver_honest.
+      }
+      {
+        exact Hin_ev.
+      }
+      {
+        exact Hcompleted_output.
+      }
+      {
+        exact Hreceiver_in.
+      }
+      {
+        unfold reliable_delivery_deadline in *.
+        eapply Nat.le_trans.
+        {
+          apply Nat.add_le_mono_r.
+          apply Nat.max_le_compat_l.
+          exact Hev_time.
+        }
+        {
+          exact Hdelivery_deadline.
+        }
+      }
+      {
+        exact Hdelivery_end.
+      }
+      {
+        exact
+          (Hopened receiver Hreceiver_in Hreceiver_honest).
+      }
+      {
+        exact Hopen_before_delivery.
+      }
+      {
+        intros opened Hopened_by_time.
+        exact
+          (Hopenings_scheduled
+             receiver opened Hreceiver_honest Hopened_by_time).
+      }
+      {
+        exact Hreceiver_not_completed.
+      }
+      {
+        exact Hreceiver_not_skipped.
+      }
+    }
+    {
+      exact (Hunresolved_progress Hnone_completed).
+    }
+  Qed.
+
 End McpReactiveLivenessProofs.
