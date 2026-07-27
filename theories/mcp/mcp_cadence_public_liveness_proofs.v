@@ -16024,6 +16024,139 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Completion witnesses with enough provenance to identify the slot attached
+    to a latest witness.  The older witness lemma records only that its chosen
+    events occur in the trace; the successor-window argument also needs to know
+    that an arbitrary event in the finite witness list is one of the requested
+    slot completions.
+  *)
+  Lemma cadence_public_completed_slots_event_witnesses_with_sources
+      (tr : list CadencePublicEventT) (t : GlobalTime)
+      (v : Validator) (slots : list nat) :
+    (forall slot_no,
+      In slot_no slots ->
+      cadence_slot_completed_by_time tr t v slot_no) ->
+    exists events,
+      (forall slot_no,
+        In slot_no slots ->
+        exists ev,
+          In ev events /\
+          cadence_chorus_event_outputs
+            v (MOutputCompleted slot_no) ev) /\
+      (forall ev,
+        In ev events ->
+        exists slot_no,
+          In slot_no slots /\
+          cadence_chorus_event_outputs
+            v (MOutputCompleted slot_no) ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\ te_time ev <= t).
+  Proof using CadencePublicTimedParamsT.
+    induction slots as [|slot_no rest IH].
+    {
+      intros _.
+      exists [].
+      repeat split;
+        intros;
+        contradiction.
+    }
+    intros Hcompleted.
+    destruct
+      (Hcompleted slot_no (or_introl eq_refl))
+      as [ev [Hin_trace [Htime Hout]]].
+    destruct IH as
+      [events [Hevents_witness [Hevents_source Hevents_trace]]].
+    {
+      intros lower Hin_lower.
+      apply Hcompleted.
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros lower Hin_lower.
+      simpl in Hin_lower.
+      destruct Hin_lower as [Heq | Hin_lower].
+      {
+        subst lower.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+      {
+        destruct (Hevents_witness lower Hin_lower)
+          as [ev_lower [Hin_event Hout_lower]].
+        exists ev_lower.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_event.
+        }
+        {
+          exact Hout_lower.
+        }
+      }
+    }
+    split.
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        exists slot_no.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+      {
+        destruct (Hevents_source ev' Hin)
+          as [source_slot [Hin_source Hout_source]].
+        exists source_slot.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_source.
+        }
+        {
+          exact Hout_source.
+        }
+      }
+    }
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        split; assumption.
+      }
+      {
+        apply Hevents_trace.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  (**
     If every honest estimate for an ACS window is the same slot, validity of
     the decided set forces its median to be that slot.  Byzantine estimates
     may be arbitrary: quorum size and the Byzantine bound place an honest
