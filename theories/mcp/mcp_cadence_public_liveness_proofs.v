@@ -13053,4 +13053,245 @@ Section CadencePublicLiveness.
     repeat split; assumption.
   Qed.
 
+  Lemma cadence_public_schedule_only_outputs_no_acs_decide_timer
+      (outputs : list (@AcsConductorOutput Validator))
+      (deadline : LocalTime) (window : nat) :
+    ~ In
+        (ScheduleTimerAt deadline (CTimerAcsDecide window))
+        (snd
+           (@cadence_route_conductor_schedule_outputs
+              Validator Payload Root Sig outputs)).
+  Proof.
+    induction outputs as [|output rest IH].
+    {
+      simpl.
+      tauto.
+    }
+    destruct output as
+      [scheduled_slot scheduled_not_before
+      | proposed_window proposed_first_slot].
+    {
+      cbn [cadence_route_conductor_schedule_outputs
+           cadence_route_schedule_open].
+      destruct
+        (@cadence_route_conductor_schedule_outputs
+           Validator Payload Root Sig rest)
+        as [rest_outputs rest_timers].
+      simpl.
+      intros [Heq | Hin].
+      {
+        discriminate Heq.
+      }
+      {
+        apply IH.
+        exact Hin.
+      }
+    }
+    {
+      cbn [cadence_route_conductor_schedule_outputs
+           cadence_route_schedule_open].
+      destruct
+        (@cadence_route_conductor_schedule_outputs
+           Validator Payload Root Sig rest)
+        as [rest_outputs rest_timers].
+      simpl.
+      exact IH.
+    }
+  Qed.
+
+  Lemma cadence_public_feed_acs_decisions_no_acs_decide_timer
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list CadenceOutputT)
+      (timers : list (timer_command
+        (@CadenceTimer Validator)))
+      (deadline : LocalTime) (window : nat) :
+    @cadence_feed_acs_decisions
+      Validator Payload Root Sig
+      conductor_config now acs_outputs conductor =
+      (outputs, conductor', timers) ->
+    ~ In (ScheduleTimerAt deadline (CTimerAcsDecide window)) timers.
+  Proof.
+    revert conductor conductor' outputs timers.
+    induction acs_outputs as [|acs_output rest IH];
+      intros conductor conductor' outputs timers Hfeed.
+    {
+      simpl in Hfeed.
+      inversion Hfeed; subst.
+      tauto.
+    }
+    destruct acs_output as [decision_window pairs].
+    cbn [cadence_feed_acs_decisions] in Hfeed.
+    destruct
+      (acs_conductor_handle_input
+         conductor_config
+         (AcsCInputAcsDecided decision_window pairs now)
+         conductor)
+      as [conductor_outputs conductor1] eqn:Hconductor.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+         Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs scheduled_timers] eqn:Hschedules.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now rest conductor1)
+      as [[rest_outputs conductor2] rest_timers] eqn:Hrest.
+    inversion Hfeed; subst conductor' outputs timers; clear Hfeed.
+    intros Hin.
+    apply in_app_or in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      eapply cadence_public_schedule_only_outputs_no_acs_decide_timer.
+      rewrite Hschedules.
+      exact Hin.
+    }
+    {
+      eapply IH.
+      {
+        exact Hrest.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  (**
+    An ACS-decision timer can only be created by routing a concrete Conductor
+    proposal.  The same routing result exposes that proposal as an external
+    Conductor output; neither decision replay nor slot-opening routing can
+    manufacture such a timer.
+  *)
+  Lemma cadence_public_routed_acs_decide_timer_source
+      (me : Validator) (now : LocalTime)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (routed : @CadenceRoutingState
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert)
+      (deadline : LocalTime) (window : nat) :
+    @cadence_route_conductor_outputs
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _
+      validators conductor_config acs_decision_delay me now
+      conductor_outputs conductor acs = routed ->
+    In (ScheduleTimerAt deadline (CTimerAcsDecide window))
+      (cr_timer_commands routed) ->
+    exists first_slot,
+      deadline = now + acs_decision_delay /\
+      In
+        (COutputConductor
+           (AcsCOutputAcsPropose window first_slot))
+        (cr_outputs routed).
+  Proof.
+    revert conductor acs routed.
+    induction conductor_outputs as [|output rest IH];
+      intros conductor acs routed Hroute Hin.
+    {
+      simpl in Hroute.
+      subst routed.
+      simpl in Hin.
+      contradiction.
+    }
+    destruct output as
+      [scheduled_slot scheduled_not_before
+      | proposed_window proposed_first_slot].
+    {
+      cbn [cadence_route_conductor_outputs] in Hroute.
+      remember
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           rest conductor acs)
+        as routed_rest eqn:Hrouted_rest.
+      subst routed.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        discriminate Heq.
+      }
+      destruct
+        (IH conductor acs routed_rest (eq_sym Hrouted_rest) Hin)
+        as [first_slot [Hdeadline Hproposal]].
+      exists first_slot.
+      split.
+      {
+        exact Hdeadline.
+      }
+      {
+        simpl.
+        right.
+        exact Hproposal.
+      }
+    }
+    {
+      cbn [cadence_route_conductor_outputs] in Hroute.
+      destruct
+        (cadence_acs_handle_input
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot) acs)
+        as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+      destruct
+        (@cadence_feed_acs_decisions
+           Validator Payload Root Sig
+           conductor_config now acs_outputs conductor)
+        as [[decision_outputs conductor'] decision_timers]
+        eqn:Hdecisions.
+      remember
+        (@cadence_route_conductor_outputs
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           rest conductor' acs')
+        as routed_rest eqn:Hrouted_rest.
+      subst routed.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        inversion Heq; subst deadline proposed_window.
+        exists proposed_first_slot.
+        split.
+        {
+          reflexivity.
+        }
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+      }
+      apply in_app_or in Hin.
+      destruct Hin as [Hin | Hin].
+      {
+        exfalso.
+        eapply cadence_public_feed_acs_decisions_no_acs_decide_timer.
+        {
+          exact Hdecisions.
+        }
+        {
+          exact Hin.
+        }
+      }
+      destruct
+        (IH conductor' acs' routed_rest (eq_sym Hrouted_rest) Hin)
+        as [first_slot [Hdeadline Hproposal]].
+      exists first_slot.
+      split.
+      {
+        exact Hdeadline.
+      }
+      {
+        simpl.
+        right.
+        apply in_or_app.
+        right.
+        exact Hproposal.
+      }
+    }
+  Qed.
+
 End CadencePublicLiveness.
