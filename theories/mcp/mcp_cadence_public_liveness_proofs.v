@@ -4090,6 +4090,158 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_net_handler_sent_fallback_vote_valid
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
+      (st st' :
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (vote : FallbackVoteMessageT) :
+    @net_handlers CadencePublicTimedParamsT
+      now me src msg (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent) ->
+    cadence_local_harvested_evidence_valid (cls_chorus st) ->
+    In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
+    fallback_vote_voter vote = me /\
+    cadence_valid_fallback_vote me vote = true.
+  Proof.
+    intros Hhandler Hstate Hin.
+    cbn in Hhandler.
+    unfold cadence_net_handler in Hhandler.
+    destruct
+      (cadence_honest_net_handler
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+         cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+         cadence_valid_fallback_vote cadence_valid_mvba_input
+         cadence_try_fast_metablock cadence_try_fast_commit_certificate
+         cadence_try_fallback_metablock conductor_config acs_decision_delay
+         now me src msg st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst outputs st' sent.
+    split.
+    {
+      destruct
+        (@cadence_combined_honest_net_handler_sent_fallback_sets_path
+           Validator Payload Root Chunk MerkleProof Share Sig MvbaCert
+           PrivateKey _ _ _ _ _
+           validators network_delta phase_gap clock_epsilon
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           validator_private_key sign valid_chunk_message valid_vote_message
+           window_size readiness_threshold slot_period slot_proposers_at
+           acs_decision_delay now me src dst msg st
+           honest_state' honest_outputs honest_sent vote Hhonest Hin)
+        as [_ Hvoter].
+      exact Hvoter.
+    }
+    {
+      eapply cadence_composed_honest_net_sent_fallback_vote_valid.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_public_timer_handler_sent_fallback_vote_valid
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (now : LocalTime) (me dst : Validator) (tm : @CadenceTimer Validator)
+      (st st' :
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (vote : FallbackVoteMessageT) :
+    @handle_timer CadencePublicTimedParamsT
+      now me tm (CadenceHonestNodeState st) =
+      (outputs, CadenceHonestNodeState st', sent, timers) ->
+    cadence_local_harvested_evidence_valid (cls_chorus st) ->
+    In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
+    fallback_vote_voter vote = me /\
+    cadence_valid_fallback_vote me vote = true.
+  Proof.
+    intros Hhandler Hstate Hin.
+    cbn in Hhandler.
+    unfold cadence_timer_handler in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_proposal_root cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+         cadence_valid_mvba_input cadence_try_fallback_metablock
+         conductor_config acs_decision_delay
+         now me tm st)
+      as [[[honest_outputs honest_state'] honest_sent] honest_timers]
+      eqn:Hhonest.
+    inversion Hhandler; subst outputs st' sent timers.
+    split.
+    {
+      destruct
+        (@cadence_combined_honest_timer_handler_sent_fallback_sets_path
+           Validator Payload Root Chunk MerkleProof Share Sig MvbaCert
+           PrivateKey _ _ _
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           validator_private_key sign
+           window_size readiness_threshold slot_period slot_proposers_at
+           acs_decision_delay now me dst tm st
+           honest_state' honest_outputs honest_sent honest_timers
+           vote Hhonest Hin)
+        as [_ Hvoter].
+      exact Hvoter.
+    }
+    {
+      eapply cadence_composed_honest_timer_sent_fallback_vote_valid.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
   Lemma cadence_public_timed_step_preserves_harvested_evidence_for_node
       (decode_authentic :
         forall me0 s0 proposer votes chunks root proposer_signature,
