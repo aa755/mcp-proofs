@@ -2715,6 +2715,465 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_honest_net_sent_fallback_vote_valid
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (now : LocalTime) (me src dst : Validator)
+      (msg :
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)
+      (st st' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (vote : FallbackVoteMessageT) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    cadence_local_harvested_evidence_valid st ->
+    In (dst, MMsgFallbackVote vote) sent ->
+    cadence_valid_fallback_vote me vote = true.
+  Proof.
+    intros Hhandler Hstate Hin.
+    unfold honest_net_handler in Hhandler.
+    cbn zeta in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler.
+    destruct effective_msg as
+      [chunk | incoming_vote | fast_slot mb | incoming_commit_vote |
+       qc_slot entries cert | incoming_fallback_vote |
+       incoming_fallback_commit_vote | fallback_qc_slot fallback_entries
+       fallback_cert | commit_slot commit_mb commit_cert |
+       original_src buffered].
+    all: simpl in Hhandler.
+    {
+      destruct (valid_chunk_message chunk).
+      {
+        set
+          (msg_slot :=
+             chunk_header_slot (chunk_message_header chunk)) in *.
+        set (slot_state := get_slot_state msg_slot st) in *.
+        destruct
+          (bool_decide
+             (chunk_seen chunk (mss_chunks slot_state) = false));
+          inversion Hhandler; subst; clear Hhandler;
+          contradiction.
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      set (msg_slot := vote_message_slot incoming_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (bool_decide
+           (validator_member validators (vote_message_voter incoming_vote) =
+              true /\
+            valid_vote_message
+              (vote_message_voter incoming_vote) incoming_vote = true /\
+            active_participating msg_slot st = true)).
+      2: {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+      set
+        (slot_state :=
+           if vote_seen incoming_vote (mss_votes slot_state0)
+           then slot_state0
+           else record_vote incoming_vote slot_state0) in *.
+      assert
+        (Hslot :
+          cadence_slot_harvested_evidence_valid msg_slot slot_state).
+      {
+        subst slot_state slot_state0.
+        destruct
+          (vote_seen
+             incoming_vote
+             (mss_votes (get_slot_state msg_slot st))).
+        {
+          apply Hstate.
+        }
+        {
+          apply cadence_record_vote_preserves_harvested_evidence.
+          apply Hstate.
+        }
+      }
+      assert
+        (Hput :
+          cadence_local_harvested_evidence_valid
+            (put_slot_state msg_slot slot_state st)).
+      {
+        apply cadence_put_slot_state_preserves_harvested_evidence;
+          assumption.
+      }
+      destruct
+        (cadence_try_fast_metablock msg_slot (mss_votes slot_state))
+        as [mb |] eqn:Hfast.
+      {
+        destruct
+          (bool_decide
+             (metablock_for_slot msg_slot mb = true /\
+              cadence_valid_fast_metablock mb = true)).
+        {
+          destruct
+            (process_fast_metablock_and_due_mvba
+               validators phase_gap recover_proposals
+               cadence_validator_sign_commit_entries
+               cadence_valid_fast_metablock cadence_valid_mvba_input
+               cadence_try_fallback_metablock
+               me now msg_slot mb slot_state)
+            as [[slot_state_after fast_outputs] fast_sent]
+            eqn:Hprocess.
+          inversion Hhandler; subst; clear Hhandler.
+          exfalso.
+          eapply
+            mcp_liveness_process_fast_metablock_and_due_mvba_no_fallback_vote.
+          {
+            exact Hprocess.
+          }
+          {
+            exact Hin.
+          }
+        }
+        {
+          destruct
+            (slot_phase_step
+               validators phase_gap
+               fallback_reencoded_chunk fallback_reencoded_merkle_proof
+               decrypt_share fallback_decoded_root
+               cadence_validator_sign_entry
+               cadence_validator_sign_fallback_entry
+               cadence_validator_sign_fallback_slot
+               cadence_valid_fast_metablock cadence_valid_mvba_input
+               cadence_try_fallback_metablock
+               me now msg_slot (put_slot_state msg_slot slot_state st))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst; clear Hhandler.
+          exact
+            (proj2
+               (cadence_slot_phase_sent_fallback_vote_valid
+                  decode_authentic me dst now msg_slot vote
+                  Hphase Hput Hin)).
+        }
+      }
+      {
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             cadence_validator_sign_entry
+             cadence_validator_sign_fallback_entry
+             cadence_validator_sign_fallback_slot
+             cadence_valid_fast_metablock cadence_valid_mvba_input
+             cadence_try_fallback_metablock
+             me now msg_slot (put_slot_state msg_slot slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst; clear Hhandler.
+        exact
+          (proj2
+             (cadence_slot_phase_sent_fallback_vote_valid
+                decode_authentic me dst now msg_slot vote
+                Hphase Hput Hin)).
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_valid_fast_metablock mb = true /\
+            metablock_slot mb = fast_slot /\
+            active_participating fast_slot st = true)).
+      {
+        destruct
+          (process_fast_metablock_and_due_mvba
+             validators phase_gap recover_proposals
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_metablock cadence_valid_mvba_input
+             cadence_try_fallback_metablock
+             me now fast_slot mb (get_slot_state fast_slot st))
+          as [[slot_state_after fast_outputs] fast_sent] eqn:Hprocess.
+        inversion Hhandler; subst; clear Hhandler.
+        exfalso.
+        eapply
+          mcp_liveness_process_fast_metablock_and_due_mvba_no_fallback_vote.
+        {
+          exact Hprocess.
+        }
+        {
+          exact Hin.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      set (msg_slot := commit_vote_slot incoming_commit_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (bool_decide
+           (validator_member validators
+              (commit_vote_voter incoming_commit_vote) = true /\
+            cadence_valid_commit_vote
+              (commit_vote_voter incoming_commit_vote)
+              incoming_commit_vote = true /\
+            active_participating msg_slot st = true /\
+            commit_vote_seen incoming_commit_vote
+              (mss_commit_votes slot_state0) = false)).
+      {
+        set
+          (slot_state :=
+             record_commit_vote incoming_commit_vote slot_state0) in *.
+        destruct
+          (cadence_try_fast_commit_certificate
+             msg_slot (commit_vote_entries incoming_commit_vote)
+             (mss_commit_votes slot_state))
+          as [fast_cert |] eqn:Hcert.
+        {
+          destruct
+            (bool_decide
+               (cadence_valid_fast_commit_certificate
+                  msg_slot (commit_vote_entries incoming_commit_vote)
+                  fast_cert = true)).
+          {
+            pose proof
+              (mcp_liveness_finalize_retained_certificate_sent_message
+                 dst (MMsgFallbackVote vote) Hhandler Hin)
+              as Hmessage.
+            discriminate Hmessage.
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (cadence_valid_fast_commit_certificate
+              qc_slot entries cert = true /\
+            slot_finalized qc_slot st = false /\
+            slot_skipped qc_slot st = false)).
+      {
+        set
+          (retained :=
+             @RetainedFastCommitCertificate
+               Validator Root Sig FastCommitCertT
+               qc_slot entries cert) in *.
+        destruct (active_participating qc_slot st).
+        {
+          pose proof
+            (mcp_liveness_finalize_retained_certificate_sent_message
+               dst (MMsgFallbackVote vote) Hhandler Hin)
+            as Hmessage.
+          subst retained.
+          discriminate Hmessage.
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      set (msg_slot := fallback_vote_slot incoming_fallback_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (bool_decide
+           (validator_member validators
+              (fallback_vote_voter incoming_fallback_vote) = true /\
+            cadence_valid_fallback_vote
+              (fallback_vote_voter incoming_fallback_vote)
+              incoming_fallback_vote = true /\
+            active_participating msg_slot st = true))
+        eqn:Hguard.
+      {
+        apply bool_decide_eq_true_1 in Hguard.
+        destruct Hguard as [_Hmember [Hincoming_valid _Hactive]].
+        set
+          (slot_state :=
+             record_fallback_vote
+               incoming_fallback_vote slot_state0) in *.
+        assert
+          (Hslot :
+            cadence_slot_harvested_evidence_valid msg_slot slot_state).
+        {
+          subst slot_state slot_state0.
+          eapply cadence_record_fallback_vote_harvested_evidence.
+          {
+            reflexivity.
+          }
+          {
+            exact Hincoming_valid.
+          }
+          {
+            apply Hstate.
+          }
+        }
+        assert
+          (Hput :
+            cadence_local_harvested_evidence_valid
+              (put_slot_state msg_slot slot_state st)).
+        {
+          apply cadence_put_slot_state_preserves_harvested_evidence;
+            assumption.
+        }
+        destruct
+          (slot_phase_step
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             cadence_validator_sign_entry
+             cadence_validator_sign_fallback_entry
+             cadence_validator_sign_fallback_slot
+             cadence_valid_fast_metablock cadence_valid_mvba_input
+             cadence_try_fallback_metablock
+             me now msg_slot (put_slot_state msg_slot slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst; clear Hhandler.
+        exact
+          (proj2
+             (cadence_slot_phase_sent_fallback_vote_valid
+                decode_authentic me dst now msg_slot vote
+                Hphase Hput Hin)).
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      set
+        (msg_slot :=
+           fallback_commit_vote_slot incoming_fallback_commit_vote) in *.
+      set
+        (entries :=
+           fallback_commit_vote_entries incoming_fallback_commit_vote) in *.
+      set (slot_state0 := get_slot_state msg_slot st) in *.
+      destruct
+        (bool_decide
+           (validator_member validators
+              (fallback_commit_vote_voter incoming_fallback_commit_vote) =
+                true /\
+            valid_fallback_commit_vote
+              cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries
+              (fallback_commit_vote_voter incoming_fallback_commit_vote)
+              incoming_fallback_commit_vote = true /\
+            active_participating msg_slot st = true)).
+      {
+        set
+          (slot_state :=
+             record_fallback_commit_vote
+               incoming_fallback_commit_vote slot_state0) in *.
+        destruct
+          (try_fallback_commit_certificate
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             msg_slot entries (mss_fallback_commit_votes slot_state))
+          as [cert' |] eqn:Hcert.
+        {
+          destruct
+            (fallback_commit_certificate_valid
+               validators cadence_validator_sign_fallback_entry
+               cadence_validator_sign_commit_entries
+               msg_slot entries cert').
+          {
+            pose proof
+              (mcp_liveness_finalize_retained_certificate_sent_message
+                 dst (MMsgFallbackVote vote) Hhandler Hin)
+              as Hmessage.
+            discriminate Hmessage.
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            contradiction.
+          }
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    {
+      destruct
+        (bool_decide
+           (fallback_commit_certificate_valid
+              validators cadence_validator_sign_fallback_entry
+              cadence_validator_sign_commit_entries
+              fallback_qc_slot fallback_entries fallback_cert = true /\
+            slot_finalized fallback_qc_slot st = false /\
+            slot_skipped fallback_qc_slot st = false)).
+      {
+        set
+          (retained :=
+             @RetainedFallbackCommitCertificate
+               Validator Root Sig FastCommitCertT
+               fallback_qc_slot fallback_entries fallback_cert) in *.
+        destruct (active_participating fallback_qc_slot st).
+        {
+          pose proof
+            (mcp_liveness_finalize_retained_certificate_sent_message
+               dst (MMsgFallbackVote vote) Hhandler Hin)
+            as Hmessage.
+          subst retained.
+          discriminate Hmessage.
+        }
+        {
+          inversion Hhandler; subst; clear Hhandler.
+          contradiction.
+        }
+      }
+      {
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+    }
+    all:
+      inversion Hhandler; subst; clear Hhandler;
+      contradiction.
+  Qed.
+
   Lemma cadence_open_chorus_slot_preserves_harvested_evidence
       (me : Validator) (s : SlotT)
       (chorus chorus' :
