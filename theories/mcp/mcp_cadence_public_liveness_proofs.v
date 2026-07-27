@@ -16,6 +16,7 @@ Require Import monad.proofs.consensus.mcp.mcp_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_fallback_construction_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_parametricity.
+Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
@@ -4982,6 +4983,275 @@ Section CadencePublicLiveness.
       }
       {
         exact Hvalid.
+      }
+    Qed.
+
+    Lemma cadence_projected_timed_step_preserves_harvested_evidence_for_node
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (net net' : @timed_network TargetTimedParamsT)
+        (ev : @timed_event TargetTimedParamsT)
+        (v : Validator)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT) :
+      @timed_step TargetTimedParamsT net net' ev ->
+      tn_state net v = McpHonestState st ->
+      tn_state net' v = McpHonestState st' ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hstep Hstate Hstate_after Hvalid.
+      destruct Hstep as
+        [ net0 event_time pre post packet outputs d sent new_packets
+          next_id' Htime Hqueue Hstarted Hhandler Htag
+        | net0 event_time node inp outputs d sent new_packets next_id'
+          Htime Hstarted Hhandler Htimer_empty Htag
+        | net0 event_time node inp outputs d sent timer_commands
+          new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+        | net0 event_time node outputs d sent timer_commands
+          new_packets next_id' Htime Hnot_started Hhandler Htag
+        | net0 event_time pre post scheduled outputs d sent
+          timer_commands new_packets next_id' Htime Htimers Hstarted
+          Hdeadline Hhandler Htag
+        | net0 event_time pre post packet Htime Hqueue
+        | net0 event_time Htime ];
+        autorewrite with timed_network_state in *.
+      {
+        destruct (decide (v = tp_dst packet)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hstate_after.
+          rewrite Hstate in Hhandler.
+          rewrite Hstate_after in Hhandler.
+          eapply cadence_projected_net_handler_preserves_harvested_evidence.
+          {
+            exact decode_authentic.
+          }
+          {
+            exact Hhandler.
+          }
+          {
+            exact Hvalid.
+          }
+        }
+        {
+          rewrite update_node_state_neq in Hstate_after by exact Hneq.
+          rewrite Hstate in Hstate_after.
+          inversion Hstate_after; subst st'.
+          exact Hvalid.
+        }
+      }
+      {
+        destruct (decide (v = node)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hstate_after.
+          rewrite Hstate in Hhandler.
+          rewrite Hstate_after in Hhandler.
+          eapply cadence_projected_input_handler_preserves_harvested_evidence.
+          {
+            exact Hhandler.
+          }
+          {
+            exact Hvalid.
+          }
+        }
+        {
+          rewrite update_node_state_neq in Hstate_after by exact Hneq.
+          rewrite Hstate in Hstate_after.
+          inversion Hstate_after; subst st'.
+          exact Hvalid.
+        }
+      }
+      {
+        destruct (decide (v = node)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hstate_after.
+          rewrite Hstate in Hhandler.
+          rewrite Hstate_after in Hhandler.
+          eapply cadence_projected_input_handler_preserves_harvested_evidence.
+          {
+            exact Hhandler.
+          }
+          {
+            exact Hvalid.
+          }
+        }
+        {
+          rewrite update_node_state_neq in Hstate_after by exact Hneq.
+          rewrite Hstate in Hstate_after.
+          inversion Hstate_after; subst st'.
+          exact Hvalid.
+        }
+      }
+      {
+        destruct (decide (v = node)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hstate_after.
+          rewrite Hstate in Hhandler.
+          rewrite Hstate_after in Hhandler.
+          eapply cadence_projected_startup_handler_preserves_harvested_evidence.
+          {
+            exact Hhandler.
+          }
+          {
+            exact Hvalid.
+          }
+        }
+        {
+          rewrite update_node_state_neq in Hstate_after by exact Hneq.
+          rewrite Hstate in Hstate_after.
+          inversion Hstate_after; subst st'.
+          exact Hvalid.
+        }
+      }
+      {
+        destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+        {
+          subst v.
+          rewrite update_node_state_eq in Hstate_after.
+          rewrite Hstate in Hhandler.
+          rewrite Hstate_after in Hhandler.
+          eapply cadence_projected_timer_handler_preserves_harvested_evidence.
+          {
+            exact decode_authentic.
+          }
+          {
+            exact Hhandler.
+          }
+          {
+            exact Hvalid.
+          }
+        }
+        {
+          rewrite update_node_state_neq in Hstate_after by exact Hneq.
+          rewrite Hstate in Hstate_after.
+          inversion Hstate_after; subst st'.
+          exact Hvalid.
+        }
+      }
+      all:
+        rewrite Hstate in Hstate_after;
+        inversion Hstate_after; subst st';
+        exact Hvalid.
+    Qed.
+
+    Lemma cadence_projected_timed_step_star_preserves_harvested_evidence
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (net net' : @timed_network TargetTimedParamsT)
+        (tr : list (@timed_event TargetTimedParamsT))
+        (v : Validator)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT) :
+      @timed_step_star TargetTimedParamsT net net' tr ->
+      tn_state net v = McpHonestState st ->
+      tn_state net' v = McpHonestState st' ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hstar.
+      revert st st'.
+      induction Hstar as
+        [net0
+        | net1 net2 net3 ev tr' Hstep Hstar IH ];
+        intros st0 st3 Hstate0 Hstate3 Hvalid.
+      {
+        rewrite Hstate0 in Hstate3.
+        inversion Hstate3; subst st3.
+        exact Hvalid.
+      }
+      {
+        destruct
+          (mcp_timed_step_preserves_honest_state_shape_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) v Hstep Hstate0)
+          as [st2 Hstate2].
+        apply (IH st2 st3 Hstate2 Hstate3).
+        eapply
+          cadence_projected_timed_step_preserves_harvested_evidence_for_node.
+        {
+          exact decode_authentic.
+        }
+        {
+          exact Hstep.
+        }
+        {
+          exact Hstate0.
+        }
+        {
+          exact Hstate2.
+        }
+        {
+          exact Hvalid.
+        }
+      }
+    Qed.
+
+    Lemma cadence_projected_initialized_harvested_evidence
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (tr : list (@timed_event TargetTimedParamsT))
+        (net : @timed_network TargetTimedParamsT)
+        (v : Validator)
+        (st :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT) :
+      @initialized_timed_execution TargetTimedParamsT tr net ->
+      node_is_honest v = true ->
+      tn_state net v = McpHonestState st ->
+      cadence_local_harvested_evidence_valid st.
+    Proof.
+      intros Hexec Hhonest Hstate.
+      unfold initialized_timed_execution in Hexec.
+      assert
+        (Hstate0 :
+          tn_state (@timed_init_network TargetTimedParamsT) v =
+          McpHonestState
+            (@initial_mcp_local_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCertT)).
+      {
+        unfold timed_init_network.
+        cbn.
+        unfold TargetTimedParamsT, CadencePublicProjectedMcpTimedParams,
+          CadenceProjectedMcpTimedParams, McpTimedParams.
+        cbn.
+        unfold initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      eapply cadence_projected_timed_step_star_preserves_harvested_evidence.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hexec.
+      }
+      {
+        exact Hstate0.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact cadence_initial_local_harvested_evidence_valid.
       }
     Qed.
 
