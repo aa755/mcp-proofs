@@ -14951,6 +14951,107 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    The same contiguity fact at the composed Chorus-handler boundary.
+    [cadence_finish_chorus_step] merely exposes the Chorus outputs and appends
+    the outputs produced while feeding completion callbacks to Conductor.
+    Therefore a Conductor proposal in its result must come from the latter
+    list, where the preceding lemma applies.
+  *)
+  Lemma cadence_public_finish_chorus_step_target_proposal_contiguous
+      (tr : list CadencePublicEventT)
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs :
+        list (@McpOutput Validator Payload Root Sig))
+      (chorus :
+        @McpLocalState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' :
+        @CadenceLocalState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    CadenceConductorSafetyEnvironment tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    now <=
+      acs_conductor_slot_start
+        conductor_config
+        (acs_conductor_decision_first_slot
+           conductor_config previous_pairs +
+         acs_conductor_window_size conductor_config - 1) ->
+    @cadence_finish_chorus_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timers) ->
+    (forall decision_window pairs,
+      In
+        (COutputAcs (CAcsOutputDecided decision_window pairs))
+        outputs ->
+      cadence_public_acs_decision_seen
+        tr decision_window pairs) ->
+    In
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    first_slot =
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_window_size conductor_config.
+  Proof.
+    intros Horacle Henv Hhistory Hprevious Hwindow Hbefore_last
+      Hfinish Hseen Hproposal.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timers; clear Hfinish.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hchorus | Hconductor].
+    {
+      apply in_map_iff in Hchorus.
+      destruct Hchorus as [chorus_output [Heq _Hin]].
+      discriminate Heq.
+    }
+    eapply
+      cadence_public_feed_chorus_completions_target_proposal_contiguous;
+      try eassumption.
+    {
+      intros decision_window pairs Hin.
+      apply Hseen.
+      apply in_or_app.
+      right.
+      rewrite <- Hrouted in Hin.
+      simpl in Hin.
+      exact Hin.
+    }
+    {
+      rewrite <- Hrouted.
+      simpl.
+      exact Hconductor.
+    }
+  Qed.
+
+  (**
     If every honest estimate for an ACS window is the same slot, validity of
     the decided set forces its median to be that slot.  Byzantine estimates
     may be arbitrary: quorum size and the Byzantine bound place an honest
