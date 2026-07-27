@@ -908,6 +908,379 @@ Section CadencePublicLiveness.
     exact (proj2 (proj2 Hfacts)).
   Qed.
 
+  Definition cadence_slot_harvested_evidence_valid
+      (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) : Prop :=
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry
+      s (mss_evidence slot_state).
+
+  Definition cadence_local_harvested_evidence_valid
+      (st :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT) : Prop :=
+    forall s,
+      cadence_slot_harvested_evidence_valid s (get_slot_state s st).
+
+  Lemma cadence_lookup_evidence_app
+      (proposer : Validator)
+      (left right : list (Validator * @Evidence Validator Root Sig)) :
+    lookup_evidence proposer (left ++ right) =
+    match lookup_evidence proposer left with
+    | Some ev => Some ev
+    | None => lookup_evidence proposer right
+    end.
+  Proof.
+    induction left as [|[candidate candidate_ev] rest IH]; simpl.
+    {
+      reflexivity.
+    }
+    {
+      destruct (bool_decide (candidate = proposer)); [reflexivity | exact IH].
+    }
+  Qed.
+
+  Lemma cadence_fallback_harvested_valid_app
+      (s : SlotT)
+      (left right : list (Validator * @Evidence Validator Root Sig)) :
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry s left ->
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry s right ->
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry s (left ++ right).
+  Proof.
+    intros Hleft Hright proposer ev Hlookup.
+    rewrite cadence_lookup_evidence_app in Hlookup.
+    destruct (lookup_evidence proposer left) as [left_ev |] eqn:Hleft_lookup.
+    {
+      inversion Hlookup; subst ev.
+      exact (Hleft proposer left_ev Hleft_lookup).
+    }
+    {
+      exact (Hright proposer ev Hlookup).
+    }
+  Qed.
+
+  Lemma cadence_valid_fast_metablock_harvested_evidence
+      (mb : MetaBlockT) :
+    cadence_valid_fast_metablock mb = true ->
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry
+      (metablock_slot mb) (metablock_evidence mb).
+  Proof.
+    intros Hvalid proposer ev Hlookup.
+    unfold cadence_valid_fast_metablock,
+      concrete_valid_fast_metablock in Hvalid.
+    destruct (metablock_fallback_certificate mb) as [cert |] eqn:Hfallback;
+      [discriminate |].
+    destruct
+      (cadence_all_fast_evidence_valid_facts
+         validators validator_private_key sign
+         (metablock_slot mb) (metablock_evidence mb) Hvalid)
+      as [_ Hitems].
+    apply Forall_forall with (x:=(proposer, ev)) in Hitems.
+    {
+      exact Hitems.
+    }
+    {
+      eapply lookup_evidence_in.
+      exact Hlookup.
+    }
+  Qed.
+
+  Lemma cadence_record_fallback_vote_harvested_evidence
+      (s : SlotT) (vote : FallbackVoteMessageT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    fallback_vote_slot vote = s ->
+    cadence_valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_slot_harvested_evidence_valid
+      s (record_fallback_vote vote slot_state).
+  Proof.
+    intros Hslot Hvote Hstate.
+    unfold record_fallback_vote.
+    destruct
+      (fallback_vote_seen vote (mss_fallback_votes slot_state));
+      [exact Hstate |].
+    rewrite Hslot.
+    cbn [cadence_slot_harvested_evidence_valid mss_evidence].
+    apply fallback_harvested_valid_merge.
+    {
+      eapply fallback_vote_harvestable_items_valid.
+      {
+        exact Hslot.
+      }
+      {
+        exact Hvote.
+      }
+    }
+    {
+      exact Hstate.
+    }
+  Qed.
+
+  Lemma cadence_slot_vote_phase_preserves_harvested_evidence
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    slot_vote_phase_step
+      validators decrypt_share cadence_validator_sign_entry
+      me now s slot_state = (slot_state', sent) ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_slot_harvested_evidence_valid s slot_state'.
+  Proof.
+    intros Hstep Hstate.
+    unfold slot_vote_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s <= now /\
+          mss_own_vote_sent slot_state = false));
+      inversion Hstep; subst slot_state' sent; clear Hstep;
+      exact Hstate.
+  Qed.
+
+  Lemma cadence_slot_mvba_phase_preserves_harvested_evidence
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig)) :
+    slot_mvba_phase_step
+      phase_gap
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now s slot_state = (slot_state', outputs) ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_slot_harvested_evidence_valid s slot_state'.
+  Proof.
+    intros Hstep Hstate.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    2: {
+      inversion Hstep; subst slot_state' outputs.
+      exact Hstate.
+    }
+    destruct
+      (cadence_try_fallback_metablock
+         s (mss_fallback_votes slot_state)) as [fallback_mb |].
+    all:
+      try destruct
+        (bool_decide
+           (metablock_for_slot s fallback_mb = true /\
+            cadence_valid_mvba_input fallback_mb = true)).
+    all:
+      destruct
+        (fast_metablock_from_evidence
+           s (mss_evidence slot_state)) as [fast_mb |].
+    all:
+      try destruct
+        (bool_decide
+           (cadence_valid_fast_metablock fast_mb = true /\
+            cadence_valid_mvba_input fast_mb = true)).
+    all:
+      inversion Hstep; subst slot_state' outputs; clear Hstep;
+      exact Hstate.
+  Qed.
+
+  Lemma cadence_slot_fallback_phase_preserves_harvested_evidence
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    slot_fallback_phase_step
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me now s slot_state = (slot_state', sent) ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_slot_harvested_evidence_valid s slot_state'.
+  Proof.
+    intros Hstep Hstate.
+    unfold slot_fallback_phase_step in Hstep.
+    destruct
+      (bool_decide
+         (slot_deadline s + phase_gap <= now /\
+          mss_path_vote slot_state = PathVoteNone /\
+          vote_quorum_reached validators (mss_votes slot_state) = true)).
+    2: {
+      inversion Hstep; subst slot_state' sent.
+      exact Hstate.
+    }
+    destruct
+      (fallback_vote_and_messages_for
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         me s slot_state) as [vote sent_chunks] eqn:Hvote.
+    inversion Hstep; subst slot_state' sent; clear Hstep.
+    assert
+      (Hvote_fields :
+        fallback_vote_slot vote = s /\
+        fallback_vote_voter vote = me).
+    {
+      eapply mcp_liveness_fallback_vote_and_messages_for_slot_voter.
+      exact Hvote.
+    }
+    assert
+      (Hvote_valid :
+        cadence_valid_fallback_vote me vote = true).
+    {
+      eapply cadence_fallback_vote_and_messages_valid.
+      {
+        apply validators_all.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        intros proposer root proposer_signature Hdecoded.
+        eapply decode_authentic.
+        exact Hdecoded.
+      }
+      {
+        exact Hvote.
+      }
+    }
+    cbn [cadence_slot_harvested_evidence_valid mss_evidence].
+    eapply cadence_record_fallback_vote_harvested_evidence.
+    {
+      exact (proj1 Hvote_fields).
+    }
+    {
+      rewrite (proj2 Hvote_fields).
+      exact Hvote_valid.
+    }
+    {
+      exact Hstate.
+    }
+  Qed.
+
+  Lemma cadence_initial_local_harvested_evidence_valid :
+    cadence_local_harvested_evidence_valid
+      (@initial_mcp_local_state
+         Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT).
+  Proof.
+    intros s.
+    unfold cadence_slot_harvested_evidence_valid.
+    cbn [get_slot_state initial_mcp_local_state lookup_slot_state
+      initial_slot_state mss_evidence].
+    apply fallback_harvested_valid_nil.
+  Qed.
+
+  Lemma cadence_put_slot_state_preserves_harvested_evidence
+      (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (st :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT) :
+    cadence_local_harvested_evidence_valid st ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_local_harvested_evidence_valid
+      (put_slot_state s slot_state st).
+  Proof.
+    intros Hstate Hslot candidate.
+    destruct (decide (candidate = s)) as [-> | Hneq].
+    {
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      exact Hslot.
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      exact (Hstate candidate).
+    }
+  Qed.
+
+  Lemma cadence_process_fast_metablock_preserves_harvested_evidence
+      (me : Validator) (s : SlotT) (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    cadence_valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    process_fast_metablock
+      validators recover_proposals
+      cadence_validator_sign_commit_entries
+      me s mb slot_state = (slot_state', outputs, sent) ->
+    cadence_slot_harvested_evidence_valid s slot_state ->
+    cadence_slot_harvested_evidence_valid s slot_state'.
+  Proof.
+    intros Hvalid Hslot Hstep Hstate.
+    assert
+      (Hmb :
+        fallback_harvested_valid
+          validators cadence_validator_sign_entry
+          s (metablock_evidence mb)).
+    {
+      rewrite <- Hslot.
+      apply cadence_valid_fast_metablock_harvested_evidence.
+      exact Hvalid.
+    }
+    assert
+      (Hmerged :
+        fallback_harvested_valid
+          validators cadence_validator_sign_entry
+          s (metablock_evidence mb ++ mss_evidence slot_state)).
+    {
+      apply cadence_fallback_harvested_valid_app.
+      {
+        exact Hmb.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    assert
+      (Hevidence :
+        mss_evidence slot_state' =
+        metablock_evidence mb ++ mss_evidence slot_state).
+    {
+      unfold process_fast_metablock in Hstep.
+      repeat
+        match type of Hstep with
+        | context [if ?condition then _ else _] =>
+            destruct condition eqn:?
+        end;
+        inversion Hstep;
+        subst;
+        clear Hstep;
+        repeat
+          match goal with
+          | |- context [record_commit_vote ?vote ?state] =>
+              unfold record_commit_vote;
+              destruct
+                (commit_vote_seen vote (mss_commit_votes state))
+          end;
+        cbn [set_path_vote_fast mss_evidence];
+        reflexivity.
+    }
+    unfold cadence_slot_harvested_evidence_valid in *.
+    rewrite Hevidence.
+    exact Hmerged.
+  Qed.
+
   Lemma cadence_mvba_prior_proposals_prefix
       (tr prefix suffix : list CadencePublicEventT) :
     tr = prefix ++ suffix ->
