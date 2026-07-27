@@ -8287,9 +8287,8 @@ Section CadencePublicLiveness.
     agreement uses the public MVBA agreement contract from
     [CadenceSafetyEnvironment], not a protocol-progress assumption.
   *)
-  Lemma cadence_public_projected_mvba_contract_with_target_ell
-      (GST source_ell target_ell
-       conductor_open_lag timer_lag mvba_latency : nat)
+  Lemma cadence_public_projected_mvba_contract_unrestricted
+      (GST source_ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (source_trace : list CadencePublicEventT)
       (source_net : CadencePublicNetworkT)
@@ -8323,7 +8322,6 @@ Section CadencePublicLiveness.
       source_trace target_trace ->
     forall s t deadline,
       In s [watched_slot] ->
-      mcp_liveness_slot_eligible network_delta GST target_ell s ->
       mcp_mvba_honest_participant_by_time target_trace t s ->
       mcp_mvba_all_participating_honest_proposed_by_time
         target_trace t s ->
@@ -8333,7 +8331,7 @@ Section CadencePublicLiveness.
           target_trace t (Nat.max t GST) deadline s mb.
   Proof using EqDecision1.
     intros Hsource_exec Htarget_exec Hsafety Henv
-      Hobservations Hsteps s t deadline Hin _Heligible
+      Hobservations Hsteps s t deadline Hin
       Htarget_participant Htarget_proposed Hdeadline.
     simpl in Hin.
     destruct Hin as [Hs | Hin]; [subst s | contradiction].
@@ -8453,6 +8451,56 @@ Section CadencePublicLiveness.
            watched_slot mb mb' cert cert');
         eauto.
     }
+  Qed.
+
+  Lemma cadence_public_projected_mvba_contract_with_target_ell
+      (GST source_ell target_ell
+       conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST source_ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall s t deadline,
+      In s [watched_slot] ->
+      mcp_liveness_slot_eligible network_delta GST target_ell s ->
+      mcp_mvba_honest_participant_by_time target_trace t s ->
+      mcp_mvba_all_participating_honest_proposed_by_time
+        target_trace t s ->
+      Nat.max t GST + mvba_latency <= deadline ->
+      exists mb,
+        mcp_mvba_common_decision_between
+          target_trace t (Nat.max t GST) deadline s mb.
+  Proof using EqDecision1.
+    intros Hsource_exec Htarget_exec Hsafety Henv
+      Hobservations Hsteps s t deadline Hin _Heligible.
+    eapply cadence_public_projected_mvba_contract_unrestricted; eauto.
   Qed.
 
   Lemma cadence_public_projected_mvba_contract
@@ -9975,17 +10023,32 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Definition cadence_public_one_shot_completion_deadline
+      (GST timer_lag mvba_latency open_cutoff : nat)
+      (s : SlotT) : GlobalTime :=
+    reliable_delivery_deadline
+      GST network_delta
+      (Nat.max
+         (mcp_stale_proposal_cutoff
+            network_delta phase_gap clock_epsilon
+            GST timer_lag open_cutoff s)
+         GST +
+       mvba_latency).
+
   (**
-    Executable one-shot Chorus completion in the projected Cadence trace.
+    Executable stale one-shot Chorus completion in the projected Cadence trace.
 
     Every premise is either a source/target projection fact, a public external
     environment, or an actual opening produced by the composed executable
     handler.  In particular, the proof does not construct the former
     standalone [McpLivenessEnvironment] and does not assume votes,
-    certificates, MVBA proposals, or completion events.
+    certificates, MVBA proposals, or completion events.  Unlike the
+    post-GST corollary below, [open_cutoff] may follow an opening whose
+    configured slot start is before GST.
   *)
-  Lemma cadence_public_projected_one_shot_slot_completed
+  Lemma cadence_public_projected_one_shot_slot_completed_by_cutoff
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (open_cutoff : GlobalTime)
       (watched_slots : list SlotT)
       (source_trace : list CadencePublicEventT)
       (source_net : CadencePublicNetworkT)
@@ -10026,30 +10089,23 @@ Section CadencePublicLiveness.
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots source_trace source_net ->
     cadence_slot_in_schedule conductor_config watched_slot ->
-    GST <= slot_start network_delta watched_slot ->
-    mcp_liveness_observation_deadline
-      network_delta phase_gap conductor_open_lag mvba_latency
-      watched_slot <= tn_time target_net ->
+    cadence_public_one_shot_completion_deadline
+      GST timer_lag mvba_latency open_cutoff watched_slot <=
+      tn_time target_net ->
     (forall v,
       node_is_honest v = true ->
       cadence_slot_opened_by_time
-        source_trace
-        (slot_start network_delta watched_slot + conductor_open_lag)
-        v watched_slot) ->
+        source_trace open_cutoff v watched_slot) ->
     node_is_honest receiver = true ->
     mcp_slot_completed_by_time
       target_trace
-      (mcp_liveness_observation_deadline
-         network_delta phase_gap conductor_open_lag mvba_latency
-         watched_slot)
+      (cadence_public_one_shot_completion_deadline
+         GST timer_lag mvba_latency open_cutoff watched_slot)
       receiver (slot_number watched_slot).
   Proof using Type EqDecision1.
     intros Hsource_exec Htarget_exec Hfinal_projects Hobservations
-      Hsteps Hdeliveries Hsafety Henv Hscheduled Hpost_gst
+      Hsteps Hdeliveries Hsafety Henv Hscheduled
       Htarget_horizon Hsource_opened Hreceiver_honest.
-    set
-      (open_cutoff :=
-        slot_start network_delta watched_slot + conductor_open_lag).
     set
       (proposal_cutoff :=
         mcp_stale_proposal_cutoff
@@ -10062,39 +10118,38 @@ Section CadencePublicLiveness.
       (delivery_cutoff :=
         reliable_delivery_deadline
           GST network_delta callback_deadline).
-    destruct
-      (cadence_public_stale_cutoffs_fit_observation
-         (GST:=GST) (ell:=ell)
-         (conductor_open_lag:=conductor_open_lag)
-         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
-         (watched_slots:=watched_slots)
-         (tr:=source_trace) (net:=source_net)
-         watched_slot Henv Hpost_gst)
-      as [Hproposal_callback
-        [Hcallback_delivery Hdelivery_observation]].
-    change
-      (proposal_cutoff <= callback_deadline)
-      in Hproposal_callback.
-    change
-      (callback_deadline <= delivery_cutoff)
-      in Hcallback_delivery.
-    change
-      (delivery_cutoff <=
-        mcp_liveness_observation_deadline
-          network_delta phase_gap conductor_open_lag mvba_latency
-          watched_slot)
-      in Hdelivery_observation.
+    assert (Hproposal_callback : proposal_cutoff <= callback_deadline).
+    {
+      subst callback_deadline.
+      eapply Nat.le_trans.
+      {
+        apply Nat.le_max_l.
+      }
+      {
+        apply Nat.le_add_r.
+      }
+    }
+    assert (Hcallback_delivery : callback_deadline <= delivery_cutoff).
+    {
+      subst delivery_cutoff.
+      unfold reliable_delivery_deadline.
+      eapply Nat.le_trans.
+      {
+        apply Nat.le_max_r.
+      }
+      {
+        apply Nat.le_add_r.
+      }
+    }
     assert
       (Htarget_delivery_end :
         delivery_cutoff <= tn_time target_net).
     {
-      eapply Nat.le_trans.
-      {
-        exact Hdelivery_observation.
-      }
-      {
-        exact Htarget_horizon.
-      }
+      change
+        (cadence_public_one_shot_completion_deadline
+           GST timer_lag mvba_latency open_cutoff watched_slot <=
+         tn_time target_net).
+      exact Htarget_horizon.
     }
     assert
       (Htarget_opened :
@@ -10108,7 +10163,6 @@ Section CadencePublicLiveness.
             te_time ev_open <= open_cutoff).
     {
       intros v _Hin Hhonest.
-      subst open_cutoff.
       eapply cadence_public_projected_opens_watched_slot; eauto.
     }
     assert
@@ -10191,11 +10245,6 @@ Section CadencePublicLiveness.
       }
     }
     eapply
-      mcp_slot_completed_by_time_monotone.
-    {
-      exact Hdelivery_observation.
-    }
-    eapply
       (mcp_reactive_completion_or_unresolved_progress
          (GST:=GST) (open_cutoff:=open_cutoff)
          (callback_cutoff:=callback_deadline)
@@ -10228,7 +10277,7 @@ Section CadencePublicLiveness.
     {
       eapply Nat.le_trans.
       {
-        subst open_cutoff proposal_cutoff.
+        subst proposal_cutoff.
         apply
           (@mcp_stale_open_cutoff_le_proposal_cutoff Validator).
       }
@@ -10357,8 +10406,8 @@ Section CadencePublicLiveness.
         }
         subst phase_slot.
         eapply
-          (cadence_public_projected_mvba_contract_with_target_ell
-             (GST:=GST) (source_ell:=ell) (target_ell:=0)
+          (cadence_public_projected_mvba_contract_unrestricted
+             (GST:=GST) (source_ell:=ell)
              (conductor_open_lag:=conductor_open_lag)
              (timer_lag:=timer_lag)
              (mvba_latency:=mvba_latency)
@@ -10370,10 +10419,6 @@ Section CadencePublicLiveness.
         {
           simpl.
           auto.
-        }
-        {
-          unfold mcp_liveness_slot_eligible.
-          lia.
         }
       }
       {
@@ -10391,8 +10436,104 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
-    Opening one canonical post-GST slot at every honest composed node is enough
-    to derive its Chorus completion.  The proof constructs the executable
+    Executable one-shot Chorus completion for a canonical post-GST slot.
+
+    This is the public-deadline specialization of
+    [cadence_public_projected_one_shot_slot_completed_by_cutoff].
+  *)
+  Lemma cadence_public_projected_one_shot_slot_completed
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (receiver : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_event_deliveries_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    cadence_slot_in_schedule conductor_config watched_slot ->
+    GST <= slot_start network_delta watched_slot ->
+    mcp_liveness_observation_deadline
+      network_delta phase_gap conductor_open_lag mvba_latency
+      watched_slot <= tn_time target_net ->
+    (forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        source_trace
+        (slot_start network_delta watched_slot + conductor_open_lag)
+        v watched_slot) ->
+    node_is_honest receiver = true ->
+    mcp_slot_completed_by_time
+      target_trace
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency
+         watched_slot)
+      receiver (slot_number watched_slot).
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hfinal_projects Hobservations
+      Hsteps Hdeliveries Hsafety Henv Hscheduled Hpost_gst
+      Htarget_horizon Hsource_opened Hreceiver_honest.
+    destruct
+      (cadence_public_stale_cutoffs_fit_observation
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots)
+         (tr:=source_trace) (net:=source_net)
+         watched_slot Henv Hpost_gst)
+      as [_Hproposal_callback
+        [_Hcallback_delivery Hdelivery_observation]].
+    eapply mcp_slot_completed_by_time_monotone.
+    {
+      exact Hdelivery_observation.
+    }
+    eapply
+      cadence_public_projected_one_shot_slot_completed_by_cutoff;
+      eauto.
+    eapply Nat.le_trans.
+    {
+      exact Hdelivery_observation.
+    }
+    {
+      exact Htarget_horizon.
+    }
+  Qed.
+
+  (**
+    Opening one canonical slot at every honest composed node by an arbitrary
+    cutoff is enough to derive its stale one-shot Chorus completion.  The proof
+    constructs the executable
     one-slot projection, instantiates standalone Chorus liveness with zero
     additional GST grace, and transfers the resulting completion event back to
     the source trace.
@@ -10401,6 +10542,105 @@ Section CadencePublicLiveness.
     [Hsource_opened] is supplied by the executable Conductor proof, while all
     message, timer, MVBA, verifier, and data-availability facts come from the
     public external environments.
+  *)
+  Lemma cadence_public_source_slot_completed_from_opening_by_cutoff
+      (GST source_ell conductor_open_lag timer_lag mvba_latency : nat)
+      (open_cutoff : GlobalTime)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST source_ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    cadence_slot_in_schedule conductor_config watched_slot ->
+    cadence_public_one_shot_completion_deadline
+      GST timer_lag mvba_latency open_cutoff watched_slot <=
+      tn_time source_net ->
+    (forall honest_v,
+      node_is_honest honest_v = true ->
+      cadence_slot_opened_by_time
+        source_trace open_cutoff honest_v watched_slot) ->
+    node_is_honest v = true ->
+    cadence_slot_completed_by_time
+      source_trace
+      (cadence_public_one_shot_completion_deadline
+         GST timer_lag mvba_latency open_cutoff watched_slot)
+      v (slot_number watched_slot).
+  Proof using Type EqDecision1.
+    intros Hsource_exec Hsafety Henv Hscheduled
+      Hsource_horizon Hsource_opened Hhonest.
+    destruct Hscheduled as [Hslot_positive Hslot_canonical].
+    destruct
+      (cadence_initialized_execution_projects_from_final_schedule
+         (source_trace:=source_trace) (watched_slot:=watched_slot)
+         (final_source:=source_net)
+         (watched_slot_no:=slot_number watched_slot)
+         Hsource_exec
+         (cadence_public_liveness_conductor_safety_environment Henv)
+         (eq_sym Hslot_canonical) eq_refl)
+      as [target_net [target_trace
+        [Htarget_exec [Hfinal_projects
+          [Hobservations [Hsteps Hdeliveries]]]]]].
+    {
+      intros honest_v final_local Hhonest_v Hstarted Hstate.
+      eapply cadence_public_liveness_opened_slot_in_final_schedule.
+      {
+        exact Hsource_exec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest_v.
+      }
+      {
+        exact (Hsource_opened honest_v Hhonest_v).
+      }
+      {
+        exact Hstate.
+      }
+    }
+    assert
+      (Htarget_horizon :
+        cadence_public_one_shot_completion_deadline
+          GST timer_lag mvba_latency open_cutoff watched_slot <=
+          tn_time target_net).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hsource_horizon.
+      }
+      {
+        exact
+          (Nat.eq_le_incl
+             _ _ (cadence_projected_time Hfinal_projects)).
+      }
+    }
+    assert
+      (Htarget_completed :
+        mcp_slot_completed_by_time
+          target_trace
+          (cadence_public_one_shot_completion_deadline
+             GST timer_lag mvba_latency open_cutoff watched_slot)
+          v (slot_number watched_slot)).
+    {
+      eapply
+        cadence_public_projected_one_shot_slot_completed_by_cutoff;
+        eauto.
+      split; assumption.
+    }
+    eapply cadence_completed_by_time_from_projected_trace; eauto.
+  Qed.
+
+  (**
+    Opening one canonical post-GST slot at every honest composed node is enough
+    to derive its Chorus completion by the public observation deadline.
   *)
   Lemma cadence_public_source_slot_completed_from_opening
       (GST source_ell conductor_open_lag timer_lag mvba_latency : nat)
@@ -10437,70 +10677,44 @@ Section CadencePublicLiveness.
          watched_slot)
       v (slot_number watched_slot).
   Proof using Type EqDecision1.
-    intros Hsource_exec Hsafety Henv Hscheduled Hproposer
+    intros Hsource_exec Hsafety Henv Hscheduled _Hproposer
       Hpost_gst Hsource_horizon Hsource_opened Hhonest.
-    destruct Hscheduled as [Hslot_positive Hslot_canonical].
     destruct
-      (cadence_initialized_execution_projects_from_final_schedule
-         (source_trace:=source_trace) (watched_slot:=watched_slot)
-         (final_source:=source_net)
-         (watched_slot_no:=slot_number watched_slot)
-         Hsource_exec
-         (cadence_public_liveness_conductor_safety_environment Henv)
-         (eq_sym Hslot_canonical) eq_refl)
-      as [target_net [target_trace
-        [Htarget_exec [Hfinal_projects
-          [Hobservations [Hsteps Hdeliveries]]]]]].
-    {
-      intros honest_v final_local Hhonest_v Hstarted Hstate.
-      eapply cadence_public_liveness_opened_slot_in_final_schedule.
-      {
-        exact Hsource_exec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hhonest_v.
-      }
-      {
-        exact (Hsource_opened honest_v Hhonest_v).
-      }
-      {
-        exact Hstate.
-      }
-    }
+      (cadence_public_stale_cutoffs_fit_observation
+         (GST:=GST) (ell:=source_ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots)
+         (tr:=source_trace) (net:=source_net)
+         watched_slot Henv Hpost_gst)
+      as [_Hproposal_callback
+        [_Hcallback_delivery Hdelivery_observation]].
     assert
-      (Htarget_horizon :
-        mcp_liveness_observation_deadline
-          network_delta phase_gap conductor_open_lag mvba_latency
-          watched_slot <= tn_time target_net).
-    {
-      eapply Nat.le_trans.
-      {
-        exact Hsource_horizon.
-      }
-      {
-        exact
-          (Nat.eq_le_incl
-             _ _ (cadence_projected_time Hfinal_projects)).
-      }
-    }
-    assert
-      (Htarget_completed :
-        mcp_slot_completed_by_time
-          target_trace
-          (mcp_liveness_observation_deadline
-             network_delta phase_gap conductor_open_lag mvba_latency
+      (Hcompleted :
+        cadence_slot_completed_by_time
+          source_trace
+          (cadence_public_one_shot_completion_deadline
+             GST timer_lag mvba_latency
+             (slot_start network_delta watched_slot +
+              conductor_open_lag)
              watched_slot)
           v (slot_number watched_slot)).
     {
       eapply
-        cadence_public_projected_one_shot_slot_completed;
+        cadence_public_source_slot_completed_from_opening_by_cutoff;
         eauto.
-      split; assumption.
+      eapply Nat.le_trans.
+      {
+        exact Hdelivery_observation.
+      }
+      {
+        exact Hsource_horizon.
+      }
     }
-    eapply cadence_completed_by_time_from_projected_trace; eauto.
+    destruct Hcompleted as [ev [Hin [Htime Houtput]]].
+    exists ev.
+    repeat split; try assumption.
+    eapply Nat.le_trans; eauto.
   Qed.
 
   (**

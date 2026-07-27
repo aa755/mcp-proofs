@@ -2589,6 +2589,104 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    An opening observed only by slot number is the canonical slot selected by
+    the executable Conductor schedule.  The timer source identifies the
+    concrete scheduled slot, while schedule well-formedness identifies that
+    slot with [acs_slot_at conductor_config slot_no].
+  *)
+  Lemma cadence_slot_number_opened_as_canonical_by_time
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (t : GlobalTime) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    node_is_honest v = true ->
+    cadence_slot_number_opened_by_time tr t v slot_no ->
+    cadence_slot_opened_by_time
+      tr t v (acs_slot_at conductor_config slot_no).
+  Proof using Type.
+    intros Hexec Hsafety Hhonest Hopened.
+    destruct
+      (cadence_public_opened_observation_exact_schedule_source
+         (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+         Hexec Hhonest Hopened)
+      as [opened [ev_fire [deadline [ev_sched
+        [Hopened_number
+          [Hin_fire [Hfire_time [Hopened_output
+            [Hin_sched [Hschedule_output _Hsched_before]]]]]]]]]].
+    assert
+      (Htrace_source :
+        cadence_schedule_trace_source tr v opened).
+    {
+      eapply cadence_public_schedule_output_trace_source; eauto.
+    }
+    destruct
+      (cadence_schedule_trace_source_slot_number_window_source
+         (Validator:=Validator) (Payload:=Payload)
+         (Root:=Root) (Chunk:=Chunk) (MerkleProof:=MerkleProof)
+         (Share:=Share) (Sig:=Sig)
+         (FastCommitCert:=FastCommitCert) (MvbaCert:=MvbaCert)
+         (CadenceByzantineData:=CadenceByzantineData)
+         (tr:=tr) (v:=v) (s:=opened) (slot_no:=slot_no)
+         Hsafety Hhonest Htrace_source Hopened_number)
+      as [first_slot [_Hin_window Hcanonical]].
+    subst opened.
+    exists ev_fire.
+    repeat split; assumption.
+  Qed.
+
+  (**
+    Every honest validator has opened each initial-window slot by the timer
+    horizon.  If the earlier timer lemma finds the slot already completed, the
+    completion-source invariant supplies its prior opening; in either branch
+    the preceding lemma recovers the exact canonical slot.
+  *)
+  Lemma cadence_initial_window_slot_opened_by_time
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (GST clock_skew timer_lag observation_time : nat)
+      (v : Validator) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    @bounded_clock_skew
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest) clock_skew ->
+    @bounded_local_timer_fairness
+      CadenceTimedParamsT timer_lag tr (tn_time net) ->
+    @startup_by
+      CadenceTimedParamsT
+      (@cadence_honest_node Validator node_is_honest)
+      (fun _ => GST) tr ->
+    node_is_honest v = true ->
+    0 < slot_no ->
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    Nat.max GST
+      (acs_conductor_schedule_time conductor_config 0 slot_no) +
+      clock_skew + timer_lag <= observation_time ->
+    observation_time <= tn_time net ->
+    cadence_slot_opened_by_time
+      tr observation_time v (acs_slot_at conductor_config slot_no).
+  Proof using Type.
+    intros Hexec Hsafety Hskew Hfair Hstartup Hhonest Hpositive
+      Hinitial Hbound Hend.
+    destruct
+      (cadence_initial_window_slot_opened_or_completed_by_time
+         (tr:=tr) (net:=net)
+         (GST:=GST) (clock_skew:=clock_skew)
+         (timer_lag:=timer_lag) (observation_time:=observation_time)
+         (v:=v) (slot_no:=slot_no)
+         Hexec Hsafety Hskew Hfair Hstartup Hhonest Hpositive
+         Hinitial Hbound Hend)
+      as [Hopened | Hcompleted].
+    {
+      eapply cadence_slot_number_opened_as_canonical_by_time; eauto.
+    }
+    {
+      eapply cadence_slot_number_opened_as_canonical_by_time; eauto.
+      eapply cadence_completed_observation_implies_opened_by_time; eauto.
+    }
+  Qed.
+
   Lemma cadence_open_chorus_slot_opened_schedules_mvba
       (me : Validator) (s : SlotT)
       (chorus chorus' : @McpLocalState
