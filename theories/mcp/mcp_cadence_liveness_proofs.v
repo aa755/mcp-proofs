@@ -10367,4 +10367,121 @@ Section McpCadenceLivenessProofs.
     contradiction.
   Qed.
 
+  Lemma cadence_completed_by_time_final_conductor_member
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (t : GlobalTime) (slot_no : nat) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    cadence_slot_completed_by_time tr t v slot_no ->
+    exists st_final,
+      In v (tn_started net) /\
+      tn_state net v = CadenceHonestNodeState st_final /\
+      acs_conductor_member
+        slot_no (acs_completed_slots (cls_conductor st_final)) = true.
+  Proof.
+    intros Hexec Hhonest Hcompleted.
+    destruct
+      (cadence_completed_observation_final_conductor_state
+         (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=slot_no)
+         Hexec Hhonest Hcompleted)
+      as (pre & post & ev_completed & net_before & net_after
+        & st_before & st_after & Htr & Hprefix & Hstep & Hsuffix
+        & Htime & Hstate_before & Hstate_after & Hmember
+        & Hfinal_if_started & Hout).
+    assert (Hstarted_after : In v (tn_started net_after)).
+    {
+      eapply cadence_timed_step_event_outputs_started_after;
+        eauto.
+    }
+    assert (Hstarted_final : In v (tn_started net)).
+    {
+      eapply cadence_timed_step_star_started_preserved;
+        eauto.
+    }
+    destruct (Hfinal_if_started Hstarted_after)
+      as [st_final [Hstate_final Hmember_final]].
+    exists st_final.
+    repeat split; assumption.
+  Qed.
+
+  Lemma acs_conductor_completed_prefix_range_lower_bound
+      (first prefix total : nat) (completed : list nat) :
+    prefix <= total ->
+    (forall slot_no,
+      In slot_no (acs_conductor_range_from first prefix) ->
+      acs_conductor_member slot_no completed = true) ->
+    prefix <=
+      acs_conductor_completed_prefix_length
+        (acs_conductor_range_from first total) completed.
+  Proof.
+    revert first total.
+    induction prefix as [|prefix IH];
+      intros first total Hprefix_le Hcompleted.
+    {
+      lia.
+    }
+    destruct total as [|total].
+    {
+      lia.
+    }
+    cbn [acs_conductor_range_from].
+    cbn [acs_conductor_completed_prefix_length].
+    assert
+      (Hfirst :
+        acs_conductor_member first completed = true).
+    {
+      apply Hcompleted.
+      simpl.
+      left.
+      reflexivity.
+    }
+    rewrite Hfirst.
+    assert
+      (Htail :
+        prefix <=
+          acs_conductor_completed_prefix_length
+            (acs_conductor_range_from (S first) total) completed).
+    {
+      apply IH.
+      {
+        lia.
+      }
+      {
+        intros slot_no Hin.
+        apply Hcompleted.
+        simpl.
+        right.
+        exact Hin.
+      }
+    }
+    lia.
+  Qed.
+
+  Lemma acs_conductor_initial_prefix_ready
+      (conductor : @AcsConductorState Validator) :
+    acs_conductor_readiness_threshold conductor_config <=
+      acs_conductor_window_size conductor_config ->
+    acs_scheduled_slots conductor =
+      acs_conductor_initial_window_slots conductor_config ->
+    (forall slot_no,
+      In slot_no
+        (acs_conductor_range_from
+           1 (acs_conductor_readiness_threshold conductor_config)) ->
+      acs_conductor_member
+        slot_no (acs_completed_slots conductor) = true) ->
+    acs_conductor_ready conductor_config conductor = true.
+  Proof.
+    intros Hthreshold_le Hscheduled Hcompleted.
+    unfold acs_conductor_ready.
+    rewrite Hscheduled.
+    unfold
+      acs_conductor_initial_window_slots,
+      acs_conductor_window_slots.
+    rewrite acs_conductor_range_from_length.
+    apply Nat.leb_le.
+    apply Nat.sub_le_mono_l.
+    eapply acs_conductor_completed_prefix_range_lower_bound;
+      eauto.
+  Qed.
+
 End McpCadenceLivenessProofs.
