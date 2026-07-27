@@ -17749,4 +17749,98 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Lemma acs_conductor_after_completion_same_current_ready_next_member
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    acs_current_window conductor' = acs_current_window conductor ->
+    acs_conductor_ready conductor_config conductor' = true ->
+    acs_conductor_member
+      (S (acs_current_window conductor))
+      (acs_proposed_windows conductor') = true.
+  Proof.
+    intros Hcompletion Hcurrent Hready.
+    pose proof Hcompletion as Hcompletion_original.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    assert (Hentered_eq : entered = proposed).
+    {
+      unfold acs_conductor_maybe_enter_pending in Henter.
+      destruct
+        (acs_conductor_lookup_decision
+           (S (acs_current_window proposed))
+           (acs_pending_decisions proposed))
+        as [pairs |] eqn:Hlookup.
+      {
+        unfold acs_conductor_maybe_enter_decided_window in Henter.
+        destruct
+          (bool_decide
+             (S (acs_current_window proposed) =
+              S (acs_current_window proposed)) &&
+           acs_conductor_ready conductor_config proposed)
+          eqn:Hguard.
+        {
+          unfold acs_conductor_enter_window in Henter.
+          inversion Henter; subst entered entry_outputs; clear Henter.
+          pose proof
+            (@acs_conductor_maybe_propose_current_window
+               Validator conductor_config now marked proposed
+               proposal_outputs Hpropose)
+            as Hproposed_current.
+          exfalso.
+          subst marked.
+          simpl in Hproposed_current, Hcurrent.
+          lia.
+        }
+        {
+          inversion Henter; subst entered entry_outputs; clear Henter.
+          reflexivity.
+        }
+      }
+      {
+        inversion Henter; subst entered entry_outputs; clear Henter.
+        reflexivity.
+      }
+    }
+    subst entered.
+    assert
+      (Hmarked_ready :
+        acs_conductor_ready conductor_config marked = true).
+    {
+      unfold acs_conductor_maybe_propose in Hpropose.
+      destruct
+        (acs_conductor_ready conductor_config marked &&
+         negb
+           (acs_conductor_member
+              (S (acs_current_window marked))
+              (acs_proposed_windows marked)));
+        inversion Hpropose; subst proposed proposal_outputs;
+        exact Hready.
+    }
+    eapply acs_conductor_after_completion_ready_next_member;
+      eauto.
+  Qed.
+
 End McpCadenceLivenessProofs.
