@@ -12155,6 +12155,255 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_proposal_and_decision_schedule_selected_window
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    forall
+        (proposal_cutoff decision_cutoff : GlobalTime)
+        (v : Validator) (window first_slot : nat)
+        (pairs : list (Validator * nat)),
+      2 <= window ->
+      node_is_honest v = true ->
+      cadence_acs_proposed_by_time
+        tr proposal_cutoff v window first_slot ->
+      cadence_acs_decision_output_by
+        tr decision_cutoff v window pairs ->
+      forall slot_no : nat,
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config pairs)) ->
+        exists ev_sched deadline,
+          In ev_sched tr /\
+          te_time ev_sched <= Nat.max proposal_cutoff decision_cutoff /\
+          cadence_event_outputs
+            v
+            (COutputConductor
+               (AcsCOutputScheduleOpen
+                  (acs_slot_at conductor_config slot_no) deadline))
+            ev_sched.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv
+      proposal_cutoff decision_cutoff
+      v window first_slot pairs
+      Hwindow_min Hhonest Hproposal Hdecision slot_no Hin_slot.
+    destruct Hproposal as
+      [ev_proposal
+        [Hin_proposal [Hproposal_cutoff Hproposal_output]]].
+    destruct Hdecision as
+      [ev_decision
+        [Hin_decision [Hdecision_cutoff Hdecision_output]]].
+    destruct
+      (Nat.lt_ge_cases
+         (te_time ev_proposal) (te_time ev_decision))
+      as [Hproposal_first | Hdecision_first].
+    {
+      destruct
+        (cadence_public_prior_proposal_then_decision_schedules_window
+           (tr:=tr) (net:=net)
+           Hexec Hsafety Henv
+           (v:=v) (window:=window) pairs ev_decision
+           Hwindow_min Hhonest Hin_decision Hdecision_output
+           (ex_intro _ first_slot
+              (ex_intro _ ev_proposal
+                 (conj Hin_proposal
+                    (conj Hproposal_first Hproposal_output))))
+           slot_no Hin_slot)
+        as [ev_sched [deadline
+          [Hin_sched [Hschedule_time Hschedule_output]]]].
+      exists ev_sched, deadline.
+      repeat split; try assumption.
+      eapply Nat.le_trans.
+      {
+        exact Hschedule_time.
+      }
+      eapply Nat.le_trans.
+      {
+        exact Hdecision_cutoff.
+      }
+      apply Nat.le_max_r.
+    }
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net tr ev_proposal Hexec Hin_proposal)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    assert (Hevents_distinct : ev_decision <> ev_proposal).
+    {
+      intros Heq.
+      subst ev_decision.
+      eapply
+        (cadence_timed_step_acs_decision_no_proposal_for_node
+           (net:=net_before) (net':=net_after)
+           (ev:=ev_proposal) v (st:=st_before)
+           window pairs
+           Hstep Hstate_before Hdecision_output first_slot).
+      exact Hproposal_output.
+    }
+    assert (Hin_decision_prefix : In ev_decision pre).
+    {
+      eapply
+        (@timed_step_star_bounded_distinct_event_in_prefix
+           CadencePublicTimedParamsT
+           (@timed_init_network CadencePublicTimedParamsT)
+           net pre post ev_decision ev_proposal).
+      {
+        rewrite <- Htr.
+        exact Hexec.
+      }
+      {
+        rewrite <- Htr.
+        exact Hin_decision.
+      }
+      {
+        exact Hdecision_first.
+      }
+      {
+        exact Hevents_distinct.
+      }
+    }
+    assert
+      (Hpending_entry :
+        In (window, pairs)
+          (acs_pending_decisions (cls_conductor st_before))).
+    {
+      eapply
+        (cadence_initialized_prior_decision_pending_entry
+           (tr:=pre) (net:=net_before)
+           (v:=v) (st:=st_before)
+           window pairs ev_decision).
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hin_decision_prefix.
+      }
+      {
+        exact Hdecision_output.
+      }
+    }
+    destruct
+      (acs_conductor_pending_entry_has_lookup
+         window pairs
+         (acs_pending_decisions (cls_conductor st_before))
+         Hpending_entry)
+      as [lookup_pairs Hlookup].
+    destruct
+      (cadence_timed_step_star_conductor_pending_lookup_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) (st':=st_before)
+         (pairs:=lookup_pairs) v window
+         Hprefix Hinitial_state Hstate_before Hlookup)
+      as [Hinitial_lookup |
+          [lookup_decision [Hin_lookup Hlookup_output]]].
+    {
+      cbn
+        [cadence_initial_local_state
+         acs_conductor_init
+         acs_conductor_lookup_decision]
+        in Hinitial_lookup.
+      discriminate.
+    }
+    assert
+      (Hdecision_seen :
+        cadence_public_acs_decision_seen tr window pairs).
+    {
+      exists v, ev_decision.
+      repeat split; assumption.
+    }
+    assert
+      (Hlookup_seen :
+        cadence_public_acs_decision_seen tr window lookup_pairs).
+    {
+      exists v, lookup_decision.
+      repeat split.
+      {
+        exact Hhonest.
+      }
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_lookup.
+      }
+      {
+        exact Hlookup_output.
+      }
+    }
+    pose proof
+      (cadence_public_acs_decision_seen_agree
+         (cadence_public_liveness_conductor_safety_environment Henv)
+         Hdecision_seen Hlookup_seen)
+      as Hfirst_slot_agree.
+    assert
+      (Hin_lookup_slot :
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config lookup_pairs))).
+    {
+      rewrite <- Hfirst_slot_agree.
+      exact Hin_slot.
+    }
+    destruct
+      (cadence_timed_step_proposal_schedules_pending_window_for_node
+         (net:=net_before) (net':=net_after)
+         (ev:=ev_proposal)
+         (st:=st_before) (pairs:=lookup_pairs)
+         v window first_slot slot_no
+         Hstep Hstate_before Hproposal_output
+         Hlookup Hin_lookup_slot)
+      as [deadline Hschedule_output].
+    exists ev_proposal, deadline.
+    repeat split; try assumption.
+    eapply Nat.le_trans.
+    {
+      exact Hproposal_cutoff.
+    }
+    apply Nat.le_max_l.
+  Qed.
+
   Lemma cadence_public_initial_acs_decision_schedules_selected_window
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
@@ -12198,229 +12447,42 @@ Section CadencePublicLiveness.
   Proof using Type EqDecision1.
     intros Hexec Hsafety Henv Hhorizon
       v pairs Hhonest Hdecision slot_no Hin_slot.
-    destruct Hdecision as
-      [ev_decision
-        [Hin_decision [Hdecision_deadline Hdecision_output]]].
-    pose proof Hhonest as Hhonest_bool.
-    destruct
-      (cadence_initialized_event_acs_decision_feeds_conductor
-         (tr:=tr) (net:=net) ev_decision v 2 pairs
-         Hexec Hin_decision Hhonest_bool Hdecision_output)
-      as
-        (pre & post & net_before & net_after & st_before
-         & now & outputs & st_after & sent & timers & conductor_outputs
-         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
-         & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
-         & Houtput_source).
     assert
-      (Htimer :
-        @event_timer CadencePublicTimedParamsT
-          v (CTimerAcsDecide 2) ev_decision).
+      (Hall :
+        cadence_acs_all_honest_proposed_by_time
+          tr
+          (GST +
+            acs_conductor_window_size conductor_config * slot_period)
+          2).
     {
       eapply
-        (cadence_initialized_event_acs_decision_output_is_timer
-           (tr:=tr) (net:=net) ev_decision v 2 pairs);
+        cadence_public_initial_window_all_honest_propose_before_recovery;
         eauto.
+      lia.
     }
-    assert (Hstarted_before : In v (tn_started net_before)).
-    {
-      exact
-        (@timed_step_timer_started_before
-           CadencePublicTimedParamsT
-           net_before net_after ev_decision v (CTimerAcsDecide 2)
-           Hstep Htimer).
-    }
-    pose proof
-      (cadence_public_liveness_slot_schedule Henv)
-      as Hschedule.
-    pose proof
-      (cadence_public_slot_schedule_config_wf Hschedule)
-      as Hconfig_wf.
-    destruct Hconfig_wf
-      as [Hwindow_positive [Hthreshold_below_window _Hschedule_wf]].
-    assert
-      (Hproposed :
-        acs_conductor_member
-          2
-          (acs_proposed_windows (cls_conductor st_before)) = true).
-    {
-      destruct
-        (cadence_public_liveness_acs_integrity Henv
-           pre ev_decision post (v:=v) 2 pairs
-           Htr Hhonest Hdecision_output)
-        as [first_slot [proposal_event [Hin_proposal Hproposal]]].
-      eapply cadence_timed_step_star_prior_proposal_recorded;
-        eauto.
-    }
-    pose proof
-      (cadence_initialized_network_initial_progress
-         (cadence_public_readiness_threshold_positive Henv)
-         Hthreshold_below_window Hprefix)
-      as Hnetwork_progress.
-    pose proof
-      (Hnetwork_progress
-         v st_before Hhonest Hstarted_before Hstate_before)
-      as Hprogress.
-    destruct Hprogress as
-      [Hcurrent_positive
-        [Hinitial_scheduled
-          [Hready_proposed [Hproposed_ready Hentered_proposed]]]].
-    assert
-      (Hready_if_initial :
-        acs_current_window (cls_conductor st_before) = 1 ->
-        acs_conductor_ready
-          conductor_config (cls_conductor st_before) = true).
-    {
-      intros Hcurrent_initial.
-      exact (Hproposed_ready Hcurrent_initial Hproposed).
-    }
+    destruct (Hall v Hhonest)
+      as [first_slot [_Hpositive Hproposal]].
     destruct
-      (Nat.eq_dec (acs_current_window (cls_conductor st_before)) 1)
-      as [Hcurrent_initial | Hcurrent_later].
-    {
-      destruct
-        (acs_conductor_ready_next_decision_schedules_slot
-           now (window:=2) pairs
-           (cls_conductor st_before)
-           (conductor':=cls_conductor st_after)
-           (outputs:=conductor_outputs) slot_no
-           (ltac:(lia))
-           (Hready_if_initial Hcurrent_initial)
-           Hin_slot Hconductor)
-        as [deadline Hschedule_output].
-      exists ev_decision, deadline.
-      repeat split; try assumption.
-      apply Houtput_source.
-      eapply cadence_honest_acs_decision_handler_routes_schedule;
-        eauto.
-    }
-    {
-      assert
-        (Hcurrent_two :
-          2 <= acs_current_window (cls_conductor st_before)).
-      {
-        lia.
-      }
-      pose proof
-        (cadence_public_liveness_conductor_safety_environment Henv)
-        as Hconductor_env.
-      assert
-        (Hnetwork_history :
-          cadence_network_public_history tr net_before).
-      {
-        eapply cadence_timed_step_star_network_public_history.
-        {
-          exact Hconductor_env.
-        }
-        {
-          intros ev Hin.
-          rewrite Htr.
-          apply in_app_iff.
-          left.
-          exact Hin.
-        }
-        {
-          exact Hprefix.
-        }
-        {
-          intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
-          simpl in Hstarted0.
-          contradiction.
-        }
-      }
-      pose proof
-        (Hnetwork_history
-           v st_before Hhonest Hstarted_before Hstate_before)
-        as Hhistory.
-      destruct
-        (cadence_public_history_entered_windows_scheduled
-           Hhistory (window:=2) (ltac:(lia)) Hcurrent_two)
-        as [pairs_seen [Hseen Hmembers]].
-      assert
-        (Hdecision_seen :
-          cadence_public_acs_decision_seen tr 2 pairs).
-      {
-        exists v, ev_decision.
-        repeat split; assumption.
-      }
-      pose proof
-        (cadence_public_acs_decision_seen_agree
-           Hconductor_env Hdecision_seen Hseen)
-        as Hfirst_slot_agree.
-      assert
-        (Hmember :
-          acs_conductor_member
-            slot_no
-            (acs_scheduled_slots (cls_conductor st_before)) = true).
-      {
-        apply Hmembers.
-        rewrite <- Hfirst_slot_agree.
-        exact Hin_slot.
-      }
-      assert
-        (Hinitial_state :
-          tn_state (@timed_init_network CadencePublicTimedParamsT) v =
-          CadenceHonestNodeState cadence_initial_local_state).
-      {
-        change
-          (@cadence_initial_node_state
-             Validator Payload Root Chunk MerkleProof Share Sig
-             FastCommitCertT CadenceByzantineDataT
-             node_is_honest cadence_public_byzantine_init v =
-           CadenceHonestNodeState cadence_initial_local_state).
-        unfold cadence_initial_node_state.
-        rewrite Hhonest_bool.
-        reflexivity.
-      }
-      destruct
-        (cadence_timed_step_star_conductor_scheduled_member_source_for_node
-           (net:=@timed_init_network CadencePublicTimedParamsT)
-           (net':=net_before) (tr:=pre)
-           (st:=cadence_initial_local_state) (st':=st_before)
-           v Hprefix Hinitial_state Hstate_before slot_no Hmember)
-        as [Hinitial_member |
-            [ev_sched [deadline [Hin_sched Hout_sched]]]].
-      {
-        cbn
-          [cadence_initial_local_state
-           acs_conductor_init
-           acs_conductor_member]
-          in Hinitial_member.
-        discriminate.
-      }
-      exists ev_sched, deadline.
-      repeat split.
-      {
-        rewrite Htr.
-        apply in_app_iff.
-        left.
-        exact Hin_sched.
-      }
-      {
-        pose proof
-          (@event_time_in_timed_step_star_bounds
-             CadencePublicTimedParamsT
-             (@timed_init_network CadencePublicTimedParamsT)
-             net_before pre ev_sched Hprefix Hin_sched)
-          as [_Hstart Hbefore].
-        pose proof (timed_step_time Hstep) as [Hstep_time _Hafter].
-        eapply Nat.le_trans with (m := tn_time net_before).
-        {
-          exact Hbefore.
-        }
-        eapply Nat.le_trans with (m := te_time ev_decision).
-        {
-          apply Nat.lt_le_incl.
-          exact Hstep_time.
-        }
-        {
-          exact Hdecision_deadline.
-        }
-      }
-      {
-        exact Hout_sched.
-      }
-    }
+      (cadence_public_proposal_and_decision_schedule_selected_window
+         (tr:=tr) (net:=net)
+         Hexec Hsafety Henv
+         (proposal_cutoff:=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period)
+         (decision_cutoff:=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period +
+              acs_decision_delay)
+         (v:=v) (window:=2) (first_slot:=first_slot)
+         (pairs:=pairs)
+         (ltac:(lia)) Hhonest Hproposal Hdecision
+         slot_no Hin_slot)
+      as [ev_sched [deadline
+        [Hin_sched [Hschedule_time Hschedule_output]]]].
+    exists ev_sched, deadline.
+    repeat split; try assumption.
+    rewrite Nat.max_r in Hschedule_time by lia.
+    exact Hschedule_time.
   Qed.
 
 End CadencePublicLiveness.
