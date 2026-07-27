@@ -12158,7 +12158,7 @@ Section CadencePublicLiveness.
         (pre & post & net_before & net_after & st_before
          & now & outputs & st_after & sent & timers & conductor_outputs
          & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
-         & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
+         & _Hstate_after & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
          & Houtput_source).
     assert
       (Htimer :
@@ -12327,6 +12327,229 @@ Section CadencePublicLiveness.
       }
       exact (Nat.lt_irrefl _ Hcontra).
     }
+  Qed.
+
+  Lemma cadence_public_prior_proposal_then_decision_enters_window
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    forall
+        (v : Validator) (window : nat)
+        (pairs : list (Validator * nat))
+        (ev_decision : CadencePublicEventT),
+      2 <= window ->
+      node_is_honest v = true ->
+      In ev_decision tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev_decision ->
+      (exists first_slot ev_proposal,
+        In ev_proposal tr /\
+        te_time ev_proposal < te_time ev_decision /\
+        cadence_event_outputs
+          v
+          (COutputConductor
+             (AcsCOutputAcsPropose window first_slot))
+          ev_proposal) ->
+      exists st_final,
+        tn_state net v = CadenceHonestNodeState st_final /\
+        window <=
+          acs_current_window (cls_conductor st_final).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv
+      v window pairs ev_decision
+      Hwindow_min Hhonest Hin_decision Hdecision_output
+      Hprior.
+    destruct Hprior as
+      [first_slot
+        [proposal_event
+          [Hin_proposal [Hproposal_before Hproposal]]]].
+    pose proof Hhonest as Hhonest_bool.
+    destruct
+      (cadence_initialized_event_acs_decision_feeds_conductor
+         (tr:=tr) (net:=net) ev_decision v window pairs
+         Hexec Hin_decision Hhonest_bool Hdecision_output)
+      as
+        (pre & post & net_before & net_after & st_before
+         & now & outputs & st_after & sent & timers & conductor_outputs
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+         & Hstate_after & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
+         & Houtput_source).
+    assert
+      (Htimer :
+        @event_timer CadencePublicTimedParamsT
+          v (CTimerAcsDecide window) ev_decision).
+    {
+      eapply
+        (cadence_initialized_event_acs_decision_output_is_timer
+           (tr:=tr) (net:=net) ev_decision v window pairs);
+        eauto.
+    }
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      exact
+        (@timed_step_timer_started_before
+           CadencePublicTimedParamsT
+           net_before net_after ev_decision v (CTimerAcsDecide window)
+           Hstep Htimer).
+    }
+    assert
+      (Hproposed :
+        acs_conductor_member
+          window
+          (acs_proposed_windows (cls_conductor st_before)) = true).
+    {
+      assert (Hin_proposal_prefix : In proposal_event pre).
+      {
+        eapply cadence_event_strictly_before_split_in_prefix;
+          eauto.
+      }
+      eapply cadence_timed_step_star_prior_proposal_recorded;
+        eauto.
+    }
+    pose proof
+      (cadence_initialized_network_proposal_frontier Hprefix)
+      as Hnetwork_frontier.
+    pose proof
+      (Hnetwork_frontier
+         v st_before Hhonest Hstarted_before Hstate_before)
+      as Hfrontier.
+    destruct Hfrontier as [Hfrontier [Hnext_ready _Hscheduled_nodup]].
+    pose proof (Hfrontier window Hproposed) as Hwindow_bound.
+    destruct
+      (Nat.eq_dec
+         window (S (acs_current_window (cls_conductor st_before))))
+      as [Hnext | Hentered].
+    {
+      assert
+        (Hproposed_next :
+          acs_conductor_member
+            (S (acs_current_window (cls_conductor st_before)))
+            (acs_proposed_windows (cls_conductor st_before)) = true).
+      {
+        rewrite <- Hnext.
+        exact Hproposed.
+      }
+      pose proof
+        (@acs_conductor_ready_next_decision_enters_window
+           Validator conductor_config now window pairs
+           (cls_conductor st_before)
+           (cls_conductor st_after) conductor_outputs
+           Hnext (Hnext_ready Hproposed_next) Hconductor)
+        as Hentered_after.
+      assert (Hstarted_after : In v (tn_started net_after)).
+      {
+        eapply cadence_timed_step_event_outputs_started_after;
+          eauto.
+      }
+      destruct
+        (cadence_timed_step_star_preserves_honest_state_shape_for_node
+           (net:=net_after) (net':=net) (tr:=post)
+           (st:=st_after) v Hsuffix Hstate_after)
+        as [st_final Hstate_final].
+      pose proof
+        (cadence_timed_step_star_current_window_monotone_for_started_node
+           (net:=net_after) (net':=net) (tr:=post)
+           v (st:=st_after) (st':=st_final)
+           Hsuffix Hstarted_after Hstate_after Hstate_final)
+        as Hmonotone.
+      exists st_final.
+      split.
+      {
+        exact Hstate_final.
+      }
+      {
+        lia.
+      }
+    }
+    assert
+      (Hcurrent_entered :
+        window <= acs_current_window (cls_conductor st_before)).
+    {
+      lia.
+    }
+    pose proof
+      (cadence_initialized_network_entered_windows_have_pending
+         Hprefix)
+      as Hnetwork_pending.
+    pose proof
+      (Hnetwork_pending
+         v st_before Hhonest Hstarted_before Hstate_before)
+      as Hentered_pending.
+    destruct
+      (Hentered_pending window Hwindow_min Hcurrent_entered)
+      as [prior_pairs Hprior_entry].
+    destruct
+      (acs_conductor_pending_entry_has_lookup
+         window prior_pairs
+         (acs_pending_decisions (cls_conductor st_before))
+         Hprior_entry)
+      as [lookup_pairs Hlookup].
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest_bool.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_conductor_pending_lookup_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) (st':=st_before)
+         (pairs:=lookup_pairs) v window
+         Hprefix Hinitial_state Hstate_before Hlookup)
+      as [Hinitial_lookup |
+          [prior_decision [Hin_prior Hprior_output]]].
+    {
+      cbn
+        [cadence_initial_local_state
+         acs_conductor_init
+         acs_conductor_lookup_decision]
+        in Hinitial_lookup.
+      discriminate.
+    }
+    assert (Hin_prior_full : In prior_decision tr).
+    {
+      rewrite Htr.
+      apply in_app_iff.
+      left.
+      exact Hin_prior.
+    }
+    pose proof
+      (cadence_public_liveness_acs_decisions_once Henv
+         (v := v) prior_decision ev_decision window lookup_pairs pairs
+         Hhonest Hin_prior_full Hin_decision
+         Hprior_output Hdecision_output)
+      as Hevents_equal.
+    pose proof
+      (@event_time_in_timed_step_star_bounds
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net_before pre prior_decision Hprefix Hin_prior)
+      as [_Hinitial_time Hprior_time].
+    pose proof (timed_step_time Hstep) as [Hdecision_time _Hafter].
+    subst prior_decision.
+    exfalso.
+    assert (Hcontra : tn_time net_before < tn_time net_before).
+    {
+      eapply Nat.lt_le_trans;
+        eauto.
+    }
+    exact (Nat.lt_irrefl _ Hcontra).
   Qed.
 
   Lemma cadence_public_prior_proposal_then_decision_schedules_window
