@@ -8286,8 +8286,9 @@ Section CadencePublicLiveness.
     agreement uses the public MVBA agreement contract from
     [CadenceSafetyEnvironment], not a protocol-progress assumption.
   *)
-  Lemma cadence_public_projected_mvba_contract
-      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+  Lemma cadence_public_projected_mvba_contract_with_target_ell
+      (GST source_ell target_ell
+       conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (source_trace : list CadencePublicEventT)
       (source_net : CadencePublicNetworkT)
@@ -8309,7 +8310,7 @@ Section CadencePublicLiveness.
     CadenceSafetyEnvironment
       registered_signer source_trace source_net ->
     CadenceLivenessPublicEnvironment
-      GST ell conductor_open_lag timer_lag mvba_latency
+      GST source_ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots source_trace source_net ->
     List.Forall2
       (cadence_event_observations_project
@@ -8321,7 +8322,7 @@ Section CadencePublicLiveness.
       source_trace target_trace ->
     forall s t deadline,
       In s [watched_slot] ->
-      mcp_liveness_slot_eligible network_delta GST ell s ->
+      mcp_liveness_slot_eligible network_delta GST target_ell s ->
       mcp_mvba_honest_participant_by_time target_trace t s ->
       mcp_mvba_all_participating_honest_proposed_by_time
         target_trace t s ->
@@ -8451,6 +8452,54 @@ Section CadencePublicLiveness.
            watched_slot mb mb' cert cert');
         eauto.
     }
+  Qed.
+
+  Lemma cadence_public_projected_mvba_contract
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall s t deadline,
+      In s [watched_slot] ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      mcp_mvba_honest_participant_by_time target_trace t s ->
+      mcp_mvba_all_participating_honest_proposed_by_time
+        target_trace t s ->
+      Nat.max t GST + mvba_latency <= deadline ->
+      exists mb,
+        mcp_mvba_common_decision_between
+          target_trace t (Nat.max t GST) deadline s mb.
+  Proof using EqDecision1.
+    eapply
+      cadence_public_projected_mvba_contract_with_target_ell.
   Qed.
 
   (**
@@ -9036,8 +9085,9 @@ Section CadencePublicLiveness.
     boundary contract and the safety environment's agreement clause.  No vote,
     certificate, completion, finalization, or log event is assumed here.
   *)
-  Lemma cadence_public_projected_liveness_environment
-      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+  Lemma cadence_public_projected_liveness_environment_from_opening
+      (GST source_ell target_ell
+       conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (source_trace : list CadencePublicEventT)
       (source_net : CadencePublicNetworkT)
@@ -9074,11 +9124,14 @@ Section CadencePublicLiveness.
     CadenceSafetyEnvironment
       registered_signer source_trace source_net ->
     CadenceLivenessPublicEnvironment
-      GST ell conductor_open_lag timer_lag mvba_latency
+      GST source_ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots source_trace source_net ->
-    In watched_slot watched_slots ->
-    @cadence_liveness_slot_eligible
-      Validator network_delta GST ell watched_slot ->
+    cadence_slot_in_schedule conductor_config watched_slot ->
+    (exists proposer,
+      In proposer (slot_proposers watched_slot)) ->
+    mcp_liveness_observation_deadline
+      network_delta phase_gap conductor_open_lag mvba_latency
+      watched_slot <= tn_time target_net ->
     (forall v,
       node_is_honest v = true ->
       cadence_slot_opened_by_time
@@ -9087,7 +9140,7 @@ Section CadencePublicLiveness.
         v watched_slot) ->
     McpLivenessEnvironment
       (acs_slot_at conductor_config)
-      GST ell conductor_open_lag timer_lag mvba_latency
+      GST target_ell conductor_open_lag timer_lag mvba_latency
       1
       (S
          (mcp_liveness_sender_packet_budget validators 1 *
@@ -9095,8 +9148,8 @@ Section CadencePublicLiveness.
       [watched_slot] target_trace target_net.
   Proof.
     intros Hsource_exec Htarget_exec Hfinal_projects
-      Hobservations Hsteps Hdeliveries Hsafety Henv Hwatched Heligible
-      Hsource_opened.
+      Hobservations Hsteps Hdeliveries Hsafety Henv
+      Hscheduled Hproposer Htarget_deadline Hsource_opened.
     refine
       {|
         mcp_liveness_slot_schedule := _;
@@ -9155,9 +9208,7 @@ Section CadencePublicLiveness.
       destruct Hin as [Hs | Hin].
       {
         subst s.
-        exact
-          (cadence_public_liveness_watched_slots_scheduled
-             Henv watched_slot Hwatched).
+        exact Hscheduled.
       }
       {
         contradiction.
@@ -9169,16 +9220,16 @@ Section CadencePublicLiveness.
       destruct Hin as [Hs | Hin].
       {
         subst s.
-        exact
-          (cadence_public_liveness_watched_slots_have_proposers
-             Henv watched_slot Hwatched).
+        exact Hproposer.
       }
       {
         contradiction.
       }
     }
     {
-      eapply cadence_public_projected_openings_scheduled; eauto.
+      eapply
+        cadence_public_projected_openings_scheduled_from_schedule;
+        eauto.
     }
     {
       exact
@@ -9197,8 +9248,9 @@ Section CadencePublicLiveness.
       lia.
     }
     {
-      exact
-        (cadence_public_liveness_clock_skew_within_gst_grace Henv).
+      pose proof
+        (cadence_public_liveness_fast_clock_votes_after_open Henv).
+      lia.
     }
     {
       exact
@@ -9253,24 +9305,7 @@ Section CadencePublicLiveness.
       destruct Hin as [Hs | Hin].
       {
         subst s.
-        pose proof
-          (cadence_public_liveness_trace_reaches_deadlines
-             Henv Hwatched Heligible)
-          as Hdeadline.
-        pose proof
-          (cadence_projected_time Hfinal_projects)
-          as Htime.
-        unfold
-          cadence_liveness_observation_deadline
-          in Hdeadline.
-        unfold mcp_liveness_observation_deadline.
-        eapply Nat.le_trans.
-        {
-          exact Hdeadline.
-        }
-        {
-          exact (Nat.eq_le_incl _ _ Htime).
-        }
+        exact Htarget_deadline.
       }
       {
         contradiction.
@@ -9347,7 +9382,7 @@ Section CadencePublicLiveness.
         contradiction.
       }
       subst s.
-      eapply cadence_public_projected_no_early_open; eauto.
+      eapply cadence_public_projected_no_early_open_scheduled; eauto.
     }
     {
       exact
@@ -9416,7 +9451,106 @@ Section CadencePublicLiveness.
       exact (cadence_public_liveness_da_recovery_wf Henv).
     }
     {
-      eapply cadence_public_projected_mvba_contract; eauto.
+      eapply
+        cadence_public_projected_mvba_contract_with_target_ell;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_public_projected_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_event_deliveries_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    In watched_slot watched_slots ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell watched_slot ->
+    (forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        source_trace
+        (slot_start network_delta watched_slot + conductor_open_lag)
+        v watched_slot) ->
+    McpLivenessEnvironment
+      (acs_slot_at conductor_config)
+      GST ell conductor_open_lag timer_lag mvba_latency
+      1
+      (S
+         (mcp_liveness_sender_packet_budget validators 1 *
+          (network_delta + 1)))
+      [watched_slot] target_trace target_net.
+  Proof.
+    intros Hsource_exec Htarget_exec Hfinal_projects
+      Hobservations Hsteps Hdeliveries Hsafety Henv Hwatched Heligible
+      Hsource_opened.
+    eapply
+      cadence_public_projected_liveness_environment_from_opening
+        with (source_ell:=ell) (target_ell:=ell);
+      eauto.
+    {
+      exact
+        (cadence_public_liveness_watched_slots_scheduled
+           Henv watched_slot Hwatched).
+    }
+    {
+      exact
+        (cadence_public_liveness_watched_slots_have_proposers
+           Henv watched_slot Hwatched).
+    }
+    {
+      pose proof
+        (cadence_public_liveness_trace_reaches_deadlines
+           Henv Hwatched Heligible)
+        as Hdeadline.
+      pose proof
+        (cadence_projected_time Hfinal_projects)
+        as Htime.
+      unfold
+        cadence_liveness_observation_deadline
+        in Hdeadline.
+      unfold mcp_liveness_observation_deadline.
+      eapply Nat.le_trans.
+      {
+        exact Hdeadline.
+      }
+      {
+        exact (Nat.eq_le_incl _ _ Htime).
+      }
     }
   Qed.
 
