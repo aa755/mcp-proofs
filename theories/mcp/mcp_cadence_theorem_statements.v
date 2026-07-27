@@ -544,6 +544,24 @@ Section McpCadenceTheoremStatements.
           proposer (MOutputMvbaPropose s mb) proposal_event.
 
   (**
+    The timestamp carried by an MVBA callback is the receiving validator's
+    local-clock reading when the callback is injected into the timed
+    execution.  Cadence currently carries this reading in
+    [CInputMvbaDecision] because the generic input-handler interface does not
+    pass a clock reading to protocol code.  This contract constrains only that
+    environment-provided timestamp; it does not assert that MVBA decides or
+    that Chorus completes.
+  *)
+  Definition cadence_mvba_callbacks_use_local_clock
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev now s mb cert,
+      cadence_honest_node v ->
+      In ev tr ->
+      @event_input CadenceTimedParamsT
+        v (CInputMvbaDecision now s mb cert) ev ->
+      now = local_clock v (te_time ev).
+
+  (**
     Integrity of the distributed ACS module at the Cadence boundary.
 
     If ACS returns a decision for [window] to an honest validator, that same
@@ -1291,7 +1309,7 @@ Section McpCadenceTheoremStatements.
     [slot_period] is the paper's [tau].  The first field identifies the public
     schedule with a fixed-period schedule without exposing Conductor's local
     state.  The recovery-grace field requires the theorem's [ell] to cover the
-    paper bound [2 * W * tau].
+    paper bound [2 * W * tau] plus the model's explicit local-clock skew.
 
     The four pipeline inequalities are the assumptions stated in the recovery
     argument: enough of the current window completes before its end, ACS fits
@@ -1315,7 +1333,8 @@ Section McpCadenceTheoremStatements.
           (acs_slot_at conductor_config slot_no) =
         (slot_no - 1) * slot_period;
     cadence_public_recovery_grace :
-      2 * acs_conductor_window_size conductor_config * slot_period <= ell;
+      2 * acs_conductor_window_size conductor_config * slot_period +
+        clock_epsilon <= ell;
     cadence_public_timer_open_bound :
       cadence_timer_reaction_lag timer_lag <= conductor_open_lag;
     cadence_public_mvba_latency_lower :
@@ -1331,7 +1350,8 @@ Section McpCadenceTheoremStatements.
       (acs_conductor_readiness_threshold conductor_config - 1) *
           slot_period +
         cadence_open_to_complete_bound
-          conductor_open_lag mvba_latency <=
+          conductor_open_lag mvba_latency +
+        clock_epsilon <=
       (acs_conductor_window_size conductor_config - 1) * slot_period;
     cadence_public_acs_slower_than_network :
       network_delta < acs_decision_delay;
@@ -1698,6 +1718,8 @@ Section McpCadenceTheoremStatements.
     *)
     cadence_public_liveness_mvba_proposal_source :
       cadence_mvba_decisions_have_prior_proposals tr;
+    cadence_public_liveness_mvba_callback_clock :
+      cadence_mvba_callbacks_use_local_clock tr;
     cadence_public_liveness_mvba_liveness :
       cadence_mvba_boundary_liveness_contract
         GST mvba_latency tr
