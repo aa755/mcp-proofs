@@ -4811,6 +4811,331 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Section ProjectedFallbackValidity.
+    Variable source_trace : list CadencePublicEventT.
+    Variable watched_slot : SlotT.
+
+    Let TargetTimedParamsT : TimedParams :=
+      CadencePublicProjectedMcpTimedParams source_trace watched_slot.
+
+    Lemma cadence_projected_net_handler_preserves_harvested_evidence
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (now : LocalTime) (me src : Validator)
+        (message :
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert)) :
+      @net_handlers TargetTimedParamsT
+        now me src message (McpHonestState st) =
+        (outputs, McpHonestState st', sent) ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hhandler Hvalid.
+      cbn in Hhandler.
+      unfold mcp_net_handler in Hhandler.
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src message st)
+        as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent.
+      eapply cadence_honest_net_preserves_harvested_evidence.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvalid.
+      }
+    Qed.
+
+    Lemma cadence_projected_input_handler_preserves_harvested_evidence
+        (me : Validator)
+        (inp : @McpInput Validator Payload Root Sig MvbaCert)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert)) :
+      @input_handlers TargetTimedParamsT
+        me inp (McpHonestState st) =
+        (outputs, McpHonestState st', sent) ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hhandler Hvalid.
+      cbn in Hhandler.
+      unfold mcp_input_handler in Hhandler.
+      destruct
+        (honest_input_handler
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate
+           cadence_valid_mvba_input valid_mvba_certificate
+           me inp st)
+        as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent.
+      eapply cadence_honest_input_preserves_harvested_evidence.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvalid.
+      }
+    Qed.
+
+    Lemma cadence_projected_startup_handler_preserves_harvested_evidence
+        (me : Validator)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert))
+        (commands : list (timer_command (@McpTimer Validator))) :
+      @startup_handler TargetTimedParamsT
+        me (McpHonestState st) =
+        (outputs, McpHonestState st', sent, commands) ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hhandler Hvalid.
+      cbn in Hhandler.
+      inversion Hhandler; subst outputs st' sent commands.
+      exact Hvalid.
+    Qed.
+
+    Lemma cadence_projected_timer_handler_preserves_harvested_evidence
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (now : LocalTime) (me : Validator) (tm : @McpTimer Validator)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert))
+        (commands : list (timer_command (@McpTimer Validator))) :
+      @handle_timer TargetTimedParamsT
+        now me tm (McpHonestState st) =
+        (outputs, McpHonestState st', sent, commands) ->
+      cadence_local_harvested_evidence_valid st ->
+      cadence_local_harvested_evidence_valid st'.
+    Proof.
+      intros Hhandler Hvalid.
+      cbn in Hhandler.
+      unfold mcp_timer_handler in Hhandler.
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           cadence_validator_sign_proposal_root cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_valid_fast_metablock cadence_valid_mvba_input
+           cadence_try_fallback_metablock
+           now me tm st)
+        as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent commands.
+      eapply cadence_honest_timer_preserves_harvested_evidence.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hvalid.
+      }
+    Qed.
+
+    Lemma cadence_projected_net_handler_sent_fallback_vote_valid
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (now : LocalTime) (me src dst : Validator)
+        (message :
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert))
+        (vote : FallbackVoteMessageT) :
+      @net_handlers TargetTimedParamsT
+        now me src message (McpHonestState st) =
+        (outputs, McpHonestState st', sent) ->
+      cadence_local_harvested_evidence_valid st ->
+      In (dst, MMsgFallbackVote vote) sent ->
+      fallback_vote_voter vote = me /\
+      cadence_valid_fallback_vote me vote = true.
+    Proof.
+      intros Hhandler Hvalid Hin.
+      cbn in Hhandler.
+      unfold mcp_net_handler in Hhandler.
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src message st)
+        as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent.
+      split.
+      {
+        destruct
+          (cadence_honest_net_handler_sent_fallback_sets_path
+             validators
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             validator_private_key sign
+             valid_chunk_message valid_vote_message
+             phase_gap now me src dst message st vote Hhonest Hin)
+          as [_ Hvoter].
+        exact Hvoter.
+      }
+      {
+        eapply cadence_honest_net_sent_fallback_vote_valid.
+        {
+          exact decode_authentic.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hin.
+        }
+      }
+    Qed.
+
+    Lemma cadence_projected_timer_handler_sent_fallback_vote_valid
+        (decode_authentic :
+          forall me0 s0 proposer votes chunks root proposer_signature,
+            fallback_decoded_root me0 s0 proposer votes chunks =
+              Some (root, proposer_signature) ->
+            proposer_signature =
+              cadence_validator_sign_proposal_root proposer s0 root)
+        (now : LocalTime) (me dst : Validator) (tm : @McpTimer Validator)
+        (st st' :
+          @McpLocalState Validator Payload Root Chunk MerkleProof
+            Share Sig FastCommitCertT)
+        (outputs : list (@McpOutput Validator Payload Root Sig))
+        (sent : list (Validator *
+          @McpMessage Validator Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert))
+        (commands : list (timer_command (@McpTimer Validator)))
+        (vote : FallbackVoteMessageT) :
+      @handle_timer TargetTimedParamsT
+        now me tm (McpHonestState st) =
+        (outputs, McpHonestState st', sent, commands) ->
+      cadence_local_harvested_evidence_valid st ->
+      In (dst, MMsgFallbackVote vote) sent ->
+      fallback_vote_voter vote = me /\
+      cadence_valid_fallback_vote me vote = true.
+    Proof.
+      intros Hhandler Hvalid Hin.
+      cbn in Hhandler.
+      unfold mcp_timer_handler in Hhandler.
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           cadence_validator_sign_proposal_root cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_valid_fast_metablock cadence_valid_mvba_input
+           cadence_try_fallback_metablock
+           now me tm st)
+        as [[[honest_outputs honest_state'] honest_sent] honest_commands]
+        eqn:Hhonest.
+      inversion Hhandler; subst outputs st' sent commands.
+      split.
+      {
+        destruct
+          (cadence_honest_timer_handler_sent_fallback_sets_path
+             validators network_delta phase_gap
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share fallback_decoded_root
+             validator_private_key sign
+             now me dst tm st vote Hhonest Hin)
+          as [_ Hvoter].
+        exact Hvoter.
+      }
+      {
+        eapply cadence_honest_timer_sent_fallback_vote_valid.
+        {
+          exact decode_authentic.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hvalid.
+        }
+        {
+          exact Hin.
+        }
+      }
+    Qed.
+
+  End ProjectedFallbackValidity.
+
   Lemma cadence_mvba_prior_proposals_prefix
       (tr prefix suffix : list CadencePublicEventT) :
     tr = prefix ++ suffix ->
