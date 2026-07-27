@@ -9200,6 +9200,56 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma acs_conductor_completed_prefix_length_monotone
+      (scheduled completed completed' : list nat) :
+    (forall slot_no,
+      acs_conductor_member slot_no completed = true ->
+      acs_conductor_member slot_no completed' = true) ->
+    acs_conductor_completed_prefix_length scheduled completed <=
+      acs_conductor_completed_prefix_length scheduled completed'.
+  Proof.
+    intros Hsubset.
+    induction scheduled as [|slot_no rest IH].
+    {
+      reflexivity.
+    }
+    cbn [acs_conductor_completed_prefix_length].
+    destruct (acs_conductor_member slot_no completed) eqn:Hmember.
+    {
+      rewrite (Hsubset slot_no Hmember).
+      simpl.
+      lia.
+    }
+    {
+      lia.
+    }
+  Qed.
+
+  Lemma acs_conductor_ready_completed_superset
+      (conductor conductor' : @AcsConductorState Validator) :
+    acs_scheduled_slots conductor' = acs_scheduled_slots conductor ->
+    (forall slot_no,
+      acs_conductor_member
+        slot_no (acs_completed_slots conductor) = true ->
+      acs_conductor_member
+        slot_no (acs_completed_slots conductor') = true) ->
+    acs_conductor_ready conductor_config conductor = true ->
+    acs_conductor_ready conductor_config conductor' = true.
+  Proof.
+    intros Hscheduled Hcompleted Hready.
+    unfold acs_conductor_ready in *.
+    apply Nat.leb_le in Hready.
+    apply Nat.leb_le.
+    rewrite Hscheduled.
+    pose proof
+      (acs_conductor_completed_prefix_length_monotone
+         (acs_scheduled_slots conductor)
+         (acs_completed_slots conductor)
+         (acs_completed_slots conductor')
+         Hcompleted).
+    lia.
+  Qed.
+
   (**
     Local progress invariant for the initial Conductor window.
 
@@ -9218,6 +9268,10 @@ Section McpCadenceLivenessProofs.
      acs_conductor_ready conductor_config conductor = true ->
      acs_conductor_member
        2 (acs_proposed_windows conductor) = true) /\
+    (acs_current_window conductor = 1 ->
+     acs_conductor_member
+       2 (acs_proposed_windows conductor) = true ->
+     acs_conductor_ready conductor_config conductor = true) /\
     (2 <= acs_current_window conductor ->
      acs_conductor_member
        2 (acs_proposed_windows conductor) = true).
@@ -9228,6 +9282,10 @@ Section McpCadenceLivenessProofs.
     (acs_current_window conductor = 1 ->
      acs_scheduled_slots conductor =
        acs_conductor_initial_window_slots conductor_config) /\
+    (acs_current_window conductor = 1 ->
+     acs_conductor_member
+       2 (acs_proposed_windows conductor) = true ->
+     acs_conductor_ready conductor_config conductor = true) /\
     (2 <= acs_current_window conductor ->
      acs_conductor_member
        2 (acs_proposed_windows conductor) = true).
@@ -9237,7 +9295,9 @@ Section McpCadenceLivenessProofs.
     acs_conductor_initial_progress_invariant conductor ->
     acs_conductor_initial_progress_shape conductor.
   Proof.
-    intros [Hpositive [Hscheduled [_Hready Hentered]]].
+    intros
+      [Hpositive
+        [Hscheduled [_Hready [Hproposed_ready Hentered]]]].
     repeat split; assumption.
   Qed.
 
@@ -9250,7 +9310,9 @@ Section McpCadenceLivenessProofs.
       (outputs, conductor') ->
     acs_conductor_initial_progress_invariant conductor'.
   Proof.
-    intros [Hpositive [Hscheduled Hentered]] Hpropose.
+    intros
+      [Hpositive [Hscheduled [Hproposed_ready Hentered]]]
+      Hpropose.
     unfold acs_conductor_maybe_propose in Hpropose.
     destruct
       (acs_conductor_ready conductor_config conductor &&
@@ -9277,6 +9339,12 @@ Section McpCadenceLivenessProofs.
         simpl.
         rewrite Hcurrent.
         apply acs_conductor_member_add_slot_same.
+      }
+      split.
+      {
+        intros _Hcurrent _Hproposed.
+        apply Bool.andb_true_iff in Hguard.
+        exact (proj1 Hguard).
       }
       {
         intros Htwo.
@@ -9306,6 +9374,10 @@ Section McpCadenceLivenessProofs.
         apply Bool.negb_false_iff in Hguard.
         exact Hguard.
       }
+      split.
+      {
+        exact Hproposed_ready.
+      }
       {
         exact Hentered.
       }
@@ -9323,7 +9395,9 @@ Section McpCadenceLivenessProofs.
     acs_conductor_initial_progress_invariant conductor'.
   Proof.
     intros
-      [Hpositive [Hscheduled [Hready_proposed Hentered_proposed]]]
+      [Hpositive
+        [Hscheduled
+          [Hready_proposed [Hproposed_ready Hentered_proposed]]]]
       Henter.
     unfold acs_conductor_maybe_enter_decided_window in Henter.
     destruct
@@ -9351,6 +9425,12 @@ Section McpCadenceLivenessProofs.
       split.
       {
         intros Hcurrent _Hready_after.
+        change (window = 1) in Hcurrent.
+        lia.
+      }
+      split.
+      {
+        intros Hcurrent _Hproposed_after.
         change (window = 1) in Hcurrent.
         lia.
       }
@@ -9441,7 +9521,9 @@ Section McpCadenceLivenessProofs.
         acs_conductor_initial_progress_shape marked).
     {
       destruct Hinvariant as
-        [Hpositive [Hscheduled [_Hready Hentered]]].
+        [Hpositive
+          [Hscheduled
+            [_Hready [Hproposed_ready Hentered]]]].
       unfold acs_conductor_initial_progress_shape.
       subst marked.
       split.
@@ -9457,6 +9539,28 @@ Section McpCadenceLivenessProofs.
           (acs_scheduled_slots conductor =
            acs_conductor_initial_window_slots conductor_config).
         exact (Hscheduled Hcurrent).
+      }
+      split.
+      {
+        intros Hcurrent Hproposed.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true)
+          in Hproposed.
+        eapply acs_conductor_ready_completed_superset
+          with (conductor := conductor).
+        {
+          reflexivity.
+        }
+        {
+          intros slot_no Hmember.
+          apply acs_conductor_member_add_slot_preserve.
+          exact Hmember.
+        }
+        {
+          exact (Hproposed_ready Hcurrent Hproposed).
+        }
       }
       {
         intros Htwo.
@@ -9507,7 +9611,8 @@ Section McpCadenceLivenessProofs.
         acs_conductor_initial_progress_invariant recorded).
     {
       destruct Hinvariant as
-        [Hpositive [Hscheduled [Hready Hentered]]].
+        [Hpositive
+          [Hscheduled [Hready [Hproposed_ready Hentered]]]].
       unfold acs_conductor_initial_progress_invariant.
       subst recorded.
       split.
@@ -9535,6 +9640,18 @@ Section McpCadenceLivenessProofs.
           (acs_conductor_member
              2 (acs_proposed_windows conductor) = true).
         exact (Hready Hcurrent Hready_recorded).
+      }
+      split.
+      {
+        intros Hcurrent Hproposed.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true)
+          in Hproposed.
+        change
+          (acs_conductor_ready conductor_config conductor = true).
+        exact (Hproposed_ready Hcurrent Hproposed).
       }
       {
         intros Htwo.
@@ -10064,6 +10181,12 @@ Section McpCadenceLivenessProofs.
         (acs_conductor_initial_window_not_ready
            Hthreshold_positive Hthreshold_below_window)
         in Hready.
+      discriminate.
+    }
+    split.
+    {
+      intros _ Hproposed.
+      simpl in Hproposed.
       discriminate.
     }
     {
@@ -10851,7 +10974,9 @@ Section McpCadenceLivenessProofs.
     {
       destruct Hprogress as
         [Hcurrent_positive
-          [Hscheduled [Hready_proposed Hentered_proposed]]].
+          [Hscheduled
+            [Hready_proposed
+              [_Hproposed_ready Hentered_proposed]]]].
       destruct
         (Nat.eq_dec
            (acs_current_window (cls_conductor st_final)) 1)
