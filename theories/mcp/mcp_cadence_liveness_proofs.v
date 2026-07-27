@@ -18870,6 +18870,413 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_feed_chorus_completions_proposal_enters_pending_window
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) ->
+    window <=
+      acs_current_window
+        (cr_conductor
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators conductor_config acs_decision_delay
+              me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output rest IH];
+      intros conductor acs Hpending Hproposal.
+    {
+      simpl in Hproposal.
+      contradiction.
+    }
+    destruct output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions] in Hproposal |- *;
+      try (eapply IH; eauto).
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input] in Hproposal |- *.
+    rewrite Hcompletion in Hproposal |- *.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now conductor_outputs conductor_after acs)
+      as routed eqn:Hrouted.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      assert
+        (Hconductor_proposal :
+          In
+            (AcsCOutputAcsPropose window first_slot)
+            conductor_outputs).
+      {
+        rewrite Hrouted in Hproposal.
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      pose proof
+        (acs_conductor_completion_proposal_enters_pending_window
+           now completed_slot window first_slot
+           (pairs:=pairs) conductor
+           (conductor':=conductor_after)
+           (conductor_outputs:=conductor_outputs)
+           Hpending Hconductor_proposal Hcompletion)
+        as Hentered.
+      pose proof
+        (cadence_route_conductor_outputs_current_window_monotone
+           me now conductor_outputs conductor_after acs)
+        as Hrouted_monotone.
+      rewrite <- Hrouted in Hrouted_monotone.
+      pose proof
+        (cadence_feed_chorus_completions_current_window_monotone
+           me now rest (cr_conductor routed) (cr_acs routed))
+        as Hrest_monotone.
+      change
+        (window <=
+          acs_current_window
+            (cr_conductor
+               (@cadence_feed_chorus_completions
+                  Validator Payload Root Chunk MerkleProof Share Sig
+                  FastCommitCert MvbaCert _
+                  validators conductor_config acs_decision_delay
+                  me now rest (cr_conductor routed) (cr_acs routed)))).
+      lia.
+    }
+    {
+      assert
+        (Hpending_after :
+          acs_conductor_lookup_decision
+            window
+            (acs_pending_decisions (cr_conductor routed)) =
+          Some pairs).
+      {
+        rewrite Hrouted.
+        rewrite cadence_route_conductor_outputs_pending_decisions.
+        rewrite
+          (acs_conductor_after_completion_pending_decisions
+             completed_slot now conductor
+             (conductor':=conductor_after)
+             (outputs:=conductor_outputs)
+             Hcompletion).
+        exact Hpending.
+      }
+      eapply IH;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_proposal_enters_pending_window
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    window <= acs_current_window (cls_conductor st').
+  Proof.
+    intros Hfinish Hpending Hproposal.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timer_commands;
+      clear Hfinish.
+    simpl in Hproposal |- *.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      apply in_map_iff in Hproposal.
+      destruct Hproposal as [mcp_output [Himpossible _Hin]].
+      discriminate Himpossible.
+    }
+    pose proof
+      (cadence_feed_chorus_completions_proposal_enters_pending_window
+         me now mcp_outputs window first_slot
+         (pairs:=pairs) conductor acs Hpending)
+      as Hentered.
+    {
+      rewrite <- Hrouted in Hentered.
+      exact (Hentered Hproposal).
+    }
+  Qed.
+
+  Lemma cadence_honest_net_handler_proposal_enters_pending_window
+      (now : LocalTime) (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    cadence_honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input
+      try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions (cls_conductor st)) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    window <= acs_current_window (cls_conductor st').
+  Proof.
+    intros Hhandler Hpending Hproposal.
+    destruct msg as [chorus_msg | acs_msg];
+      unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+        in Hhandler.
+    {
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply cadence_finish_chorus_step_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs st_final] timer_commands] eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_finish_acs_step_no_acs_proposal;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_proposal_enters_pending_window
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    cadence_honest_input_handler
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay me inp st =
+      (outputs, st', sent) ->
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions (cls_conductor st)) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    window <= acs_current_window (cls_conductor st').
+  Proof.
+    intros Hhandler Hpending Hproposal.
+    destruct inp as [proposal | now s mb cert];
+      cbn [cadence_honest_input_handler] in Hhandler.
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hproposal.
+      apply in_map_iff in Hproposal.
+      destruct Hproposal as [mcp_output [Himpossible _Hin]].
+      discriminate Himpossible.
+    }
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply cadence_finish_chorus_step_proposal_enters_pending_window;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_proposal_enters_pending_window
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_fast_metablock valid_fast_commit_certificate
+      valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timers) ->
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions (cls_conductor st)) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    window <= acs_current_window (cls_conductor st').
+  Proof.
+    intros Hhandler Hpending Hproposal.
+    destruct tm as [chorus_timer | s | decision_window];
+      cbn [cadence_honest_timer_handler] in Hhandler.
+    {
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply cadence_finish_chorus_step_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate conductor_config
+           me (slot_number s) (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs st_final] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      eapply cadence_finish_chorus_step_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer
+           validators decision_window (cls_acs st))
+        as [acs_outputs acs'].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs st_final] timer_commands] eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_finish_acs_step_no_acs_proposal;
+        eauto.
+    }
+  Qed.
+
   Lemma cadence_feed_chorus_completions_without_completed
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
