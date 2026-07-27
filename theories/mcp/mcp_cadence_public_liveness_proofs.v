@@ -11739,6 +11739,61 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_initialized_prior_decision_pending_entry
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (v : Validator)
+      (st : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (window : nat) (pairs : list (Validator * nat))
+      (decision_event : CadencePublicEventT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    In decision_event tr ->
+    @event_outputs CadencePublicTimedParamsT v
+      (COutputAcs (CAcsOutputDecided window pairs))
+      decision_event ->
+    In (window, pairs)
+      (acs_pending_decisions (cls_conductor st)).
+  Proof.
+    intros Hexec Hhonest Hstate Hin_decision Hdecision.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net tr decision_event Hexec Hin_decision)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct
+      (@cadence_initial_honest_node_state_shape
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT CadenceByzantineDataT
+         node_is_honest cadence_public_byzantine_init v Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_state) v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    destruct
+      (cadence_timed_step_acs_decision_records_pending_for_node
+         (net:=net_before) (net':=net_after)
+         (ev:=decision_event) v (st:=st_before) window pairs
+         Hstep Hstate_before Hdecision)
+      as [st_after [Hstate_after Hentry_after]].
+    assert (Hstarted_after : In v (tn_started net_after)).
+    {
+      eapply cadence_timed_step_event_outputs_started_after;
+        eauto.
+    }
+    eapply
+      cadence_timed_step_star_pending_entries_preserved_for_started_node;
+      eauto.
+  Qed.
+
   Lemma cadence_public_acs_common_decision_from_all_honest_proposals
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
