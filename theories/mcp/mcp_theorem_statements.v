@@ -1445,6 +1445,26 @@ Section McpTheoremStatements.
     valid_fallback_vote (fallback_vote_voter vote) vote = true.
 
   (**
+    Every fallback-vote packet actually emitted by an honest validator is
+    signed for that validator and accepted by the fallback-vote verifier.
+
+    This predicate is deliberately trace-scoped.  Honest handlers can be
+    applied as Gallina functions to arbitrary malformed local states, but only
+    states reached by an initialized execution matter to protocol liveness.
+    The executable Cadence composition proves this property from its handler
+    invariant; it is not a public progress assumption.
+  *)
+  Definition mcp_honest_fallback_packets_verify
+      (tr : list McpEventT) : Prop :=
+    forall ev p vote,
+      In ev tr ->
+      In p (@event_sent_packets McpTimedParamsT ev) ->
+      honest_node (tp_sender p) ->
+      tp_body p = MMsgFallbackVote vote ->
+      fallback_vote_voter vote = tp_sender p /\
+      valid_fallback_vote (tp_sender p) vote = true.
+
+  (**
     A local commit-vote list contains a quorum for [entries] when some sublist
     of that local list has quorum size, distinct voter identities, and every
     element is a valid commit vote for the same slot and entries.  This permits
@@ -1714,19 +1734,13 @@ Section McpTheoremStatements.
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
     (**
-      Fallback votes produced by honest handlers pass the abstract fallback
-      verifier.
+      Fallback votes actually emitted by honest handlers pass the abstract
+      fallback verifier.  Unlike the former arbitrary-state premise, this does
+      not require verifier acceptance for votes manufactured from unreachable
+      malformed local states.
     *)
-    mcp_liveness_honest_fallback_votes_verify :
-      forall v s slot_state,
-        honest_node v ->
-        valid_fallback_vote v
-          (@fallback_vote_for
-             Validator Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _ validators
-             fallback_reencoded_chunk fallback_reencoded_merkle_proof
-             fallback_decoded_root sign_fallback_entry sign_fallback_slot
-             v s slot_state) = true;
+    mcp_liveness_honest_fallback_packets_verify :
+      mcp_honest_fallback_packets_verify tr;
     (**
       Any meta-block accepted as a fast meta-block is also externally valid for
       MVBA.  This is a consistency contract between the two abstract verifiers,

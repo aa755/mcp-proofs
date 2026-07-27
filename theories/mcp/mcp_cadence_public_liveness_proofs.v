@@ -283,6 +283,260 @@ Section CadencePublicLiveness.
       cadence_public_byzantine_timer_handler local_clock
       source_trace watched_slot.
 
+  Lemma cadence_fallback_signed_evidence_valid
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (proposer : Validator)
+      (item : Validator * @Evidence Validator Root Sig)
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    (forall root proposer_signature,
+      fallback_decoded_root
+        me s proposer
+        (mss_votes slot_state) (mss_chunks slot_state) =
+          Some (root, proposer_signature) ->
+      proposer_signature =
+        cadence_validator_sign_proposal_root proposer s root) ->
+    fallback_signed_evidence_and_messages_for_proposer
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      me s slot_state proposer = (item, messages) ->
+    fst item = proposer /\
+    fallback_vote_evidence_valid
+      validators
+      cadence_validator_sign_proposal_root
+      cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      s me (fst item) (snd item) = true.
+  Proof.
+    intros Hdecoded Hresult.
+    unfold fallback_signed_evidence_and_messages_for_proposer in Hresult.
+    destruct
+      (fallback_decoded_root
+         me s proposer
+         (mss_votes slot_state) (mss_chunks slot_state))
+      as [[root proposer_signature] |] eqn:Hroot.
+    {
+      inversion Hresult; subst item messages; clear Hresult.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        unfold fallback_vote_evidence_valid.
+        cbn.
+        repeat rewrite bool_decide_eq_true_2 by reflexivity.
+        rewrite (Hdecoded root proposer_signature eq_refl).
+        rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+    }
+    {
+      unfold fallback_signed_evidence_for_proposer,
+        fallback_entry_and_proposer_signature in Hresult.
+      rewrite Hroot in Hresult.
+      inversion Hresult; subst item messages; clear Hresult.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        unfold fallback_vote_evidence_valid.
+        cbn.
+        repeat rewrite bool_decide_eq_true_2 by reflexivity.
+        reflexivity.
+      }
+    }
+  Qed.
+
+  Lemma cadence_fallback_evidence_and_messages_valid
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (proposers : list Validator)
+      (evidence : list (Validator * @Evidence Validator Root Sig))
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry
+      s (mss_evidence slot_state) ->
+    (forall proposer root proposer_signature,
+      fallback_decoded_root
+        me s proposer
+        (mss_votes slot_state) (mss_chunks slot_state) =
+          Some (root, proposer_signature) ->
+      proposer_signature =
+        cadence_validator_sign_proposal_root proposer s root) ->
+    fallback_evidence_and_messages_for_proposers
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      me s slot_state proposers = (evidence, messages) ->
+    List.map fst evidence = proposers /\
+    Forall
+      (fun item =>
+        fallback_vote_evidence_valid
+          validators
+          cadence_validator_sign_proposal_root
+          cadence_validator_sign_entry
+          cadence_validator_sign_fallback_entry
+          s me (fst item) (snd item) = true)
+      evidence.
+  Proof.
+    intros Hstate Hdecoded.
+    revert evidence messages.
+    induction proposers as [|proposer rest IH];
+      intros evidence messages Hresult.
+    {
+      inversion Hresult; subst evidence messages.
+      split; [reflexivity | constructor].
+    }
+    {
+      simpl in Hresult.
+      destruct
+        (fallback_evidence_and_messages_for_proposers
+           validators fallback_reencoded_chunk
+           fallback_reencoded_merkle_proof fallback_decoded_root
+           cadence_validator_sign_fallback_entry
+           me s slot_state rest)
+        as [rest_evidence rest_messages] eqn:Hrest.
+      destruct (IH rest_evidence rest_messages eq_refl)
+        as [Hrest_keys Hrest_valid].
+      destruct (lookup_evidence proposer (mss_evidence slot_state))
+        as [old |] eqn:Hold.
+      {
+        destruct old.
+        {
+          inversion Hresult; subst evidence messages.
+          split.
+          {
+            simpl.
+            rewrite Hrest_keys.
+            reflexivity.
+          }
+          {
+            constructor.
+            {
+              exact (Hstate proposer _ Hold).
+            }
+            {
+              exact Hrest_valid.
+            }
+          }
+        }
+        all:
+          destruct
+            (fallback_signed_evidence_and_messages_for_proposer
+               validators fallback_reencoded_chunk
+               fallback_reencoded_merkle_proof fallback_decoded_root
+               cadence_validator_sign_fallback_entry
+               me s slot_state proposer)
+            as [item item_messages] eqn:Hitem;
+          cbn in Hresult;
+          inversion Hresult; subst evidence messages;
+          destruct
+            (@cadence_fallback_signed_evidence_valid
+               me s slot_state proposer item item_messages
+               (Hdecoded proposer) Hitem)
+            as [Hitem_key Hitem_valid];
+          split.
+        all:
+          try solve
+            [ simpl;
+              rewrite Hitem_key, Hrest_keys;
+              reflexivity ].
+        all:
+          constructor; [exact Hitem_valid | exact Hrest_valid].
+      }
+      {
+        destruct
+          (fallback_signed_evidence_and_messages_for_proposer
+             validators fallback_reencoded_chunk
+             fallback_reencoded_merkle_proof fallback_decoded_root
+             cadence_validator_sign_fallback_entry
+             me s slot_state proposer)
+          as [item item_messages] eqn:Hitem.
+        cbn in Hresult.
+        inversion Hresult; subst evidence messages.
+        destruct
+          (@cadence_fallback_signed_evidence_valid
+             me s slot_state proposer item item_messages
+             (Hdecoded proposer) Hitem)
+          as [Hitem_key Hitem_valid].
+        split.
+        {
+          simpl.
+          rewrite Hitem_key, Hrest_keys.
+          reflexivity.
+        }
+        {
+          constructor; [exact Hitem_valid | exact Hrest_valid].
+        }
+      }
+    }
+  Qed.
+
+  Lemma cadence_fallback_vote_and_messages_valid
+      (me : Validator) (s : SlotT)
+      (slot_state :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (vote : FallbackVoteMessageT)
+      (messages : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    In me validators ->
+    fallback_harvested_valid
+      validators cadence_validator_sign_entry
+      s (mss_evidence slot_state) ->
+    (forall proposer root proposer_signature,
+      fallback_decoded_root
+        me s proposer
+        (mss_votes slot_state) (mss_chunks slot_state) =
+          Some (root, proposer_signature) ->
+      proposer_signature =
+        cadence_validator_sign_proposal_root proposer s root) ->
+    fallback_vote_and_messages_for
+      validators fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof fallback_decoded_root
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      me s slot_state = (vote, messages) ->
+    cadence_valid_fallback_vote me vote = true.
+  Proof.
+    intros Hmember Hstate Hdecoded Hresult.
+    unfold fallback_vote_and_messages_for in Hresult.
+    destruct
+      (fallback_evidence_and_messages_for_proposers
+         validators fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         cadence_validator_sign_fallback_entry
+         me s slot_state (slot_proposers s))
+      as [evidence redisseminated] eqn:Hevidence.
+    inversion Hresult; subst vote messages; clear Hresult.
+    destruct
+      (@cadence_fallback_evidence_and_messages_valid
+         me s slot_state (slot_proposers s)
+         evidence redisseminated Hstate Hdecoded Hevidence)
+      as [Hkeys Hitems].
+    unfold cadence_valid_fallback_vote, concrete_valid_fallback_vote.
+    cbn.
+    assert (Hmemberb : validator_member validators me = true).
+    {
+      apply validator_member_true_iff.
+      exact Hmember.
+    }
+    rewrite Hmemberb.
+    repeat rewrite bool_decide_eq_true_2 by reflexivity.
+    rewrite bool_decide_eq_true_2 by exact Hkeys.
+    apply List.forallb_forall.
+    rewrite Forall_forall in Hitems.
+    exact Hitems.
+  Qed.
+
   Lemma cadence_concrete_fast_metablock_mvba_valid
       (mb : MetaBlockT) :
     cadence_valid_fast_metablock mb = true ->

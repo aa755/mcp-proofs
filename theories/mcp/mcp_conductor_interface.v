@@ -1865,16 +1865,9 @@ Section McpConductorInterface.
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
-    mcp_liveness_module_honest_fallback_votes_verify :
-      forall v s slot_state,
-        honest_node node_is_honest v ->
-        valid_fallback_vote v
-          (@fallback_vote_for
-             Validator Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _ validators
-             fallback_reencoded_chunk fallback_reencoded_merkle_proof
-             fallback_decoded_root sign_fallback_entry sign_fallback_slot
-             v s slot_state) = true;
+    mcp_liveness_module_honest_fallback_packets_verify :
+      mcp_honest_fallback_packets_verify
+        validators node_is_honest local_clock valid_fallback_vote tr;
     mcp_liveness_module_fast_metablock_mvba_valid :
       forall mb,
         valid_fast_metablock mb = true ->
@@ -2017,8 +2010,8 @@ Section McpConductorInterface.
         mcp_liveness_module_honest_votes_verify Hmodule;
       mcp_liveness_honest_commit_votes_verify :=
         mcp_liveness_module_honest_commit_votes_verify Hmodule;
-      mcp_liveness_honest_fallback_votes_verify :=
-        mcp_liveness_module_honest_fallback_votes_verify Hmodule;
+      mcp_liveness_honest_fallback_packets_verify :=
+        mcp_liveness_module_honest_fallback_packets_verify Hmodule;
       mcp_liveness_fast_metablock_mvba_valid :=
         mcp_liveness_module_fast_metablock_mvba_valid Hmodule;
       mcp_liveness_valid_fast_metablock_fast_qc_shape :=
