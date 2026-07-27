@@ -16486,6 +16486,280 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Definition cadence_local_entered_windows_have_pending
+      (st : CadenceLocalStateT) : Prop :=
+    cadence_entered_windows_have_pending_decisions
+      (cls_conductor st).
+
+  Lemma cadence_honest_net_handler_entered_pending
+      (now : LocalTime) (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_local_entered_windows_have_pending st ->
+    cadence_honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input
+      try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    cadence_local_entered_windows_have_pending st'.
+  Proof.
+    intros Hentered Hhandler.
+    destruct msg as [chorus_msg | acs_msg];
+      unfold cadence_honest_net_handler,
+        cadence_honest_net_handler_full in Hhandler.
+    {
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_chorus_step_entered_pending;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_acs_handle_message
+           validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs cadence_state] timer_commands]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_acs_step_entered_pending;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_entered_pending
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_local_entered_windows_have_pending st ->
+    cadence_honest_input_handler
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    cadence_local_entered_windows_have_pending st'.
+  Proof.
+    intros Hentered Hhandler.
+    destruct inp as [proposal | now s mb cert];
+      cbn [cadence_honest_input_handler] in Hhandler.
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      exact Hentered.
+    }
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_chorus_step_entered_pending;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_entered_pending
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_local_entered_windows_have_pending st ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_fast_commit_certificate
+      valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_local_entered_windows_have_pending st'.
+  Proof.
+    intros Hentered Hhandler.
+    destruct tm as [chorus_timer | s | window];
+      cbn [cadence_honest_timer_handler] in Hhandler.
+    {
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_entered_pending;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate conductor_config
+           me (slot_number s)
+           (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_entered_pending;
+        eauto.
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer
+           validators window (cls_acs st))
+        as [acs_outputs acs'].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs cadence_state] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_acs_step_entered_pending;
+        eauto.
+    }
+  Qed.
+
+  Lemma cadence_honest_startup_handler_entered_pending
+      (me : Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT)) :
+    cadence_honest_startup_handler
+      validators conductor_config acs_decision_delay me st =
+      (outputs, st', sent, timers) ->
+    cadence_local_entered_windows_have_pending st'.
+  Proof.
+    intros Hhandler.
+    unfold cadence_honest_startup_handler in Hhandler.
+    destruct
+      (acs_conductor_startup conductor_config 0)
+      as [conductor_outputs conductor_start] eqn:Hstartup.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay me 0
+         conductor_outputs conductor_start (cls_acs st))
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hhandler; subst outputs st' sent timers; clear Hhandler.
+    unfold cadence_local_entered_windows_have_pending.
+    simpl.
+    change
+      (cadence_entered_windows_have_pending_decisions
+         (cr_conductor
+            {|
+              cr_outputs := routed_outputs;
+              cr_conductor := routed_conductor;
+              cr_acs := routed_acs;
+              cr_sent := routed_sent;
+              cr_timer_commands := routed_timers;
+            |})).
+    rewrite Hrouted.
+    apply cadence_route_conductor_outputs_entered_pending.
+    unfold acs_conductor_startup in Hstartup.
+    inversion Hstartup; subst conductor_start; clear Hstartup.
+    intros window Htwo Hle.
+    simpl in Hle.
+    lia.
+  Qed.
+
   Lemma cadence_timed_step_acs_decision_no_proposal_for_node
       (net net' : CadenceNetworkT) (ev : CadenceEventT)
       (v : Validator) (st : CadenceLocalStateT)
