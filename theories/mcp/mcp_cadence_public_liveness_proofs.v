@@ -23,6 +23,7 @@ Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_stale_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
@@ -14707,6 +14708,245 @@ Section CadencePublicLiveness.
     }
     {
       exact Hproposal_output.
+    }
+  Qed.
+
+  (**
+    Before the last slot of the preceding window starts, the executable
+    Conductor cannot jump over a slot when proposing the successor window.
+    The recursion follows the concrete list of Chorus completion outputs:
+    each completion may make Conductor ready, emit the proposal, and route an
+    already-buffered ACS decision.  The public-history invariant identifies
+    the current window's last slot, while ACS agreement identifies it with
+    [previous_pairs].
+  *)
+  Lemma cadence_public_feed_chorus_completions_target_proposal_contiguous
+      (tr : list CadencePublicEventT)
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs :
+        list (@McpOutput Validator Payload Root Sig))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    CadenceConductorSafetyEnvironment tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    now <=
+      acs_conductor_slot_start
+        conductor_config
+        (acs_conductor_decision_first_slot
+           conductor_config previous_pairs +
+         acs_conductor_window_size conductor_config - 1) ->
+    (forall decision_window pairs,
+      In
+        (COutputAcs (CAcsOutputDecided decision_window pairs))
+        (cr_outputs
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCertT MvbaCert _
+              validators conductor_config acs_decision_delay me now
+              mcp_outputs conductor acs)) ->
+      cadence_public_acs_decision_seen
+        tr decision_window pairs) ->
+    In
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert _
+            validators conductor_config acs_decision_delay me now
+            mcp_outputs conductor acs)) ->
+    first_slot =
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_window_size conductor_config.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|mcp_output rest IH];
+      intros conductor acs Horacle Henv Hhistory Hprevious Hwindow
+        Hbefore_last Hseen Hproposal.
+    {
+      contradiction.
+    }
+    destruct mcp_output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions] in Hproposal |- *;
+      try (eapply IH; eauto; fail).
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input] in Hproposal |- *.
+    rewrite Hcompletion in Hproposal.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         conductor_outputs conductor_after acs)
+      as routed_conductor eqn:Hrouted.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         rest
+         (cr_conductor routed_conductor)
+         (cr_acs routed_conductor))
+      as routed_rest eqn:Hrest.
+    change
+      (In
+         (COutputConductor
+            (AcsCOutputAcsPropose window first_slot))
+         (cr_outputs routed_conductor ++ cr_outputs routed_rest))
+      in Hproposal.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      assert
+        (Hconductor_proposal :
+          In
+            (AcsCOutputAcsPropose window first_slot)
+            conductor_outputs).
+      {
+        rewrite Hrouted in Hproposal.
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      pose proof
+        (acs_conductor_after_completion_output_next_window
+           conductor_config completed_slot now conductor
+           (conductor':=conductor_after)
+           (outputs:=conductor_outputs)
+           window first_slot Hcompletion Hconductor_proposal)
+        as Hnext_window.
+      destruct
+        (cadence_public_history_current_last Hhistory)
+        as [[Hinitial_window Hinitial_last] |
+            [current_pairs
+              [Hcurrent_window
+                [Hcurrent_seen Hcurrent_last]]]].
+      {
+        lia.
+      }
+      assert
+        (Hprevious_window :
+          Nat.pred window = acs_current_window conductor)
+        by lia.
+      rewrite Hprevious_window in Hprevious.
+      pose proof
+        (cadence_public_acs_decision_seen_agree
+           Henv Hcurrent_seen Hprevious)
+        as Hfirst_slots_agree.
+      pose proof
+        (cadence_conductor_safety_acs_decisions_positive Henv)
+        as Hpositive_decisions.
+      destruct Hcurrent_seen as
+        [decision_validator
+          [decision_event
+            [Hdecision_honest
+              [Hdecision_in Hdecision_output]]]].
+      pose proof
+        (Hpositive_decisions
+           decision_validator decision_event
+           (acs_current_window conductor) current_pairs
+           Hdecision_honest Hdecision_in Hdecision_output)
+        as Hfirst_positive.
+      pose proof
+        (cadence_conductor_safety_schedule_config_wf Henv)
+        as Hconfig_wf.
+      destruct Hconfig_wf
+        as [Hwindow_size_positive _Hconfig_rest].
+      assert
+        (Hcurrent_last_positive :
+          0 < acs_conductor_current_last conductor)
+        by lia.
+      assert
+        (Hbefore_current_last :
+          now <=
+            acs_conductor_slot_start
+              conductor_config
+              (acs_conductor_current_last conductor)).
+      {
+        rewrite Hcurrent_last.
+        rewrite Hfirst_slots_agree.
+        exact Hbefore_last.
+      }
+      pose proof
+        (acs_conductor_after_completion_proposal_contiguous
+           (cfg:=conductor_config)
+           completed_slot (now:=now) conductor
+           (outputs:=conductor_outputs)
+           (st':=conductor_after)
+           window first_slot
+           Horacle Hcurrent_last_positive Hbefore_current_last
+           Hcompletion Hconductor_proposal)
+        as Hcontiguous.
+      lia.
+    }
+    {
+      eapply
+        (IH
+           (cr_conductor routed_conductor)
+           (cr_acs routed_conductor));
+        try eassumption.
+      {
+        rewrite Hrouted.
+        eapply cadence_route_conductor_outputs_public_history.
+        {
+          exact Henv.
+        }
+        {
+          eapply acs_conductor_public_history_after_completion.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhistory.
+          }
+          {
+            exact Hcompletion.
+          }
+        }
+        {
+          intros decision_window pairs Hin.
+          apply Hseen.
+          cbn
+            [cadence_feed_chorus_completions
+             acs_conductor_handle_input].
+          rewrite Hcompletion.
+          apply in_or_app.
+          left.
+          exact Hin.
+        }
+      }
+      {
+        intros decision_window pairs Hin.
+        apply Hseen.
+        cbn
+          [cadence_feed_chorus_completions
+           acs_conductor_handle_input].
+        rewrite Hcompletion.
+        apply in_or_app.
+        right.
+        rewrite <- Hrouted.
+        exact Hin.
+      }
+      {
+        rewrite Hrest in Hproposal.
+        exact Hproposal.
+      }
     }
   Qed.
 
