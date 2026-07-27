@@ -13326,6 +13326,88 @@ Section McpCadenceLivenessProofs.
     repeat split; assumption.
   Qed.
 
+  Lemma acs_conductor_completed_firstn_lower_bound
+      (scheduled completed : list nat) (prefix : nat) :
+    prefix <= length scheduled ->
+    (forall slot_no,
+      In slot_no (firstn prefix scheduled) ->
+      acs_conductor_member slot_no completed = true) ->
+    prefix <=
+      acs_conductor_completed_prefix_length scheduled completed.
+  Proof.
+    revert scheduled.
+    induction prefix as [|prefix IH];
+      intros scheduled Hprefix_le Hcompleted.
+    {
+      lia.
+    }
+    destruct scheduled as [|slot_no rest].
+    {
+      simpl in Hprefix_le.
+      lia.
+    }
+    cbn [firstn acs_conductor_completed_prefix_length].
+    assert
+      (Hslot_completed :
+        acs_conductor_member slot_no completed = true).
+    {
+      apply Hcompleted.
+      simpl.
+      left.
+      reflexivity.
+    }
+    rewrite Hslot_completed.
+    assert
+      (Hrest :
+        prefix <=
+          acs_conductor_completed_prefix_length rest completed).
+    {
+      apply IH.
+      {
+        simpl in Hprefix_le.
+        lia.
+      }
+      {
+        intros lower Hin.
+        apply Hcompleted.
+        simpl.
+        right.
+        exact Hin.
+      }
+    }
+    lia.
+  Qed.
+
+  (**
+    Readiness follows once a sufficiently long prefix of the accumulated
+    schedule is complete.  Unlike the initial-window lemma below, this form is
+    suitable for the induction over later windows because the schedule also
+    contains every previously entered window.
+  *)
+  Lemma acs_conductor_completed_firstn_ready
+      (conductor : @AcsConductorState Validator) (prefix : nat) :
+    prefix <= length (acs_scheduled_slots conductor) ->
+    length (acs_scheduled_slots conductor) - prefix <=
+      acs_conductor_window_size conductor_config -
+      acs_conductor_readiness_threshold conductor_config ->
+    (forall slot_no,
+      In slot_no (firstn prefix (acs_scheduled_slots conductor)) ->
+      acs_conductor_member
+        slot_no (acs_completed_slots conductor) = true) ->
+    acs_conductor_ready conductor_config conductor = true.
+  Proof.
+    intros Hprefix Hremaining Hcompleted.
+    unfold acs_conductor_ready.
+    apply Nat.leb_le.
+    pose proof
+      (acs_conductor_completed_firstn_lower_bound
+         (acs_scheduled_slots conductor)
+         (acs_completed_slots conductor)
+         (prefix:=prefix) Hprefix Hcompleted)
+      as Hcompleted_prefix.
+    lia.
+  Qed.
+
   Lemma acs_conductor_completed_prefix_range_lower_bound
       (first prefix total : nat) (completed : list nat) :
     prefix <= total ->
