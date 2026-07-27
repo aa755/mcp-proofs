@@ -11218,4 +11218,186 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
+  Lemma cadence_public_readiness_threshold_positive
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    0 < acs_conductor_readiness_threshold conductor_config.
+  Proof.
+    intros Henv.
+    pose proof
+      (cadence_public_liveness_recovery_timing Henv)
+      as Htiming.
+    pose proof
+      (cadence_public_network_delta_positive Htiming)
+      as Hdelta_positive.
+    pose proof
+      (cadence_public_readiness_absorbs_totality_and_acs Htiming)
+      as Hreadiness.
+    destruct
+      (acs_conductor_readiness_threshold conductor_config);
+      simpl in Hreadiness;
+      lia.
+  Qed.
+
+  Lemma cadence_public_initial_slot_open_cutoff_from_base
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (slot_no : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_public_initial_slot_open_cutoff GST timer_lag slot_no <=
+    Nat.max
+      GST
+      (slot_start network_delta
+         (acs_slot_at conductor_config slot_no)) +
+      conductor_open_lag.
+  Proof.
+    intros Henv.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    pose proof
+      (cadence_public_liveness_recovery_timing Henv)
+      as Htiming.
+    pose proof
+      (cadence_public_timer_open_bound Htiming)
+      as Htimer_open.
+    unfold cadence_timer_reaction_lag in Htimer_open.
+    unfold cadence_public_initial_slot_open_cutoff.
+    unfold acs_conductor_schedule_time, acs_conductor_slot_start.
+    rewrite
+      (cadence_public_slot_schedule_network_delta_matches Hschedule).
+    rewrite
+      (cadence_public_slot_schedule_clock_epsilon_matches Hschedule).
+    rewrite Nat.max_0_l.
+    destruct
+      (Nat.max_spec
+         GST
+         (slot_start network_delta
+            (acs_slot_at conductor_config slot_no) +
+          clock_epsilon))
+      as [[_ Hleft] | [_ Hleft]];
+      rewrite Hleft.
+    all:
+      destruct
+        (Nat.max_spec
+           GST
+           (slot_start network_delta
+              (acs_slot_at conductor_config slot_no)))
+        as [[_ Hright] | [_ Hright]];
+      rewrite Hright;
+      lia.
+  Qed.
+
+  Lemma cadence_public_initial_slot_completion_before_recovery
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (slot_no : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    In slot_no
+      (acs_conductor_range_from
+         1 (acs_conductor_readiness_threshold conductor_config)) ->
+    cadence_public_one_shot_completion_deadline
+      GST timer_lag mvba_latency
+      (cadence_public_initial_slot_open_cutoff GST timer_lag slot_no)
+      (acs_slot_at conductor_config slot_no) <=
+    GST +
+      acs_conductor_window_size conductor_config * slot_period.
+  Proof.
+    intros Henv Hin.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    pose proof
+      (cadence_public_liveness_recovery_timing Henv)
+      as Htiming.
+    pose proof
+      (acs_conductor_range_from_in_bounds
+         1
+         (acs_conductor_readiness_threshold conductor_config)
+         slot_no Hin)
+      as [Hslot_positive Hslot_upper].
+    assert
+      (Hperiodic :
+        slot_start network_delta
+          (acs_slot_at conductor_config slot_no) =
+        (slot_no - 1) * slot_period).
+    {
+      exact
+        (cadence_public_periodic_slot_starts
+           Htiming Hslot_positive).
+    }
+    set
+      (base :=
+        Nat.max
+          GST
+          (slot_start network_delta
+             (acs_slot_at conductor_config slot_no))).
+    assert
+      (Hcompletion_base :
+        cadence_public_one_shot_completion_deadline
+          GST timer_lag mvba_latency
+          (cadence_public_initial_slot_open_cutoff
+             GST timer_lag slot_no)
+          (acs_slot_at conductor_config slot_no) <=
+        base +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency).
+    {
+      eapply cadence_public_one_shot_completion_deadline_from_base.
+      {
+        exact Henv.
+      }
+      {
+        eapply cadence_public_positive_slot_deadline_covers_network_delta.
+        {
+          exact Hschedule.
+        }
+        {
+          lia.
+        }
+      }
+      {
+        subst base.
+        apply Nat.le_max_l.
+      }
+      {
+        subst base.
+        apply Nat.le_max_r.
+      }
+      {
+        subst base.
+        exact
+          (cadence_public_initial_slot_open_cutoff_from_base
+             slot_no Henv).
+      }
+    }
+    pose proof
+      (cadence_public_window_pipeline_fits Htiming)
+      as Hpipeline.
+    assert
+      (Hbase :
+        base <= GST + (slot_no - 1) * slot_period).
+    {
+      subst base.
+      rewrite Hperiodic.
+      apply Nat.max_lub;
+        lia.
+    }
+    unfold cadence_open_to_complete_bound in Hcompletion_base, Hpipeline.
+    nia.
+  Qed.
+
 End CadencePublicLiveness.
