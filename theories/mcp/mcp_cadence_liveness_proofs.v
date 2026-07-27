@@ -10957,4 +10957,35 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_initial_completion_prefix_all_honest_propose_by_time
+      (Hthreshold_positive :
+        0 < acs_conductor_readiness_threshold conductor_config)
+      (Hthreshold_below_window :
+        acs_conductor_readiness_threshold conductor_config <
+        acs_conductor_window_size conductor_config)
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (t : GlobalTime) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    (forall v slot_no,
+      node_is_honest v = true ->
+      In slot_no
+        (acs_conductor_range_from
+           1 (acs_conductor_readiness_threshold conductor_config)) ->
+      cadence_slot_completed_by_time tr t v slot_no) ->
+    cadence_acs_all_honest_proposed_by_time tr t 2.
+  Proof.
+    intros Hexec Hcompleted v Hhonest.
+    unfold cadence_honest_node in Hhonest.
+    unfold cadence_acs_valid_proposal_by_time.
+    destruct
+      (cadence_initial_completion_prefix_proposes_window_two_by_time
+         Hthreshold_positive Hthreshold_below_window
+         Hexec Hhonest
+         (fun slot_no Hin_slot =>
+            Hcompleted v slot_no Hhonest Hin_slot))
+      as [first_slot [Hpositive Hproposed]].
+    exists first_slot.
+    split; assumption.
+  Qed.
+
 End McpCadenceLivenessProofs.
