@@ -8803,6 +8803,69 @@ Section McpCadenceLivenessProofs.
   Qed.
 
   (**
+    A completion that makes the current window ready leaves the next ACS
+    proposal recorded.  The subsequent pending-decision check may enter that
+    next window, but it does not remove the proposal record.
+  *)
+  Lemma acs_conductor_after_completion_ready_next_member
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    let marked :=
+      {|
+        acs_current_window := acs_current_window conductor;
+        acs_scheduled_slots := acs_scheduled_slots conductor;
+        acs_completed_slots :=
+          acs_conductor_add_slot
+            completed_slot (acs_completed_slots conductor);
+        acs_last_slots := acs_last_slots conductor;
+        acs_proposed_windows := acs_proposed_windows conductor;
+        acs_pending_decisions := acs_pending_decisions conductor;
+      |} in
+    acs_conductor_ready conductor_config marked = true ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    acs_conductor_member
+      (S (acs_current_window conductor))
+      (acs_proposed_windows conductor') = true.
+  Proof.
+    cbn zeta.
+    intros Hready Hcompletion.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    rewrite
+      (@acs_conductor_maybe_enter_pending_proposed_windows
+         Validator conductor_config now proposed entry_outputs entered
+         Henter).
+    change
+      (acs_conductor_member
+         (S (acs_current_window marked))
+         (acs_proposed_windows proposed) = true).
+    eapply acs_conductor_maybe_propose_ready_next_member;
+      eauto.
+  Qed.
+
+  (**
     If [acs_conductor_maybe_propose] newly records an ACS window, the same
     transition emits the corresponding proposal.  This is the local
     provenance fact needed to derive ACS participation from executable
