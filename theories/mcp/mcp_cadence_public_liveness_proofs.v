@@ -11400,4 +11400,92 @@ Section CadencePublicLiveness.
     nia.
   Qed.
 
+  Lemma cadence_public_initial_window_all_honest_propose_before_recovery
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    GST + acs_conductor_window_size conductor_config * slot_period <=
+      tn_time net ->
+    cadence_acs_all_honest_proposed_by_time
+      tr
+      (GST + acs_conductor_window_size conductor_config * slot_period)
+      2.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hhorizon.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    pose proof
+      (cadence_public_slot_schedule_config_wf Hschedule)
+      as Hconfig_wf.
+    destruct Hconfig_wf
+      as [Hwindow_positive [Hthreshold_below_window _]].
+    eapply cadence_initial_completion_prefix_all_honest_propose_by_time.
+    {
+      exact (cadence_public_readiness_threshold_positive Henv).
+    }
+    {
+      exact Hthreshold_below_window.
+    }
+    {
+      exact Hexec.
+    }
+    intros v slot_no Hhonest Hin.
+    pose proof
+      (acs_conductor_range_from_in_bounds
+         1
+         (acs_conductor_readiness_threshold conductor_config)
+         slot_no Hin)
+      as [Hslot_positive Hslot_upper].
+    assert
+      (Hinitial :
+        In slot_no
+          (acs_conductor_initial_window_slots conductor_config)).
+    {
+      unfold
+        acs_conductor_initial_window_slots,
+        acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete;
+        lia.
+    }
+    set
+      (completion_deadline :=
+        cadence_public_one_shot_completion_deadline
+          GST timer_lag mvba_latency
+          (cadence_public_initial_slot_open_cutoff
+             GST timer_lag slot_no)
+          (acs_slot_at conductor_config slot_no)).
+    assert
+      (Hdeadline :
+        completion_deadline <=
+        GST + acs_conductor_window_size conductor_config * slot_period).
+    {
+      subst completion_deadline.
+      eapply cadence_public_initial_slot_completion_before_recovery;
+        eauto.
+    }
+    assert (Hdeadline_horizon : completion_deadline <= tn_time net).
+    {
+      lia.
+    }
+    assert
+      (Hcompleted :
+        cadence_slot_completed_by_time
+          tr completion_deadline v slot_no).
+    {
+      eapply cadence_public_initial_window_slot_completed;
+        eauto.
+    }
+    destruct Hcompleted as [ev [Hin_ev [Hev_time Hout]]].
+    exists ev.
+    repeat split; try assumption.
+    lia.
+  Qed.
+
 End CadencePublicLiveness.
