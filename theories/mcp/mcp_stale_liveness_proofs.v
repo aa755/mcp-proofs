@@ -551,4 +551,282 @@ Section McpStaleLivenessProofs.
     exact Hseen_later.
   Qed.
 
+  Lemma mcp_stale_slot_mvba_phase_step_preserves_fallback_votes
+      (now : LocalTime) (s : SlotT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT) :
+    slot_mvba_phase_step
+      phase_gap valid_fast_metablock valid_mvba_input
+      try_fallback_metablock now s slot_state =
+    (slot_state', outputs) ->
+    mss_fallback_votes slot_state' = mss_fallback_votes slot_state.
+  Proof.
+    intros Hstep.
+    unfold slot_mvba_phase_step in Hstep.
+    destruct
+      (decidable.bool_decide
+         (slot_deadline s + 2 * phase_gap <= now /\
+          mss_mvba_invoked slot_state = false)).
+    {
+      destruct
+        (fast_metablock_from_evidence s (mss_evidence slot_state))
+        as [fast_mb |].
+      {
+        destruct
+          (decidable.bool_decide
+             (valid_fast_metablock fast_mb = true /\
+              valid_mvba_input fast_mb = true)).
+        {
+          inversion Hstep.
+          reflexivity.
+        }
+        {
+          destruct
+            (try_fallback_metablock
+               s (mss_fallback_votes slot_state))
+            as [fallback_mb |].
+          {
+            destruct
+              (decidable.bool_decide
+                 (metablock_for_slot s fallback_mb = true /\
+                  valid_mvba_input fallback_mb = true));
+              inversion Hstep;
+              reflexivity.
+          }
+          {
+            inversion Hstep.
+            reflexivity.
+          }
+        }
+      }
+      {
+        destruct
+          (try_fallback_metablock
+             s (mss_fallback_votes slot_state)).
+        {
+          destruct
+            (decidable.bool_decide
+               (metablock_for_slot s m = true /\
+                valid_mvba_input m = true));
+            inversion Hstep;
+            reflexivity.
+        }
+        {
+          inversion Hstep.
+          reflexivity.
+        }
+      }
+    }
+    {
+      inversion Hstep.
+      reflexivity.
+    }
+  Qed.
+
+  (**
+    Once the fallback-vote set contains a quorum, any overdue phase recheck
+    leaves the slot marked as having invoked MVBA.  Usable fast evidence may
+    win the executable branch; either branch produces a valid MVBA proposal.
+  *)
+  Lemma mcp_stale_slot_phase_step_due_fallback_quorum_invokes
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (fallback_aggregation_complete :
+        forall phase_slot votes,
+          @mcp_contains_fallback_quorum_for_slot
+            Validator Root Sig validators valid_fallback_vote
+            phase_slot votes ->
+          exists mb,
+            try_fallback_metablock phase_slot votes = Some mb /\
+            metablock_for_slot phase_slot mb = true /\
+            valid_mvba_input mb = true)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    slot_phase_step
+      validators phase_gap fallback_reencoded_chunk
+      fallback_reencoded_merkle_proof decrypt_share fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s st = (outputs, st', sent) ->
+    active_participating s st = true ->
+    slot_deadline s + 2 * phase_gap <= now ->
+    @mcp_contains_fallback_quorum_for_slot
+      Validator Root Sig validators valid_fallback_vote s
+      (mss_fallback_votes (get_slot_state s st')) ->
+    mss_mvba_invoked (get_slot_state s st') = true.
+  Proof.
+    intros Hstep Hactive Hdue Hquorum_after.
+    unfold slot_phase_step in Hstep.
+    rewrite Hactive in Hstep.
+    destruct
+      (slot_vote_phase_step validators decrypt_share sign_entry
+         me now s (get_slot_state s st))
+      as [slot_state1 sent_vote] eqn:Hvote.
+    destruct
+      (slot_fallback_phase_step
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof fallback_decoded_root
+         sign_fallback_entry sign_fallback_slot
+         me now s slot_state1)
+      as [slot_state2 sent_fallback] eqn:Hfallback.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state2)
+      as [slot_state3 outs_mvba] eqn:Hmvba.
+    inversion Hstep; subst; clear Hstep.
+    rewrite mcp_liveness_get_put_slot_state_eq in Hquorum_after |- *.
+    assert
+      (Hquorum :
+        @mcp_contains_fallback_quorum_for_slot
+          Validator Root Sig validators valid_fallback_vote s
+          (mss_fallback_votes slot_state2)).
+    {
+      rewrite <-
+        (mcp_stale_slot_mvba_phase_step_preserves_fallback_votes
+           now s slot_state2 Hmvba).
+      exact Hquorum_after.
+    }
+    destruct (mss_mvba_invoked slot_state2) eqn:Hinvoked.
+    {
+      eapply mcp_liveness_slot_mvba_phase_step_preserves_existing_mvba_invoked;
+        eauto.
+    }
+    destruct
+      (mcp_liveness_fast_metablock_or_no_usable
+         valid_fast_metablock valid_mvba_input
+         s (mss_evidence slot_state2))
+      as [[mb [Hfast Hvalid_fast]] | Hno_fast].
+    {
+      destruct
+        (@mcp_liveness_slot_mvba_phase_step_outputs_fast_mvba
+           Validator Payload Root Chunk MerkleProof Share Sig _
+           phase_gap valid_fast_metablock valid_mvba_input
+           try_fallback_metablock fast_metablock_mvba_valid
+           now s slot_state2 slot_state3 outputs mb
+           Hmvba Hdue Hinvoked Hfast Hvalid_fast)
+        as [_ [_ Hinvoked_after]].
+      exact Hinvoked_after.
+    }
+    {
+      destruct
+        (@mcp_liveness_slot_mvba_phase_step_outputs_fallback_mvba
+           Validator Payload Root Chunk MerkleProof Share Sig _
+           validators phase_gap valid_fast_metablock valid_fallback_vote
+           valid_mvba_input try_fallback_metablock
+           fallback_aggregation_complete now s
+           slot_state2 slot_state3 outputs
+           Hmvba Hdue Hinvoked Hno_fast Hquorum)
+        as [mb [_ [_ [_ [_ Hinvoked_after]]]]].
+      exact Hinvoked_after.
+    }
+  Qed.
+
+  (**
+    The executable fallback-vote receive branch records its payload before
+    rechecking all due phases.  Therefore a quorum visible in the handler's
+    post-state is enough to show that this receive invoked MVBA.
+  *)
+  Lemma mcp_stale_honest_fallback_handler_due_quorum_invokes
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (fallback_aggregation_complete :
+        forall phase_slot votes,
+          @mcp_contains_fallback_quorum_for_slot
+            Validator Root Sig validators valid_fallback_vote
+            phase_slot votes ->
+          exists mb,
+            try_fallback_metablock phase_slot votes = Some mb /\
+            metablock_for_slot phase_slot mb = true /\
+            valid_mvba_input mb = true)
+      (now : LocalTime) (me src : Validator)
+      (vote : FallbackVoteMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFallbackVote vote) st =
+    (outputs, st', sent) ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    active_participating (fallback_vote_slot vote) st = true ->
+    slot_deadline (fallback_vote_slot vote) + 2 * phase_gap <= now ->
+    @mcp_contains_fallback_quorum_for_slot
+      Validator Root Sig validators valid_fallback_vote
+      (fallback_vote_slot vote)
+      (mss_fallback_votes
+         (get_slot_state (fallback_vote_slot vote) st')) ->
+    mss_mvba_invoked
+      (get_slot_state (fallback_vote_slot vote) st') = true.
+  Proof.
+    intros Hhandler Hmember Hvalid Hactive Hdue Hquorum.
+    unfold honest_net_handler in Hhandler.
+    cbn in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    set (s := fallback_vote_slot vote) in *.
+    set (slot_state0 := get_slot_state s st) in *.
+    set (slot_state := record_fallback_vote vote slot_state0) in *.
+    set (st0 := put_slot_state s slot_state st) in Hhandler.
+    destruct
+      (slot_phase_step
+         validators phase_gap fallback_reencoded_chunk
+         fallback_reencoded_merkle_proof decrypt_share
+         fallback_decoded_root sign_entry sign_fallback_entry
+         sign_fallback_slot valid_fast_metablock valid_mvba_input
+         try_fallback_metablock me now s st0)
+      as [[outs st_after] sent_phase] eqn:Hphase.
+    inversion Hhandler; subst; clear Hhandler.
+    assert
+      (Hslot_state_finalized :
+        mss_finalized slot_state = mss_finalized slot_state0).
+    {
+      subst slot_state.
+      unfold record_fallback_vote.
+      destruct
+        (fallback_vote_seen vote (mss_fallback_votes slot_state0));
+        reflexivity.
+    }
+    assert
+      (Hactive_recorded :
+        active_participating s (put_slot_state s slot_state st) = true).
+    {
+      unfold active_participating, slot_opened, slot_finalized, slot_skipped
+        in Hactive |- *.
+      simpl.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      rewrite Hslot_state_finalized.
+      exact Hactive.
+    }
+    eapply
+      (mcp_stale_slot_phase_step_due_fallback_quorum_invokes
+         fast_metablock_mvba_valid fallback_aggregation_complete
+         me st0 Hphase).
+    {
+      subst st0.
+      exact Hactive_recorded.
+    }
+    {
+      exact Hdue.
+    }
+    {
+      exact Hquorum.
+    }
+  Qed.
+
 End McpStaleLivenessProofs.
