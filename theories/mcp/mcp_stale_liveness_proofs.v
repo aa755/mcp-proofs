@@ -120,6 +120,7 @@ Section McpStaleLivenessProofs.
     list McpOutputT * ByzantineData * list (Validator * McpMessageT) *
       list (timer_command McpTimerT).
   Variable local_clock : Validator -> GlobalTime -> LocalTime.
+  Variable slot_at : nat -> SlotT.
 
   Let McpTimedParamsT : TimedParams :=
     McpTimedParams
@@ -228,6 +229,326 @@ Section McpStaleLivenessProofs.
       pose proof (timed_step_time Hstep) as [Hafter_prefix _].
       exact (Nat.le_lt_trans _ _ _ Hopen_time Hafter_prefix).
     }
+  Qed.
+
+  (**
+    Execute either wire delivery or a self-directed replay as the same original
+    Chorus message handler.  The returned [src] is the wire source for direct
+    delivery and the saved original source for replay; no later argument
+    depends on which envelope was used.
+  *)
+  Lemma mcp_stale_buffered_processing_step_runs_original_handler
+      (net_before net_after : McpNetworkT)
+      (p : @timed_packet McpTimedParamsT)
+      (outputs : list McpOutputT)
+      (new_packets : list (@timed_packet McpTimedParamsT))
+      (ev : McpEventT) (st_before : McpLocalStateT)
+      (saved_src : Validator)
+      (buffered :
+        @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
+    @honest_node Validator node_is_honest (tp_dst p) ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    tn_state net_before (tp_dst p) = McpHonestState st_before ->
+    te_kind ev =
+      @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
+    (tp_body p = buffered_mcp_message_payload buffered \/
+     tp_body p = MMsgBufferedReplay saved_src buffered) ->
+    exists src st_after sent,
+      tn_state net_after (tp_dst p) = McpHonestState st_after /\
+      @honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCert MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        sign_entry sign_fallback_entry sign_fallback_slot
+        sign_commit_entries valid_chunk_message valid_vote_message
+        valid_fast_metablock valid_commit_vote valid_fast_commit_certificate
+        valid_fallback_vote valid_mvba_input
+        try_fast_metablock try_fast_commit_certificate try_fallback_metablock
+        (local_clock (tp_dst p) (te_time ev))
+        (tp_dst p) src (buffered_mcp_message_payload buffered) st_before =
+      (outputs, st_after, sent).
+  Proof.
+    intros Hhonest Hstep Hstate Hkind [Hdirect | Hreplay].
+    {
+      destruct
+        (mcp_honest_deliver_step_runs_honest_handler_with_packet_tags
+           (net_before:=net_before) (net_after:=net_after)
+           (p:=p) (outputs:=outputs) (new_packets:=new_packets)
+           (ev:=ev) (st_before:=st_before)
+           Hhonest Hstep Hstate Hkind)
+        as (st_after & sent & next_id'
+          & Hstate_after & Hhandler & Htag).
+      exists (tp_src p), st_after, sent.
+      split.
+      {
+        exact Hstate_after.
+      }
+      {
+        rewrite <- Hdirect.
+        exact Hhandler.
+      }
+    }
+    {
+      destruct
+        (mcp_reactive_honest_replay_step_runs_original_handler
+           (net_before:=net_before) (net_after:=net_after)
+           (p:=p) (outputs:=outputs) (new_packets:=new_packets)
+           (ev:=ev) (st_before:=st_before)
+           (original_src:=saved_src) (buffered:=buffered)
+           Hhonest Hstep Hstate Hkind Hreplay)
+        as (st_after & sent & next_id'
+          & Hstate_after & Hhandler & Htag).
+      exists saved_src, st_after, sent.
+      split; assumption.
+    }
+  Qed.
+
+  (**
+    A fallback vote processed strictly before a chosen later event is present
+    in that event's exact pre-state.  This is the replay-aware counterpart of
+    [mcp_reactive_processing_vote_seen_in_later_prestate].
+  *)
+  Lemma mcp_stale_processing_fallback_seen_in_later_prestate
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (vote : FallbackVoteMessageT)
+      (ev_process ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @honest_node Validator node_is_honest receiver ->
+    mcp_reactive_buffered_processing_event
+      tr net receiver (BufferedFallbackVote vote) ev_process ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later receiver = McpHonestState st_later ->
+    te_time ev_process < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_later) receiver
+        (slot_number (fallback_vote_slot vote)) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_later) receiver
+        (slot_number (fallback_vote_slot vote)) ->
+    validator_member validators (fallback_vote_voter vote) = true ->
+    valid_fallback_vote (fallback_vote_voter vote) vote = true ->
+    fallback_vote_seen vote
+      (mss_fallback_votes
+         (get_slot_state (fallback_vote_slot vote) st_later)) = true.
+  Proof using All.
+    intros Hhonest Hprocess Htr_later Hprefix_later Hstep_later
+      Hsuffix_later Hstate_later Hprocess_before Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hmember Hvalid.
+    pose proof Hprocess as Hprocess_envelope.
+    destruct Hprocess_envelope as
+      (p & outputs & packets & saved_src & sent
+       & process_pre & process_post & process_net_before
+       & process_net_after & process_st_before & process_st_after
+       & Hprocess_tr & Hprocess_prefix & Hprocess_step & Hprocess_suffix
+       & Hprocess_state_before & Hprocess_state_after
+       & Hkind & Hdst & Hbody & Hprocess_active & Hprocess_handler).
+    assert (Hin_process : In ev_process tr).
+    {
+      rewrite Hprocess_tr.
+      apply in_app_iff.
+      right.
+      simpl.
+      auto.
+    }
+    assert (Hin_process_prefix : In ev_process pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix;
+        eauto.
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT)
+         net_before_later pre_later ev_process
+         Hprefix_later Hin_process_prefix)
+      as (pre_process & between & net_before_process & net_after_process
+        & Hpre_later & Hprefix_process & Hstep_process & Hbetween).
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network McpTimedParamsT) receiver =
+          McpHonestState initial_mcp_local_state).
+    {
+      replace
+        (tn_state (@timed_init_network McpTimedParamsT) receiver)
+      with
+        (@initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert ByzantineData
+           node_is_honest byzantine_init receiver)
+      by reflexivity.
+      unfold initial_node_state, honest_node in *.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_process) (tr:=pre_process)
+         receiver (st:=initial_mcp_local_state)
+         Hprefix_process Hinitial_state)
+      as [st_before_process Hstate_before_process].
+    assert
+      (Hfull_process_split :
+        tr =
+          pre_process ++
+          ev_process :: (between ++ ev_later :: post_later)).
+    {
+      rewrite Htr_later.
+      rewrite Hpre_later.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    assert
+      (Hafter_process :
+        @timed_step_star McpTimedParamsT
+          net_after_process net
+          (between ++ ev_later :: post_later)).
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hbetween.
+      }
+      {
+        econstructor; eauto.
+      }
+    }
+    destruct
+      (mcp_stale_processing_has_prior_open
+         (tr:=tr) (net:=net) (receiver:=receiver)
+         (buffered:=BufferedFallbackVote vote)
+         (ev_process:=ev_process) Hhonest Hprocess)
+      as [ev_open [Hin_open [Hopened Hopen_before_process]]].
+    assert
+      (Hnot_completed_process :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_process) receiver
+            (slot_number (fallback_vote_slot vote))).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact (Nat.lt_le_incl _ _ Hprocess_before).
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hnot_skipped_process :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_process) receiver
+            (slot_number (fallback_vote_slot vote))).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact (Nat.lt_le_incl _ _ Hprocess_before).
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hactive_process :
+        active_participating
+          (fallback_vote_slot vote) st_before_process = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=receiver)
+           (ev_later:=ev_process)
+           (pre_later:=pre_process)
+           (post_later:=between ++ ev_later :: post_later)
+           (net_before_later:=net_before_process)
+           (net_after_later:=net_after_process)
+           (st_before:=st_before_process)
+           (fallback_vote_slot vote) ev_open);
+        eauto.
+    }
+    assert
+      (Hpacket_honest :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest.
+    }
+    assert
+      (Hpacket_state :
+        tn_state net_before_process (tp_dst p) =
+          McpHonestState st_before_process).
+    {
+      rewrite Hdst.
+      exact Hstate_before_process.
+    }
+    destruct
+      (mcp_stale_buffered_processing_step_runs_original_handler
+         (net_before:=net_before_process)
+         (net_after:=net_after_process)
+         (p:=p) (outputs:=outputs) (new_packets:=packets)
+         (ev:=ev_process) (st_before:=st_before_process)
+         (saved_src:=saved_src)
+         (buffered:=BufferedFallbackVote vote)
+         Hpacket_honest Hstep_process Hpacket_state Hkind Hbody)
+      as (src & st_after_process & sent_process
+        & Hstate_after_process & Hhandler).
+    assert
+      (Hseen_after_process :
+        fallback_vote_seen vote
+          (mss_fallback_votes
+             (get_slot_state
+                (fallback_vote_slot vote) st_after_process)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen;
+        eauto.
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_fallback_vote_seen
+         (net:=net_after_process) (net':=net_before_later)
+         (tr:=between) (v:=receiver)
+         (fallback_vote_slot vote) vote Hhonest Hbetween)
+      as [st_before_later' [Hstate_before_later' Hseen_later]].
+    {
+      exists st_after_process.
+      split.
+      {
+        rewrite <- Hdst.
+        exact Hstate_after_process.
+      }
+      {
+        exact Hseen_after_process.
+      }
+    }
+    assert
+      (Hstates :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert ByzantineData st_before_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert ByzantineData st_later).
+    {
+      transitivity (tn_state net_before_later receiver).
+      {
+        symmetry.
+        exact Hstate_before_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Hstates; subst st_before_later'.
+    exact Hseen_later.
   Qed.
 
 End McpStaleLivenessProofs.
