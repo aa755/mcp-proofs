@@ -8567,6 +8567,39 @@ Section CadencePublicLiveness.
     schedule, rather than from an assumption about projected protocol
     behavior.
   *)
+  Lemma cadence_public_projected_openings_scheduled_from_schedule
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    slot_in_schedule (acs_slot_at conductor_config) watched_slot ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall v t s,
+      node_is_honest v = true ->
+      mcp_slot_opened_by_time target_trace t v s ->
+      slot_in_schedule (acs_slot_at conductor_config) s.
+  Proof.
+    intros Hwatched_scheduled Hobservations v t s Hhonest Hopened.
+    destruct Hopened as
+      [target_event
+        [Htarget_event [_Htarget_time Htarget_output]]].
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [_Hsource_event Hobservation]].
+    destruct Hobservation as [_Htime [_Hfinalization Hopening]].
+    destruct (Hopening v s Hhonest Htarget_output)
+      as [Hs _Hsource_output].
+    subst s.
+    exact Hwatched_scheduled.
+  Qed.
+
   Lemma cadence_public_projected_openings_scheduled
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
@@ -8591,21 +8624,16 @@ Section CadencePublicLiveness.
       mcp_slot_opened_by_time target_trace t v s ->
       slot_in_schedule (acs_slot_at conductor_config) s.
   Proof.
-    intros Henv Hwatched Hobservations v t s Hhonest Hopened.
-    destruct Hopened as
-      [target_event
-        [Htarget_event [_Htarget_time Htarget_output]]].
-    destruct
-      (cadence_forall2_projected_event_in_target
-         target_event Hobservations Htarget_event)
-      as [source_event [_Hsource_event Hobservation]].
-    destruct Hobservation as [_Htime [_Hfinalization Hopening]].
-    destruct (Hopening v s Hhonest Htarget_output)
-      as [Hs _Hsource_output].
-    subst s.
-    exact
-      (cadence_public_liveness_watched_slots_scheduled
-         Henv watched_slot Hwatched).
+    intros Henv Hwatched Hobservations.
+    eapply cadence_public_projected_openings_scheduled_from_schedule.
+    {
+      exact
+        (cadence_public_liveness_watched_slots_scheduled
+           Henv watched_slot Hwatched).
+    }
+    {
+      exact Hobservations.
+    }
   Qed.
 
   (**
@@ -8749,6 +8777,75 @@ Section CadencePublicLiveness.
     event time, so no separate scheduler premise is needed for standalone
     Chorus.
   *)
+  Lemma cadence_public_projected_no_early_open_scheduled
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_event :
+        @timed_event
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    cadence_slot_in_schedule conductor_config watched_slot ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    In target_event target_trace ->
+    mcp_event_outputs v (MOutputOpened watched_slot) target_event ->
+    slot_start network_delta watched_slot <= te_time target_event.
+  Proof.
+    intros Hsource_exec Henv Hwatched_scheduled Hobservations
+      Hhonest Htarget_event Htarget_output.
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [Hsource_event Hobservation]].
+    destruct Hobservation as [Htime [_Hfinalization Hopening]].
+    destruct
+      (Hopening v watched_slot Hhonest Htarget_output)
+      as [_Hslot Hsource_output].
+    eapply Nat.le_trans.
+    {
+      eapply cadence_public_liveness_no_early_open_scheduled.
+      {
+        exact Hsource_exec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hwatched_scheduled.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsource_event.
+      }
+      {
+        exact Hsource_output.
+      }
+    }
+    {
+      apply Nat.eq_le_incl.
+      exact Htime.
+    }
+  Qed.
+
   Lemma cadence_public_projected_no_early_open
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
@@ -8782,45 +8879,12 @@ Section CadencePublicLiveness.
     mcp_event_outputs v (MOutputOpened watched_slot) target_event ->
     slot_start network_delta watched_slot <= te_time target_event.
   Proof.
-    intros Hsource_exec Henv Hwatched Heligible Hobservations
+    intros Hsource_exec Henv Hwatched _Heligible Hobservations
       Hhonest Htarget_event Htarget_output.
-    destruct
-      (cadence_forall2_projected_event_in_target
-         target_event Hobservations Htarget_event)
-      as [source_event [Hsource_event Hobservation]].
-    destruct Hobservation as [Htime [_Hfinalization Hopening]].
-    destruct
-      (Hopening v watched_slot Hhonest Htarget_output)
-      as [_Hslot Hsource_output].
-    eapply Nat.le_trans.
-    {
-      eapply cadence_public_liveness_no_early_open.
-      {
-        exact Hsource_exec.
-      }
-      {
-        exact Henv.
-      }
-      {
-        exact Hwatched.
-      }
-      {
-        exact Heligible.
-      }
-      {
-        exact Hhonest.
-      }
-      {
-        exact Hsource_event.
-      }
-      {
-        exact Hsource_output.
-      }
-    }
-    {
-      apply Nat.eq_le_incl.
-      exact Htime.
-    }
+    eapply cadence_public_projected_no_early_open_scheduled; eauto.
+    exact
+      (cadence_public_liveness_watched_slots_scheduled
+         Henv watched_slot Hwatched).
   Qed.
 
   (**
