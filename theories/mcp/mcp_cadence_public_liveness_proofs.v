@@ -9357,4 +9357,137 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    The standalone Chorus liveness theorem applies to the watched projection.
+    Fast-block causality is not assumed at the target boundary: it is derived
+    from the executable source trace and the source MVBA proposal-source
+    contract.
+  *)
+  Lemma cadence_public_projected_slot_liveness
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    McpLivenessEnvironment
+      (acs_slot_at conductor_config)
+      GST ell conductor_open_lag timer_lag mvba_latency
+      1
+      (S
+         (mcp_liveness_sender_packet_budget validators 1 *
+          (network_delta + 1)))
+      [watched_slot] target_trace target_net ->
+    mcp_liveness_property
+      GST ell conductor_open_lag mvba_latency
+      [watched_slot] target_trace.
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hsafety Henv Hsteps Htarget_env.
+    eapply
+      (mcp_liveness_property_from_watched_fast_block_causality
+         cadence_concrete_fast_metablock_merge_usable).
+    {
+      exact Htarget_exec.
+    }
+    {
+      exact Htarget_env.
+    }
+    {
+      intros s Hin.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      2: {
+        contradiction.
+      }
+      subst s.
+      eapply cadence_projected_fast_block_honest_vote_causality.
+      {
+        exact Hsource_exec.
+      }
+      {
+        exact Hsafety.
+      }
+      {
+        exact (cadence_public_liveness_mvba_proposal_source Henv).
+      }
+      {
+        exact Hsteps.
+      }
+    }
+  Qed.
+
+  (**
+    A watched-slot finalization output in the projected Chorus trace is the
+    image of a finalization output in the paired executable Cadence event.
+    Event projection preserves global physical time.
+  *)
+  Lemma cadence_public_projected_finalized_to_source_by_time
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (deadline : GlobalTime) (v : Validator)
+      (pv : ProposalVector Validator Payload) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    mcp_finalized_by_time target_trace deadline v pv ->
+    cadence_finalized_by_time source_trace deadline v pv.
+  Proof.
+    intros Hobservations Htarget_finalized.
+    destruct Htarget_finalized as
+      [target_event
+        [Htarget_event [Htarget_time Htarget_output]]].
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [Hsource_event Hobservation]].
+    destruct Hobservation as
+      [Htime [Hfinalizations _Hopenings]].
+    exists source_event.
+    split.
+    {
+      exact Hsource_event.
+    }
+    split.
+    {
+      eapply Nat.le_trans.
+      {
+        exact (Nat.eq_le_incl _ _ Htime).
+      }
+      {
+        exact Htarget_time.
+      }
+    }
+    {
+      exact (Hfinalizations v pv Htarget_output).
+    }
+  Qed.
+
 End CadencePublicLiveness.
