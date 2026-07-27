@@ -7706,6 +7706,130 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    A bounded source opening transfers to the projected standalone execution
+    with the same physical deadline.  The target witness is the actual
+    [MInputOpenSlot] transition and its [MOutputOpened] observation, not merely
+    a projected state fact.
+  *)
+  Lemma cadence_public_projected_opens_watched_slot
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (deadline : GlobalTime) (v : Validator) :
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    cadence_slot_opened_by_time
+      source_trace deadline v watched_slot ->
+    exists target_event,
+      In target_event target_trace /\
+      mcp_open_slot_input_event v watched_slot target_event /\
+      mcp_event_outputs v (MOutputOpened watched_slot) target_event /\
+      te_time target_event <= deadline.
+  Proof.
+    intros Htarget_exec Hsteps Hhonest Hsource_opened.
+    exact
+      (cadence_public_projected_opening_by_time
+         (source_trace:=source_trace) (watched_slot:=watched_slot)
+         (target_trace:=target_trace) (target_net:=target_net)
+         (deadline:=deadline) (v:=v)
+         Htarget_exec Hsteps Hhonest Hsource_opened).
+  Qed.
+
+  (**
+    The executable source timer proof rules out early openings in the
+    projection as well.  Projection preserves the opening slot and global
+    event time, so no separate scheduler premise is needed for standalone
+    Chorus.
+  *)
+  Lemma cadence_public_projected_no_early_open
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_event :
+        @timed_event
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    In watched_slot watched_slots ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell watched_slot ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    In target_event target_trace ->
+    mcp_event_outputs v (MOutputOpened watched_slot) target_event ->
+    slot_start network_delta watched_slot <= te_time target_event.
+  Proof.
+    intros Hsource_exec Henv Hwatched Heligible Hobservations
+      Hhonest Htarget_event Htarget_output.
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [Hsource_event Hobservation]].
+    destruct Hobservation as [Htime [_Hfinalization Hopening]].
+    destruct
+      (Hopening v watched_slot Hhonest Htarget_output)
+      as [_Hslot Hsource_output].
+    eapply Nat.le_trans.
+    {
+      eapply cadence_public_liveness_no_early_open.
+      {
+        exact Hsource_exec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hwatched.
+      }
+      {
+        exact Heligible.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hsource_event.
+      }
+      {
+        exact Hsource_output.
+      }
+    }
+    {
+      apply Nat.eq_le_incl.
+      exact Htime.
+    }
+  Qed.
+
+  (**
     The projected one-slot trace cannot both open and skip one honest slot
     number.  Both opening witnesses would have to be [watched_slot], while the
     definition of skipping requires the latter opening to have a strictly
