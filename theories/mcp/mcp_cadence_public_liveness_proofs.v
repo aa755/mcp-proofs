@@ -12722,6 +12722,93 @@ Section CadencePublicLiveness.
     repeat split; assumption.
   Qed.
 
+  Lemma cadence_public_initial_acs_decision_schedules_selected_window_exact
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    GST +
+      acs_conductor_window_size conductor_config * slot_period +
+      acs_decision_delay <=
+      tn_time net ->
+    forall (v : Validator) (pairs : list (Validator * nat)),
+      node_is_honest v = true ->
+      cadence_acs_decision_output_by
+        tr
+        (GST +
+          acs_conductor_window_size conductor_config * slot_period +
+          acs_decision_delay)
+        v 2 pairs ->
+      forall slot_no : nat,
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config pairs)) ->
+        exists ev_sched deadline,
+          In ev_sched tr /\
+          te_time ev_sched <=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period +
+              acs_decision_delay /\
+          deadline =
+            acs_conductor_schedule_time
+              conductor_config
+              (local_clock v (te_time ev_sched))
+              slot_no /\
+          cadence_event_outputs
+            v
+            (COutputConductor
+               (AcsCOutputScheduleOpen
+                  (acs_slot_at conductor_config slot_no) deadline))
+            ev_sched.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hhorizon
+      v pairs Hhonest Hdecision slot_no Hin_slot.
+    assert
+      (Hall :
+        cadence_acs_all_honest_proposed_by_time
+          tr
+          (GST +
+            acs_conductor_window_size conductor_config * slot_period)
+          2).
+    {
+      eapply
+        cadence_public_initial_window_all_honest_propose_before_recovery;
+        eauto.
+      lia.
+    }
+    destruct (Hall v Hhonest)
+      as [first_slot [_Hpositive Hproposal]].
+    destruct
+      (cadence_public_proposal_and_decision_schedule_selected_window_exact
+         (tr:=tr) (net:=net)
+         Hexec Hsafety Henv
+         (proposal_cutoff:=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period)
+         (decision_cutoff:=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period +
+              acs_decision_delay)
+         (v:=v) (window:=2) (first_slot:=first_slot)
+         (pairs:=pairs)
+         (ltac:(lia)) Hhonest Hproposal Hdecision
+         slot_no Hin_slot)
+      as [ev_sched [deadline
+        [Hin_sched
+          [Hschedule_time [Hdeadline Hschedule_output]]]]].
+    exists ev_sched, deadline.
+    repeat split; try assumption.
+    rewrite Nat.max_r in Hschedule_time by lia.
+    exact Hschedule_time.
+  Qed.
+
   Lemma cadence_public_initial_acs_decision_schedules_selected_window
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
@@ -12765,42 +12852,16 @@ Section CadencePublicLiveness.
   Proof using Type EqDecision1.
     intros Hexec Hsafety Henv Hhorizon
       v pairs Hhonest Hdecision slot_no Hin_slot.
-    assert
-      (Hall :
-        cadence_acs_all_honest_proposed_by_time
-          tr
-          (GST +
-            acs_conductor_window_size conductor_config * slot_period)
-          2).
-    {
-      eapply
-        cadence_public_initial_window_all_honest_propose_before_recovery;
-        eauto.
-      lia.
-    }
-    destruct (Hall v Hhonest)
-      as [first_slot [_Hpositive Hproposal]].
     destruct
-      (cadence_public_proposal_and_decision_schedule_selected_window
+      (cadence_public_initial_acs_decision_schedules_selected_window_exact
          (tr:=tr) (net:=net)
-         Hexec Hsafety Henv
-         (proposal_cutoff:=
-            GST +
-              acs_conductor_window_size conductor_config * slot_period)
-         (decision_cutoff:=
-            GST +
-              acs_conductor_window_size conductor_config * slot_period +
-              acs_decision_delay)
-         (v:=v) (window:=2) (first_slot:=first_slot)
-         (pairs:=pairs)
-         (ltac:(lia)) Hhonest Hproposal Hdecision
-         slot_no Hin_slot)
+         Hexec Hsafety Henv Hhorizon
+         (v:=v) (pairs:=pairs) Hhonest Hdecision slot_no Hin_slot)
       as [ev_sched [deadline
-        [Hin_sched [Hschedule_time Hschedule_output]]]].
+        [Hin_sched
+          [Hschedule_time [_Hdeadline Hschedule_output]]]]].
     exists ev_sched, deadline.
-    repeat split; try assumption.
-    rewrite Nat.max_r in Hschedule_time by lia.
-    exact Hschedule_time.
+    repeat split; assumption.
   Qed.
 
 End CadencePublicLiveness.
