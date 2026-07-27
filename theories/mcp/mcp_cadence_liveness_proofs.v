@@ -10988,4 +10988,98 @@ Section McpCadenceLivenessProofs.
     split; assumption.
   Qed.
 
+  Lemma cadence_honest_acs_decision_handler_routes_schedule
+      (now : LocalTime) (me : Validator)
+      (window : nat) (pairs : list (Validator * nat))
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (s : SlotT) (deadline : LocalTime) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_fast_commit_certificate
+      valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    In (COutputAcs (CAcsOutputDecided window pairs)) outputs ->
+    acs_conductor_handle_input
+      conductor_config
+      (AcsCInputAcsDecided window pairs now)
+      (cls_conductor st) =
+      (conductor_outputs, cls_conductor st') ->
+    In (AcsCOutputScheduleOpen s deadline) conductor_outputs ->
+    In
+      (COutputConductor (AcsCOutputScheduleOpen s deadline))
+      outputs.
+  Proof.
+    intros Hhandler Hdecision Hconductor Hschedule.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'] eqn:Hacs.
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    inversion Hhandler; subst outputs0 st0 timers0; clear Hhandler.
+    assert
+      (Hsource :
+        In (CAcsOutputDecided window pairs) acs_outputs).
+    {
+      eapply cadence_finish_acs_step_acs_output_source;
+        eauto.
+    }
+    assert
+      (Hsingle :
+        acs_outputs = [CAcsOutputDecided window pairs]).
+    {
+      eapply cadence_acs_handle_decide_timer_outputs_singleton;
+        eauto.
+    }
+    subst acs_outputs.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (cadence_feed_acs_decisions
+         conductor_config now [CAcsOutputDecided window pairs]
+         (cls_conductor st))
+      as [[decision_outputs conductor'] decision_timers]
+      eqn:Hfeed.
+    inversion Hfinish;
+      subst outputs st' timers;
+      clear Hfinish.
+    cbn [cadence_feed_acs_decisions] in Hfeed.
+    rewrite Hconductor in Hfeed.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+         Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs scheduled_timers] eqn:Hrouted.
+    simpl in Hfeed.
+    inversion Hfeed;
+      subst decision_outputs decision_timers;
+      clear Hfeed.
+    simpl.
+    right.
+    pose proof
+      (@cadence_route_conductor_schedule_outputs_contains
+         Validator Payload Root Sig
+         conductor_outputs
+         (AcsCOutputScheduleOpen s deadline)
+         Hschedule)
+      as Hin_scheduled.
+    rewrite Hrouted in Hin_scheduled.
+    simpl in Hin_scheduled |- *.
+    rewrite app_nil_r.
+    exact Hin_scheduled.
+  Qed.
+
 End McpCadenceLivenessProofs.
