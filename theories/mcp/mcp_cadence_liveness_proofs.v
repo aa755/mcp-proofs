@@ -7188,6 +7188,275 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Lemma acs_conductor_after_completion_pending_decisions
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    acs_pending_decisions conductor' = acs_pending_decisions conductor.
+  Proof.
+    intros Hcompletion.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |}).
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    fold marked in Hcompletion.
+    rewrite Hpropose, Henter in Hcompletion.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    rewrite
+      (@acs_conductor_maybe_enter_pending_pending
+         Validator conductor_config now proposed
+         entry_outputs entered Henter).
+    rewrite
+      (@acs_conductor_maybe_propose_pending
+         Validator conductor_config now marked
+         proposal_outputs proposed Hpropose).
+    reflexivity.
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_pending_decisions
+      (me : Validator) (now : LocalTime)
+      (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    acs_pending_decisions
+      (cr_conductor
+         (@cadence_route_conductor_outputs
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now outputs conductor acs)) =
+    acs_pending_decisions conductor.
+  Proof.
+    revert conductor acs.
+    induction outputs as [|output rest IH];
+      intros conductor acs.
+    {
+      reflexivity.
+    }
+    destruct output as
+      [scheduled_slot scheduled_not_before
+      | proposed_window proposed_first_slot].
+    {
+      simpl.
+      apply IH.
+    }
+    cbn [cadence_route_conductor_outputs cr_conductor].
+    destruct
+      (cadence_acs_handle_input
+         validators me
+         (CAcsInputPropose proposed_window proposed_first_slot) acs)
+      as [[acs_outputs acs'] acs_sent] eqn:Hacs.
+    assert (Houtputs : acs_outputs = []).
+    {
+      destruct acs_outputs as [|output acs_outputs].
+      {
+        reflexivity.
+      }
+      destruct output as [window pairs].
+      exfalso.
+      eapply
+        (cadence_acs_handle_input_no_decision_output
+           validators me
+           (CAcsInputPropose proposed_window proposed_first_slot)
+           acs
+           (st':=acs')
+           (outputs:=CAcsOutputDecided window pairs :: acs_outputs)
+           (sent:=acs_sent)
+           window pairs Hacs).
+      simpl.
+      left.
+      reflexivity.
+    }
+    subst acs_outputs.
+    simpl.
+    apply IH.
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_pending_decisions
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    acs_pending_decisions
+      (cr_conductor
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) =
+    acs_pending_decisions conductor.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output rest IH];
+      intros conductor acs.
+    {
+      reflexivity.
+    }
+    destruct output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions cr_conductor];
+      try apply IH.
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input].
+    rewrite Hcompletion.
+    cbn [cr_conductor].
+    rewrite IH.
+    rewrite cadence_route_conductor_outputs_pending_decisions.
+    eapply acs_conductor_after_completion_pending_decisions.
+    exact Hcompletion.
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_proposal_schedules_pending_window
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (scheduled_slot_no : nat) :
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    exists deadline,
+      In
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config scheduled_slot_no) deadline))
+        (cr_outputs
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators conductor_config acs_decision_delay
+              me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output rest IH];
+      intros conductor acs Hpending Hproposal Hin_slot.
+    {
+      simpl in Hproposal.
+      contradiction.
+    }
+    destruct output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions] in Hproposal |- *;
+      try (eapply IH; eauto).
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input] in Hproposal |- *.
+    rewrite Hcompletion in Hproposal |- *.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now conductor_outputs conductor_after acs)
+      as routed_conductor eqn:Hrouted.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      assert
+        (Hconductor_proposal :
+          In
+            (AcsCOutputAcsPropose window first_slot)
+            conductor_outputs).
+      {
+        rewrite Hrouted in Hproposal.
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      destruct
+        (acs_conductor_completion_proposal_schedules_pending_window
+           now completed_slot window first_slot
+           (pairs:=pairs)
+           conductor
+           (conductor':=conductor_after)
+           (conductor_outputs:=conductor_outputs)
+           scheduled_slot_no
+           Hpending Hconductor_proposal Hin_slot Hcompletion)
+        as [deadline Hschedule].
+      exists deadline.
+      apply in_or_app.
+      left.
+      rewrite Hrouted.
+      eapply cadence_route_conductor_outputs_contains.
+      exact Hschedule.
+    }
+    {
+      assert
+        (Hpending_after :
+          acs_conductor_lookup_decision
+            window
+            (acs_pending_decisions
+               (cr_conductor routed_conductor)) =
+          Some pairs).
+      {
+        rewrite Hrouted.
+        rewrite cadence_route_conductor_outputs_pending_decisions.
+        rewrite
+          (acs_conductor_after_completion_pending_decisions
+             completed_slot now conductor
+             (conductor':=conductor_after)
+             (outputs:=conductor_outputs)
+             Hcompletion).
+        exact Hpending.
+      }
+      destruct
+        (IH
+           (cr_conductor routed_conductor)
+           (cr_acs routed_conductor)
+           Hpending_after Hproposal Hin_slot)
+        as [deadline Hschedule].
+      exists deadline.
+      apply in_or_app.
+      right.
+      exact Hschedule.
+    }
+  Qed.
+
   (**
     Non-completion Chorus outputs do not affect Conductor.  Therefore, when
     the first completion in a composed handler's output list makes Conductor
