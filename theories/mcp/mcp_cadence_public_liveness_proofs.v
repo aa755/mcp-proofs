@@ -11672,6 +11672,73 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    A concrete Conductor schedule output opens its canonical Chorus slot by the
+    bounded-skew timer horizon.  The timer invariant can also report that the
+    slot had already completed; completion provenance then supplies the earlier
+    opening.  Thus callers of the window induction do not need to distinguish
+    those two executable histories.
+  *)
+  Lemma cadence_public_scheduled_slot_opened_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (observation_time : GlobalTime)
+      (v : Validator) (slot_no : nat) (deadline : LocalTime)
+      (ev_sched : CadencePublicEventT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    0 < slot_no ->
+    In ev_sched tr ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no) deadline))
+      ev_sched ->
+    Nat.max (te_time ev_sched) deadline +
+      clock_epsilon + timer_lag <= observation_time ->
+    observation_time <= tn_time net ->
+    cadence_slot_opened_by_time
+      tr observation_time v (acs_slot_at conductor_config slot_no).
+  Proof using
+    byzantine_handlers cadence_public_byzantine_initial_keys
+    readiness_threshold sign slot_proposers_at window_size.
+    intros Hexec Henv Hhonest Hpositive Hin_sched Hschedule
+      Htimer_bound Hhorizon.
+    destruct
+      (cadence_scheduled_slot_opened_or_completed_by_time
+         (tr:=tr) (net:=net)
+         (clock_skew:=clock_epsilon) (timer_lag:=timer_lag)
+         (observation_time:=observation_time)
+         (slot_no:=slot_no) v deadline ev_sched
+         Hexec
+         (cadence_public_liveness_conductor_safety_environment Henv)
+         (cadence_public_liveness_bounded_clock_skew Henv)
+         (cadence_public_liveness_timer_fairness Henv)
+         Hhonest Hpositive Hin_sched Hschedule Htimer_bound Hhorizon)
+      as [Hopened | Hcompleted].
+    {
+      eapply cadence_slot_number_opened_as_canonical_by_time; eauto.
+      exact
+        (cadence_public_liveness_conductor_safety_environment Henv).
+    }
+    {
+      eapply cadence_slot_number_opened_as_canonical_by_time; eauto.
+      {
+        exact
+          (cadence_public_liveness_conductor_safety_environment Henv).
+      }
+      {
+        eapply cadence_completed_observation_implies_opened_by_time; eauto.
+      }
+    }
+  Qed.
+
   Lemma cadence_public_initial_acs_common_decision
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
