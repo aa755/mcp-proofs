@@ -1534,6 +1534,18 @@ Section McpCadenceTheoremStatements.
     cadence_public_liveness_da_recovery_wf :
       forall s entries,
         proposal_vector_wf (recover_proposals s entries);
+    (**
+      A successful fallback decode returns the proposal-root signature for the
+      requested proposer, slot, and decoded root.  This is a partial
+      correctness contract for the erasure-code/DA decoder: it constrains only
+      successful results and does not require any root to decode.
+    *)
+    cadence_public_liveness_fallback_decode_authentic :
+      forall me s proposer votes chunks root proposer_signature,
+        fallback_decoded_root me s proposer votes chunks =
+          Some (root, proposer_signature) ->
+        proposer_signature =
+          sign_proposal_root proposer s root;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
     (**
