@@ -9021,7 +9021,6 @@ Section CadencePublicLiveness.
         source_trace
         (slot_start network_delta watched_slot + conductor_open_lag)
         v watched_slot) ->
-    mcp_honest_quorum validators node_is_honest ->
     McpLivenessEnvironment
       (acs_slot_at conductor_config)
       GST ell conductor_open_lag timer_lag mvba_latency
@@ -9033,7 +9032,7 @@ Section CadencePublicLiveness.
   Proof.
     intros Hsource_exec Htarget_exec Hfinal_projects
       Hobservations Hsteps Hdeliveries Hsafety Henv Hwatched Heligible
-      Hsource_opened Hhonest_quorum.
+      Hsource_opened.
     refine
       {|
         mcp_liveness_slot_schedule := _;
@@ -9142,7 +9141,7 @@ Section CadencePublicLiveness.
         (cadence_public_liveness_fast_clock_votes_after_open Henv).
     }
     {
-      exact Hhonest_quorum.
+      exact (cadence_public_liveness_chorus_honest_quorum Henv).
     }
     {
       exact (cadence_public_liveness_honest_votes_verify Henv).
