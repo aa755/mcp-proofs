@@ -9111,4 +9111,445 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    Local progress invariant for the initial Conductor window.
+
+    Before the validator enters window 2, its scheduled slots are exactly the
+    startup window.  If that window has become ready, the completion handler
+    has already proposed to ACS window 2.  Entering any later window likewise
+    implies that the local proposal to window 2 has occurred.
+  *)
+  Definition acs_conductor_initial_progress_invariant
+      (conductor : @AcsConductorState Validator) : Prop :=
+    1 <= acs_current_window conductor /\
+    (acs_current_window conductor = 1 ->
+     acs_scheduled_slots conductor =
+       acs_conductor_initial_window_slots conductor_config) /\
+    (acs_current_window conductor = 1 ->
+     acs_conductor_ready conductor_config conductor = true ->
+     acs_conductor_member
+       2 (acs_proposed_windows conductor) = true) /\
+    (2 <= acs_current_window conductor ->
+     acs_conductor_member
+       2 (acs_proposed_windows conductor) = true).
+
+  Definition acs_conductor_initial_progress_shape
+      (conductor : @AcsConductorState Validator) : Prop :=
+    1 <= acs_current_window conductor /\
+    (acs_current_window conductor = 1 ->
+     acs_scheduled_slots conductor =
+       acs_conductor_initial_window_slots conductor_config) /\
+    (2 <= acs_current_window conductor ->
+     acs_conductor_member
+       2 (acs_proposed_windows conductor) = true).
+
+  Lemma acs_conductor_initial_progress_invariant_shape
+      (conductor : @AcsConductorState Validator) :
+    acs_conductor_initial_progress_invariant conductor ->
+    acs_conductor_initial_progress_shape conductor.
+  Proof.
+    intros [Hpositive [Hscheduled [_Hready Hentered]]].
+    repeat split; assumption.
+  Qed.
+
+  Lemma acs_conductor_maybe_propose_initial_progress
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_initial_progress_shape conductor ->
+    acs_conductor_maybe_propose conductor_config now conductor =
+      (outputs, conductor') ->
+    acs_conductor_initial_progress_invariant conductor'.
+  Proof.
+    intros [Hpositive [Hscheduled Hentered]] Hpropose.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    destruct
+      (acs_conductor_ready conductor_config conductor &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window conductor))
+            (acs_proposed_windows conductor)))
+      eqn:Hguard.
+    {
+      inversion Hpropose; subst outputs conductor'; clear Hpropose.
+      unfold acs_conductor_initial_progress_invariant.
+      split.
+      {
+        exact Hpositive.
+      }
+      split.
+      {
+        exact Hscheduled.
+      }
+      split.
+      {
+        intros Hcurrent _Hready.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        simpl.
+        rewrite Hcurrent.
+        apply acs_conductor_member_add_slot_same.
+      }
+      {
+        intros Htwo.
+        change (2 <= acs_current_window conductor) in Htwo.
+        simpl.
+        apply acs_conductor_member_add_slot_preserve.
+        exact (Hentered Htwo).
+      }
+    }
+    {
+      inversion Hpropose; subst outputs conductor'; clear Hpropose.
+      unfold acs_conductor_initial_progress_invariant.
+      split.
+      {
+        exact Hpositive.
+      }
+      split.
+      {
+        exact Hscheduled.
+      }
+      split.
+      {
+        intros Hcurrent Hready.
+        rewrite Hready in Hguard.
+        rewrite Hcurrent in Hguard.
+        simpl in Hguard.
+        apply Bool.negb_false_iff in Hguard.
+        exact Hguard.
+      }
+      {
+        exact Hentered.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_decided_initial_progress
+      (now window : nat) (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_initial_progress_invariant conductor ->
+    acs_conductor_maybe_enter_decided_window
+      conductor_config now window pairs conductor =
+      (outputs, conductor') ->
+    acs_conductor_initial_progress_invariant conductor'.
+  Proof.
+    intros
+      [Hpositive [Hscheduled [Hready_proposed Hentered_proposed]]]
+      Henter.
+    unfold acs_conductor_maybe_enter_decided_window in Henter.
+    destruct
+      (bool_decide (window = S (acs_current_window conductor)) &&
+       acs_conductor_ready conductor_config conductor)
+      eqn:Hguard.
+    {
+      apply Bool.andb_true_iff in Hguard.
+      destruct Hguard as [Hwindow Hready].
+      apply bool_decide_eq_true_1 in Hwindow.
+      unfold acs_conductor_enter_window in Henter.
+      inversion Henter; subst outputs conductor'; clear Henter.
+      unfold acs_conductor_initial_progress_invariant.
+      split.
+      {
+        change (1 <= window).
+        lia.
+      }
+      split.
+      {
+        intros Hcurrent.
+        change (window = 1) in Hcurrent.
+        lia.
+      }
+      split.
+      {
+        intros Hcurrent _Hready_after.
+        change (window = 1) in Hcurrent.
+        lia.
+      }
+      {
+        intros _Htwo.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true).
+        destruct
+          (decide (acs_current_window conductor = 1))
+          as [Hcurrent_one | Hcurrent_not_one].
+        {
+          exact (Hready_proposed Hcurrent_one Hready).
+        }
+        {
+          apply Hentered_proposed.
+          lia.
+        }
+      }
+    }
+    {
+      inversion Henter; subst outputs conductor'; clear Henter.
+      repeat split; assumption.
+    }
+  Qed.
+
+  Lemma acs_conductor_maybe_enter_pending_initial_progress
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_initial_progress_invariant conductor ->
+    acs_conductor_maybe_enter_pending conductor_config now conductor =
+      (outputs, conductor') ->
+    acs_conductor_initial_progress_invariant conductor'.
+  Proof.
+    intros Hinvariant Henter.
+    unfold acs_conductor_maybe_enter_pending in Henter.
+    destruct
+      (acs_conductor_lookup_decision
+         (S (acs_current_window conductor))
+         (acs_pending_decisions conductor))
+      as [pairs |] eqn:_Hlookup.
+    {
+      eapply acs_conductor_maybe_enter_decided_initial_progress;
+        eauto.
+    }
+    {
+      inversion Henter; subst outputs conductor'; clear Henter.
+      exact Hinvariant.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_initial_progress
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_initial_progress_invariant conductor ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    acs_conductor_initial_progress_invariant conductor'.
+  Proof.
+    intros Hinvariant Hcompletion.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending
+         conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    assert
+      (Hshape :
+        acs_conductor_initial_progress_shape marked).
+    {
+      destruct Hinvariant as
+        [Hpositive [Hscheduled [_Hready Hentered]]].
+      unfold acs_conductor_initial_progress_shape.
+      subst marked.
+      split.
+      {
+        change (1 <= acs_current_window conductor).
+        exact Hpositive.
+      }
+      split.
+      {
+        intros Hcurrent.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        change
+          (acs_scheduled_slots conductor =
+           acs_conductor_initial_window_slots conductor_config).
+        exact (Hscheduled Hcurrent).
+      }
+      {
+        intros Htwo.
+        change (2 <= acs_current_window conductor) in Htwo.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true).
+        exact (Hentered Htwo).
+      }
+    }
+    pose proof
+      (acs_conductor_maybe_propose_initial_progress
+         now (conductor:=marked) (conductor':=proposed)
+         (outputs:=proposal_outputs) Hshape Hpropose)
+      as Hproposed.
+    eapply acs_conductor_maybe_enter_pending_initial_progress;
+      eauto.
+  Qed.
+
+  Lemma acs_conductor_after_decision_initial_progress
+      (decision_window : nat) (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_initial_progress_invariant conductor ->
+    acs_conductor_after_decision
+      conductor_config decision_window pairs now conductor =
+      (outputs, conductor') ->
+    acs_conductor_initial_progress_invariant conductor'.
+  Proof.
+    intros Hinvariant Hdecision.
+    unfold acs_conductor_after_decision in Hdecision.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots := acs_completed_slots conductor;
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions :=
+            (decision_window, pairs) ::
+              acs_pending_decisions conductor;
+        |})
+      in *.
+    assert
+      (Hrecorded :
+        acs_conductor_initial_progress_invariant recorded).
+    {
+      destruct Hinvariant as
+        [Hpositive [Hscheduled [Hready Hentered]]].
+      unfold acs_conductor_initial_progress_invariant.
+      subst recorded.
+      split.
+      {
+        change (1 <= acs_current_window conductor).
+        exact Hpositive.
+      }
+      split.
+      {
+        intros Hcurrent.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        change
+          (acs_scheduled_slots conductor =
+           acs_conductor_initial_window_slots conductor_config).
+        exact (Hscheduled Hcurrent).
+      }
+      split.
+      {
+        intros Hcurrent Hready_recorded.
+        change (acs_current_window conductor = 1) in Hcurrent.
+        change
+          (acs_conductor_ready conductor_config conductor = true)
+          in Hready_recorded.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true).
+        exact (Hready Hcurrent Hready_recorded).
+      }
+      {
+        intros Htwo.
+        change (2 <= acs_current_window conductor) in Htwo.
+        change
+          (acs_conductor_member
+             2 (acs_proposed_windows conductor) = true).
+        exact (Hentered Htwo).
+      }
+    }
+    eapply acs_conductor_maybe_enter_decided_initial_progress;
+      eauto.
+  Qed.
+
+  Lemma acs_conductor_initial_window_not_ready
+      (Hthreshold_positive :
+        0 < acs_conductor_readiness_threshold conductor_config)
+      (Hthreshold_below_window :
+        acs_conductor_readiness_threshold conductor_config <
+        acs_conductor_window_size conductor_config) :
+    acs_conductor_ready
+      conductor_config
+      {|
+        acs_current_window := 1;
+        acs_scheduled_slots :=
+          acs_conductor_initial_window_slots conductor_config;
+        acs_completed_slots := [];
+        acs_last_slots :=
+          [(1, acs_conductor_window_size conductor_config)];
+        acs_proposed_windows := [];
+        acs_pending_decisions := [];
+      |} = false.
+  Proof.
+    unfold acs_conductor_ready, acs_conductor_initial_window_slots,
+      acs_conductor_window_slots.
+    remember
+      (acs_conductor_window_size conductor_config)
+      as window_size eqn:Hwindow_size.
+    destruct window_size as [|window_size].
+    {
+      lia.
+    }
+    change
+      (Nat.leb
+         (length (1 :: acs_conductor_range_from 2 window_size) -
+          acs_conductor_completed_prefix_length
+            (1 :: acs_conductor_range_from 2 window_size) [])
+         (S window_size -
+          acs_conductor_readiness_threshold conductor_config) = false).
+    cbn
+      [acs_conductor_range_from
+       acs_conductor_completed_prefix_length
+       acs_conductor_member].
+    cbn [List.length Nat.sub].
+    rewrite acs_conductor_range_from_length.
+    apply Nat.leb_gt.
+    lia.
+  Qed.
+
+  Lemma acs_conductor_startup_initial_progress_invariant
+      (Hthreshold_positive :
+        0 < acs_conductor_readiness_threshold conductor_config)
+      (Hthreshold_below_window :
+        acs_conductor_readiness_threshold conductor_config <
+        acs_conductor_window_size conductor_config)
+      (now : LocalTime)
+      (outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator) :
+    acs_conductor_startup conductor_config now = (outputs, conductor) ->
+    acs_conductor_initial_progress_invariant conductor.
+  Proof.
+    intros Hstartup.
+    unfold acs_conductor_startup in Hstartup.
+    inversion Hstartup; subst outputs conductor; clear Hstartup.
+    unfold acs_conductor_initial_progress_invariant.
+    split.
+    {
+      change (1 <= 1).
+      lia.
+    }
+    split.
+    {
+      change
+        (1 = 1 ->
+         acs_conductor_initial_window_slots conductor_config =
+         acs_conductor_initial_window_slots conductor_config).
+      intros _.
+      reflexivity.
+    }
+    split.
+    {
+      intros Hcurrent.
+      intros Hready.
+      rewrite
+        (acs_conductor_initial_window_not_ready
+           Hthreshold_positive Hthreshold_below_window)
+        in Hready.
+      discriminate.
+    }
+    {
+      intros Htwo.
+      change (2 <= 1) in Htwo.
+      lia.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
