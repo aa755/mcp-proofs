@@ -7392,6 +7392,43 @@ Section McpCadenceLivenessProofs.
     reflexivity.
   Qed.
 
+  Lemma acs_conductor_ready_next_decision_enters_window
+      (now : LocalTime)
+      (window : nat) (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    window = S (acs_current_window conductor) ->
+    acs_conductor_ready conductor_config conductor = true ->
+    acs_conductor_after_decision
+      conductor_config window pairs now conductor =
+      (outputs, conductor') ->
+    acs_current_window conductor' = window.
+  Proof.
+    intros Hwindow Hready Hdecision.
+    subst window.
+    unfold acs_conductor_after_decision in Hdecision.
+    unfold acs_conductor_maybe_enter_decided_window in Hdecision.
+    rewrite bool_decide_eq_true_2 in Hdecision by reflexivity.
+    change
+      (acs_conductor_ready
+         conductor_config
+         {|
+           acs_current_window := acs_current_window conductor;
+           acs_scheduled_slots := acs_scheduled_slots conductor;
+           acs_completed_slots := acs_completed_slots conductor;
+           acs_last_slots := acs_last_slots conductor;
+           acs_proposed_windows := acs_proposed_windows conductor;
+           acs_pending_decisions :=
+             (S (acs_current_window conductor), pairs) ::
+               acs_pending_decisions conductor;
+         |} = true)
+      in Hready.
+    rewrite Hready in Hdecision.
+    unfold acs_conductor_enter_window in Hdecision.
+    inversion Hdecision; subst conductor'; clear Hdecision.
+    reflexivity.
+  Qed.
+
   Lemma acs_conductor_after_completion_pending_decisions
       (completed_slot : nat) (now : LocalTime)
       (conductor conductor' : @AcsConductorState Validator)
