@@ -7559,6 +7559,59 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma timed_step_star_bounded_distinct_event_in_prefix
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (prefix suffix : list (@timed_event params))
+      (earlier later : @timed_event params) :
+    @timed_step_star params
+      net net' (prefix ++ later :: suffix) ->
+    In earlier (prefix ++ later :: suffix) ->
+    te_time earlier <= te_time later ->
+    earlier <> later ->
+    In earlier prefix.
+  Proof.
+    intros Hstar Hin Htime Hdistinct.
+    apply in_app_iff in Hin.
+    destruct Hin as [Hin_prefix | Hin_later].
+    {
+      exact Hin_prefix.
+    }
+    simpl in Hin_later.
+    destruct Hin_later as [Heq | Hin_suffix].
+    {
+      subst later.
+      exfalso.
+      exact (Hdistinct eq_refl).
+    }
+    apply in_split in Hin_suffix.
+    destruct Hin_suffix as [middle [rest Hsuffix]].
+    assert (Hlater_before : te_time later < te_time earlier).
+    {
+      eapply
+        (@timed_step_star_prefix_event_before
+           params net net'
+           (prefix ++ later :: middle) rest later earlier).
+      {
+        rewrite Hsuffix in Hstar.
+        pose proof
+          (List.app_assoc prefix (later :: middle) (earlier :: rest))
+          as Htrace_eq.
+        simpl in Htrace_eq.
+        rewrite Htrace_eq in Hstar.
+        exact Hstar.
+      }
+      {
+        apply in_app_iff.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+    lia.
+  Qed.
+
   (**
     Completion transfers from the executable Cadence trace to its watched-slot
     Chorus projection.  The proof selects the first source completion event.
