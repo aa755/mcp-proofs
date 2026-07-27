@@ -10606,7 +10606,7 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
-  Lemma cadence_timed_step_proposal_schedules_pending_window_for_node
+  Lemma cadence_timed_step_proposal_schedules_pending_window_for_node_exact
       (net net' : CadenceNetworkT) (ev : CadenceEventT)
       (v : Validator) (st : CadenceLocalStateT)
       (window first_slot : nat)
@@ -10625,12 +10625,19 @@ Section McpCadenceLivenessProofs.
       (acs_conductor_window_slots
          conductor_config
          (acs_conductor_decision_first_slot conductor_config pairs)) ->
-    exists deadline,
+    exists schedule_now deadline,
+      deadline =
+        acs_conductor_schedule_time
+          conductor_config schedule_now scheduled_slot_no /\
       @event_outputs CadenceTimedParamsT v
         (COutputConductor
            (AcsCOutputScheduleOpen
               (acs_slot_at conductor_config scheduled_slot_no) deadline))
-        ev.
+        ev /\
+      (schedule_now = local_clock v (te_time ev) \/
+       exists s mb cert,
+         @event_input CadenceTimedParamsT v
+           (CInputMvbaDecision schedule_now s mb cert) ev).
   Proof.
     intros Hstep Hstate Hproposal Hpending Hin_slot.
     destruct Hstep as
@@ -10684,15 +10691,19 @@ Section McpCadenceLivenessProofs.
         as [[outs_h st_h] sent_h] eqn:Hhonest.
       all: inversion Hhandler; subst; clear Hhandler.
       all: destruct
-        (cadence_honest_net_handler_proposal_schedules_pending_window
+        (cadence_honest_net_handler_proposal_schedules_pending_window_exact
            (local_clock (tp_dst p) event_time)
            (tp_dst p) (tp_src p) (tp_body p)
            st (st':=st_h) (outputs:=outputs) (sent:=sent)
            window first_slot (pairs:=pairs) scheduled_slot_no
            Hhonest Hpending Hproposal Hin_slot)
-        as [deadline Hschedule].
-      all: exists deadline.
-      all: split; [reflexivity | exact Hschedule].
+        as [deadline [Hdeadline Hschedule]].
+      all:
+        exists (local_clock (tp_dst p) event_time), deadline;
+        split; [exact Hdeadline |];
+        split;
+        [ split; [reflexivity | exact Hschedule]
+        | left; reflexivity ].
     }
     {
       destruct Hproposal as [Hv Hproposal].
@@ -10710,13 +10721,29 @@ Section McpCadenceLivenessProofs.
         as [[outs_h st_h] sent_h] eqn:Hhonest.
       inversion Hhandler; subst; clear Hhandler.
       destruct
-        (cadence_honest_input_handler_proposal_schedules_pending_window
+        (cadence_honest_input_handler_proposal_schedules_pending_window_exact
            h inp st (st':=st_h) (outputs:=outputs) (sent:=sent)
            window first_slot (pairs:=pairs) scheduled_slot_no
            Hhonest Hpending Hproposal Hin_slot)
-        as [deadline Hschedule].
-      exists deadline.
-      split; [reflexivity | exact Hschedule].
+        as [schedule_now [deadline [Hsource [Hdeadline Hschedule]]]].
+      exists schedule_now, deadline.
+      split.
+      {
+        exact Hdeadline.
+      }
+      split.
+      {
+        split; [reflexivity | exact Hschedule].
+      }
+      right.
+      destruct Hsource as [s [mb [cert Hsource]]].
+      exists s, mb, cert.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      exact Hsource.
     }
     {
       destruct Hproposal as [Hv Hproposal].
@@ -10734,13 +10761,29 @@ Section McpCadenceLivenessProofs.
         as [[outs_h st_h] sent_h] eqn:Hhonest.
       inversion Hhandler; subst; clear Hhandler.
       destruct
-        (cadence_honest_input_handler_proposal_schedules_pending_window
+        (cadence_honest_input_handler_proposal_schedules_pending_window_exact
            h inp st (st':=st_h) (outputs:=outputs) (sent:=sent)
            window first_slot (pairs:=pairs) scheduled_slot_no
            Hhonest Hpending Hproposal Hin_slot)
-        as [deadline Hschedule].
-      exists deadline.
-      split; [reflexivity | exact Hschedule].
+        as [schedule_now [deadline [Hsource [Hdeadline Hschedule]]]].
+      exists schedule_now, deadline.
+      split.
+      {
+        exact Hdeadline.
+      }
+      split.
+      {
+        split; [reflexivity | exact Hschedule].
+      }
+      right.
+      destruct Hsource as [s [mb [cert Hsource]]].
+      exists s, mb, cert.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      exact Hsource.
     }
     {
       destruct Hproposal as [Hv Hproposal].
@@ -10792,17 +10835,62 @@ Section McpCadenceLivenessProofs.
         as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
       inversion Hhandler; subst; clear Hhandler.
       destruct
-        (cadence_honest_timer_handler_proposal_schedules_pending_window
+        (cadence_honest_timer_handler_proposal_schedules_pending_window_exact
            (local_clock (st_owner scheduled) event_time)
            (st_owner scheduled) (st_timer scheduled)
            st (st':=st_h) (outputs:=outputs) (sent:=sent)
            (timers:=timer_commands)
            window first_slot (pairs:=pairs) scheduled_slot_no
            Hhonest Hpending Hproposal Hin_slot)
-        as [deadline Hschedule].
-      exists deadline.
-      split; [reflexivity | exact Hschedule].
+        as [deadline [Hscheduled_deadline Hschedule]].
+      exists (local_clock (st_owner scheduled) event_time), deadline.
+      split.
+      {
+        exact Hscheduled_deadline.
+      }
+      split.
+      {
+        split; [reflexivity | exact Hschedule].
+      }
+      left.
+      reflexivity.
     }
+  Qed.
+
+  Lemma cadence_timed_step_proposal_schedules_pending_window_for_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (scheduled_slot_no : nat) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceTimedParamsT v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    acs_conductor_lookup_decision
+      window
+      (acs_pending_decisions (cls_conductor st)) = Some pairs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    exists deadline,
+      @event_outputs CadenceTimedParamsT v
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config scheduled_slot_no) deadline))
+        ev.
+  Proof.
+    intros Hstep Hstate Hproposal Hpending Hin_slot.
+    destruct
+      (@cadence_timed_step_proposal_schedules_pending_window_for_node_exact
+         net net' ev v st window first_slot pairs scheduled_slot_no
+         Hstep Hstate Hproposal Hpending Hin_slot)
+      as [schedule_now [deadline [_ [Hschedule _]]]].
+    exists deadline.
+    exact Hschedule.
   Qed.
 
   Lemma cadence_timed_step_started_preserved
