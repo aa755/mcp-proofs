@@ -20,6 +20,7 @@ Require Import monad.proofs.consensus.mcp.mcp_safety_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
+Require Import monad.proofs.consensus.mcp.mcp_stale_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
@@ -9709,6 +9710,269 @@ Section CadencePublicLiveness.
   Proof using Type EqDecision1.
     eapply
       cadence_public_projected_slot_completed_by_deadline_with_target_ell.
+  Qed.
+
+  (**
+    The one-shot Chorus recovery cutoffs fit inside Cadence's public
+    observation deadline.
+
+    The proof accounts separately for the vote, fallback, MVBA, and final
+    certificate-delivery stages.  It uses only the public phase-gap
+    inequalities and the fact that the slot starts after GST; no event or
+    protocol-progress premise occurs here.
+  *)
+  Lemma cadence_public_stale_cutoffs_fit_observation
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (s : SlotT) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    GST <= slot_start network_delta s ->
+    let open_cutoff :=
+      slot_start network_delta s + conductor_open_lag in
+    let proposal_cutoff :=
+      mcp_stale_proposal_cutoff
+        network_delta phase_gap clock_epsilon
+        GST timer_lag open_cutoff s in
+    let callback_deadline :=
+      Nat.max proposal_cutoff GST + mvba_latency in
+    let delivery_cutoff :=
+      reliable_delivery_deadline
+        GST network_delta callback_deadline in
+    proposal_cutoff <= callback_deadline /\
+    callback_deadline <= delivery_cutoff /\
+    delivery_cutoff <=
+      cadence_liveness_observation_deadline
+        network_delta phase_gap
+        conductor_open_lag mvba_latency s.
+  Proof using CadencePublicTimedParamsT.
+    intros Henv Hpost_gst.
+    cbn zeta.
+    pose proof
+      (cadence_public_liveness_phase_gap_sufficient Henv)
+      as Hphase.
+    pose proof
+      (cadence_public_liveness_open_lag_within_phase Henv)
+      as Hopen_phase.
+    unfold cadence_timer_reaction_lag in Hphase, Hopen_phase.
+    assert
+      (Hdeadline :
+        slot_deadline s <=
+          slot_start network_delta s + network_delta).
+    {
+      unfold slot_start.
+      lia.
+    }
+    assert
+      (Hvote_send :
+        mcp_stale_vote_send_cutoff
+          network_delta phase_gap clock_epsilon
+          timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + phase_gap).
+    {
+      unfold mcp_stale_vote_send_cutoff, mcp_timer_deadline.
+      cbn.
+      destruct
+        (Nat.max_spec
+           (slot_start network_delta s + conductor_open_lag)
+           (slot_deadline s + clock_epsilon + clock_epsilon))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        lia.
+    }
+    assert
+      (Hvote_processing :
+        mcp_stale_vote_processing_cutoff
+          network_delta phase_gap clock_epsilon
+          GST timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 2 * phase_gap).
+    {
+      unfold mcp_stale_vote_processing_cutoff,
+        reliable_delivery_deadline.
+      destruct
+        (Nat.max_spec
+           GST
+           (mcp_stale_vote_send_cutoff
+              network_delta phase_gap clock_epsilon
+              timer_lag
+              (slot_start network_delta s + conductor_open_lag) s))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        lia.
+    }
+    assert
+      (Hfallback_send :
+        mcp_stale_fallback_send_cutoff
+          network_delta phase_gap clock_epsilon
+          timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 2 * phase_gap).
+    {
+      unfold mcp_stale_fallback_send_cutoff, mcp_timer_deadline.
+      cbn.
+      destruct
+        (Nat.max_spec
+           (slot_start network_delta s + conductor_open_lag)
+           (slot_deadline s + phase_gap +
+              clock_epsilon + clock_epsilon))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        lia.
+    }
+    assert
+      (Hpath_source :
+        mcp_stale_path_source_cutoff
+          network_delta phase_gap clock_epsilon
+          GST timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 2 * phase_gap).
+    {
+      unfold mcp_stale_path_source_cutoff.
+      destruct
+        (Nat.max_spec
+           (mcp_stale_vote_processing_cutoff
+              network_delta phase_gap clock_epsilon
+              GST timer_lag
+              (slot_start network_delta s + conductor_open_lag) s)
+           (mcp_stale_fallback_send_cutoff
+              network_delta phase_gap clock_epsilon
+              timer_lag
+              (slot_start network_delta s + conductor_open_lag) s))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        assumption.
+    }
+    assert
+      (Hpath_processing :
+        mcp_stale_path_processing_cutoff
+          network_delta phase_gap clock_epsilon
+          GST timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 3 * phase_gap).
+    {
+      unfold mcp_stale_path_processing_cutoff,
+        reliable_delivery_deadline.
+      destruct
+        (Nat.max_spec
+           GST
+           (mcp_stale_path_source_cutoff
+              network_delta phase_gap clock_epsilon
+              GST timer_lag
+              (slot_start network_delta s + conductor_open_lag) s))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        lia.
+    }
+    assert
+      (Hmvba_timer :
+        mcp_stale_mvba_timer_cutoff
+          network_delta phase_gap clock_epsilon
+          timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 3 * phase_gap).
+    {
+      unfold mcp_stale_mvba_timer_cutoff, mcp_timer_deadline.
+      destruct
+        (Nat.max_spec
+           (slot_start network_delta s + conductor_open_lag)
+           (slot_deadline s + 2 * phase_gap +
+              clock_epsilon + clock_epsilon))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        lia.
+    }
+    assert
+      (Hproposal :
+        mcp_stale_proposal_cutoff
+          network_delta phase_gap clock_epsilon
+          GST timer_lag
+          (slot_start network_delta s + conductor_open_lag) s <=
+        slot_start network_delta s + 3 * phase_gap).
+    {
+      unfold mcp_stale_proposal_cutoff.
+      destruct
+        (Nat.max_spec
+           (mcp_stale_path_processing_cutoff
+              network_delta phase_gap clock_epsilon
+              GST timer_lag
+              (slot_start network_delta s + conductor_open_lag) s)
+           (mcp_stale_mvba_timer_cutoff
+              network_delta phase_gap clock_epsilon
+              timer_lag
+              (slot_start network_delta s + conductor_open_lag) s))
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        assumption.
+    }
+    repeat split.
+    {
+      eapply Nat.le_trans.
+      {
+        apply Nat.le_max_l.
+      }
+      {
+        apply Nat.le_add_r.
+      }
+    }
+    {
+      unfold reliable_delivery_deadline.
+      eapply Nat.le_trans.
+      {
+        apply Nat.le_max_r.
+      }
+      {
+        apply Nat.le_add_r.
+      }
+    }
+    {
+      unfold reliable_delivery_deadline.
+      assert
+        (Hcallback_base :
+          Nat.max
+            (mcp_stale_proposal_cutoff
+               network_delta phase_gap clock_epsilon
+               GST timer_lag
+               (slot_start network_delta s + conductor_open_lag) s)
+            GST <=
+          slot_start network_delta s + 3 * phase_gap).
+      {
+        apply Nat.max_lub.
+        {
+          exact Hproposal.
+        }
+        {
+          lia.
+        }
+      }
+      assert
+        (Hdelivery_base :
+          Nat.max
+            GST
+            (Nat.max
+               (mcp_stale_proposal_cutoff
+                  network_delta phase_gap clock_epsilon
+                  GST timer_lag
+                  (slot_start network_delta s + conductor_open_lag) s)
+               GST +
+             mvba_latency) <=
+          slot_start network_delta s + 3 * phase_gap + mvba_latency).
+      {
+        apply Nat.max_lub.
+        {
+          lia.
+        }
+        {
+          lia.
+        }
+      }
+      unfold cadence_liveness_observation_deadline.
+      lia.
+    }
   Qed.
 
   (**
