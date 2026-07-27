@@ -777,6 +777,25 @@ Section McpCadenceTheoremStatements.
       Permutation pairs1 pairs2.
 
   (**
+    Each honest participant receives at most one decision callback from a
+    given ACS instance.  Different honest validators still receive separate
+    callbacks, as required by a distributed ACS implementation.  This is the
+    usual one-shot output discipline of an ACS module; it does not assert that
+    any callback occurs.
+  *)
+  Definition cadence_acs_decisions_once
+      (tr : list CadenceEventT) : Prop :=
+    forall v ev ev' window pairs pairs',
+      cadence_honest_node v ->
+      In ev tr ->
+      In ev' tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs')) ev' ->
+      ev = ev'.
+
+  (**
     ACS decision outputs select positive slot numbers.  This is a safety
     property of the ACS/median boundary for decisions that actually occur; it
     does not require ACS to make progress or produce any decision.
@@ -1606,6 +1625,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_valid tr;
     cadence_public_liveness_acs_decision_sets_agree :
       cadence_acs_decision_sets_agree tr;
+    cadence_public_liveness_acs_decisions_once :
+      cadence_acs_decisions_once tr;
     cadence_public_liveness_acs_liveness :
       cadence_acs_boundary_liveness_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
