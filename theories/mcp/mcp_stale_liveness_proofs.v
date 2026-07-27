@@ -1128,4 +1128,247 @@ Section McpStaleLivenessProofs.
       eauto.
   Qed.
 
+  (** FastBlock processing before a later event is visible in its pre-state. *)
+  Lemma mcp_stale_processing_fast_usable_in_later_prestate
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (s : SlotT) (mb : MetaBlockT)
+      (ev_process ev_later : McpEventT)
+      (pre_later post_later : list McpEventT)
+      (net_before_later net_after_later : McpNetworkT)
+      (st_later : McpLocalStateT) :
+    @honest_node Validator node_is_honest receiver ->
+    metablock_slot mb = s ->
+    valid_fast_metablock mb = true ->
+    mcp_reactive_buffered_processing_event
+      tr net receiver (BufferedFastBlock s mb) ev_process ->
+    tr = pre_later ++ ev_later :: post_later ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before_later pre_later ->
+    @timed_step McpTimedParamsT
+      net_before_later net_after_later ev_later ->
+    @timed_step_star McpTimedParamsT net_after_later net post_later ->
+    tn_state net_before_later receiver = McpHonestState st_later ->
+    te_time ev_process < te_time ev_later ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr (te_time ev_later) receiver (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr (te_time ev_later) receiver (slot_number s) ->
+    usable_fast_metablock_state
+      valid_fast_metablock s (get_slot_state s st_later).
+  Proof using All.
+    intros Hhonest Hslot Hvalid Hprocess Htr_later Hprefix_later
+      Hstep_later Hsuffix_later Hstate_later Hprocess_before
+      Hopenings_scheduled Hnot_completed Hnot_skipped.
+    pose proof Hprocess as Hprocess_envelope.
+    destruct Hprocess_envelope as
+      (p & outputs & packets & saved_src & sent
+       & process_pre & process_post & process_net_before
+       & process_net_after & process_st_before & process_st_after
+       & Hprocess_tr & Hprocess_prefix & Hprocess_step & Hprocess_suffix
+       & Hprocess_state_before & Hprocess_state_after
+       & Hkind & Hdst & Hbody & Hprocess_active & Hprocess_handler).
+    assert (Hin_process : In ev_process tr).
+    {
+      rewrite Hprocess_tr.
+      apply in_app_iff.
+      right.
+      simpl.
+      auto.
+    }
+    assert (Hin_process_prefix : In ev_process pre_later).
+    {
+      eapply mcp_liveness_event_strictly_before_split_in_prefix;
+        eauto.
+    }
+    destruct
+      (@timed_step_star_event_step
+         McpTimedParamsT
+         (@timed_init_network McpTimedParamsT)
+         net_before_later pre_later ev_process
+         Hprefix_later Hin_process_prefix)
+      as (pre_process & between & net_before_process & net_after_process
+        & Hpre_later & Hprefix_process & Hstep_process & Hbetween).
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network McpTimedParamsT) receiver =
+          McpHonestState initial_mcp_local_state).
+    {
+      replace
+        (tn_state (@timed_init_network McpTimedParamsT) receiver)
+      with
+        (@initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert ByzantineData
+           node_is_honest byzantine_init receiver)
+      by reflexivity.
+      unfold initial_node_state, honest_node in *.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_before_process) (tr:=pre_process)
+         receiver (st:=initial_mcp_local_state)
+         Hprefix_process Hinitial_state)
+      as [st_before_process Hstate_before_process].
+    assert
+      (Hfull_process_split :
+        tr =
+          pre_process ++
+          ev_process :: (between ++ ev_later :: post_later)).
+    {
+      rewrite Htr_later.
+      rewrite Hpre_later.
+      rewrite <- app_assoc.
+      reflexivity.
+    }
+    assert
+      (Hafter_process :
+        @timed_step_star McpTimedParamsT
+          net_after_process net
+          (between ++ ev_later :: post_later)).
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hbetween.
+      }
+      {
+        econstructor; eauto.
+      }
+    }
+    destruct
+      (mcp_stale_processing_has_prior_open
+         (tr:=tr) (net:=net) (receiver:=receiver)
+         (buffered:=BufferedFastBlock s mb)
+         (ev_process:=ev_process) Hhonest Hprocess)
+      as [ev_open [Hin_open [Hopened Hopen_before_process]]].
+    assert
+      (Hnot_completed_process :
+        ~ mcp_slot_completed_by_time
+            tr (te_time ev_process) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact (Nat.lt_le_incl _ _ Hprocess_before).
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hnot_skipped_process :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time ev_process) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact (Nat.lt_le_incl _ _ Hprocess_before).
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hactive_process :
+        active_participating s st_before_process = true).
+    {
+      eapply
+        (mcp_reactive_later_state_active_from_open
+           (tr:=tr) (net:=net) (dst:=receiver)
+           (ev_later:=ev_process)
+           (pre_later:=pre_process)
+           (post_later:=between ++ ev_later :: post_later)
+           (net_before_later:=net_before_process)
+           (net_after_later:=net_after_process)
+           (st_before:=st_before_process) s ev_open);
+        eauto.
+    }
+    assert
+      (Hpacket_honest :
+        @honest_node Validator node_is_honest (tp_dst p)).
+    {
+      rewrite Hdst.
+      exact Hhonest.
+    }
+    assert
+      (Hpacket_state :
+        tn_state net_before_process (tp_dst p) =
+          McpHonestState st_before_process).
+    {
+      rewrite Hdst.
+      exact Hstate_before_process.
+    }
+    destruct
+      (mcp_stale_buffered_processing_step_runs_original_handler
+         (net_before:=net_before_process)
+         (net_after:=net_after_process)
+         (p:=p) (outputs:=outputs) (new_packets:=packets)
+         (ev:=ev_process) (st_before:=st_before_process)
+         (saved_src:=saved_src)
+         (buffered:=BufferedFastBlock s mb)
+         Hpacket_honest Hstep_process Hpacket_state Hkind Hbody)
+      as (src & st_after_process & sent_process
+        & Hstate_after_process & Hhandler).
+    assert
+      (Husable_after_process :
+        usable_fast_metablock_state
+          valid_fast_metablock s (get_slot_state s st_after_process)).
+    {
+      eapply mcp_liveness_honest_net_handler_fast_block_merge_usable;
+        eauto.
+    }
+    destruct
+      (mcp_liveness_timed_step_star_preserves_usable_fast_state
+         fast_metablock_merge_usable
+         (net:=net_after_process) (net':=net_before_later)
+         (tr:=between) (v:=receiver) (target_slot:=s)
+         Hhonest Hbetween)
+      as [st_before_later' [Hstate_before_later' Husable_later]].
+    {
+      exists st_after_process.
+      split.
+      {
+        rewrite <- Hdst.
+        exact Hstate_after_process.
+      }
+      {
+        exact Husable_after_process.
+      }
+    }
+    assert
+      (Hstates :
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert ByzantineData st_before_later' =
+        @McpHonestState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert ByzantineData st_later).
+    {
+      transitivity (tn_state net_before_later receiver).
+      {
+        symmetry.
+        exact Hstate_before_later'.
+      }
+      {
+        exact Hstate_later.
+      }
+    }
+    inversion Hstates; subst st_before_later'.
+    exact Husable_later.
+  Qed.
+
 End McpStaleLivenessProofs.
