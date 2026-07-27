@@ -13408,6 +13408,291 @@ Section McpCadenceLivenessProofs.
     lia.
   Qed.
 
+  Lemma scheduled_prefix_reaches_slot_decompose
+      (slot_no : nat) (scheduled : list nat) :
+    scheduled_prefix_reaches_slot slot_no scheduled ->
+    exists before after,
+      scheduled = before ++ slot_no :: after /\
+      Forall (fun earlier => earlier < slot_no) before.
+  Proof.
+    induction scheduled as [|head rest IH];
+      intros Hreaches.
+    {
+      contradiction.
+    }
+    simpl in Hreaches.
+    destruct Hreaches as [Heq | [Hhead_lt Hrest]].
+    {
+      subst head.
+      exists [], rest.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        constructor.
+      }
+    }
+    destruct (IH Hrest) as [before [after [Hscheduled Hbefore]]].
+    subst rest.
+    exists (head :: before), after.
+    simpl.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      constructor; assumption.
+    }
+  Qed.
+
+  Lemma acs_conductor_completed_prefix_app_lower_bound
+      (before after completed : list nat) (slot_no : nat) :
+    (forall completed_slot,
+      In completed_slot (before ++ [slot_no]) ->
+      acs_conductor_member completed_slot completed = true) ->
+    S (length before) <=
+      acs_conductor_completed_prefix_length
+        (before ++ slot_no :: after) completed.
+  Proof.
+    revert after.
+    induction before as [|head rest IH];
+      intros after Hcompleted.
+    {
+      simpl.
+      rewrite (Hcompleted slot_no ltac:(simpl; tauto)).
+      lia.
+    }
+    simpl.
+    assert
+      (Hhead :
+        acs_conductor_member head completed = true).
+    {
+      apply Hcompleted.
+      simpl.
+      left.
+      reflexivity.
+    }
+    rewrite Hhead.
+    assert
+      (Hrest :
+        S (length rest) <=
+          acs_conductor_completed_prefix_length
+            (rest ++ slot_no :: after) completed).
+    {
+      apply IH.
+      intros completed_slot Hin.
+      apply Hcompleted.
+      simpl.
+      right.
+      exact Hin.
+    }
+    simpl.
+    lia.
+  Qed.
+
+  Lemma scheduled_prefix_reaches_later_slot
+      (slot_no later : nat) (before after : list nat) :
+    List.NoDup (before ++ slot_no :: after) ->
+    In later after ->
+    scheduled_prefix_reaches_slot
+      later (before ++ slot_no :: after) ->
+    slot_no < later.
+  Proof.
+    revert slot_no later after.
+    induction before as [|head rest IH];
+      intros slot_no later after Hnodup Hin Hreaches.
+    {
+      simpl in Hreaches.
+      destruct Hreaches as [Heq | [Hlt _Hrest]].
+      {
+        subst later.
+        exfalso.
+        simpl in Hnodup.
+        apply List.NoDup_cons_iff in Hnodup.
+        destruct Hnodup as [Hnotin _].
+        apply Hnotin.
+        exact Hin.
+      }
+      {
+        exact Hlt.
+      }
+    }
+    simpl in Hreaches.
+    destruct Hreaches as [Heq | [_Hhead_lt Hrest]].
+    {
+      subst later.
+      exfalso.
+      simpl in Hnodup.
+      apply List.NoDup_cons_iff in Hnodup.
+      destruct Hnodup as [Hnotin _].
+      apply Hnotin.
+      simpl.
+      apply in_or_app.
+      right.
+      simpl.
+      right.
+      exact Hin.
+    }
+    simpl in Hnodup.
+    apply List.NoDup_cons_iff in Hnodup.
+    destruct Hnodup as [_ Hnodup_tail].
+    eapply IH;
+      eauto.
+  Qed.
+
+  (**
+    A completed ordered prefix makes the current window ready.  The argument
+    counts only the duplicate-free suffix after [slot_no]: ordering places
+    that suffix in the finite interval immediately above [slot_no], so at most
+    [tail_budget] scheduled slots remain incomplete.
+  *)
+  Lemma acs_conductor_ready_from_completed_through_slot
+      (conductor : @AcsConductorState Validator)
+      (slot_no tail_budget : nat) :
+    List.NoDup (acs_scheduled_slots conductor) ->
+    scheduled_prefix_reaches_slot
+      slot_no (acs_scheduled_slots conductor) ->
+    (forall scheduled_slot,
+      acs_conductor_member
+        scheduled_slot (acs_scheduled_slots conductor) = true ->
+      scheduled_prefix_reaches_slot
+        scheduled_slot (acs_scheduled_slots conductor)) ->
+    (forall scheduled_slot,
+      acs_conductor_member
+        scheduled_slot (acs_scheduled_slots conductor) = true ->
+      scheduled_slot < S slot_no + tail_budget) ->
+    (forall completed_slot,
+      acs_conductor_member
+        completed_slot (acs_scheduled_slots conductor) = true ->
+      completed_slot <= slot_no ->
+      acs_conductor_member
+        completed_slot (acs_completed_slots conductor) = true) ->
+    tail_budget <=
+      acs_conductor_window_size conductor_config -
+      acs_conductor_readiness_threshold conductor_config ->
+    acs_conductor_ready conductor_config conductor = true.
+  Proof.
+    intros Hnodup Hslot_reaches Hall_reaches Hupper Hcompleted Hbudget.
+    destruct
+      (scheduled_prefix_reaches_slot_decompose
+         slot_no (acs_scheduled_slots conductor) Hslot_reaches)
+      as [before [after [Hscheduled Hbefore]]].
+    assert (Hafter_nodup : List.NoDup after).
+    {
+      rewrite Hscheduled in Hnodup.
+      apply List.NoDup_app_remove_l in Hnodup.
+      inversion Hnodup.
+      assumption.
+    }
+    assert
+      (Hafter_incl :
+        incl after (seq (S slot_no) tail_budget)).
+    {
+      intros later Hin.
+      apply in_seq.
+      assert
+        (Hlater_member :
+          acs_conductor_member
+            later (acs_scheduled_slots conductor) = true).
+      {
+        apply cadence_acs_conductor_member_in_true.
+        rewrite Hscheduled.
+        apply in_or_app.
+        right.
+        simpl.
+        right.
+        exact Hin.
+      }
+      assert (Hslot_lt : slot_no < later).
+      {
+        eapply scheduled_prefix_reaches_later_slot.
+        {
+          rewrite <- Hscheduled.
+          exact Hnodup.
+        }
+        {
+          exact Hin.
+        }
+        {
+          rewrite <- Hscheduled.
+          exact (Hall_reaches later Hlater_member).
+        }
+      }
+      pose proof (Hupper later Hlater_member) as Hlater_upper.
+      lia.
+    }
+    pose proof
+      (List.NoDup_incl_length Hafter_nodup Hafter_incl)
+      as Hafter_length.
+    rewrite seq_length in Hafter_length.
+    assert
+      (Hprefix :
+        S (length before) <=
+          acs_conductor_completed_prefix_length
+            (acs_scheduled_slots conductor)
+            (acs_completed_slots conductor)).
+    {
+      rewrite Hscheduled.
+      apply acs_conductor_completed_prefix_app_lower_bound.
+      intros completed_slot Hin.
+      apply Hcompleted.
+      {
+        apply cadence_acs_conductor_member_in_true.
+        rewrite Hscheduled.
+        apply in_app_iff in Hin.
+        apply in_app_iff.
+        destruct Hin as [Hin_before | Hin_slot].
+        {
+          left.
+          exact Hin_before.
+        }
+        {
+          right.
+          simpl in Hin_slot |- *.
+          destruct Hin_slot as [Heq | Hin_empty].
+          {
+            left.
+            exact Heq.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+      {
+        apply in_app_iff in Hin.
+        destruct Hin as [Hin_before | Hin_slot].
+        {
+          apply Forall_forall with (x:=completed_slot) in Hbefore.
+          {
+            lia.
+          }
+          {
+            exact Hin_before.
+          }
+        }
+        {
+          simpl in Hin_slot.
+          destruct Hin_slot as [Heq | Hin_empty].
+          {
+            lia.
+          }
+          {
+            contradiction.
+          }
+        }
+      }
+    }
+    unfold acs_conductor_ready.
+    apply Nat.leb_le.
+    rewrite Hscheduled in Hprefix |- *.
+    rewrite app_length.
+    simpl.
+    lia.
+  Qed.
+
   Lemma acs_conductor_completed_prefix_range_lower_bound
       (first prefix total : nat) (completed : list nat) :
     prefix <= total ->

@@ -12207,7 +12207,7 @@ Section CadencePublicLiveness.
       (Hnetwork_frontier
          v st_before Hhonest Hstarted_before Hstate_before)
       as Hfrontier.
-    destruct Hfrontier as [Hfrontier Hnext_ready].
+    destruct Hfrontier as [Hfrontier [Hnext_ready _Hscheduled_nodup]].
     pose proof (Hfrontier window Hproposed) as Hwindow_bound.
     destruct
       (Nat.eq_dec
