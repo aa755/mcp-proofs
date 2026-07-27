@@ -14703,6 +14703,41 @@ Section McpCadenceLivenessProofs.
     exact Hin.
   Qed.
 
+  Lemma acs_conductor_after_decision_records_pending_entry
+      (window : nat) (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_decision
+      conductor_config window pairs now conductor =
+      (outputs, conductor') ->
+    In (window, pairs) (acs_pending_decisions conductor').
+  Proof.
+    intros Hdecision.
+    unfold acs_conductor_after_decision in Hdecision.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots := acs_completed_slots conductor;
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions :=
+            (window, pairs) :: acs_pending_decisions conductor;
+        |}).
+    pose proof
+      (@acs_conductor_maybe_enter_decided_window_pending
+         Validator conductor_config now window pairs recorded
+         outputs conductor' Hdecision)
+      as Hpending.
+    rewrite Hpending.
+    subst recorded.
+    simpl.
+    left.
+    reflexivity.
+  Qed.
+
   Lemma cadence_feed_acs_decisions_pending_entries_preserved
       (now : LocalTime)
       (acs_outputs : list (@CadenceAcsOutput Validator))
@@ -15408,6 +15443,103 @@ Section McpCadenceLivenessProofs.
       eapply
         cadence_timed_step_pending_entries_preserved_for_started_node;
         eauto.
+    }
+  Qed.
+
+  Lemma cadence_timed_step_acs_decision_records_pending_for_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (window : nat) (pairs : list (Validator * nat)) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceTimedParamsT v
+      (COutputAcs (CAcsOutputDecided window pairs)) ev ->
+    exists st',
+      tn_state net' v = CadenceHonestNodeState st' /\
+      In (window, pairs)
+        (acs_pending_decisions (cls_conductor st')).
+  Proof.
+    intros Hstep Hstate Hdecision.
+    destruct
+      (cadence_timed_step_honest_event_acs_decision_feeds_conductor
+         (net:=net) (net':=net') (ev:=ev)
+         v (st:=st) window pairs
+         Hstep Hstate Hdecision)
+      as
+        (now & outputs & st_after & sent & timers & conductor_outputs
+         & Hnow & Hhonest & _Hdecision_output & Hconductor
+         & _Houtput_source).
+    subst now.
+    assert
+      (Hrecorded :
+        In (window, pairs)
+          (acs_pending_decisions (cls_conductor st_after))).
+    {
+      cbn [acs_conductor_handle_input] in Hconductor.
+      eapply acs_conductor_after_decision_records_pending_entry.
+      exact Hconductor.
+    }
+    assert
+      (Htimer :
+        @event_timer CadenceTimedParamsT
+          v (CTimerAcsDecide window) ev).
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_output_is_timer;
+        eauto.
+    }
+    destruct Hstep as
+      [ net0 event_time pre post p step_outputs d step_sent
+        step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      try solve [
+        simpl in Htimer;
+        repeat match type of Htimer with
+        | context[match ?commands with _ => _ end] =>
+            destruct commands
+        end;
+        simpl in Htimer;
+        contradiction
+      ].
+    destruct Htimer as [Howner Htimer].
+    subst v.
+    autorewrite with timed_network_state.
+    rewrite Hstate in Hhandler.
+    cbn in Hhandler.
+    rewrite Htimer in Hhandler.
+    change
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_fast_commit_certificate
+         valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerAcsDecide window) st =
+       (outputs, st_after, sent, timers))
+      in Hhonest.
+    rewrite Hhonest in Hhandler.
+    inversion Hhandler; subst d; clear Hhandler.
+    exists st_after.
+    split.
+    {
+      reflexivity.
+    }
+    {
+      exact Hrecorded.
     }
   Qed.
 
