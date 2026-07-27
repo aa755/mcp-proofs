@@ -10993,18 +10993,25 @@ Section McpCadenceLivenessProofs.
       (conductor conductor' : @AcsConductorState Validator)
       (outputs : list (@AcsConductorOutput Validator)) :
     1 <= acs_current_window conductor ->
-    acs_conductor_ready conductor_config conductor = true ->
+    (acs_current_window conductor = 1 ->
+     acs_conductor_ready conductor_config conductor = true) ->
     acs_conductor_handle_input
       conductor_config (AcsCInputAcsDecided 2 pairs now) conductor =
       (outputs, conductor') ->
     2 <= acs_current_window conductor'.
   Proof using Type.
-    intros Hpositive Hready Hhandle.
+    intros Hpositive Hready_if_initial Hhandle.
     cbn [acs_conductor_handle_input] in Hhandle.
     unfold acs_conductor_after_decision in Hhandle.
     unfold acs_conductor_maybe_enter_decided_window in Hhandle.
     case_bool_decide as Hnext.
     {
+      assert (Hcurrent : acs_current_window conductor = 1).
+      {
+        simpl in Hnext.
+        lia.
+      }
+      pose proof (Hready_if_initial Hcurrent) as Hready.
       change
         (acs_conductor_ready conductor_config conductor)
         with
