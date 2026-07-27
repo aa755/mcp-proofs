@@ -7559,6 +7559,28 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma timed_step_timer_started_before
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (ev : @timed_event params)
+      (h : @name params) (tm : @timer_payload params) :
+    @timed_step params net net' ev ->
+    @event_timer params h tm ev ->
+    In h (tn_started net).
+  Proof.
+    intros Hstep Htimer.
+    destruct Hstep;
+      simpl in Htimer;
+      try contradiction.
+    {
+      destruct timer_commands;
+        contradiction.
+    }
+    destruct Htimer as [Howner _Htimer].
+    subst h.
+    assumption.
+  Qed.
+
   Lemma timed_step_star_bounded_distinct_event_in_prefix
       {params : TimedParams}
       (net net' : @timed_network params)
@@ -7610,6 +7632,70 @@ Section CadencePublicLiveness.
       }
     }
     lia.
+  Qed.
+
+  Lemma acs_conductor_ready_next_decision_schedules_slot
+      (now : LocalTime) (window : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (slot_no : nat) :
+    window = S (acs_current_window conductor) ->
+    acs_conductor_ready conductor_config conductor = true ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_handle_input
+      conductor_config
+      (AcsCInputAcsDecided window pairs now)
+      conductor =
+      (outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config slot_no) deadline)
+        outputs.
+  Proof.
+    intros Hwindow Hready Hin Hhandle.
+    cbn [acs_conductor_handle_input] in Hhandle.
+    unfold acs_conductor_after_decision in Hhandle.
+    unfold acs_conductor_maybe_enter_decided_window in Hhandle.
+    case_bool_decide.
+    2: {
+      contradiction.
+    }
+    change
+      (acs_conductor_ready
+         conductor_config
+         {|
+           acs_current_window := acs_current_window conductor;
+           acs_scheduled_slots := acs_scheduled_slots conductor;
+           acs_completed_slots := acs_completed_slots conductor;
+           acs_last_slots := acs_last_slots conductor;
+           acs_proposed_windows := acs_proposed_windows conductor;
+           acs_pending_decisions :=
+             (window, pairs) :: acs_pending_decisions conductor;
+         |})
+      with (acs_conductor_ready conductor_config conductor)
+      in Hhandle.
+    rewrite Hready in Hhandle.
+    cbn [acs_conductor_enter_window] in Hhandle.
+    inversion Hhandle; subst outputs conductor'; clear Hhandle.
+    exists (acs_conductor_schedule_time conductor_config now slot_no).
+    unfold acs_conductor_schedule_window_outputs.
+    change
+      (In
+         (acs_conductor_schedule_open_output
+            conductor_config now slot_no)
+         (List.map
+            (acs_conductor_schedule_open_output conductor_config now)
+            (acs_conductor_window_slots
+               conductor_config
+               (acs_conductor_decision_first_slot
+                  conductor_config pairs)))).
+    apply in_map.
+    exact Hin.
   Qed.
 
   (**
