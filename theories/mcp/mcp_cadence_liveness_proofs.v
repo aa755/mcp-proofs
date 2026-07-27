@@ -10988,6 +10988,57 @@ Section McpCadenceLivenessProofs.
     split; assumption.
   Qed.
 
+  Lemma acs_conductor_ready_window_two_decision_enters_or_has_entered
+      (now : LocalTime) (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    1 <= acs_current_window conductor ->
+    acs_conductor_ready conductor_config conductor = true ->
+    acs_conductor_handle_input
+      conductor_config (AcsCInputAcsDecided 2 pairs now) conductor =
+      (outputs, conductor') ->
+    2 <= acs_current_window conductor'.
+  Proof using Type.
+    intros Hpositive Hready Hhandle.
+    cbn [acs_conductor_handle_input] in Hhandle.
+    unfold acs_conductor_after_decision in Hhandle.
+    unfold acs_conductor_maybe_enter_decided_window in Hhandle.
+    case_bool_decide as Hnext.
+    {
+      change
+        (acs_conductor_ready conductor_config conductor)
+        with
+        (acs_conductor_ready
+           conductor_config
+           {|
+             acs_current_window := acs_current_window conductor;
+             acs_scheduled_slots := acs_scheduled_slots conductor;
+             acs_completed_slots := acs_completed_slots conductor;
+             acs_last_slots := acs_last_slots conductor;
+             acs_proposed_windows := acs_proposed_windows conductor;
+             acs_pending_decisions :=
+               (2, pairs) :: acs_pending_decisions conductor;
+           |})
+        in Hready.
+      rewrite Hready in Hhandle.
+      cbn [acs_conductor_enter_window] in Hhandle.
+      inversion Hhandle; subst conductor'; clear Hhandle.
+      simpl.
+      lia.
+    }
+    {
+      inversion Hhandle; subst conductor'; clear Hhandle.
+      simpl in Hnext |- *.
+      assert (acs_current_window conductor <> 1).
+      {
+        intros Hone.
+        apply Hnext.
+        lia.
+      }
+      lia.
+    }
+  Qed.
+
   Lemma cadence_honest_acs_decision_handler_routes_schedule
       (now : LocalTime) (me : Validator)
       (window : nat) (pairs : list (Validator * nat))
