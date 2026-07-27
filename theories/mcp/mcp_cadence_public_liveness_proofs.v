@@ -7969,4 +7969,404 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    Per-slot composition adapter.  Once the executable source Conductor has
+    opened [watched_slot] for every honest validator, projection supplies the
+    complete standalone Chorus liveness environment for that slot.
+
+    The final premise is precisely the third-party MVBA contract after
+    projection.  A later lemma derives it from the source Cadence MVBA
+    boundary contract.  No vote, certificate, completion, finalization, or log
+    event is assumed here.
+  *)
+  Lemma cadence_public_projected_liveness_environment
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    cadence_network_projects
+      (source_trace:=source_trace) (watched_slot:=watched_slot)
+      [] source_net target_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_event_deliveries_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    In watched_slot watched_slots ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell watched_slot ->
+    (forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        source_trace
+        (slot_start network_delta watched_slot + conductor_open_lag)
+        v watched_slot) ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall s t deadline,
+      In s [watched_slot] ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      mcp_mvba_honest_participant_by_time target_trace t s ->
+      mcp_mvba_all_participating_honest_proposed_by_time
+        target_trace t s ->
+      Nat.max t GST + mvba_latency <= deadline ->
+      exists mb,
+        mcp_mvba_common_decision_between
+          target_trace t (Nat.max t GST) deadline s mb) ->
+    McpLivenessEnvironment
+      (acs_slot_at conductor_config)
+      GST ell conductor_open_lag timer_lag mvba_latency
+      1
+      (S
+         (mcp_liveness_sender_packet_budget validators 1 *
+          (network_delta + 1)))
+      [watched_slot] target_trace target_net.
+  Proof.
+    intros Hsource_exec Htarget_exec Hfinal_projects
+      Hobservations Hsteps Hdeliveries Henv Hwatched Heligible
+      Hsource_opened Hhonest_quorum Htarget_mvba.
+    refine
+      {|
+        mcp_liveness_slot_schedule := _;
+        mcp_liveness_watched_slots_scheduled := _;
+        mcp_liveness_watched_slots_have_proposers := _;
+        mcp_liveness_conductor_honest_openings_scheduled := _;
+        mcp_liveness_mvba_latency_lower := _;
+        mcp_liveness_phase_gap_sufficient := _;
+        mcp_liveness_open_lag_within_phase := _;
+        mcp_liveness_open_lag_within_network_delta := _;
+        mcp_liveness_clock_skew_within_gst_grace := _;
+        mcp_liveness_fast_clock_votes_after_open := _;
+        mcp_liveness_honest_quorum := _;
+        mcp_liveness_honest_votes_verify := _;
+        mcp_liveness_honest_commit_votes_verify := _;
+        mcp_liveness_honest_fallback_packets_verify := _;
+        mcp_liveness_fast_metablock_mvba_valid := _;
+        mcp_liveness_valid_fast_metablock_fast_qc_shape := _;
+        mcp_liveness_valid_fast_metablock_merge_usable := _;
+        mcp_liveness_fallback_aggregation_harvests := _;
+        mcp_liveness_fallback_harvested_mvba_valid := _;
+        mcp_liveness_trace_reaches_deadline := _;
+        mcp_liveness_honest_startup := _;
+        mcp_liveness_timer_clock := _;
+        mcp_liveness_conductor_bounded_active_slots := _;
+        mcp_liveness_queue_capacity_bound := _;
+        mcp_liveness_reliable_delivery := _;
+        mcp_liveness_conductor_opens_watched_slots := _;
+        mcp_liveness_conductor_no_early_open := _;
+        mcp_liveness_conductor_no_honest_open_skip_conflict := _;
+        mcp_liveness_conductor_resolves_prefix := _;
+        mcp_liveness_da_recovery_available := _;
+        mcp_liveness_da_recovery_wf := _;
+        mcp_liveness_mvba_decisions := Htarget_mvba
+      |}.
+    {
+      pose proof
+        (cadence_public_liveness_slot_schedule Henv)
+        as Hschedule.
+      constructor.
+      {
+        exact (cadence_public_slot_schedule_wf Hschedule).
+      }
+      {
+        exact
+          (cadence_public_slot_schedule_proposers_subset Hschedule).
+      }
+      {
+        exact
+          (cadence_public_slot_schedule_first_deadline Hschedule).
+      }
+    }
+    {
+      intros s Hin.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      {
+        subst s.
+        exact
+          (cadence_public_liveness_watched_slots_scheduled
+             Henv watched_slot Hwatched).
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      intros s Hin.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      {
+        subst s.
+        exact
+          (cadence_public_liveness_watched_slots_have_proposers
+             Henv watched_slot Hwatched).
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      eapply cadence_public_projected_openings_scheduled; eauto.
+    }
+    {
+      exact
+        (cadence_public_mvba_latency_lower
+           (cadence_public_liveness_recovery_timing Henv)).
+    }
+    {
+      exact (cadence_public_liveness_phase_gap_sufficient Henv).
+    }
+    {
+      exact (cadence_public_liveness_open_lag_within_phase Henv).
+    }
+    {
+      pose proof
+        (cadence_public_liveness_fast_clock_votes_after_open Henv).
+      lia.
+    }
+    {
+      exact
+        (cadence_public_liveness_clock_skew_within_gst_grace Henv).
+    }
+    {
+      exact
+        (cadence_public_liveness_fast_clock_votes_after_open Henv).
+    }
+    {
+      exact Hhonest_quorum.
+    }
+    {
+      exact (cadence_public_liveness_honest_votes_verify Henv).
+    }
+    {
+      exact (cadence_public_liveness_honest_commit_votes_verify Henv).
+    }
+    {
+      eapply cadence_projected_initialized_honest_fallback_packets_verify.
+      {
+        exact
+          (cadence_public_liveness_fallback_decode_authentic Henv).
+      }
+      {
+        exact Htarget_exec.
+      }
+    }
+    {
+      exact cadence_concrete_fast_metablock_mvba_valid.
+    }
+    {
+      exact cadence_concrete_fast_metablock_shape.
+    }
+    {
+      exact cadence_concrete_fast_metablock_merge_usable.
+    }
+    {
+      intros s votes _Hquorum.
+      reflexivity.
+    }
+    {
+      intros s votes Hquorum.
+      unfold cadence_valid_mvba_input.
+      eapply fallback_metablock_from_vote_quorum_mvba_valid.
+      {
+        exact validators_nodup.
+      }
+      {
+        exact Hquorum.
+      }
+    }
+    {
+      intros s Hin _Heligible.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      {
+        subst s.
+        pose proof
+          (cadence_public_liveness_trace_reaches_deadlines
+             Henv Hwatched Heligible)
+          as Hdeadline.
+        pose proof
+          (cadence_projected_time Hfinal_projects)
+          as Htime.
+        unfold
+          cadence_liveness_observation_deadline
+          in Hdeadline.
+        unfold mcp_liveness_observation_deadline.
+        eapply Nat.le_trans.
+        {
+          exact Hdeadline.
+        }
+        {
+          exact (Nat.eq_le_incl _ _ Htime).
+        }
+      }
+      {
+        contradiction.
+      }
+    }
+    {
+      eapply cadence_public_projected_startup.
+      {
+        exact Hsteps.
+      }
+      {
+        exact (cadence_public_liveness_honest_startup Henv).
+      }
+    }
+    {
+      eapply cadence_projected_timer_clock_environment; eauto.
+    }
+    {
+      exact
+        (cadence_public_projected_active_slot_bound_one Hobservations).
+    }
+    {
+      lia.
+    }
+    {
+      eapply cadence_reliable_delivery_projects_to_chorus; eauto.
+      unfold reliable_delivery_across_gst.
+      intros p Hsent Hreliable Hdeadline.
+      eapply
+        (cadence_public_liveness_network_delivery Henv);
+        try eassumption.
+      eapply Nat.le_trans.
+      {
+        exact Hdeadline.
+      }
+      {
+        exact
+          (Nat.eq_le_incl
+             _ _
+             (eq_sym
+                (cadence_projected_time Hfinal_projects))).
+      }
+    }
+    {
+      intros s v Hin _Heligible Hhonest.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      2: {
+        contradiction.
+      }
+      subst s.
+      destruct
+        (cadence_public_projected_opens_watched_slot
+           (source_trace:=source_trace) (watched_slot:=watched_slot)
+           (target_trace:=target_trace) (target_net:=target_net)
+           (deadline:=
+              slot_start network_delta watched_slot +
+              conductor_open_lag)
+           (v:=v)
+           Htarget_exec Hsteps Hhonest
+           (Hsource_opened v Hhonest))
+        as [target_event
+          [Htarget_event [Htarget_input
+            [Htarget_output Htarget_time]]]].
+      exists target_event.
+      repeat split; assumption.
+    }
+    {
+      intros s v target_event Hin Hslot_eligible Hhonest
+        Htarget_event Htarget_output.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      2: {
+        contradiction.
+      }
+      subst s.
+      eapply cadence_public_projected_no_early_open; eauto.
+    }
+    {
+      exact
+        (cadence_public_projected_no_honest_open_skip_conflict
+           Hobservations).
+    }
+    {
+      intros s v slot_no Hin _Hslot_eligible Hhonest
+        Hpositive Hlower.
+      simpl in Hin.
+      destruct Hin as [Hs | Hin].
+      2: {
+        contradiction.
+      }
+      subst s.
+      assert
+        (Hopened :
+          mcp_slot_opened_by_time
+            target_trace
+            (slot_start network_delta watched_slot +
+             conductor_open_lag)
+            v watched_slot).
+      {
+        destruct
+          (cadence_public_projected_opens_watched_slot
+             (source_trace:=source_trace) (watched_slot:=watched_slot)
+             (target_trace:=target_trace) (target_net:=target_net)
+             (deadline:=
+                slot_start network_delta watched_slot +
+                conductor_open_lag)
+             (v:=v)
+             Htarget_exec Hsteps Hhonest
+             (Hsource_opened v Hhonest))
+          as [target_event
+            [Htarget_event [_Htarget_input
+              [Htarget_output Htarget_time]]]].
+        exists target_event.
+        repeat split; assumption.
+      }
+      eapply cadence_public_projected_resolves_prefix_from_opening.
+      {
+        exact Hobservations.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        eapply mcp_slot_opened_by_time_monotone.
+        2: {
+          exact Hopened.
+        }
+        unfold mcp_liveness_observation_deadline.
+        lia.
+      }
+      {
+        exact Hpositive.
+      }
+      {
+        exact Hlower.
+      }
+    }
+    {
+      exact (cadence_public_liveness_da_recovery_available Henv).
+    }
+    {
+      exact (cadence_public_liveness_da_recovery_wf Henv).
+    }
+  Qed.
+
 End CadencePublicLiveness.
