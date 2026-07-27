@@ -14145,4 +14145,64 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_acs_decision_has_prior_local_proposal
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (ev_decision : CadencePublicEventT)
+      (v : Validator) (window : nat)
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev_decision tr ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputAcs (CAcsOutputDecided window pairs))
+      ev_decision ->
+    exists first_slot ev_proposal,
+      In ev_proposal tr /\
+      te_time ev_proposal < te_time ev_decision /\
+      @event_outputs CadencePublicTimedParamsT
+        v
+        (COutputConductor
+           (AcsCOutputAcsPropose window first_slot))
+        ev_proposal.
+  Proof.
+    intros Hexec Hhonest Hin_decision Hdecision.
+    pose proof
+      (cadence_initialized_event_acs_decision_output_is_timer
+         (tr:=tr) (net:=net) ev_decision v window pairs
+         Hexec Hin_decision Hhonest Hdecision)
+      as Htimer.
+    destruct
+      (@initialized_timer_event_scheduled_before
+         CadencePublicTimedParamsT
+         tr net ev_decision v (CTimerAcsDecide window)
+         Hexec Hin_decision Htimer)
+      as [deadline [ev_proposal
+        [Hin_proposal [Hscheduled Hbefore]]]].
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev_proposal v
+         Hexec Hin_proposal Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [_Htrace [_Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    destruct
+      (cadence_public_timed_step_honest_acs_timer_source
+         (net:=net_before) (net':=net_after) (ev:=ev_proposal)
+         (v:=v) (st:=st_before) (deadline:=deadline) (window:=window)
+         Hstep Hstate_before Hscheduled)
+      as [first_slot Hproposal].
+    exists first_slot, ev_proposal.
+    repeat split.
+    {
+      exact Hin_proposal.
+    }
+    {
+      exact Hbefore.
+    }
+    {
+      exact Hproposal.
+    }
+  Qed.
+
 End CadencePublicLiveness.
