@@ -955,4 +955,124 @@ Section McpStaleLivenessProofs.
       eauto.
   Qed.
 
+  (** Recover the concrete MVBA proposal that first set an invocation bit. *)
+  Lemma mcp_stale_invoked_after_event_proposed_by_time
+      (tr : list McpEventT) (net : McpNetworkT)
+      (v : Validator) (s : SlotT) (ev : McpEventT)
+      (pre post : list McpEventT)
+      (net_before net_after : McpNetworkT)
+      (st_after : McpLocalStateT) (cutoff : nat) :
+    @honest_node Validator node_is_honest v ->
+    tr = pre ++ ev :: post ->
+    @timed_step_star
+      McpTimedParamsT (@timed_init_network McpTimedParamsT)
+      net_before pre ->
+    @timed_step McpTimedParamsT net_before net_after ev ->
+    @timed_step_star McpTimedParamsT net_after net post ->
+    tn_state net_after v = McpHonestState st_after ->
+    mss_mvba_invoked (get_slot_state s st_after) = true ->
+    te_time ev <= cutoff ->
+    mcp_mvba_valid_proposal_by_time tr cutoff v s.
+  Proof.
+    intros Hhonest Htr Hprefix Hstep Hsuffix Hstate_after
+      Hinvoked Hcutoff.
+    assert
+      (Hthrough :
+        @timed_step_star
+          McpTimedParamsT (@timed_init_network McpTimedParamsT)
+          net_after (pre ++ [ev])).
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hprefix.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep.
+        }
+        {
+          constructor.
+        }
+      }
+    }
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network McpTimedParamsT) v =
+        McpHonestState initial_mcp_local_state).
+    {
+      replace
+        (tn_state (@timed_init_network McpTimedParamsT) v)
+      with
+        (@initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert ByzantineData
+           node_is_honest byzantine_init v)
+      by reflexivity.
+      unfold initial_node_state, honest_node in *.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (mcp_liveness_timed_step_star_mvba_invoked_source
+         (net:=@timed_init_network McpTimedParamsT)
+         (net':=net_after) (tr:=pre ++ [ev]) (v:=v)
+         s (st:=initial_mcp_local_state) (st':=st_after)
+         Hhonest Hthrough Hinitial_state Hstate_after Hinvoked)
+      as [Hinitial_invoked |
+          [ev_source [mb [Hin_source [Hslot [Hvalid Houtput]]]]]].
+    {
+      cbn in Hinitial_invoked.
+      discriminate.
+    }
+    exists mb.
+    split.
+    {
+      exists ev_source.
+      split.
+      {
+        rewrite Htr.
+        apply in_app_or in Hin_source.
+        destruct Hin_source as [Hin_pre | Hin_event].
+        {
+          apply in_or_app.
+          left.
+          exact Hin_pre.
+        }
+        {
+          simpl in Hin_event.
+          destruct Hin_event as [Heq | []].
+          subst ev_source.
+          apply in_or_app.
+          right.
+          simpl.
+          auto.
+        }
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             McpTimedParamsT
+             (@timed_init_network McpTimedParamsT)
+             net_after (pre ++ [ev]) ev_source
+             Hthrough Hin_source)
+          as [_ Hsource_time].
+        pose proof (timed_step_time Hstep) as [_ Hevent_time].
+        eapply Nat.le_trans.
+        {
+          exact Hsource_time.
+        }
+        {
+          rewrite <- Hevent_time.
+          exact Hcutoff.
+        }
+      }
+      {
+        exact Houtput.
+      }
+    }
+    split; assumption.
+  Qed.
+
 End McpStaleLivenessProofs.
