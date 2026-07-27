@@ -7219,19 +7219,25 @@ Section McpCadenceChorusProjectionProofs.
         v (COutputChorus (MOutputMvbaPropose s mb)) source.
 
   (**
-    A watched-slot MVBA callback supplied to an honest executable Cadence node
-    is supplied to the paired standalone Chorus step.  The Cadence-only
-    local-clock argument is deliberately erased by the projection.
+    Watched-slot MVBA callbacks correspond exactly across an honest executable
+    Cadence step and its paired standalone Chorus step.  The Cadence-only
+    local-clock argument is erased by the forward projection, while the reverse
+    direction retains an existential witness for that argument.
+
+    The reverse direction matters for transferring distributed-MVBA agreement:
+    it rules out a projected Chorus callback that was not supplied to the
+    executable Cadence node.
   *)
   Definition cadence_event_mvba_inputs_project
       (source : SourceEventT)
       (target : @timed_event TargetTimedParams) : Prop :=
-    forall v now mb cert,
+    forall v mb cert,
       node_is_honest v = true ->
-      @event_input SourceTimedParams
-        v (CInputMvbaDecision now watched_slot mb cert) source ->
-      @event_input TargetTimedParams
-        v (MInputMvbaDecision watched_slot mb cert) target.
+      ((exists now,
+        @event_input SourceTimedParams
+          v (CInputMvbaDecision now watched_slot mb cert) source) <->
+       @event_input TargetTimedParams
+         v (MInputMvbaDecision watched_slot mb cert) target).
 
   Lemma cadence_event_input_handler_node
       (ev : SourceEventT) (v : Validator)
@@ -8412,9 +8418,17 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -8551,9 +8565,17 @@ Section McpCadenceChorusProjectionProofs.
         contradiction.
       }
       {
-        intros v now mb cert _Hhonest Hinput.
-        cbn [event_input] in Hinput.
-        contradiction.
+        intros v mb cert _Hhonest.
+        split; intros Hinput.
+        {
+          destruct Hinput as [now Hinput].
+          cbn [event_input] in Hinput.
+          contradiction.
+        }
+        {
+          cbn [event_input] in Hinput.
+          contradiction.
+        }
       }
     }
     {
@@ -8631,9 +8653,17 @@ Section McpCadenceChorusProjectionProofs.
         contradiction.
       }
       {
-        intros v now mb cert _Hhonest Hinput.
-        cbn [event_input] in Hinput.
-        contradiction.
+        intros v mb cert _Hhonest.
+        split; intros Hinput.
+        {
+          destruct Hinput as [now Hinput].
+          cbn [event_input] in Hinput.
+          contradiction.
+        }
+        {
+          cbn [event_input] in Hinput.
+          contradiction.
+        }
       }
     }
   Qed.
@@ -8990,14 +9020,23 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      pose proof
-        (cadence_event_input_handler_node
-           ev v (CInputMvbaDecision now watched_slot mb cert) Hinput)
-        as Hinput_node.
-      rewrite Hhandler in Hinput_node.
-      inversion Hinput_node; subst.
-      congruence.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        pose proof
+          (cadence_event_input_handler_node
+             ev v (CInputMvbaDecision now watched_slot mb cert) Hinput)
+          as Hinput_node.
+        rewrite Hhandler in Hinput_node.
+        inversion Hinput_node; subst.
+        congruence.
+      }
+      {
+        cbn [event_input] in Hinput.
+        destruct Hinput as [_ Hinput].
+        discriminate Hinput.
+      }
     }
   Qed.
 
@@ -9272,14 +9311,22 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      pose proof
-        (cadence_event_input_handler_node
-           ev v (CInputMvbaDecision now watched_slot mb cert) Hinput)
-        as Hinput_node.
-      rewrite Hhandler in Hinput_node.
-      inversion Hinput_node; subst.
-      congruence.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        pose proof
+          (cadence_event_input_handler_node
+             ev v (CInputMvbaDecision now watched_slot mb cert) Hinput)
+          as Hinput_node.
+        rewrite Hhandler in Hinput_node.
+        inversion Hinput_node; subst.
+        congruence.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -9538,9 +9585,17 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -10125,10 +10180,19 @@ Section McpCadenceChorusProjectionProofs.
       all: exact (Hmvba_outputs_projection _ _ Houtput).
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      destruct source_commands;
-        cbn [event_input] in Hinput;
-        contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        destruct source_commands;
+          cbn [event_input] in Hinput;
+          contradiction.
+      }
+      {
+        destruct source_commands;
+          cbn [event_input] in Hinput;
+          contradiction.
+      }
     }
   Qed.
 
@@ -10381,10 +10445,18 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      destruct source_commands;
-        cbn [event_input] in Hinput;
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        destruct source_commands;
+          cbn [event_input] in Hinput;
+          contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
         contradiction.
+      }
     }
   Qed.
 
@@ -10530,6 +10602,11 @@ Section McpCadenceChorusProjectionProofs.
       source_input =
         CInputMvbaDecision now watched_slot mb cert ->
       target_input = MInputMvbaDecision watched_slot mb cert) ->
+    (forall mb cert,
+      target_input = MInputMvbaDecision watched_slot mb cert ->
+      exists now,
+        source_input =
+          CInputMvbaDecision now watched_slot mb cert) ->
     exists target_after target_event,
       @timed_step TargetTimedParams target target_after target_event /\
       cadence_network_projects (source_trace:=source_trace)
@@ -10560,7 +10637,8 @@ Section McpCadenceChorusProjectionProofs.
       Htarget_handler Htarget_commands
       Hsent_projection Hcommands_projection Hlocal_projection
       Houtputs_projection Hopened_outputs_projection
-      Hmvba_outputs_projection Hmvba_input_projection.
+      Hmvba_outputs_projection Hmvba_input_projection
+      Hmvba_input_reflection.
     destruct
       (@tag_packets_from TargetTimedParams
          event_time (tn_next_id target) h target_sent)
@@ -10766,23 +10844,50 @@ Section McpCadenceChorusProjectionProofs.
       }
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      change
-        (h = v /\
-         source_input =
-           CInputMvbaDecision now watched_slot mb cert)
-        in Hinput.
-      destruct Hinput as [Hhv Hinput].
-      subst v.
-      change
-        (h = h /\
-         target_input = MInputMvbaDecision watched_slot mb cert).
+      intros v mb cert _Hhonest.
       split.
       {
-        reflexivity.
+        intros [now Hinput].
+        change
+          (h = v /\
+           source_input =
+             CInputMvbaDecision now watched_slot mb cert)
+          in Hinput.
+        destruct Hinput as [Hhv Hinput].
+        subst v.
+        change
+          (h = h /\
+           target_input = MInputMvbaDecision watched_slot mb cert).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact (Hmvba_input_projection now mb cert Hinput).
+        }
       }
       {
-        exact (Hmvba_input_projection now mb cert Hinput).
+        intros Hinput.
+        change
+          (h = v /\
+           target_input = MInputMvbaDecision watched_slot mb cert)
+          in Hinput.
+        destruct Hinput as [Hhv Hinput].
+        subst v.
+        destruct (Hmvba_input_reflection mb cert Hinput)
+          as [now Hsource_input].
+        exists now.
+        change
+          (h = h /\
+           source_input =
+             CInputMvbaDecision now watched_slot mb cert).
+        split.
+        {
+          reflexivity.
+        }
+        {
+          exact Hsource_input.
+        }
       }
     }
   Qed.
@@ -11001,14 +11106,22 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      change
-        (h = v /\
-         source_input =
-           CInputMvbaDecision now watched_slot mb cert)
-        in Hinput.
-      destruct Hinput as [_ Hinput].
-      exact (Hnot_mvba now mb cert Hinput).
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        change
+          (h = v /\
+           source_input =
+             CInputMvbaDecision now watched_slot mb cert)
+          in Hinput.
+        destruct Hinput as [_ Hinput].
+        exact (Hnot_mvba now mb cert Hinput).
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -11250,6 +11363,10 @@ Section McpCadenceChorusProjectionProofs.
         { exact Hmvba_outputs_projection. }
         {
           intros now' mb' cert' Hinput.
+          discriminate Hinput.
+        }
+        {
+          intros mb' cert' Hinput.
           discriminate Hinput.
         }
       }
@@ -11512,6 +11629,12 @@ Section McpCadenceChorusProjectionProofs.
         {
           intros now' mb' cert' Hinput.
           inversion Hinput.
+          reflexivity.
+        }
+        {
+          intros mb' cert' Hinput.
+          inversion Hinput; subst.
+          exists now.
           reflexivity.
         }
       }
@@ -14031,9 +14154,17 @@ Section McpCadenceChorusProjectionProofs.
       }
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -14258,9 +14389,17 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
@@ -15049,9 +15188,18 @@ Section McpCadenceChorusProjectionProofs.
       }
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        destruct Hinput as [_ Hinput].
+        discriminate Hinput.
+      }
     }
   Qed.
 
@@ -16499,9 +16647,17 @@ Section McpCadenceChorusProjectionProofs.
       contradiction.
     }
     {
-      intros v now mb cert _Hhonest Hinput.
-      cbn [event_input] in Hinput.
-      contradiction.
+      intros v mb cert _Hhonest.
+      split; intros Hinput.
+      {
+        destruct Hinput as [now Hinput].
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
+      {
+        cbn [event_input] in Hinput.
+        contradiction.
+      }
     }
   Qed.
 
