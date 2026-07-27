@@ -2146,6 +2146,38 @@ Section McpConductorAcsTheoremProofs.
     case_bool_decide; lia.
   Qed.
 
+  Lemma acs_conductor_next_estimate_contiguous
+      (cfg : @AcsConductorConfig Validator) now st :
+    acs_conductor_first_slot_oracle_correct cfg ->
+    0 < acs_conductor_current_last st ->
+    now <=
+      acs_conductor_slot_start cfg (acs_conductor_current_last st) ->
+    acs_conductor_next_estimate cfg st now =
+      S (acs_conductor_current_last st).
+  Proof.
+    intros Horacle Hlast_positive Hbefore_last.
+    pose proof (Horacle now)
+      as [Hcandidate_positive
+        [Hcandidate_start Hcandidate_minimal]].
+    unfold acs_conductor_next_estimate.
+    case_bool_decide as Hcandidate_before.
+    {
+      reflexivity.
+    }
+    {
+      exfalso.
+      apply Hcandidate_before.
+      apply Nat.nlt_ge.
+      intros Hlast_before_candidate.
+      pose proof
+        (Hcandidate_minimal
+           (acs_conductor_current_last st)
+           Hlast_positive Hlast_before_candidate)
+        as Hlast_start.
+      lia.
+    }
+  Qed.
+
   Lemma acs_conductor_maybe_propose_output_after_current_last
       (cfg : @AcsConductorConfig Validator)
       now st outputs st' window slot :
