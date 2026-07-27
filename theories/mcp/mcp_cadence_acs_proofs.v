@@ -11519,6 +11519,7 @@ Section McpCadenceAcsProofs.
       ev ->
     exists now outputs st_after sent timers conductor_outputs,
       now = @local_time CadenceTimedParamsT v (te_time ev) /\
+      tn_state net' v = CadenceHonestNodeState st_after /\
       @cadence_honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _
@@ -11608,8 +11609,8 @@ Section McpCadenceAcsProofs.
       as [[[handler_outputs st_after] handler_sent] handler_timers]
       eqn:Hhonest.
     simpl in Hhandler.
-    injection Hhandler as Houtputs _Hstate_node Hsent Htimer_commands_eq.
-    subst step_outputs step_sent step_timer_commands.
+    injection Hhandler as Houtputs Hstate_node Hsent Htimer_commands_eq.
+    subst step_outputs d step_sent step_timer_commands.
     exists (@local_time CadenceTimedParamsT (st_owner scheduled) event_time).
     exists handler_outputs.
     exists st_after.
@@ -11638,6 +11639,11 @@ Section McpCadenceAcsProofs.
     exists conductor_outputs.
     split.
     {
+      reflexivity.
+    }
+    split.
+    {
+      autorewrite with timed_network_state.
       reflexivity.
     }
     split.
@@ -12394,6 +12400,7 @@ Section McpCadenceAcsProofs.
       @timed_step CadenceTimedParamsT net_before net_after ev /\
       @timed_step_star CadenceTimedParamsT net_after net post /\
       tn_state net_before v = CadenceHonestNodeState st_before /\
+      tn_state net_after v = CadenceHonestNodeState st_after /\
       now = @local_time CadenceTimedParamsT v (te_time ev) /\
       @cadence_honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
@@ -12443,6 +12450,7 @@ Section McpCadenceAcsProofs.
       (Hfeed_step :
         exists now outputs st_after sent timers conductor_outputs,
           now = @local_time CadenceTimedParamsT v (te_time ev) /\
+          tn_state net_after v = CadenceHonestNodeState st_after /\
           @cadence_honest_timer_handler
             Validator Payload Root Chunk MerkleProof Share Sig
             FastCommitCert MvbaCert _ _ _
@@ -12487,7 +12495,8 @@ Section McpCadenceAcsProofs.
     destruct Hfeeds as [timers Hfeeds].
     destruct Hfeeds as [conductor_outputs Hfeeds].
     destruct Hfeeds as
-      [Hnow [Hhandler [Houtput [Hconductor Houtput_source]]]].
+      [Hnow [Hstate_after
+        [Hhandler [Houtput [Hconductor Houtput_source]]]]].
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
     split.
@@ -12509,6 +12518,10 @@ Section McpCadenceAcsProofs.
     split.
     {
       exact Hstate_before.
+    }
+    split.
+    {
+      exact Hstate_after.
     }
     split.
     {
@@ -12777,7 +12790,7 @@ Section McpCadenceAcsProofs.
       as
         (pre & post & net_before & net_after & st_before
          & now & outputs & st_after & sent & timers & conductor_outputs
-         & Htr & Hprefix & Hstep & Hsuffix & Hstate & Hnow
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate & _Hstate_after & Hnow
          & Hhandler & Houtput & Hconductor & _Houtput_source).
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
@@ -12938,6 +12951,7 @@ Section McpCadenceAcsProofs.
           @timed_step CadenceTimedParamsT net_before net_after ev /\
           @timed_step_star CadenceTimedParamsT net_after net post /\
           tn_state net_before v = CadenceHonestNodeState st_before /\
+          tn_state net_after v = CadenceHonestNodeState st_after /\
           now = @local_time CadenceTimedParamsT v (te_time ev) /\
           @cadence_honest_timer_handler
             Validator Payload Root Chunk MerkleProof Share Sig
@@ -12991,7 +13005,7 @@ Section McpCadenceAcsProofs.
     destruct Hfeeds as [timers Hfeeds].
     destruct Hfeeds as [conductor_outputs Hfeeds].
     destruct Hfeeds as
-      (Htr & Hprefix & Hstep & Hsuffix & Hstate & Hnow
+      (Htr & Hprefix & Hstep & Hsuffix & Hstate & _Hstate_after & Hnow
        & Hhandler & Houtput & Hconductor & _Houtput_source).
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
