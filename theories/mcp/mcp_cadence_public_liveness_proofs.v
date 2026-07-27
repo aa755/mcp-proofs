@@ -7439,15 +7439,9 @@ Section CadencePublicLiveness.
                source_trace watched_slot)
             v (MInputMvbaDecision watched_slot mb cert) target_event).
       {
-        apply
-          (Hmvba_inputs
-             v (local_clock v (te_time source_event)) mb cert).
-        {
-          exact Hhonest.
-        }
-        {
-          exact Hsource_input.
-        }
+        apply (proj1 (Hmvba_inputs v mb cert Hhonest)).
+        exists (local_clock v (te_time source_event)).
+        exact Hsource_input.
       }
       destruct target_event as [target_time target_kind].
       destruct target_kind;
@@ -8017,6 +8011,449 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    A projected watched-slot MVBA callback has a source Cadence callback at
+    the same global time.  The projection erases the source callback's
+    local-clock argument, so the reverse witness exposes it existentially.
+  *)
+  Lemma cadence_public_projected_mvba_input_to_source_between
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (start deadline : GlobalTime)
+      (v : Validator) (mb : MetaBlockT) (cert : MvbaCert) :
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    mcp_mvba_decision_input_between
+      target_trace start deadline v watched_slot mb cert ->
+    exists source_event now,
+      In source_event source_trace /\
+      start <= te_time source_event /\
+      te_time source_event <= deadline /\
+      @event_input CadencePublicTimedParamsT
+        v (CInputMvbaDecision now watched_slot mb cert) source_event.
+  Proof.
+    intros Hsteps Hhonest Hdecision.
+    unfold mcp_mvba_decision_input_between in Hdecision.
+    destruct Hdecision as
+      [target_event
+        [Htarget_event
+          [Htarget_start [Htarget_deadline Htarget_input_shape]]]].
+    assert
+      (Htarget_input :
+        @event_input
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)
+          v (MInputMvbaDecision watched_slot mb cert) target_event).
+    {
+      destruct target_event as [event_time event_kind].
+      destruct event_kind;
+        cbn [event_input] in Htarget_input_shape |- *;
+        try contradiction.
+      destruct inp;
+        cbn [event_input] in Htarget_input_shape |- *;
+        try contradiction.
+      destruct Htarget_input_shape
+        as [Hnode [Hslot [Hmb Hcert]]].
+      subst.
+      repeat split; reflexivity.
+    }
+    destruct
+      (cadence_forall2_projected_step_in_target
+         target_event Hsteps Htarget_event)
+      as [source_event [Hsource_event Hstep_projects]].
+    pose proof (cadence_projected_step_time Hstep_projects) as Htime.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter & Hsource_sent_by_time
+       & Htimer_projects & Hschedule_projects
+       & Hmvba_proposals & Hmvba_inputs).
+    destruct
+      (proj2 (Hmvba_inputs v mb cert Hhonest) Htarget_input)
+      as [now Hsource_input].
+    exists source_event, now.
+    repeat split; try assumption.
+    {
+      eapply Nat.le_trans.
+      {
+        exact Htarget_start.
+      }
+      {
+        exact (Nat.eq_le_incl _ _ (eq_sym Htime)).
+      }
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        exact (Nat.eq_le_incl _ _ Htime).
+      }
+      {
+        exact Htarget_deadline.
+      }
+    }
+  Qed.
+
+  (**
+    Participation at the projected Chorus boundary implies participation at
+    the executable Cadence boundary.  Opening transfers through event
+    observations; completion transfers from source to target; and the
+    executable Conductor proof rules out skipping an opened slot.
+  *)
+  Lemma cadence_public_projected_participant_to_source
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (t : GlobalTime) (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    mcp_mvba_participating_by_time target_trace t v watched_slot ->
+    cadence_mvba_participating_by_time
+      source_trace t v watched_slot.
+  Proof.
+    intros Hsource_exec Henv Hobservations Hsteps Hhonest
+      [Htarget_opened [Htarget_not_completed Htarget_not_skipped]].
+    assert
+      (Hsource_opened :
+        cadence_slot_opened_by_time
+          source_trace t v watched_slot).
+    {
+      destruct Htarget_opened as
+        [target_event
+          [Htarget_event [Htarget_time Htarget_output]]].
+      destruct
+        (cadence_forall2_projected_event_in_target
+           target_event Hobservations Htarget_event)
+        as [source_event [Hsource_event Hobservation]].
+      destruct Hobservation as [Htime [_Hfinalization Hopening]].
+      destruct (Hopening v watched_slot Hhonest Htarget_output)
+        as [_Hslot Hsource_output].
+      exists source_event.
+      split.
+      {
+        exact Hsource_event.
+      }
+      split.
+      {
+        eapply Nat.le_trans.
+        {
+          exact (Nat.eq_le_incl _ _ Htime).
+        }
+        {
+          exact Htarget_time.
+        }
+      }
+      {
+        exact Hsource_output.
+      }
+    }
+    split.
+    {
+      exact Hsource_opened.
+    }
+    split.
+    {
+      intros Hsource_completed.
+      apply Htarget_not_completed.
+      eapply cadence_public_projected_completion_by_time_from_source;
+        eauto.
+    }
+    {
+      intros Hsource_skipped.
+      eapply
+        (cadence_public_liveness_no_honest_open_skip_conflict
+           (tr:=source_trace) (net:=source_net)
+           (v_open:=v) (v_skip:=v) (t_open:=t) (t_skip:=t)
+           (slot_no:=slot_number watched_slot)
+           Hsource_exec Henv);
+        eauto.
+      exists watched_slot.
+      split; [reflexivity | exact Hsource_opened].
+    }
+  Qed.
+
+  (**
+    Participation at the executable Cadence boundary implies participation in
+    the projected one-slot Chorus execution.  This is the converse adapter
+    needed to transfer the source MVBA module's all-participants premise.
+  *)
+  Lemma cadence_public_source_participant_to_projected
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (t : GlobalTime) (v : Validator) :
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    cadence_mvba_participating_by_time
+      source_trace t v watched_slot ->
+    mcp_mvba_participating_by_time target_trace t v watched_slot.
+  Proof.
+    intros Htarget_exec Hobservations Hsteps Hhonest
+      [Hsource_opened [Hsource_not_completed Hsource_not_skipped]].
+    destruct
+      (cadence_public_projected_opening_by_time
+         (source_trace:=source_trace) (watched_slot:=watched_slot)
+         (target_trace:=target_trace) (target_net:=target_net)
+         (deadline:=t) (v:=v)
+         Htarget_exec Hsteps Hhonest Hsource_opened)
+      as [target_event
+        [Htarget_event [_Htarget_input
+          [Htarget_output Htarget_time]]]].
+    assert
+      (Htarget_opened :
+        mcp_slot_opened_by_time target_trace t v watched_slot).
+    {
+      exists target_event.
+      repeat split; assumption.
+    }
+    split.
+    {
+      exact Htarget_opened.
+    }
+    split.
+    {
+      intros Htarget_completed.
+      apply Hsource_not_completed.
+      eapply cadence_completed_by_time_from_projected_trace; eauto.
+    }
+    {
+      intros Htarget_skipped.
+      destruct Htarget_skipped as
+        [higher [skipped_event [Hlower
+          [Hskipped_event [_Hskipped_time [Hhigher_output _Hrest]]]]]].
+      destruct
+        (cadence_forall2_projected_event_in_target
+           skipped_event Hobservations Hskipped_event)
+        as [source_event [_Hsource_event Hobservation]].
+      destruct Hobservation as [_Htime [_Hfinalization Hopening]].
+      destruct
+        (Hopening v higher Hhonest Hhigher_output)
+        as [Hhigher_eq _Hsource_output].
+      subst higher.
+      lia.
+    }
+  Qed.
+
+  (**
+    The distributed MVBA liveness contract transfers from executable Cadence
+    to the projected one-slot Chorus trace.  All participation and proposal
+    premises are translated through executable trace projection.  Callback
+    agreement uses the public MVBA agreement contract from
+    [CadenceSafetyEnvironment], not a protocol-progress assumption.
+  *)
+  Lemma cadence_public_projected_mvba_contract
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot)) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall s t deadline,
+      In s [watched_slot] ->
+      mcp_liveness_slot_eligible network_delta GST ell s ->
+      mcp_mvba_honest_participant_by_time target_trace t s ->
+      mcp_mvba_all_participating_honest_proposed_by_time
+        target_trace t s ->
+      Nat.max t GST + mvba_latency <= deadline ->
+      exists mb,
+        mcp_mvba_common_decision_between
+          target_trace t (Nat.max t GST) deadline s mb.
+  Proof using EqDecision1.
+    intros Hsource_exec Htarget_exec Hsafety Henv
+      Hobservations Hsteps s t deadline Hin _Heligible
+      Htarget_participant Htarget_proposed Hdeadline.
+    simpl in Hin.
+    destruct Hin as [Hs | Hin]; [subst s | contradiction].
+    assert
+      (Hsource_participant :
+        cadence_mvba_honest_participant_by_time
+          source_trace t watched_slot).
+    {
+      destruct Htarget_participant as
+        [v [Hhonest Hparticipating]].
+      exists v.
+      split.
+      {
+        exact Hhonest.
+      }
+      {
+        eapply cadence_public_projected_participant_to_source; eauto.
+      }
+    }
+    assert
+      (Hsource_proposed :
+        cadence_mvba_all_participating_honest_proposed_by_time
+          source_trace t watched_slot).
+    {
+      intros v Hhonest Hsource_participating.
+      assert
+        (Htarget_participating :
+          mcp_mvba_participating_by_time
+            target_trace t v watched_slot).
+      {
+        eapply cadence_public_source_participant_to_projected; eauto.
+      }
+      destruct
+        (Htarget_proposed v Hhonest Htarget_participating)
+        as [mb [Htarget_mb [Hvalid Hslot]]].
+      exists mb.
+      split.
+      {
+        eapply cadence_public_projected_mvba_proposal_to_source_by_time;
+          eauto.
+      }
+      split; assumption.
+    }
+    destruct
+      (cadence_public_liveness_mvba_liveness Henv
+         (s:=watched_slot) (t:=t) (deadline:=deadline)
+         Hsource_participant Hsource_proposed Hdeadline)
+      as [mb Hsource_common].
+    exists mb.
+    destruct Hsource_common as
+      [Hvalid [Hslot [Hsource_callbacks Hsource_agreement]]].
+    split.
+    {
+      exact Hvalid.
+    }
+    split.
+    {
+      exact Hslot.
+    }
+    split.
+    {
+      intros v Hhonest Htarget_participating.
+      assert
+        (Hsource_participating :
+          cadence_mvba_participating_by_time
+            source_trace t v watched_slot).
+      {
+        eapply cadence_public_projected_participant_to_source; eauto.
+      }
+      destruct
+        (Hsource_callbacks v Hhonest Hsource_participating)
+        as [cert [Hcert Hsource_callback]].
+      exists cert.
+      split.
+      {
+        exact Hcert.
+      }
+      {
+        eapply cadence_public_projected_mvba_input_from_source_between;
+          eauto.
+      }
+    }
+    {
+      intros v mb' cert' Hhonest Htarget_participating
+        Hcert' Htarget_callback.
+      assert
+        (Hsource_participating :
+          cadence_mvba_participating_by_time
+            source_trace t v watched_slot).
+      {
+        eapply cadence_public_projected_participant_to_source; eauto.
+      }
+      destruct
+        (Hsource_callbacks v Hhonest Hsource_participating)
+        as [cert [Hcert Hsource_callback]].
+      destruct Hsource_callback as
+        [source_event
+          [Hsource_event
+            [Hsource_start [Hsource_deadline Hsource_input]]]].
+      destruct
+        (cadence_public_projected_mvba_input_to_source_between
+           (source_trace:=source_trace) (watched_slot:=watched_slot)
+           (target_trace:=target_trace)
+           (start:=Nat.max t GST) (deadline:=deadline)
+           (v:=v) (mb:=mb') (cert:=cert')
+           Hsteps Hhonest Htarget_callback)
+        as [source_event'
+          [now'
+            [Hsource_event'
+              [Hsource_start'
+                [Hsource_deadline' Hsource_input']]]]].
+      symmetry.
+      eapply
+        (cadence_public_mvba_agreement Hsafety
+           v v source_event source_event'
+           (local_clock v (te_time source_event)) now'
+           watched_slot mb mb' cert cert');
+        eauto.
+    }
+  Qed.
+
+  (**
     The concrete periodic configuration discharges the remaining finite slot
     search obligation in the generic Conductor implementation interface.
   *)
@@ -8531,10 +8968,9 @@ Section CadencePublicLiveness.
     opened [watched_slot] for every honest validator, projection supplies the
     complete standalone Chorus liveness environment for that slot.
 
-    The final premise is precisely the third-party MVBA contract after
-    projection.  A later lemma derives it from the source Cadence MVBA
-    boundary contract.  No vote, certificate, completion, finalization, or log
-    event is assumed here.
+    The projected MVBA contract is derived from the source distributed-MVBA
+    boundary contract and the safety environment's agreement clause.  No vote,
+    certificate, completion, finalization, or log event is assumed here.
   *)
   Lemma cadence_public_projected_liveness_environment
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
@@ -8571,6 +9007,8 @@ Section CadencePublicLiveness.
       (cadence_event_deliveries_project
          (source_trace:=source_trace) (watched_slot:=watched_slot))
       source_trace target_trace ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots source_trace source_net ->
@@ -8584,16 +9022,6 @@ Section CadencePublicLiveness.
         (slot_start network_delta watched_slot + conductor_open_lag)
         v watched_slot) ->
     mcp_honest_quorum validators node_is_honest ->
-    (forall s t deadline,
-      In s [watched_slot] ->
-      mcp_liveness_slot_eligible network_delta GST ell s ->
-      mcp_mvba_honest_participant_by_time target_trace t s ->
-      mcp_mvba_all_participating_honest_proposed_by_time
-        target_trace t s ->
-      Nat.max t GST + mvba_latency <= deadline ->
-      exists mb,
-        mcp_mvba_common_decision_between
-          target_trace t (Nat.max t GST) deadline s mb) ->
     McpLivenessEnvironment
       (acs_slot_at conductor_config)
       GST ell conductor_open_lag timer_lag mvba_latency
@@ -8604,8 +9032,8 @@ Section CadencePublicLiveness.
       [watched_slot] target_trace target_net.
   Proof.
     intros Hsource_exec Htarget_exec Hfinal_projects
-      Hobservations Hsteps Hdeliveries Henv Hwatched Heligible
-      Hsource_opened Hhonest_quorum Htarget_mvba.
+      Hobservations Hsteps Hdeliveries Hsafety Henv Hwatched Heligible
+      Hsource_opened Hhonest_quorum.
     refine
       {|
         mcp_liveness_slot_schedule := _;
@@ -8639,7 +9067,7 @@ Section CadencePublicLiveness.
         mcp_liveness_conductor_resolves_prefix := _;
         mcp_liveness_da_recovery_available := _;
         mcp_liveness_da_recovery_wf := _;
-        mcp_liveness_mvba_decisions := Htarget_mvba
+        mcp_liveness_mvba_decisions := _
       |}.
     {
       pose proof
@@ -8923,6 +9351,9 @@ Section CadencePublicLiveness.
     }
     {
       exact (cadence_public_liveness_da_recovery_wf Henv).
+    }
+    {
+      eapply cadence_public_projected_mvba_contract; eauto.
     }
   Qed.
 
