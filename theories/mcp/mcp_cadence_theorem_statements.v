@@ -446,6 +446,24 @@ Section McpCadenceTheoremStatements.
         ev.
 
   (**
+    Cadence has received the slot-[s] MVBA decision at validator [v] by
+    [deadline].  There is deliberately no lower time bound: MVBA is a one-shot
+    distributed module, so a validator that decided before a later
+    all-proposals cutoff need not receive the same callback again.
+  *)
+  Definition cadence_mvba_decision_input_by
+      (tr : list CadenceEventT) (deadline : GlobalTime)
+      (v : Validator) (s : SlotT)
+      (mb : MetaBlockT) (cert : MvbaCert) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= deadline /\
+      @event_input CadenceTimedParamsT
+        v (CInputMvbaDecision
+             (local_clock v (te_time ev)) s mb cert)
+        ev.
+
+  (**
     Distributed MVBA termination and agreement for Cadence: one externally valid
     metablock [mb] is the decided value for slot [s].  Every honest validator
     participating at [proposal_cutoff] receives a certified callback for that
@@ -473,6 +491,31 @@ Section McpCadenceTheoremStatements.
       valid_mvba_certificate mb' cert' = true ->
       cadence_mvba_decision_input_between
         tr callback_start deadline v s mb' cert' ->
+      mb' = mb.
+
+  (**
+    One common valid MVBA result has reached every honest participant present
+    at [proposal_cutoff] by [deadline].  Agreement ranges over all certified
+    callbacks to those participants by the deadline.  Earlier callbacks count;
+    this is the appropriate termination contract for a one-shot MVBA instance.
+  *)
+  Definition cadence_mvba_common_decision_by
+      (tr : list CadenceEventT)
+      (proposal_cutoff deadline : GlobalTime)
+      (s : SlotT) (mb : MetaBlockT) : Prop :=
+    valid_mvba_input mb = true /\
+    metablock_slot mb = s /\
+    (forall v,
+      cadence_honest_node v ->
+      cadence_mvba_participating_by_time tr proposal_cutoff v s ->
+      exists cert,
+        valid_mvba_certificate mb cert = true /\
+        cadence_mvba_decision_input_by tr deadline v s mb cert) /\
+    forall v mb' cert',
+      cadence_honest_node v ->
+      cadence_mvba_participating_by_time tr proposal_cutoff v s ->
+      valid_mvba_certificate mb' cert' = true ->
+      cadence_mvba_decision_input_by tr deadline v s mb' cert' ->
       mb' = mb.
 
   (**
@@ -569,6 +612,21 @@ Section McpCadenceTheoremStatements.
         v (COutputAcs (CAcsOutputDecided window pairs)) ev.
 
   (**
+    ACS has delivered [pairs] for [window] to validator [v] by [deadline].
+    Earlier delivery remains a valid witness after other validators finish
+    proposing; the executable ACS emits each local decision only once.
+  *)
+  Definition cadence_acs_decision_output_by
+      (tr : list CadenceEventT) (deadline : GlobalTime)
+      (v : Validator) (window : nat)
+      (pairs : list (Validator * nat)) : Prop :=
+    exists ev,
+      In ev tr /\
+      te_time ev <= deadline /\
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev.
+
+  (**
     Validity of an ACS decided set.  The set has no duplicate validators,
     contains at least a quorum of estimates, and every estimate is a positive
     slot number.  An estimate attributed to an honest validator must have been
@@ -611,6 +669,29 @@ Section McpCadenceTheoremStatements.
       cadence_honest_node v ->
       cadence_acs_decision_output_between
         tr callback_start deadline v window pairs' ->
+      Permutation pairs' pairs.
+
+  (**
+    One valid ACS estimate set has reached every honest validator by
+    [deadline], up to permutation.  Agreement covers all honest callbacks by
+    that deadline.  This definition has no callback lower bound because ACS is
+    one-shot: a decision produced before [proposal_cutoff] is not re-emitted
+    merely because the final honest proposal arrives later.
+  *)
+  Definition cadence_acs_common_decision_by
+      (tr : list CadenceEventT)
+      (proposal_cutoff deadline : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat)) : Prop :=
+    cadence_acs_decision_valid_by_time tr proposal_cutoff window pairs /\
+    (forall v,
+      cadence_honest_node v ->
+      exists pairs_v,
+        cadence_acs_decision_output_by
+          tr deadline v window pairs_v /\
+        Permutation pairs_v pairs) /\
+    forall v pairs',
+      cadence_honest_node v ->
+      cadence_acs_decision_output_by tr deadline v window pairs' ->
       Permutation pairs' pairs.
 
   (**
@@ -1145,8 +1226,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_all_honest_proposed_by_time tr t window ->
       Nat.max t GST + acs_decision_delay <= deadline ->
       exists pairs,
-        cadence_acs_common_decision_between
-          tr t (Nat.max t GST) deadline window pairs.
+        cadence_acs_common_decision_by
+          tr t deadline window pairs.
 
   (**
     Bounded callback liveness contract for the MVBA module used by Cadence.

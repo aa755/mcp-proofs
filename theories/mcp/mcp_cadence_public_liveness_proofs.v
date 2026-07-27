@@ -11754,10 +11754,8 @@ Section CadencePublicLiveness.
       acs_decision_delay <=
       tn_time net ->
     exists pairs,
-      cadence_acs_common_decision_between
+      cadence_acs_common_decision_by
         tr
-        (GST +
-          acs_conductor_window_size conductor_config * slot_period)
         (GST +
           acs_conductor_window_size conductor_config * slot_period)
         (GST +
