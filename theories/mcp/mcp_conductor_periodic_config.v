@@ -101,6 +101,37 @@ Section McpConductorPeriodicConfig.
     apply Nat.add_sub.
   Qed.
 
+  Lemma periodic_first_slot_start_upper
+      network_delta slot_period slot_proposers_at now :
+    0 < slot_period ->
+    slot_start network_delta
+      (periodic_slot_schedule
+         network_delta slot_period slot_proposers_at
+         (periodic_first_slot_starting_at_or_after slot_period now)) <
+    now + slot_period.
+  Proof.
+    intros Hperiod.
+    destruct now as [|before_now].
+    {
+      cbn [periodic_first_slot_starting_at_or_after].
+      rewrite periodic_slot_schedule_start.
+      cbn.
+      lia.
+    }
+    {
+      assert (Hperiod_nonzero : slot_period <> 0) by lia.
+      pose proof
+        (Nat.div_mod before_now slot_period Hperiod_nonzero)
+        as Hdivide.
+      pose proof
+        (Nat.mod_upper_bound before_now slot_period Hperiod_nonzero)
+        as Hremainder.
+      cbn [periodic_first_slot_starting_at_or_after].
+      rewrite periodic_slot_schedule_start.
+      lia.
+    }
+  Qed.
+
   Lemma periodic_slot_schedule_wf
       (network_delta slot_period : nat)
       (slot_proposers_at : nat -> list Validator) :
