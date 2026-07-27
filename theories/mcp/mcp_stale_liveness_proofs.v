@@ -829,4 +829,130 @@ Section McpStaleLivenessProofs.
     }
   Qed.
 
+  (** Processing a valid FastBlock after the MVBA deadline invokes MVBA. *)
+  Lemma mcp_stale_process_fast_metablock_due_invokes
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (me : Validator) (now : LocalTime) (s : SlotT)
+      (mb : MetaBlockT)
+      (slot_state slot_state' :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    process_fast_metablock_and_due_mvba
+      validators phase_gap recover_proposals sign_commit_entries
+      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      me now s mb slot_state = (slot_state', outputs, sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    slot_deadline s + 2 * phase_gap <= now ->
+    mss_mvba_invoked slot_state' = true.
+  Proof.
+    intros Hprocess Hvalid Hslot Hdue.
+    unfold process_fast_metablock_and_due_mvba in Hprocess.
+    destruct
+      (process_fast_metablock
+         validators recover_proposals sign_commit_entries
+         me s mb slot_state)
+      as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
+    destruct
+      (slot_mvba_phase_step
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock now s slot_state1)
+      as [slot_state2 outputs_mvba] eqn:Hmvba.
+    inversion Hprocess; subst slot_state2 outputs; clear Hprocess.
+    destruct (mss_mvba_invoked slot_state1) eqn:Hinvoked.
+    {
+      eapply mcp_liveness_slot_mvba_phase_step_preserves_existing_mvba_invoked;
+        eauto.
+    }
+    destruct
+      (mcp_liveness_process_fast_metablock_merge_usable
+         validators recover_proposals sign_commit_entries
+         valid_fast_metablock
+         fast_metablock_merge_usable
+         me (s:=s) mb slot_state
+         (slot_state':=slot_state1)
+         (outs:=outputs_fast) (sent:=sent_fast)
+         Hfast Hvalid Hslot)
+      as [reconstructed [Hreconstructed Hvalid_reconstructed]].
+    destruct
+      (@mcp_liveness_slot_mvba_phase_step_outputs_fast_mvba
+         Validator Payload Root Chunk MerkleProof Share Sig _
+         phase_gap valid_fast_metablock valid_mvba_input
+         try_fallback_metablock fast_metablock_mvba_valid
+         now s slot_state1 slot_state' outputs_mvba reconstructed
+         Hmvba Hdue Hinvoked Hreconstructed Hvalid_reconstructed)
+      as [_ [_ Hinvoked_after]].
+    exact Hinvoked_after.
+  Qed.
+
+  (** The corresponding fact for the executable honest receive handler. *)
+  Lemma mcp_stale_honest_fast_handler_due_invokes
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (now : LocalTime) (me src : Validator) (s : SlotT)
+      (mb : MetaBlockT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries valid_chunk_message valid_vote_message
+      valid_fast_metablock valid_commit_vote
+      valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input try_fast_metablock
+      try_fast_commit_certificate try_fallback_metablock
+      now me src (MMsgFastBlock s mb) st =
+    (outputs, st', sent) ->
+    valid_fast_metablock mb = true ->
+    metablock_slot mb = s ->
+    active_participating s st = true ->
+    slot_deadline s + 2 * phase_gap <= now ->
+    mss_mvba_invoked (get_slot_state s st') = true.
+  Proof.
+    intros Hhandler Hvalid Hslot Hactive Hdue.
+    unfold honest_net_handler in Hhandler.
+    cbn in Hhandler.
+    rewrite decidable.bool_decide_eq_true_2 in Hhandler
+      by (repeat split; assumption).
+    destruct
+      (process_fast_metablock_and_due_mvba
+         validators phase_gap recover_proposals sign_commit_entries
+         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         me now s mb (get_slot_state s st))
+      as [[slot_state_after outputs_after] sent_after] eqn:Hprocess.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite mcp_liveness_get_put_slot_state_eq.
+    eapply
+      (mcp_stale_process_fast_metablock_due_invokes
+         fast_metablock_merge_usable fast_metablock_mvba_valid
+         me (get_slot_state (metablock_slot mb) st) Hprocess);
+      eauto.
+  Qed.
+
 End McpStaleLivenessProofs.
