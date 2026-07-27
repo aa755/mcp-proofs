@@ -10484,4 +10484,382 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Lemma cadence_completed_slots_event_witnesses
+      (tr : list CadenceEventT) (t : GlobalTime)
+      (v : Validator) (slots : list nat) :
+    (forall slot_no,
+      In slot_no slots ->
+      cadence_slot_completed_by_time tr t v slot_no) ->
+    exists events,
+      (forall slot_no,
+        In slot_no slots ->
+        exists ev,
+          In ev events /\
+          cadence_chorus_event_outputs
+            v (MOutputCompleted slot_no) ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\ te_time ev <= t).
+  Proof.
+    induction slots as [|slot_no rest IH].
+    {
+      intros _.
+      exists [].
+      split.
+      {
+        intros slot_no Hin.
+        contradiction.
+      }
+      {
+        intros ev Hin.
+        contradiction.
+      }
+    }
+    intros Hcompleted.
+    destruct
+      (Hcompleted slot_no (or_introl eq_refl))
+      as [ev [Hin_trace [Htime Hout]]].
+    destruct IH as [events [Hevents_witness Hevents_trace]].
+    {
+      intros lower Hin_lower.
+      apply Hcompleted.
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros lower Hin_lower.
+      simpl in Hin_lower.
+      destruct Hin_lower as [Heq | Hin_lower].
+      {
+        subst lower.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          exact Hout.
+        }
+      }
+      {
+        destruct (Hevents_witness lower Hin_lower)
+          as [ev_lower [Hin_event Hout_lower]].
+        exists ev_lower.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_event.
+        }
+        {
+          exact Hout_lower.
+        }
+      }
+    }
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        split; assumption.
+      }
+      {
+        apply Hevents_trace.
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_initial_completion_prefix_proposes_window_two_by_time
+      (Hthreshold_positive :
+        0 < acs_conductor_readiness_threshold conductor_config)
+      (Hthreshold_below_window :
+        acs_conductor_readiness_threshold conductor_config <
+        acs_conductor_window_size conductor_config)
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (t : GlobalTime) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    node_is_honest v = true ->
+    (forall slot_no,
+      In slot_no
+        (acs_conductor_range_from
+           1 (acs_conductor_readiness_threshold conductor_config)) ->
+      cadence_slot_completed_by_time tr t v slot_no) ->
+    exists first_slot,
+      cadence_acs_proposed_by_time tr t v 2 first_slot.
+  Proof.
+    intros Hexec Hhonest Hcompleted.
+    set
+      (initial_prefix :=
+        acs_conductor_range_from
+          1 (acs_conductor_readiness_threshold conductor_config)).
+    destruct
+      (cadence_completed_slots_event_witnesses
+         (tr:=tr) (t:=t) (v:=v) initial_prefix
+         Hcompleted)
+      as [completion_events [Hevent_for_slot Hevents_trace]].
+    assert (Hinitial_prefix_nonempty : initial_prefix <> []).
+    {
+      subst initial_prefix.
+      destruct
+        (acs_conductor_readiness_threshold conductor_config).
+      {
+        lia.
+      }
+      {
+        discriminate.
+      }
+    }
+    assert (Hcompletion_events_nonempty : completion_events <> []).
+    {
+      intros Hevents_empty.
+      destruct initial_prefix as [|first rest].
+      {
+        contradiction.
+      }
+      destruct
+        (Hevent_for_slot first (or_introl eq_refl))
+        as [ev [Hin _Hout]].
+      rewrite Hevents_empty in Hin.
+      contradiction.
+    }
+    destruct
+      (timed_event_list_latest
+         (events:=completion_events) Hcompletion_events_nonempty)
+      as [latest [Hlatest_in Hlatest_max]].
+    destruct (Hevents_trace latest Hlatest_in)
+      as [Hlatest_trace Hlatest_time].
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT) net tr latest
+         Hexec Hlatest_trace)
+      as (pre & post & net_before & net_after
+        & Htr & Hprefix & Hstep & Hsuffix).
+    assert
+      (Hprefix_execution :
+        @initialized_timed_execution
+          CadenceTimedParamsT (pre ++ [latest]) net_after).
+    {
+      unfold initialized_timed_execution.
+      eapply cadence_timed_step_star_snoc;
+        eauto.
+    }
+    assert
+      (Hprefix_completions :
+        forall slot_no,
+          In slot_no initial_prefix ->
+          cadence_slot_completed_by_time
+            (pre ++ [latest]) (te_time latest) v slot_no).
+    {
+      intros slot_no Hin_slot.
+      destruct (Hevent_for_slot slot_no Hin_slot)
+        as [ev [Hin_events Hout]].
+      destruct (Hevents_trace ev Hin_events)
+        as [Hin_trace _Htime].
+      assert (Hev_before : te_time ev <= te_time latest).
+      {
+        apply Hlatest_max.
+        exact Hin_events.
+      }
+      destruct
+        (cadence_event_before_or_same_split_in_prefix
+           (tr:=tr) pre (post:=post)
+           (ev_middle:=latest) ev
+           (net_before_middle:=net_before)
+           (net_after_middle:=net_after) (net_final:=net)
+           Htr Hstep Hsuffix Hin_trace Hev_before)
+        as [Hin_pre | Heq].
+      {
+        exists ev.
+        split.
+        {
+          apply in_app_iff.
+          left.
+          exact Hin_pre.
+        }
+        split; assumption.
+      }
+      {
+        subst ev.
+        exists latest.
+        split.
+        {
+          apply in_app_iff.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        split; [lia | exact Hout].
+      }
+    }
+    assert
+      (Hfirst_in :
+        In 1 initial_prefix).
+    {
+      subst initial_prefix.
+      destruct
+        (acs_conductor_readiness_threshold conductor_config).
+      {
+        lia.
+      }
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+    }
+    destruct
+      (cadence_completed_by_time_final_conductor_member
+         Hprefix_execution Hhonest
+         (Hprefix_completions 1 Hfirst_in))
+      as [st_final [Hstarted [Hstate_final _Hfirst_member]]].
+    assert
+      (Hall_members :
+        forall slot_no,
+          In slot_no initial_prefix ->
+          acs_conductor_member
+            slot_no
+            (acs_completed_slots (cls_conductor st_final)) = true).
+    {
+      intros slot_no Hin_slot.
+      destruct
+        (cadence_completed_by_time_final_conductor_member
+           Hprefix_execution Hhonest
+           (Hprefix_completions slot_no Hin_slot))
+        as [st_slot [_Hstarted [Hstate_slot Hmember]]].
+      rewrite Hstate_final in Hstate_slot.
+      inversion Hstate_slot; subst st_slot.
+      exact Hmember.
+    }
+    pose proof
+      (cadence_initialized_network_initial_progress
+         Hthreshold_positive Hthreshold_below_window
+         Hprefix_execution)
+      as Hnetwork_progress.
+    assert
+      (Hprogress :
+        acs_conductor_initial_progress_invariant
+          (cls_conductor st_final)).
+    {
+      eapply Hnetwork_progress;
+        eauto.
+    }
+    assert
+      (Hproposed :
+        acs_conductor_member
+          2
+          (acs_proposed_windows (cls_conductor st_final)) = true).
+    {
+      destruct Hprogress as
+        [Hcurrent_positive
+          [Hscheduled [Hready_proposed Hentered_proposed]]].
+      destruct
+        (Nat.eq_dec
+           (acs_current_window (cls_conductor st_final)) 1)
+        as [Hcurrent_one | Hcurrent_not_one].
+      {
+        apply Hready_proposed.
+        {
+          exact Hcurrent_one.
+        }
+        {
+          apply acs_conductor_initial_prefix_ready.
+          {
+            lia.
+          }
+          {
+            apply Hscheduled.
+            exact Hcurrent_one.
+          }
+          {
+            intros slot_no Hin_slot.
+            apply Hall_members.
+            exact Hin_slot.
+          }
+        }
+      }
+      {
+        apply Hentered_proposed.
+        lia.
+      }
+    }
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadenceTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+    {
+      replace (tn_state (@timed_init_network CadenceTimedParamsT) v)
+        with
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCert CadenceByzantineData
+             node_is_honest cadence_byzantine_init v)
+        by reflexivity.
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_proposed_member_source_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_after) (tr:=pre ++ [latest])
+         v Hprefix_execution Hinit_state Hstate_final 2 Hproposed)
+      as [Hinitial_proposed |
+          [ev_proposed [first_slot [Hin_proposed Hout_proposed]]]].
+    {
+      cbn
+        [cadence_initial_local_state
+         acs_conductor_member]
+        in Hinitial_proposed.
+      discriminate.
+    }
+    exists first_slot.
+    unfold cadence_acs_proposed_by_time.
+    exists ev_proposed.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_iff in Hin_proposed.
+      apply in_app_iff.
+      destruct Hin_proposed as [Hin_pre | Hin_latest].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl in Hin_latest.
+        simpl.
+        destruct Hin_latest as [Heq | []].
+        left.
+        exact Heq.
+      }
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadenceTimedParamsT
+           (@timed_init_network CadenceTimedParamsT)
+           net_after (pre ++ [latest]) ev_proposed
+           Hprefix_execution Hin_proposed)
+        as [_ Hproposed_end].
+      destruct (timed_step_time Hstep) as [_ Hlatest_end].
+      rewrite <- Hlatest_end in Hproposed_end.
+      exact (Nat.le_trans _ _ _ Hproposed_end Hlatest_time).
+    }
+    {
+      exact Hout_proposed.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
