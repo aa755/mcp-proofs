@@ -1075,4 +1075,57 @@ Section McpStaleLivenessProofs.
     split; assumption.
   Qed.
 
+  (** An overdue effective FastBlock processing event yields a valid proposal. *)
+  Lemma mcp_stale_fast_processing_due_proposes_by_time
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (s : SlotT) (mb : MetaBlockT)
+      (ev_process : McpEventT) (cutoff : nat) :
+    @honest_node Validator node_is_honest receiver ->
+    metablock_slot mb = s ->
+    valid_fast_metablock mb = true ->
+    mcp_reactive_buffered_processing_event
+      tr net receiver (BufferedFastBlock s mb) ev_process ->
+    slot_deadline s + 2 * phase_gap <=
+      local_clock receiver (te_time ev_process) ->
+    te_time ev_process <= cutoff ->
+    mcp_mvba_valid_proposal_by_time tr cutoff receiver s.
+  Proof.
+    intros Hhonest Hslot Hvalid Hprocess Hdue Hcutoff.
+    destruct Hprocess as
+      (p & outputs & packets & saved_src & sent
+       & pre & post & net_before & net_after & st_before & st_after
+       & Htr & Hprefix & Hstep & Hsuffix
+       & Hstate_before & Hstate_after & Hkind & Hdst & Hbody
+       & Hactive & Hhandler).
+    assert
+      (Hinvoked :
+        mss_mvba_invoked (get_slot_state s st_after) = true).
+    {
+      eapply
+        (mcp_stale_honest_fast_handler_due_invokes
+           fast_metablock_merge_usable fast_metablock_mvba_valid);
+        eauto.
+    }
+    eapply
+      (mcp_stale_invoked_after_event_proposed_by_time
+         (tr:=tr) (net:=net) (v:=receiver) s
+         (ev:=ev_process) (pre:=pre) (post:=post)
+         (net_before:=net_before) (net_after:=net_after)
+         (st_after:=st_after) (cutoff:=cutoff));
+      eauto.
+  Qed.
+
 End McpStaleLivenessProofs.
