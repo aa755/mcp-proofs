@@ -6049,7 +6049,15 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
-  Lemma cadence_public_liveness_no_early_open
+  (**
+    An honest opening of any canonical scheduled slot is not globally early.
+
+    This executable timer fact is independent of whether the slot appears in
+    the finite [watched_slots] list used by the public liveness conclusion.
+    The watched-list wrapper below derives [cadence_slot_in_schedule s] from
+    the public environment.
+  *)
+  Lemma cadence_public_liveness_no_early_open_scheduled
       (GST ell conductor_open_lag timer_lag mvba_latency
        slot_period : nat)
       (watched_slots : list SlotT)
@@ -6059,16 +6067,14 @@ Section McpCadenceLivenessProofs.
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots tr net ->
-    In s watched_slots ->
-    @cadence_liveness_slot_eligible
-      Validator network_delta GST ell s ->
+    cadence_slot_in_schedule conductor_config s ->
     @cadence_honest_node Validator node_is_honest v ->
     In ev tr ->
     @event_outputs CadenceTimedParamsT
       v (COutputChorus (MOutputOpened s)) ev ->
     slot_start network_delta s <= te_time ev.
   Proof using Type.
-    intros Hexec Henv Hin_watched _Heligible Hhonest Hin_ev Hopened.
+    intros Hexec Henv Hs_scheduled Hhonest Hin_ev Hopened.
     pose proof Hhonest as Hhonest_bool.
     unfold cadence_honest_node in Hhonest_bool.
     pose proof
@@ -6165,10 +6171,6 @@ Section McpCadenceLivenessProofs.
            Hwith_epsilon).
     }
     pose proof
-      (cadence_public_liveness_watched_slots_scheduled
-         Henv s Hin_watched)
-      as Hs_scheduled.
-    pose proof
       (cadence_scheduled_open_timer_in_schedule_public
          (tr:=tr) (net:=net) (ev_sched:=ev_sched)
          (v:=v) (opened:=fired) (deadline:=deadline)
@@ -6225,6 +6227,32 @@ Section McpCadenceLivenessProofs.
     {
       exact Hopen_time.
     }
+  Qed.
+
+  Lemma cadence_public_liveness_no_early_open
+      (GST ell conductor_open_lag timer_lag mvba_latency
+       slot_period : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (s : SlotT) (v : Validator) (ev : CadenceEventT) :
+    @initialized_timed_execution CadenceTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    In s watched_slots ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell s ->
+    @cadence_honest_node Validator node_is_honest v ->
+    In ev tr ->
+    @event_outputs CadenceTimedParamsT
+      v (COutputChorus (MOutputOpened s)) ev ->
+    slot_start network_delta s <= te_time ev.
+  Proof using Type.
+    intros Hexec Henv Hin_watched _Heligible Hhonest Hin_ev Hopened.
+    eapply cadence_public_liveness_no_early_open_scheduled; eauto.
+    exact
+      (cadence_public_liveness_watched_slots_scheduled
+         Henv s Hin_watched).
   Qed.
 
   Lemma cadence_public_liveness_no_honest_open_skip_conflict
