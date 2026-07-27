@@ -7459,6 +7459,563 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma list_find_some_split
+      {A : Type} (f : A -> bool) (xs : list A) (x : A) :
+    List.find f xs = Some x ->
+    exists prefix suffix,
+      xs = prefix ++ x :: suffix /\
+      (forall y, In y prefix -> f y = false) /\
+      f x = true.
+  Proof.
+    induction xs as [|head tail IH]; simpl.
+    {
+      discriminate.
+    }
+    {
+      destruct (f head) eqn:Hhead.
+      {
+        intros Hfind.
+        inversion Hfind; subst head.
+        exists [], tail.
+        split.
+        {
+          reflexivity.
+        }
+        split.
+        {
+          intros y Hin.
+          contradiction.
+        }
+        {
+          exact Hhead.
+        }
+      }
+      {
+        intros Hfind.
+        destruct (IH Hfind)
+          as [prefix [suffix [Htail [Hprefix Hx]]]].
+        exists (head :: prefix), suffix.
+        split.
+        {
+          simpl.
+          rewrite Htail.
+          reflexivity.
+        }
+        split.
+        {
+          intros y [Hy | Hy].
+          {
+            subst y.
+            exact Hhead.
+          }
+          {
+            exact (Hprefix y Hy).
+          }
+        }
+        {
+          exact Hx.
+        }
+      }
+    }
+  Qed.
+
+  Lemma timed_step_star_prefix_event_before
+      {params : TimedParams}
+      (net net' : @timed_network params)
+      (prefix suffix : list (@timed_event params))
+      (earlier later : @timed_event params) :
+    @timed_step_star params
+      net net' (prefix ++ later :: suffix) ->
+    In earlier prefix ->
+    te_time earlier < te_time later.
+  Proof.
+    revert net.
+    induction prefix as [|head tail IH]; intros net Hstar Hin.
+    {
+      contradiction.
+    }
+    {
+      simpl in Hstar.
+      inversion Hstar as
+        [|net0 net1 net2 event events Hstep Hrest];
+        subst.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst head.
+        destruct (timed_step_time Hstep) as [_ Hafter].
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             params net1 net' (tail ++ later :: suffix)
+             later Hrest) as [Hbefore _].
+        {
+          apply in_app_iff.
+          right.
+          simpl.
+          left.
+          reflexivity.
+        }
+        lia.
+      }
+      {
+        eapply IH; eassumption.
+      }
+    }
+  Qed.
+
+  (**
+    Completion transfers from the executable Cadence trace to its watched-slot
+    Chorus projection.  The proof selects the first source completion event.
+    Therefore the source state immediately before that event cannot already
+    contain the completed slot.  Exact pre/post state projection and the
+    standalone handler's completed-slot source property then force the paired
+    target step to emit [MOutputCompleted].
+  *)
+  Lemma cadence_public_projected_completion_by_time_from_source
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (deadline : GlobalTime) (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    cadence_slot_completed_by_time
+      source_trace deadline v (slot_number watched_slot) ->
+    mcp_slot_completed_by_time
+      target_trace deadline v (slot_number watched_slot).
+  Proof.
+    intros Hsource_exec Hsteps Hhonest Hsource_completed.
+    assert
+      (completion_decision :
+        forall ev : CadencePublicEventT,
+          Decision
+            (@event_outputs CadencePublicTimedParamsT
+               v
+               (COutputChorus
+                  (MOutputCompleted (slot_number watched_slot)))
+               ev)).
+    {
+      intros ev.
+      destruct ev as [event_time event_kind].
+      destruct event_kind;
+        cbn.
+      all:
+        lazymatch goal with
+        | |- Decision (?lhs = ?rhs /\ In ?out ?outputs) =>
+            destruct (decide (lhs = rhs)) as [Heq | Hneq];
+            [ destruct
+                (List.in_dec eq_dec_of_decision out outputs)
+                as [Hin | Hnot_in];
+              [ left; split; assumption
+              | right; intros [_ Hin]; contradiction ]
+            | right; intros [Heq _]; contradiction ]
+        | |- Decision False =>
+            right; tauto
+        end.
+    }
+    set
+      (is_completion :=
+         fun ev : CadencePublicEventT =>
+           @bool_decide
+             (@event_outputs CadencePublicTimedParamsT
+                v
+                (COutputChorus
+                   (MOutputCompleted (slot_number watched_slot)))
+                ev)
+             (completion_decision ev)).
+    destruct (List.find is_completion source_trace)
+      as [source_event |] eqn:Hfind.
+    2: {
+      destruct Hsource_completed as
+        [completed_event
+          [Hcompleted_in [_Hcompleted_time Hcompleted_output]]].
+      pose proof
+        (List.find_none
+           is_completion source_trace Hfind
+           completed_event Hcompleted_in)
+        as Hfalse.
+      unfold is_completion in Hfalse.
+      change
+        (@bool_decide
+           (@event_outputs CadencePublicTimedParamsT
+              v
+              (COutputChorus
+                 (MOutputCompleted (slot_number watched_slot)))
+              completed_event)
+           (completion_decision completed_event) = false)
+        in Hfalse.
+      rewrite
+        (@bool_decide_eq_true_2
+           (@event_outputs CadencePublicTimedParamsT
+              v
+              (COutputChorus
+                 (MOutputCompleted (slot_number watched_slot)))
+              completed_event)
+           (completion_decision completed_event)
+           Hcompleted_output)
+        in Hfalse.
+      discriminate.
+    }
+    destruct
+      (list_find_some_split
+         is_completion source_trace (x:=source_event) Hfind)
+      as [first_prefix
+        [first_suffix
+          [Hfirst_trace [Hfirst_prefix Hfirst_output_bool]]]].
+    assert
+      (Hsource_output :
+        @event_outputs CadencePublicTimedParamsT
+          v
+          (COutputChorus
+             (MOutputCompleted (slot_number watched_slot)))
+          source_event).
+    {
+      unfold is_completion in Hfirst_output_bool.
+      exact
+        (@bool_decide_eq_true_1
+           (@event_outputs CadencePublicTimedParamsT
+              v
+              (COutputChorus
+                 (MOutputCompleted (slot_number watched_slot)))
+              source_event)
+           (completion_decision source_event)
+           Hfirst_output_bool).
+    }
+    assert
+      (Hsource_event_in : In source_event source_trace).
+    {
+      rewrite Hfirst_trace.
+      apply in_app_iff.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    assert
+      (Hsource_time : te_time source_event <= deadline).
+    {
+      destruct Hsource_completed as
+        [completed_event
+          [Hcompleted_in [Hcompleted_time Hcompleted_output]]].
+      rewrite Hfirst_trace in Hcompleted_in.
+      apply in_app_iff in Hcompleted_in.
+      destruct Hcompleted_in as
+        [Hcompleted_prefix | [Hcompleted_eq | Hcompleted_suffix]].
+      {
+        specialize
+          (Hfirst_prefix completed_event Hcompleted_prefix).
+        unfold is_completion in Hfirst_prefix.
+        change
+          (@bool_decide
+             (@event_outputs CadencePublicTimedParamsT
+                v
+                (COutputChorus
+                   (MOutputCompleted (slot_number watched_slot)))
+                completed_event)
+             (completion_decision completed_event) = false)
+          in Hfirst_prefix.
+        rewrite
+          (@bool_decide_eq_true_2
+             (@event_outputs CadencePublicTimedParamsT
+                v
+                (COutputChorus
+                   (MOutputCompleted (slot_number watched_slot)))
+                completed_event)
+             (completion_decision completed_event)
+             Hcompleted_output)
+          in Hfirst_prefix.
+        discriminate.
+      }
+      {
+        subst completed_event.
+        exact Hcompleted_time.
+      }
+      {
+        apply in_split in Hcompleted_suffix.
+        destruct Hcompleted_suffix as
+          [middle [suffix Hfirst_suffix_split]].
+        assert
+          (Hbefore :
+            te_time source_event < te_time completed_event).
+        {
+          eapply
+            (@timed_step_star_prefix_event_before
+               CadencePublicTimedParamsT
+               (@timed_init_network CadencePublicTimedParamsT)
+               source_net
+               (first_prefix ++ source_event :: middle)
+               suffix source_event completed_event).
+          {
+            unfold initialized_timed_execution in Hsource_exec.
+            rewrite Hfirst_trace, Hfirst_suffix_split in Hsource_exec.
+            rewrite <- app_assoc.
+            exact Hsource_exec.
+          }
+          {
+            apply in_app_iff.
+            right.
+            simpl.
+            left.
+            reflexivity.
+          }
+        }
+        lia.
+      }
+    }
+    destruct
+      (cadence_forall2_projected_step_in_source
+         source_event Hsteps Hsource_event_in)
+      as [target_event [Htarget_event Hstep_projects]].
+    pose proof
+      (cadence_projected_step_time Hstep_projects)
+      as Hprojected_time.
+    destruct Hstep_projects as
+      (prefix & rest
+       & source_before & source_after & target_before & target_after
+       & Htrace & Hprefix & Hsource_step & Htarget_step
+       & Hbefore & Hafter
+       & _Hsource_sent_by_time & _Htimer_projects & _Hschedule_projects
+       & _Hmvba_proposals & _Hmvba_inputs).
+    destruct
+      (cadence_network_projects_honest_states
+         v Hbefore Hhonest)
+      as [source_local_before
+        [target_local_before
+          [Hsource_state_before
+            [Htarget_state_before Hlocal_before]]]].
+    destruct
+      (cadence_network_projects_honest_states
+         v Hafter Hhonest)
+      as [source_local_after
+        [target_local_after
+          [Hsource_state_after
+            [Htarget_state_after Hlocal_after]]]].
+    destruct
+      (cadence_timed_step_completed_output_matches_post_state
+         (net:=source_before) (net':=source_after)
+         (ev:=source_event) v (st:=source_local_before)
+         (slot_number watched_slot)
+         Hsource_step Hsource_state_before Hsource_output)
+      as [source_local_after'
+        [Hsource_state_after' Hsource_completed_after]].
+    assert (Hsource_local_after_eq :
+      source_local_after' = source_local_after).
+    {
+      pose proof
+        (eq_trans
+           (eq_sym Hsource_state_after')
+           Hsource_state_after)
+        as Hstate_eq.
+      inversion Hstate_eq.
+      reflexivity.
+    }
+    subst source_local_after'.
+    assert
+      (Hsource_not_completed_before :
+        slot_number_completed
+          (slot_number watched_slot)
+          (mls_completed_slots (cls_chorus source_local_before)) = false).
+    {
+      destruct
+        (slot_number_completed
+           (slot_number watched_slot)
+           (mls_completed_slots (cls_chorus source_local_before)))
+        eqn:Hcompleted_before.
+      2: {
+        reflexivity.
+      }
+      assert
+        (Hinitial_state :
+          tn_state
+            (@timed_init_network CadencePublicTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        change
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCertT CadenceByzantineDataT
+             node_is_honest cadence_public_byzantine_init v =
+           CadenceHonestNodeState cadence_initial_local_state).
+        unfold cadence_initial_node_state.
+        rewrite Hhonest.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_completed_slots_source_for_node
+           (net:=@timed_init_network CadencePublicTimedParamsT)
+           (net':=source_before) (tr:=prefix)
+           (st:=cadence_initial_local_state)
+           (st':=source_local_before)
+           v Hprefix Hinitial_state Hsource_state_before
+           (slot_number watched_slot) Hcompleted_before)
+        as [Hinitial_completed
+           | [earlier_event
+                [Hearlier_in Hearlier_output]]].
+      {
+        cbn in Hinitial_completed.
+        discriminate.
+      }
+      {
+        assert
+          (Hearlier_source : In earlier_event source_trace).
+        {
+          rewrite Htrace.
+          apply in_app_iff.
+          left.
+          exact Hearlier_in.
+        }
+        assert
+          (Hearlier_bool : is_completion earlier_event = true).
+        {
+          unfold is_completion.
+          exact
+            (@bool_decide_eq_true_2
+               (@event_outputs CadencePublicTimedParamsT
+                  v
+                  (COutputChorus
+                     (MOutputCompleted (slot_number watched_slot)))
+                  earlier_event)
+               (completion_decision earlier_event)
+               Hearlier_output).
+        }
+        assert
+          (Hfound_before_earlier :
+            te_time source_event <= te_time earlier_event).
+        {
+          rewrite Hfirst_trace in Hearlier_source.
+          apply in_app_iff in Hearlier_source.
+          destruct Hearlier_source as
+            [Hearlier_first_prefix
+            | [Hearlier_eq | Hearlier_first_suffix]].
+          {
+            specialize
+              (Hfirst_prefix earlier_event Hearlier_first_prefix).
+            rewrite Hearlier_bool in Hfirst_prefix.
+            discriminate.
+          }
+          {
+            subst earlier_event.
+            reflexivity.
+          }
+          {
+            apply in_split in Hearlier_first_suffix.
+            destruct Hearlier_first_suffix as
+              [middle [suffix Hsuffix_split]].
+            apply Nat.lt_le_incl.
+            eapply
+              (@timed_step_star_prefix_event_before
+                 CadencePublicTimedParamsT
+                 (@timed_init_network CadencePublicTimedParamsT)
+                 source_net
+                 (first_prefix ++ source_event :: middle)
+                 suffix source_event earlier_event).
+            {
+              unfold initialized_timed_execution in Hsource_exec.
+              rewrite Hfirst_trace, Hsuffix_split in Hsource_exec.
+              rewrite <- app_assoc.
+              exact Hsource_exec.
+            }
+            {
+              apply in_app_iff.
+              right.
+              simpl.
+              left.
+              reflexivity.
+            }
+          }
+        }
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             CadencePublicTimedParamsT
+             (@timed_init_network CadencePublicTimedParamsT)
+             source_before prefix earlier_event
+             Hprefix Hearlier_in)
+          as [_ Hearlier_before].
+        destruct (timed_step_time Hsource_step)
+          as [Hsource_event_after _].
+        exfalso.
+        apply (Nat.lt_irrefl (te_time source_event)).
+        eapply Nat.le_lt_trans.
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hfound_before_earlier.
+          }
+          {
+            exact Hearlier_before.
+          }
+        }
+        {
+          exact Hsource_event_after.
+        }
+      }
+    }
+    assert
+      (Htarget_not_completed_before :
+        slot_number_completed
+          (slot_number watched_slot)
+          (mls_completed_slots target_local_before) = false).
+    {
+      rewrite <-
+        (cadence_projected_completed Hlocal_before).
+      exact Hsource_not_completed_before.
+    }
+    assert
+      (Htarget_completed_after :
+        slot_number_completed
+          (slot_number watched_slot)
+          (mls_completed_slots target_local_after) = true).
+    {
+      rewrite <-
+        (cadence_projected_completed Hlocal_after).
+      exact Hsource_completed_after.
+    }
+    destruct
+      (mcp_timed_step_completed_slots_source_for_node
+         (net:=target_before) (net':=target_after)
+         (ev:=target_event)
+         (st:=target_local_before) (st':=target_local_after)
+         v
+         Htarget_step Htarget_state_before Htarget_state_after
+         (slot_number watched_slot) Htarget_completed_after)
+      as [Htarget_completed_before | Htarget_output].
+    {
+      rewrite Htarget_not_completed_before in Htarget_completed_before.
+      discriminate.
+    }
+    {
+      exists target_event.
+      split.
+      {
+        exact Htarget_event.
+      }
+      split.
+      {
+        eapply Nat.le_trans.
+        {
+          apply Nat.eq_le_incl.
+          symmetry.
+          exact Hprojected_time.
+        }
+        {
+          exact Hsource_time.
+        }
+      }
+      {
+        exact Htarget_output.
+      }
+    }
+  Qed.
+
   (**
     The concrete periodic configuration discharges the remaining finite slot
     search obligation in the generic Conductor implementation interface.
