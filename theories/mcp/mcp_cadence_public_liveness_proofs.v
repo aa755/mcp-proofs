@@ -11711,6 +11711,110 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    An exact Conductor schedule emitted by time [schedule_cutoff] has a bounded
+    global timer horizon.  The bound accounts once for converting the
+    scheduling event's global time to its local-clock reading and once for
+    converting the local deadline back to global time.
+  *)
+  Lemma cadence_public_exact_schedule_timer_bound
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (schedule_cutoff : GlobalTime)
+      (v : Validator) (slot_no : nat) (deadline : LocalTime)
+      (ev_sched : CadencePublicEventT) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    te_time ev_sched <= schedule_cutoff ->
+    deadline =
+      acs_conductor_schedule_time
+        conductor_config
+        (local_clock v (te_time ev_sched))
+        slot_no ->
+    Nat.max (te_time ev_sched) deadline +
+      clock_epsilon + timer_lag <=
+    Nat.max
+      schedule_cutoff
+      (slot_start network_delta
+         (acs_slot_at conductor_config slot_no)) +
+      cadence_timer_reaction_lag clock_epsilon timer_lag.
+  Proof.
+    intros Henv Hhonest Hschedule_time Hdeadline.
+    pose proof
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time ev_sched) Hhonest)
+      as [Hclock_fast _Hclock_slow].
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    unfold cadence_timer_reaction_lag.
+    rewrite Hdeadline.
+    unfold acs_conductor_schedule_time, acs_conductor_slot_start.
+    rewrite
+      (cadence_public_slot_schedule_network_delta_matches Hschedule).
+    rewrite
+      (cadence_public_slot_schedule_clock_epsilon_matches Hschedule).
+    change
+      (local_clock v (te_time ev_sched) <=
+       te_time ev_sched + clock_epsilon)
+      in Hclock_fast.
+    set
+      (base :=
+        Nat.max
+          schedule_cutoff
+          (slot_start network_delta
+             (acs_slot_at conductor_config slot_no))).
+    assert (Htime_base : te_time ev_sched <= base).
+    {
+      subst base.
+      eapply Nat.le_trans.
+      {
+        exact Hschedule_time.
+      }
+      apply Nat.le_max_l.
+    }
+    assert
+      (Hstart_base :
+        slot_start network_delta
+          (acs_slot_at conductor_config slot_no) <= base).
+    {
+      subst base.
+      apply Nat.le_max_r.
+    }
+    assert
+      (Hdeadline_base :
+        Nat.max
+          (local_clock v (te_time ev_sched))
+          (slot_start network_delta
+             (acs_slot_at conductor_config slot_no) +
+           clock_epsilon) <=
+        base + clock_epsilon).
+    {
+      apply Nat.max_lub;
+        lia.
+    }
+    assert
+      (Htimer_base :
+        Nat.max
+          (te_time ev_sched)
+          (Nat.max
+             (local_clock v (te_time ev_sched))
+             (slot_start network_delta
+                (acs_slot_at conductor_config slot_no) +
+              clock_epsilon)) <=
+        base + clock_epsilon).
+    {
+      apply Nat.max_lub;
+        lia.
+    }
+    subst base.
+    lia.
+  Qed.
+
+  (**
     A concrete Conductor schedule output opens its canonical Chorus slot by the
     bounded-skew timer horizon.  The timer invariant can also report that the
     slot had already completed; completion provenance then supplies the earlier
@@ -11775,6 +11879,69 @@ Section CadencePublicLiveness.
         eapply cadence_completed_observation_implies_opened_by_time; eauto.
       }
     }
+  Qed.
+
+  (**
+    A selected slot whose exact Conductor schedule has been emitted opens by
+    [conductor_open_lag] after the later of the schedule cutoff and the public
+    slot start.  This derives opening from the executable schedule output,
+    bounded clock skew, and generic timer fairness.
+  *)
+  Lemma cadence_public_exact_scheduled_slot_opened_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (schedule_cutoff : GlobalTime)
+      (v : Validator) (slot_no : nat) (deadline : LocalTime)
+      (ev_sched : CadencePublicEventT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    0 < slot_no ->
+    In ev_sched tr ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputScheduleOpen
+            (acs_slot_at conductor_config slot_no) deadline))
+      ev_sched ->
+    te_time ev_sched <= schedule_cutoff ->
+    deadline =
+      acs_conductor_schedule_time
+        conductor_config
+        (local_clock v (te_time ev_sched))
+        slot_no ->
+    Nat.max
+      schedule_cutoff
+      (slot_start network_delta
+         (acs_slot_at conductor_config slot_no)) +
+      conductor_open_lag <= tn_time net ->
+    cadence_slot_opened_by_time
+      tr
+      (Nat.max
+         schedule_cutoff
+         (slot_start network_delta
+            (acs_slot_at conductor_config slot_no)) +
+       conductor_open_lag)
+      v (acs_slot_at conductor_config slot_no).
+  Proof using
+    byzantine_handlers cadence_public_byzantine_initial_keys
+    readiness_threshold sign slot_proposers_at window_size.
+    intros Hexec Henv Hhonest Hpositive Hin_sched Hschedule
+      Hschedule_time Hdeadline Hhorizon.
+    eapply cadence_public_scheduled_slot_opened_by_time; eauto.
+    eapply Nat.le_trans.
+    {
+      eapply cadence_public_exact_schedule_timer_bound; eauto.
+    }
+    pose proof
+      (cadence_public_timer_open_bound
+         (cadence_public_liveness_recovery_timing Henv))
+      as Hopen_bound.
+    lia.
   Qed.
 
   Lemma cadence_initialized_prior_decision_pending_entry
