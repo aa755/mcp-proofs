@@ -18635,6 +18635,241 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_current_window_monotone_for_started_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    In v (tn_started net) ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    acs_current_window (cls_conductor st) <=
+      acs_current_window (cls_conductor st').
+  Proof.
+    intros Hstep Hstarted Hstate Hstate_after.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadenceTimedParamsT CadenceTimedProtocolParams
+         CadenceTimedEnvironmentParams]
+        in *;
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_net_handler
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        eapply cadence_honest_net_handler_current_window_monotone;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        lia.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate
+             conductor_config acs_decision_delay
+             h inp st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        eapply cadence_honest_input_handler_current_window_monotone;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        lia.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate
+             conductor_config acs_decision_delay
+             h inp st)
+          as [[outs_h st_h] sent_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        eapply cadence_honest_input_handler_current_window_monotone;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        lia.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        contradiction.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        lia.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_timer_handler
+             validators network_delta phase_gap clock_epsilon
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot sign_commit_entries
+             valid_fast_metablock valid_fast_commit_certificate
+             valid_mvba_input try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        eapply cadence_honest_timer_handler_current_window_monotone;
+          eauto.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        lia.
+      }
+    }
+    all:
+      rewrite Hstate in Hstate_after;
+      inversion Hstate_after; subst st';
+      lia.
+  Qed.
+
+  Lemma cadence_timed_step_star_current_window_monotone_for_started_node
+      (net net' : CadenceNetworkT) (tr : list CadenceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step_star CadenceTimedParamsT net net' tr ->
+    In v (tn_started net) ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    acs_current_window (cls_conductor st) <=
+      acs_current_window (cls_conductor st').
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstarted Hstate0 Hstate3.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      lia.
+    }
+    {
+      destruct
+        (cadence_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      eapply Nat.le_trans.
+      {
+        eapply cadence_timed_step_current_window_monotone_for_started_node;
+          eauto.
+      }
+      {
+        apply (IH st2 st3).
+        {
+          eapply cadence_timed_step_started_preserved;
+            eauto.
+        }
+        {
+          exact Hstate2.
+        }
+        {
+          exact Hstate3.
+        }
+      }
+    }
+  Qed.
+
   Lemma cadence_feed_chorus_completions_without_completed
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
