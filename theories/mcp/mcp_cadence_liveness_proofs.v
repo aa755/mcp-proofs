@@ -7434,7 +7434,7 @@ Section McpCadenceLivenessProofs.
     exact Hcompletion.
   Qed.
 
-  Lemma cadence_feed_chorus_completions_proposal_schedules_pending_window
+  Lemma cadence_feed_chorus_completions_proposal_schedules_pending_window_exact
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
       (window first_slot : nat)
@@ -7457,6 +7457,9 @@ Section McpCadenceLivenessProofs.
          conductor_config
          (acs_conductor_decision_first_slot conductor_config pairs)) ->
     exists deadline,
+      deadline =
+        acs_conductor_schedule_time
+          conductor_config now scheduled_slot_no /\
       In
         (COutputConductor
            (AcsCOutputScheduleOpen
@@ -7511,7 +7514,7 @@ Section McpCadenceLivenessProofs.
         exact Hproposal.
       }
       destruct
-        (acs_conductor_completion_proposal_schedules_pending_window
+        (acs_conductor_completion_proposal_schedules_pending_window_exact
            now completed_slot window first_slot
            (pairs:=pairs)
            conductor
@@ -7519,13 +7522,19 @@ Section McpCadenceLivenessProofs.
            (conductor_outputs:=conductor_outputs)
            scheduled_slot_no
            Hpending Hconductor_proposal Hin_slot Hcompletion)
-        as [deadline Hschedule].
+        as [deadline [Hdeadline Hschedule]].
       exists deadline.
-      apply in_or_app.
-      left.
-      rewrite Hrouted.
-      eapply cadence_route_conductor_outputs_contains.
-      exact Hschedule.
+      split.
+      {
+        exact Hdeadline.
+      }
+      {
+        apply in_or_app.
+        left.
+        rewrite Hrouted.
+        eapply cadence_route_conductor_outputs_contains.
+        exact Hschedule.
+      }
     }
     {
       assert
@@ -7551,15 +7560,66 @@ Section McpCadenceLivenessProofs.
            (cr_conductor routed_conductor)
            (cr_acs routed_conductor)
            Hpending_after Hproposal Hin_slot)
-        as [deadline Hschedule].
+        as [deadline [Hdeadline Hschedule]].
       exists deadline.
-      apply in_or_app.
-      right.
-      exact Hschedule.
+      split.
+      {
+        exact Hdeadline.
+      }
+      {
+        apply in_or_app.
+        right.
+        exact Hschedule.
+      }
     }
   Qed.
 
-  Lemma cadence_finish_chorus_step_proposal_schedules_pending_window
+  Lemma cadence_feed_chorus_completions_proposal_schedules_pending_window
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (scheduled_slot_no : nat) :
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)) ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    exists deadline,
+      In
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config scheduled_slot_no) deadline))
+        (cr_outputs
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert MvbaCert _
+              validators conductor_config acs_decision_delay
+              me now mcp_outputs conductor acs)).
+  Proof.
+    intros Hpending Hproposal Hin_slot.
+    destruct
+      (cadence_feed_chorus_completions_proposal_schedules_pending_window_exact
+         me now mcp_outputs window first_slot
+         (pairs:=pairs) conductor acs scheduled_slot_no
+         Hpending Hproposal Hin_slot)
+      as [deadline [_ Hschedule]].
+    exists deadline.
+    exact Hschedule.
+  Qed.
+
+  Lemma cadence_finish_chorus_step_proposal_schedules_pending_window_exact
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
       (chorus : McpLocalStateT)
@@ -7586,6 +7646,9 @@ Section McpCadenceLivenessProofs.
          conductor_config
          (acs_conductor_decision_first_slot conductor_config pairs)) ->
     exists deadline,
+      deadline =
+        acs_conductor_schedule_time
+          conductor_config now scheduled_slot_no /\
       In
         (COutputConductor
            (AcsCOutputScheduleOpen
@@ -7628,11 +7691,11 @@ Section McpCadenceLivenessProofs.
             |}))
       in Hproposal.
     destruct
-      (cadence_feed_chorus_completions_proposal_schedules_pending_window
+      (cadence_feed_chorus_completions_proposal_schedules_pending_window_exact
          me now mcp_outputs window first_slot
          (pairs:=pairs) conductor acs
          scheduled_slot_no Hpending)
-      as [deadline Hschedule].
+      as [deadline [Hdeadline Hschedule]].
     {
       rewrite <- Hrouted.
       exact Hproposal.
@@ -7641,9 +7704,60 @@ Section McpCadenceLivenessProofs.
       exact Hin_slot.
     }
     exists deadline.
-    apply in_or_app.
-    right.
-    rewrite <- Hrouted in Hschedule.
+    split.
+    {
+      exact Hdeadline.
+    }
+    {
+      apply in_or_app.
+      right.
+      rewrite <- Hrouted in Hschedule.
+      exact Hschedule.
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_proposal_schedules_pending_window
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT))
+      (window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (scheduled_slot_no : nat) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (COutputConductor (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    exists deadline,
+      In
+        (COutputConductor
+           (AcsCOutputScheduleOpen
+              (acs_slot_at conductor_config scheduled_slot_no) deadline))
+        outputs.
+  Proof.
+    intros Hfinish Hpending Hproposal Hin_slot.
+    destruct
+      (@cadence_finish_chorus_step_proposal_schedules_pending_window_exact
+         me now mcp_outputs chorus conductor acs
+         outputs st' sent timer_commands
+         window first_slot pairs scheduled_slot_no
+         Hfinish Hpending Hproposal Hin_slot)
+      as [deadline [_ Hschedule]].
+    exists deadline.
     exact Hschedule.
   Qed.
 
