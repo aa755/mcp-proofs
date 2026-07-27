@@ -1688,6 +1688,193 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_honest_input_preserves_harvested_evidence
+      (me : Validator)
+      (inp :
+        @McpInput Validator Payload Root Sig MvbaCert)
+      (st st' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert)) :
+    honest_input_handler
+      validators recover_proposals
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate
+      cadence_valid_mvba_input valid_mvba_certificate
+      me inp st = (outputs, st', sent) ->
+    cadence_local_harvested_evidence_valid st ->
+    cadence_local_harvested_evidence_valid st'.
+  Proof.
+    intros Hhandler Hstate.
+    destruct inp as [proposal | opened | s mb cert].
+    {
+      unfold honest_input_handler in Hhandler.
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) st)).
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        apply cadence_add_pending_preserves_harvested_evidence.
+        exact Hstate.
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hstate.
+      }
+    }
+    {
+      unfold honest_input_handler in Hhandler.
+      destruct (slot_opened opened st || slot_resolved opened st).
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hstate.
+      }
+      remember (open_slot_and_skip_lower opened st) as st_open eqn:Hopen.
+      assert
+        (Hopen_valid : cadence_local_harvested_evidence_valid st_open).
+      {
+        subst st_open.
+        apply cadence_open_slot_preserves_harvested_evidence.
+        exact Hstate.
+      }
+      destruct
+        (finalization_certificate_for
+           opened (mls_finalization_certificates st_open))
+        as [retained |] eqn:Hretained.
+      {
+        destruct
+          (retained_finalization_certificate_valid
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             cadence_valid_fast_commit_certificate retained).
+        {
+          destruct
+            (finalize_retained_certificate
+               validators recover_proposals retained st_open)
+            as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply cadence_finalize_retained_preserves_harvested_evidence.
+          {
+            exact Hfinalize.
+          }
+          {
+            exact Hopen_valid.
+          }
+        }
+        {
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          exact Hopen_valid.
+        }
+      }
+      {
+        inversion Hhandler; subst outputs st' sent; clear Hhandler.
+        exact Hopen_valid.
+      }
+    }
+    {
+      unfold honest_input_handler in Hhandler.
+      destruct
+        (bool_decide
+           (cadence_valid_mvba_input mb = true /\
+            valid_mvba_certificate mb cert = true /\
+            metablock_slot mb = s /\
+            active_participating s st = true /\
+            mss_mvba_invoked (get_slot_state s st) = true /\
+            slot_finalized s st = false)).
+      all:
+        inversion Hhandler; subst outputs st' sent; clear Hhandler;
+        exact Hstate.
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_preserves_harvested_evidence
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (now : LocalTime) (me : Validator)
+      (tm : @McpTimer Validator)
+      (st st' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (commands : list (timer_command (@McpTimer Validator))) :
+    honest_timer_handler
+      validators network_delta phase_gap
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_try_fallback_metablock
+      now me tm st = (outputs, st', sent, commands) ->
+    cadence_local_harvested_evidence_valid st ->
+    cadence_local_harvested_evidence_valid st'.
+  Proof.
+    intros Hhandler Hstate.
+    unfold honest_timer_handler, slot_phase_timer_step in Hhandler.
+    destruct tm as [s | s | s | s].
+    {
+      unfold slot_start_timer_step in Hhandler.
+      destruct
+        (partition_slot_start_proposals
+           validators network_delta
+           proposal_root proposal_chunk proposal_merkle_proof
+           cadence_validator_sign_proposal_root
+           me now s st (mls_pending_proposals st))
+        as [remaining proposals] eqn:Hpartition.
+      inversion Hhandler; subst outputs st' sent commands; clear Hhandler.
+      apply cadence_set_pending_preserves_harvested_evidence.
+      exact Hstate.
+    }
+    all:
+      destruct
+        (slot_phase_step
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_valid_fast_metablock cadence_valid_mvba_input
+           cadence_try_fallback_metablock
+           me now s st)
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase;
+      inversion Hhandler; subst outputs st' sent commands; clear Hhandler;
+      eapply cadence_slot_phase_preserves_harvested_evidence;
+      [ exact decode_authentic | exact Hphase | exact Hstate ].
+  Qed.
+
+  Lemma cadence_honest_startup_preserves_harvested_evidence
+      (me : Validator)
+      (st st' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (commands : list (timer_command (@McpTimer Validator))) :
+    honest_startup_handler me st = (outputs, st', sent, commands) ->
+    cadence_local_harvested_evidence_valid st ->
+    cadence_local_harvested_evidence_valid st'.
+  Proof.
+    intros Hhandler Hstate.
+    inversion Hhandler; subst outputs st' sent commands.
+    exact Hstate.
+  Qed.
+
   Lemma cadence_mvba_prior_proposals_prefix
       (tr prefix suffix : list CadencePublicEventT) :
     tr = prefix ++ suffix ->
