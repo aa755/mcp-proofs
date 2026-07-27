@@ -16041,6 +16041,245 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma acs_conductor_lookup_decision_has_entry
+      (window : nat) (pairs : list (Validator * nat))
+      (pending : list (nat * list (Validator * nat))) :
+    acs_conductor_lookup_decision window pending = Some pairs ->
+    In (window, pairs) pending.
+  Proof.
+    induction pending as [|[recorded_window recorded_pairs] rest IH];
+      simpl.
+    {
+      discriminate.
+    }
+    case_bool_decide as Hwindow.
+    {
+      intros Hlookup.
+      inversion Hlookup; subst recorded_pairs.
+      left.
+      subst recorded_window.
+      reflexivity.
+    }
+    {
+      intros Hlookup.
+      right.
+      exact (IH Hlookup).
+    }
+  Qed.
+
+  Definition cadence_entered_windows_have_pending_decisions
+      (conductor : @AcsConductorState Validator) : Prop :=
+    forall window,
+      2 <= window ->
+      window <= acs_current_window conductor ->
+      exists pairs,
+        In (window, pairs) (acs_pending_decisions conductor).
+
+  Lemma acs_conductor_after_decision_succ_input_window
+      (decision_window : nat) (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_decision
+      conductor_config decision_window pairs now conductor =
+      (outputs, conductor') ->
+    acs_current_window conductor' = S (acs_current_window conductor) ->
+    decision_window = S (acs_current_window conductor).
+  Proof.
+    intros Hdecision Hsucc.
+    unfold acs_conductor_after_decision in Hdecision.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots := acs_completed_slots conductor;
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions :=
+            (decision_window, pairs) :: acs_pending_decisions conductor;
+        |})
+      in Hdecision.
+    unfold acs_conductor_maybe_enter_decided_window in Hdecision.
+    case_bool_decide as Hnext.
+    {
+      exact Hnext.
+    }
+    {
+      inversion Hdecision; subst conductor'; clear Hdecision.
+      subst recorded.
+      simpl in Hsucc.
+      lia.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_decision_entered_pending
+      (decision_window : nat) (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    acs_conductor_after_decision
+      conductor_config decision_window pairs now conductor =
+      (outputs, conductor') ->
+    cadence_entered_windows_have_pending_decisions conductor'.
+  Proof.
+    intros Hentered Hdecision window Htwo Hle.
+    pose proof
+      (@acs_conductor_after_decision_current_window_step
+         Validator conductor_config decision_window pairs now
+         conductor conductor' outputs Hdecision)
+      as Hcurrent.
+    destruct Hcurrent as [Hsame | Hsucc].
+    {
+      rewrite Hsame in Hle.
+      destruct (Hentered window Htwo Hle) as [old_pairs Hin].
+      exists old_pairs.
+      eapply acs_conductor_after_decision_pending_entries_preserved;
+        eauto.
+    }
+    destruct (decide (window <= acs_current_window conductor))
+      as [Hold | Hnew].
+    {
+      destruct (Hentered window Htwo Hold) as [old_pairs Hin].
+      exists old_pairs.
+      eapply acs_conductor_after_decision_pending_entries_preserved;
+        eauto.
+    }
+    assert (Hwindow : window = S (acs_current_window conductor)) by lia.
+    subst window.
+    pose proof
+      (acs_conductor_after_decision_succ_input_window
+         decision_window pairs now conductor
+         (conductor' := conductor') (outputs := outputs)
+         Hdecision Hsucc)
+      as Hdecision_window.
+    rewrite <- Hdecision_window.
+    exists pairs.
+    eapply acs_conductor_after_decision_records_pending_entry.
+    exact Hdecision.
+  Qed.
+
+  Lemma acs_conductor_after_completion_succ_pending
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    acs_current_window conductor' = S (acs_current_window conductor) ->
+    exists pairs,
+      In
+        (S (acs_current_window conductor), pairs)
+        (acs_pending_decisions conductor').
+  Proof.
+    intros Hcompletion Hsucc.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |}).
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    fold marked in Hcompletion.
+    rewrite Hpropose, Henter in Hcompletion.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    pose proof
+      (@acs_conductor_maybe_propose_current_window
+         Validator conductor_config now marked proposed
+         proposal_outputs Hpropose)
+      as Hproposed_current.
+    pose proof
+      (acs_conductor_maybe_propose_pending
+         conductor_config now marked
+         (outputs := proposal_outputs) (st' := proposed) Hpropose)
+      as Hproposed_pending.
+    unfold acs_conductor_maybe_enter_pending in Henter.
+    destruct
+      (acs_conductor_lookup_decision
+         (S (acs_current_window proposed))
+         (acs_pending_decisions proposed))
+      as [pending_pairs |] eqn:Hlookup.
+    {
+      exists pending_pairs.
+      pose proof
+        (acs_conductor_lookup_decision_has_entry
+           (S (acs_current_window proposed))
+           (pairs := pending_pairs)
+           (acs_pending_decisions proposed) Hlookup)
+        as Hin.
+      pose proof
+        (@acs_conductor_maybe_enter_decided_window_pending
+           Validator conductor_config now
+           (S (acs_current_window proposed)) pending_pairs
+           proposed entry_outputs entered Henter)
+        as Hentered_pending.
+      rewrite Hentered_pending.
+      rewrite Hproposed_pending in Hin |- *.
+      subst marked.
+      simpl in Hproposed_current, Hin |- *.
+      rewrite Hproposed_current in Hin.
+      exact Hin.
+    }
+    {
+      inversion Henter; subst entered entry_outputs; clear Henter.
+      subst marked.
+      simpl in Hproposed_current, Hsucc.
+      rewrite Hproposed_current in Hsucc.
+      lia.
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_entered_pending
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    cadence_entered_windows_have_pending_decisions conductor'.
+  Proof.
+    intros Hentered Hcompletion window Htwo Hle.
+    pose proof
+      (@acs_conductor_after_completion_current_window_step
+         Validator conductor_config completed_slot now
+         conductor conductor' outputs Hcompletion)
+      as Hcurrent.
+    destruct Hcurrent as [Hsame | Hsucc].
+    {
+      rewrite Hsame in Hle.
+      destruct (Hentered window Htwo Hle) as [old_pairs Hin].
+      exists old_pairs.
+      eapply acs_conductor_after_completion_pending_entries_preserved;
+        eauto.
+    }
+    destruct (decide (window <= acs_current_window conductor))
+      as [Hold | Hnew].
+    {
+      destruct (Hentered window Htwo Hold) as [old_pairs Hin].
+      exists old_pairs.
+      eapply acs_conductor_after_completion_pending_entries_preserved;
+        eauto.
+    }
+    assert (Hwindow : window = S (acs_current_window conductor)) by lia.
+    subst window.
+    eapply acs_conductor_after_completion_succ_pending;
+      eauto.
+  Qed.
+
   Lemma cadence_timed_step_acs_decision_no_proposal_for_node
       (net net' : CadenceNetworkT) (ev : CadenceEventT)
       (v : Validator) (st : CadenceLocalStateT)
