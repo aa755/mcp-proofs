@@ -6898,7 +6898,7 @@ Section McpCadenceLivenessProofs.
     ready.  This is the local handler fact behind the reordered branch where
     ACS decides before Chorus reaches the readiness prefix.
   *)
-  Lemma cadence_ready_completion_schedules_pending_window
+  Lemma cadence_ready_completion_schedules_pending_window_exact
       (now : LocalTime)
       (completed_slot : nat)
       (pairs : list (Validator * nat))
@@ -6928,6 +6928,9 @@ Section McpCadenceLivenessProofs.
       conductor_config completed_slot now conductor =
       (conductor_outputs, conductor') ->
     exists deadline,
+      deadline =
+        acs_conductor_schedule_time
+          conductor_config now scheduled_slot_no /\
       In
         (AcsCOutputScheduleOpen
            (acs_slot_at conductor_config scheduled_slot_no) deadline)
@@ -7014,6 +7017,10 @@ Section McpCadenceLivenessProofs.
         exists
           (acs_conductor_schedule_time
              conductor_config now scheduled_slot_no).
+        split.
+        {
+          reflexivity.
+        }
         simpl.
         right.
         unfold acs_conductor_enter_window.
@@ -7053,6 +7060,10 @@ Section McpCadenceLivenessProofs.
         exists
           (acs_conductor_schedule_time
              conductor_config now scheduled_slot_no).
+        split.
+        {
+          reflexivity.
+        }
         unfold acs_conductor_enter_window.
         simpl.
         unfold acs_conductor_schedule_window_outputs.
@@ -7078,6 +7089,55 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_ready_completion_schedules_pending_window
+      (now : LocalTime)
+      (completed_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (scheduled_slot_no : nat) :
+    acs_conductor_ready
+      conductor_config
+      {|
+        acs_current_window := acs_current_window conductor;
+        acs_scheduled_slots := acs_scheduled_slots conductor;
+        acs_completed_slots :=
+          acs_conductor_add_slot
+            completed_slot (acs_completed_slots conductor);
+        acs_last_slots := acs_last_slots conductor;
+        acs_proposed_windows := acs_proposed_windows conductor;
+        acs_pending_decisions := acs_pending_decisions conductor;
+      |} = true ->
+    acs_conductor_lookup_decision
+      (S (acs_current_window conductor))
+      (acs_pending_decisions conductor) = Some pairs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (conductor_outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config scheduled_slot_no) deadline)
+        conductor_outputs.
+  Proof.
+    intros Hready Hpending Hin Hcompletion.
+    destruct
+      (cadence_ready_completion_schedules_pending_window_exact
+         now completed_slot
+         (pairs:=pairs) conductor
+         (conductor':=conductor')
+         (conductor_outputs:=conductor_outputs)
+         scheduled_slot_no
+         Hready Hpending Hin Hcompletion)
+      as [deadline [_ Hschedule]].
+    exists deadline.
+    exact Hschedule.
+  Qed.
+
   (**
     If a completion transition emits a proposal for the next ACS window while
     that window's decision is already buffered, the same transition schedules
@@ -7085,7 +7145,7 @@ Section McpCadenceLivenessProofs.
     decision-before-proposal ordering needed by the one-shot composition
     proof.
   *)
-  Lemma acs_conductor_completion_proposal_schedules_pending_window
+  Lemma acs_conductor_completion_proposal_schedules_pending_window_exact
       (now : LocalTime)
       (completed_slot window first_slot : nat)
       (pairs : list (Validator * nat))
@@ -7105,6 +7165,9 @@ Section McpCadenceLivenessProofs.
       conductor_config completed_slot now conductor =
       (conductor_outputs, conductor') ->
     exists deadline,
+      deadline =
+        acs_conductor_schedule_time
+          conductor_config now scheduled_slot_no /\
       In
         (AcsCOutputScheduleOpen
            (acs_slot_at conductor_config scheduled_slot_no) deadline)
@@ -7184,8 +7247,47 @@ Section McpCadenceLivenessProofs.
           eauto.
       }
     }
-    eapply cadence_ready_completion_schedules_pending_window;
+    eapply cadence_ready_completion_schedules_pending_window_exact;
       eauto.
+  Qed.
+
+  Lemma acs_conductor_completion_proposal_schedules_pending_window
+      (now : LocalTime)
+      (completed_slot window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (scheduled_slot_no : nat) :
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (AcsCOutputAcsPropose window first_slot)
+      conductor_outputs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (conductor_outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config scheduled_slot_no) deadline)
+        conductor_outputs.
+  Proof.
+    intros Hpending Hproposal Hin Hcompletion.
+    destruct
+      (acs_conductor_completion_proposal_schedules_pending_window_exact
+         now completed_slot window first_slot
+         (pairs:=pairs) conductor
+         (conductor':=conductor')
+         (conductor_outputs:=conductor_outputs)
+         scheduled_slot_no
+         Hpending Hproposal Hin Hcompletion)
+      as [deadline [_ Hschedule]].
+    exists deadline.
+    exact Hschedule.
   Qed.
 
   Lemma acs_conductor_after_completion_pending_decisions
