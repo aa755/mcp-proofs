@@ -9357,6 +9357,110 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    The projected execution completes the watched Chorus slot by the same
+    deadline used by standalone Chorus liveness.  This exposes the completion
+    fact proved internally by [mcp_liveness_property_from_watched_fast_block_causality],
+    so the composition proof can transfer the corresponding finalization and
+    completion callback back to the executable Cadence trace.
+  *)
+  Lemma cadence_public_projected_slot_completed_by_deadline
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (target_net :
+        @timed_network
+          (CadencePublicProjectedMcpTimedParams
+             source_trace watched_slot))
+      (v : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    @initialized_timed_execution
+      (CadencePublicProjectedMcpTimedParams source_trace watched_slot)
+      target_trace target_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    List.Forall2
+      (cadence_timed_step_projects
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    McpLivenessEnvironment
+      (acs_slot_at conductor_config)
+      GST ell conductor_open_lag timer_lag mvba_latency
+      1
+      (S
+         (mcp_liveness_sender_packet_budget validators 1 *
+          (network_delta + 1)))
+      [watched_slot] target_trace target_net ->
+    @cadence_liveness_slot_eligible
+      Validator network_delta GST ell watched_slot ->
+    node_is_honest v = true ->
+    mcp_slot_completed_by_time
+      target_trace
+      (mcp_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency
+         watched_slot)
+      v (slot_number watched_slot).
+  Proof using Type EqDecision1.
+    intros Hsource_exec Htarget_exec Hsafety Henv Hsteps Htarget_env
+      Heligible Hhonest.
+    assert
+      (Hcausal :
+        mcp_fast_block_honest_vote_causality_for_slot
+          target_trace watched_slot).
+    {
+      eapply cadence_projected_fast_block_honest_vote_causality.
+      {
+        exact Hsource_exec.
+      }
+      {
+        exact Hsafety.
+      }
+      {
+        exact (cadence_public_liveness_mvba_proposal_source Henv).
+      }
+      {
+        exact Hsteps.
+      }
+    }
+    destruct
+      (mcp_slot_completed_by_time_decision
+         target_trace
+         (mcp_liveness_observation_deadline
+            network_delta phase_gap conductor_open_lag mvba_latency
+            watched_slot)
+         v (slot_number watched_slot))
+      as [Hcompleted | Hnot_completed].
+    {
+      exact Hcompleted.
+    }
+    destruct
+      (mcp_liveness_common_mvba_decision_by_callback_deadline
+         cadence_concrete_fast_metablock_merge_usable
+         (s:=watched_slot) (receiver:=v)
+         Htarget_exec Htarget_env Hcausal
+         (or_introl eq_refl) Heligible Hhonest
+         (validators_all v) Hnot_completed)
+      as [mb Hcommon].
+    eapply
+      (mcp_liveness_common_decision_completes_receiver
+         cadence_concrete_fast_metablock_merge_usable
+         (s:=watched_slot) (receiver:=v) (mb:=mb));
+      eauto using validators_all.
+    simpl.
+    auto.
+  Qed.
+
+  (**
     The standalone Chorus liveness theorem applies to the watched projection.
     Fast-block causality is not assumed at the target boundary: it is derived
     from the executable source trace and the source MVBA proposal-source
