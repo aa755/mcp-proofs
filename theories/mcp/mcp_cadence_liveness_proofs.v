@@ -11270,4 +11270,806 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  (**
+    Conductor never removes buffered ACS decisions.  It may prepend a newer
+    decision for the same or another window, but every concrete list entry
+    already present remains present.  This state invariant is what lets the
+    liveness proof handle a one-shot ACS callback that arrives before Chorus
+    has completed enough slots to make Conductor ready.
+  *)
+  Definition cadence_pending_entries_preserved
+      (before after : @AcsConductorState Validator) : Prop :=
+    forall entry,
+      In entry (acs_pending_decisions before) ->
+      In entry (acs_pending_decisions after).
+
+  Lemma acs_conductor_after_completion_pending_entries_preserved
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    cadence_pending_entries_preserved conductor conductor'.
+  Proof.
+    intros Hcompletion entry Hin.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |}).
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    fold marked in Hcompletion.
+    rewrite Hpropose, Henter in Hcompletion.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    pose proof
+      (@acs_conductor_maybe_propose_pending
+         Validator conductor_config now marked
+         proposal_outputs proposed Hpropose)
+      as Hproposal_pending.
+    pose proof
+      (@acs_conductor_maybe_enter_pending_pending
+         Validator conductor_config now proposed
+         entry_outputs entered Henter)
+      as Hentry_pending.
+    rewrite Hentry_pending, Hproposal_pending.
+    exact Hin.
+  Qed.
+
+  Lemma acs_conductor_after_decision_pending_entries_preserved
+      (window : nat) (pairs : list (Validator * nat))
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_after_decision
+      conductor_config window pairs now conductor =
+      (outputs, conductor') ->
+    cadence_pending_entries_preserved conductor conductor'.
+  Proof.
+    intros Hdecision entry Hin.
+    unfold acs_conductor_after_decision in Hdecision.
+    set
+      (recorded :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots := acs_completed_slots conductor;
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions :=
+            (window, pairs) :: acs_pending_decisions conductor;
+        |}).
+    pose proof
+      (@acs_conductor_maybe_enter_decided_window_pending
+         Validator conductor_config now window pairs recorded
+         outputs conductor' Hdecision)
+      as Hpending.
+    rewrite Hpending.
+    subst recorded.
+    simpl.
+    right.
+    exact Hin.
+  Qed.
+
+  Lemma cadence_feed_acs_decisions_pending_entries_preserved
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list CadenceOutputT)
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    @cadence_feed_acs_decisions
+      Validator Payload Root Sig
+      conductor_config now acs_outputs conductor =
+      (outputs, conductor', timer_commands) ->
+    cadence_pending_entries_preserved conductor conductor'.
+  Proof.
+    revert conductor conductor' outputs timer_commands.
+    induction acs_outputs as [|acs_output rest IH];
+      intros conductor conductor' outputs timer_commands Hfeed.
+    {
+      simpl in Hfeed.
+      inversion Hfeed; subst.
+      intros entry Hin.
+      exact Hin.
+    }
+    destruct acs_output as [window pairs].
+    simpl in Hfeed.
+    destruct
+      (acs_conductor_after_decision
+         conductor_config window pairs now conductor)
+      as [conductor_outputs conductor_after] eqn:Hdecision.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+         Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs scheduled_timers].
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now rest conductor_after)
+      as [[rest_outputs conductor_final] rest_timers]
+      eqn:Hrest.
+    inversion Hfeed; subst conductor' outputs timer_commands; clear Hfeed.
+    intros entry Hin.
+    eapply (IH conductor_after conductor_final rest_outputs rest_timers).
+    {
+      exact Hrest.
+    }
+    {
+      eapply acs_conductor_after_decision_pending_entries_preserved.
+      {
+        exact Hdecision.
+      }
+      {
+        exact Hin.
+      }
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_pending_entries_preserved
+      (me : Validator) (now : LocalTime)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    cadence_pending_entries_preserved
+      conductor
+      (cr_conductor
+         (@cadence_route_conductor_outputs
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now conductor_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction conductor_outputs as [|output rest IH];
+      intros conductor acs entry Hin.
+    {
+      exact Hin.
+    }
+    destruct output as
+      [scheduled_slot scheduled_not_before
+      | proposed_window proposed_first_slot].
+    {
+      simpl.
+      apply IH.
+      exact Hin.
+    }
+    cbn [cadence_route_conductor_outputs cr_conductor].
+    destruct
+      (cadence_acs_handle_input
+         validators me
+         (CAcsInputPropose proposed_window proposed_first_slot) acs)
+      as [[acs_outputs acs'] acs_sent].
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers]
+      eqn:Hdecisions.
+    apply IH.
+    eapply cadence_feed_acs_decisions_pending_entries_preserved.
+    {
+      exact Hdecisions.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_pending_entries_preserved
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    cadence_pending_entries_preserved
+      conductor
+      (cr_conductor
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output rest IH];
+      intros conductor acs entry Hin.
+    {
+      exact Hin.
+    }
+    destruct output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions cr_conductor].
+    all: try solve [apply IH; exact Hin].
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input].
+    rewrite Hcompletion.
+    cbn [cr_conductor].
+    apply IH.
+    eapply cadence_route_conductor_outputs_pending_entries_preserved.
+    eapply acs_conductor_after_completion_pending_entries_preserved.
+    {
+      exact Hcompletion.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_finish_chorus_step_pending_entries_preserved
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    cadence_pending_entries_preserved
+      conductor (cls_conductor st').
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timer_commands; clear Hfinish.
+    simpl.
+    pose proof
+      (cadence_feed_chorus_completions_pending_entries_preserved
+         me now mcp_outputs conductor acs)
+      as Hpreserved.
+    rewrite <- Hrouted in Hpreserved.
+    exact Hpreserved.
+  Qed.
+
+  Lemma cadence_finish_acs_step_pending_entries_preserved
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', timer_commands) ->
+    cadence_pending_entries_preserved
+      conductor (cls_conductor st').
+  Proof.
+    intros Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers]
+      eqn:Hfeed.
+    inversion Hfinish; subst outputs st' timer_commands; clear Hfinish.
+    simpl.
+    eapply cadence_feed_acs_decisions_pending_entries_preserved.
+    exact Hfeed.
+  Qed.
+
+  Definition cadence_local_pending_entries_preserved
+      (before after : CadenceLocalStateT) : Prop :=
+    cadence_pending_entries_preserved
+      (cls_conductor before) (cls_conductor after).
+
+  Lemma cadence_honest_net_handler_pending_entries_preserved
+      (now : LocalTime) (me src : Validator)
+      (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_entry sign_fallback_entry sign_fallback_slot
+      sign_commit_entries
+      valid_chunk_message valid_vote_message valid_fast_metablock
+      valid_commit_vote valid_fast_commit_certificate valid_fallback_vote
+      valid_mvba_input
+      try_fast_metablock try_fast_commit_certificate
+      try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    cadence_local_pending_entries_preserved st st'.
+  Proof.
+    intros Hhandler.
+    destruct msg as [chorus_msg | acs_msg];
+      unfold cadence_honest_net_handler,
+        cadence_honest_net_handler_full in Hhandler.
+    {
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_chorus_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+    {
+      destruct
+        (cadence_acs_handle_message
+           validators me src acs_msg (cls_acs st))
+        as [[acs_outputs acs'] acs_sent].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs cadence_state] timer_commands]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_acs_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+  Qed.
+
+  Lemma cadence_honest_input_handler_pending_entries_preserved
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) :
+    cadence_honest_input_handler
+      validators recover_proposals
+      sign_fallback_entry sign_commit_entries
+      valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay
+      me inp st = (outputs, st', sent) ->
+    cadence_local_pending_entries_preserved st st'.
+  Proof.
+    intros Hhandler.
+    destruct inp as [proposal | now s mb cert];
+      cbn [cadence_honest_input_handler] in Hhandler.
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      intros entry Hin.
+      exact Hin.
+    }
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _ _ _
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           me (MInputMvbaDecision s mb cert) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finish_chorus_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+  Qed.
+
+  Lemma cadence_honest_timer_handler_pending_entries_preserved
+      (now : LocalTime) (me : Validator)
+      (tm : CadenceTimerT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_fast_commit_certificate
+      valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timer_commands) ->
+    cadence_local_pending_entries_preserved st st'.
+  Proof.
+    intros Hhandler.
+    destruct tm as [chorus_timer | s | window];
+      cbn [cadence_honest_timer_handler] in Hhandler.
+    {
+      destruct
+        (honest_timer_handler
+           validators network_delta phase_gap
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot
+           valid_fast_metablock valid_mvba_input try_fallback_metablock
+           now me chorus_timer (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate conductor_config
+           me (slot_number s)
+           (acs_scheduled_slots (cls_conductor st))
+           (cls_chorus st))
+        as [[[mcp_outputs chorus'] mcp_sent] mcp_timer_commands].
+      destruct
+        (@cadence_finish_chorus_step
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay
+           me now mcp_outputs chorus'
+           (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_chorus_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+    {
+      destruct
+        (cadence_acs_handle_decide_timer
+           validators window (cls_acs st))
+        as [acs_outputs acs'].
+      destruct
+        (cadence_finish_acs_step
+           conductor_config now acs_outputs
+           (cls_chorus st) (cls_conductor st) acs')
+        as [[cadence_outputs cadence_state] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst outputs st' sent timer_commands;
+        clear Hhandler.
+      eapply cadence_finish_acs_step_pending_entries_preserved.
+      exact Hfinish.
+    }
+  Qed.
+
+  Ltac reduce_cadence_liveness_timed_handlers :=
+    cbn
+      [net_handlers input_handlers input_timer_commands startup_handler
+       handle_timer local_time environment_local_time
+       timed_protocol_params timed_environment_params
+       CadenceTimedParamsT CadenceTimedProtocolParams
+       CadenceTimedEnvironmentParams]
+      in *.
+
+  Lemma cadence_timed_step_pending_entries_preserved_for_started_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    In v (tn_started net) ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    cadence_local_pending_entries_preserved st st'.
+  Proof.
+    intros Hstep Hstarted Hstate Hstate_after entry Hin.
+    destruct Hstep as
+      [ net0 event_time pre post p step_outputs d step_sent
+        new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent new_packets
+        next_id' Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled step_outputs d step_sent
+        step_timer_commands new_packets next_id'
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      reduce_cadence_liveness_timed_handlers;
+      autorewrite with timed_network_state in *.
+    {
+      destruct (decide (v = tp_dst p)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_net_handler
+             validators phase_gap
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_entry sign_fallback_entry sign_fallback_slot
+             sign_commit_entries
+             valid_chunk_message valid_vote_message valid_fast_metablock
+             valid_commit_vote valid_fast_commit_certificate
+             valid_fallback_vote valid_mvba_input
+             try_fast_metablock try_fast_commit_certificate
+             try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p) st)
+          as [[honest_outputs honest_state] honest_sent]
+          eqn:Hhonest.
+        pose proof
+          (cadence_honest_net_handler_pending_entries_preserved
+             (local_clock (tp_dst p) event_time)
+             (tp_dst p) (tp_src p) (tp_body p)
+             st
+             (st':=honest_state)
+             (outputs:=honest_outputs) (sent:=honest_sent)
+             Hhonest)
+          as Hpreserved.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        exact (Hpreserved entry Hin).
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate
+             conductor_config acs_decision_delay
+             h inp st)
+          as [[honest_outputs honest_state] honest_sent]
+          eqn:Hhonest.
+        pose proof
+          (cadence_honest_input_handler_pending_entries_preserved
+             h inp st
+             (st':=honest_state)
+             (outputs:=honest_outputs) (sent:=honest_sent)
+             Hhonest)
+          as Hpreserved.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        exact (Hpreserved entry Hin).
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_input_handler
+             validators recover_proposals
+             sign_fallback_entry sign_commit_entries
+             valid_fast_commit_certificate valid_mvba_input
+             valid_mvba_certificate
+             conductor_config acs_decision_delay
+             h inp st)
+          as [[honest_outputs honest_state] honest_sent]
+          eqn:Hhonest.
+        pose proof
+          (cadence_honest_input_handler_pending_entries_preserved
+             h inp st
+             (st':=honest_state)
+             (outputs:=honest_outputs) (sent:=honest_sent)
+             Hhonest)
+          as Hpreserved.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        exact (Hpreserved entry Hin).
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = h)) as [Heq | Hneq].
+      {
+        subst v.
+        contradiction.
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        exact Hin.
+      }
+    }
+    {
+      destruct (decide (v = st_owner scheduled)) as [Heq | Hneq].
+      {
+        subst v.
+        rewrite update_node_state_eq in Hstate_after.
+        rewrite Hstate in Hhandler.
+        cbn in Hhandler.
+        destruct
+          (cadence_honest_timer_handler
+             validators network_delta phase_gap clock_epsilon
+             proposal_root proposal_chunk proposal_merkle_proof
+             fallback_reencoded_chunk fallback_reencoded_merkle_proof
+             decrypt_share recover_proposals fallback_decoded_root
+             sign_proposal_root sign_entry sign_fallback_entry
+             sign_fallback_slot sign_commit_entries
+             valid_fast_metablock valid_fast_commit_certificate
+             valid_mvba_input try_fallback_metablock
+             conductor_config acs_decision_delay
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled) st)
+          as [[[honest_outputs honest_state] honest_sent] honest_timers]
+          eqn:Hhonest.
+        pose proof
+          (cadence_honest_timer_handler_pending_entries_preserved
+             (local_clock (st_owner scheduled) event_time)
+             (st_owner scheduled) (st_timer scheduled)
+             st
+             (st':=honest_state)
+             (outputs:=honest_outputs) (sent:=honest_sent)
+             (timer_commands:=honest_timers)
+             Hhonest)
+          as Hpreserved.
+        inversion Hhandler; subst; clear Hhandler.
+        match goal with
+        | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+            inversion H; subst; clear H
+        end.
+        exact (Hpreserved entry Hin).
+      }
+      {
+        rewrite update_node_state_neq in Hstate_after by exact Hneq.
+        rewrite Hstate in Hstate_after.
+        inversion Hstate_after; subst st'.
+        exact Hin.
+      }
+    }
+    all:
+      rewrite Hstate in Hstate_after;
+      inversion Hstate_after; subst st';
+      exact Hin.
+  Qed.
+
+  Lemma cadence_timed_step_star_pending_entries_preserved_for_started_node
+      (net net' : CadenceNetworkT) (tr : list CadenceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step_star CadenceTimedParamsT net net' tr ->
+    In v (tn_started net) ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    cadence_local_pending_entries_preserved st st'.
+  Proof.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev rest Hstep Hstar IH ];
+      intros st0 st3 Hstarted Hstate0 Hstate3 entry Hin.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      exact Hin.
+    }
+    destruct
+      (cadence_timed_step_preserves_honest_state_shape_for_node
+         (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+         v Hstep Hstate0)
+      as [st2 Hstate2].
+    apply (IH st2 st3).
+    {
+      eapply cadence_timed_step_started_preserved; eauto.
+    }
+    {
+      exact Hstate2.
+    }
+    {
+      exact Hstate3.
+    }
+    {
+      eapply
+        cadence_timed_step_pending_entries_preserved_for_started_node;
+        eauto.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.
