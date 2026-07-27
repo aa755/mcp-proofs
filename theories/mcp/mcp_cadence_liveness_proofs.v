@@ -9752,6 +9752,66 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_star_prior_proposal_recorded
+      (tr : list CadenceEventT) (net : CadenceNetworkT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (window first_slot : nat) (proposal_event : CadenceEventT) :
+    @timed_step_star CadenceTimedParamsT
+      (@timed_init_network CadenceTimedParamsT) net tr ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    In proposal_event tr ->
+    @event_outputs CadenceTimedParamsT v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      proposal_event ->
+    acs_conductor_member
+      window (acs_proposed_windows (cls_conductor st)) = true.
+  Proof.
+    intros Hstar Hhonest Hstate Hin_proposal Hproposal.
+    destruct
+      (@timed_step_star_event_step
+         CadenceTimedParamsT
+         (@timed_init_network CadenceTimedParamsT)
+         net tr proposal_event Hstar Hin_proposal)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    destruct
+      (@cadence_initial_honest_node_state_shape
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert CadenceByzantineData
+         node_is_honest cadence_byzantine_init v Hhonest)
+      as [initial_state Hinitial_state].
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadenceTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=initial_state) v Hprefix Hinitial_state)
+      as [st_before Hstate_before].
+    destruct
+      (cadence_timed_step_preserves_honest_state_shape_for_node
+         (net:=net_before) (net':=net_after)
+         (ev:=proposal_event) (st:=st_before)
+         v Hstep Hstate_before)
+      as [st_after Hstate_after].
+    assert
+      (Hmember_after :
+        acs_conductor_member
+          window
+          (acs_proposed_windows (cls_conductor st_after)) = true).
+    {
+      eapply cadence_timed_step_proposal_seen_after_for_node;
+        eauto.
+    }
+    assert (Hstarted_after : In v (tn_started net_after)).
+    {
+      eapply cadence_timed_step_event_outputs_started_after;
+        eauto.
+    }
+    eapply cadence_timed_step_star_proposed_member_preserved_for_started_node;
+      eauto.
+  Qed.
+
   Lemma cadence_honest_net_handler_proposed_member_source
       (now : LocalTime) (me src : Validator)
       (msg : CadenceMessageT)

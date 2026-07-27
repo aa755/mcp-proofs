@@ -11818,10 +11818,8 @@ Section CadencePublicLiveness.
       tn_time net ->
     forall (v : Validator) (pairs : list (Validator * nat)),
       node_is_honest v = true ->
-      cadence_acs_decision_output_between
+      cadence_acs_decision_output_by
         tr
-        (GST +
-          acs_conductor_window_size conductor_config * slot_period)
         (GST +
           acs_conductor_window_size conductor_config * slot_period +
           acs_decision_delay)
@@ -11849,8 +11847,7 @@ Section CadencePublicLiveness.
       v pairs Hhonest Hdecision slot_no Hin_slot.
     destruct Hdecision as
       [ev_decision
-        [Hin_decision
-          [Hdecision_start [Hdecision_deadline Hdecision_output]]]].
+        [Hin_decision [Hdecision_deadline Hdecision_output]]].
     pose proof Hhonest as Hhonest_bool.
     destruct
       (cadence_initialized_event_acs_decision_feeds_conductor
@@ -11889,136 +11886,18 @@ Section CadencePublicLiveness.
     destruct Hconfig_wf
       as [Hwindow_positive [Hthreshold_below_window _Hschedule_wf]].
     assert
-      (Hall_completed :
-        forall completed_slot,
-          In completed_slot
-            (acs_conductor_range_from
-               1
-               (acs_conductor_readiness_threshold conductor_config)) ->
-          acs_conductor_member
-            completed_slot
-            (acs_completed_slots (cls_conductor st_before)) = true).
+      (Hproposed :
+        acs_conductor_member
+          2
+          (acs_proposed_windows (cls_conductor st_before)) = true).
     {
-      intros completed_slot Hin_completed_slot.
-      pose proof
-        (acs_conductor_range_from_in_bounds
-           1
-           (acs_conductor_readiness_threshold conductor_config)
-           completed_slot Hin_completed_slot)
-        as [Hcompleted_positive Hcompleted_upper].
-      assert
-        (Hinitial :
-          In completed_slot
-            (acs_conductor_initial_window_slots conductor_config)).
-      {
-        unfold
-          acs_conductor_initial_window_slots,
-          acs_conductor_window_slots.
-        apply acs_conductor_range_from_in_bounds_complete;
-          lia.
-      }
-      set
-        (completion_deadline :=
-          cadence_public_one_shot_completion_deadline
-            GST timer_lag mvba_latency
-            (cadence_public_initial_slot_open_cutoff
-               GST timer_lag completed_slot)
-            (acs_slot_at conductor_config completed_slot)).
-      assert
-        (Hcompletion_before_decision :
-          completion_deadline <= te_time ev_decision).
-      {
-        eapply Nat.le_trans.
-        {
-          subst completion_deadline.
-          eapply cadence_public_initial_slot_completion_before_recovery;
-            eauto.
-        }
-        {
-          exact Hdecision_start.
-        }
-      }
-      assert (Hcompletion_horizon : completion_deadline <= tn_time net).
-      {
-        lia.
-      }
       destruct
-        (cadence_public_initial_window_slot_completed
-           (GST:=GST) (source_ell:=ell)
-           (conductor_open_lag:=conductor_open_lag)
-           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
-           (watched_slots:=watched_slots)
-           (source_trace:=tr) (source_net:=net)
-           completed_slot (receiver:=v)
-           Hexec Hsafety Henv Hinitial Hcompletion_horizon Hhonest_bool)
-        as
-          [ev_completed
-            [Hin_completed
-              [Hcompleted_time Hcompleted_output]]].
-      assert (Hcompleted_before : te_time ev_completed <= te_time ev_decision).
-      {
-        eapply Nat.le_trans;
-          eauto.
-      }
-      assert (Hdistinct : ev_completed <> ev_decision).
-      {
-        intros Heq.
-        subst ev_completed.
-        unfold cadence_chorus_event_outputs in Hcompleted_output.
-        eapply cadence_timed_step_honest_acs_decision_no_chorus_output.
-        {
-          exact Hstep.
-        }
-        {
-          exact Hstate_before.
-        }
-        {
-          exact Hdecision_output.
-        }
-        {
-          exact Hcompleted_output.
-        }
-      }
-      pose proof Hexec as Hexec_star.
-      unfold initialized_timed_execution in Hexec_star.
-      rewrite Htr in Hexec_star.
-      assert (Hin_completed_pre : In ev_completed pre).
-      {
-        eapply
-          (@timed_step_star_bounded_distinct_event_in_prefix
-             CadencePublicTimedParamsT
-             (@timed_init_network CadencePublicTimedParamsT)
-             net pre post ev_completed ev_decision).
-        {
-          exact Hexec_star.
-        }
-        {
-          rewrite Htr in Hin_completed.
-          exact Hin_completed.
-        }
-        {
-          exact Hcompleted_before.
-        }
-        {
-          exact Hdistinct.
-        }
-      }
-      assert
-        (Hcompleted_in_prefix :
-          cadence_slot_completed_by_time
-            pre (te_time ev_decision) v completed_slot).
-      {
-        exists ev_completed.
-        repeat split; assumption.
-      }
-      destruct
-        (cadence_completed_by_time_final_conductor_member
-           Hprefix Hhonest_bool Hcompleted_in_prefix)
-        as [st_completed
-          [_Hstarted_completed [Hstate_completed Hmember_completed]]].
-      rewrite Hstate_before in Hstate_completed.
-      inversion Hstate_completed; subst st_completed.
-      exact Hmember_completed.
+        (cadence_public_liveness_acs_integrity Henv
+           pre ev_decision post (v:=v) 2 pairs
+           Htr Hhonest Hdecision_output)
+        as [first_slot [proposal_event [Hin_proposal Hproposal]]].
+      eapply cadence_timed_step_star_prior_proposal_recorded;
+        eauto.
     }
     pose proof
       (cadence_initialized_network_initial_progress
@@ -12031,7 +11910,8 @@ Section CadencePublicLiveness.
       as Hprogress.
     destruct Hprogress as
       [Hcurrent_positive
-        [Hinitial_scheduled [_Hready_proposed _Hentered_proposed]]].
+        [Hinitial_scheduled
+          [Hready_proposed [Hproposed_ready Hentered_proposed]]]].
     assert
       (Hready_if_initial :
         acs_current_window (cls_conductor st_before) = 1 ->
@@ -12039,17 +11919,7 @@ Section CadencePublicLiveness.
           conductor_config (cls_conductor st_before) = true).
     {
       intros Hcurrent_initial.
-      apply acs_conductor_initial_prefix_ready.
-      {
-        lia.
-      }
-      {
-        apply Hinitial_scheduled.
-        exact Hcurrent_initial.
-      }
-      {
-        exact Hall_completed.
-      }
+      exact (Hproposed_ready Hcurrent_initial Hproposed).
     }
     destruct
       (Nat.eq_dec (acs_current_window (cls_conductor st_before)) 1)
