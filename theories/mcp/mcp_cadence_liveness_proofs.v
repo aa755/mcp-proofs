@@ -8098,6 +8098,7 @@ Section McpCadenceLivenessProofs.
     acs_conductor_member
       window (acs_proposed_windows conductor) = true \/
     exists first_slot,
+      0 < first_slot /\
       In (AcsCOutputAcsPropose window first_slot) outputs.
   Proof.
     unfold acs_conductor_maybe_propose.
@@ -8125,9 +8126,18 @@ Section McpCadenceLivenessProofs.
         right.
         subst window.
         exists (acs_conductor_next_estimate conductor_config conductor now).
-        simpl.
-        left.
-        reflexivity.
+        split.
+        {
+          pose proof
+            (@acs_conductor_next_estimate_after_current_last
+               Validator conductor_config now conductor).
+          lia.
+        }
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
       }
     }
     {
@@ -8154,6 +8164,7 @@ Section McpCadenceLivenessProofs.
     acs_conductor_member
       window (acs_proposed_windows conductor) = true \/
     exists first_slot,
+      0 < first_slot /\
       In (AcsCOutputAcsPropose window first_slot) outputs.
   Proof.
     intros Hcompletion Hmember.
@@ -8186,7 +8197,7 @@ Section McpCadenceLivenessProofs.
     destruct
       (acs_conductor_maybe_propose_member_source
          now marked window Hpropose Hmember)
-      as [Hbefore | [first_slot Hin]].
+      as [Hbefore | [first_slot [Hpositive Hin]]].
     {
       left.
       exact Hbefore.
@@ -8194,9 +8205,15 @@ Section McpCadenceLivenessProofs.
     {
       right.
       exists first_slot.
-      apply in_or_app.
-      left.
-      exact Hin.
+      split.
+      {
+        exact Hpositive.
+      }
+      {
+        apply in_or_app.
+        left.
+        exact Hin.
+      }
     }
   Qed.
 
@@ -8357,6 +8374,7 @@ Section McpCadenceLivenessProofs.
     acs_conductor_member
       window (acs_proposed_windows conductor) = true \/
     exists first_slot,
+      0 < first_slot /\
       In
         (COutputConductor
            (AcsCOutputAcsPropose window first_slot))
@@ -8417,7 +8435,7 @@ Section McpCadenceLivenessProofs.
         (IH
            (cr_conductor routed_conductor)
            (cr_acs routed_conductor) Hmember)
-        as [Hbefore_rest | [first_slot Hin_rest]].
+        as [Hbefore_rest | [first_slot [Hpositive Hin_rest]]].
       {
         assert
           (Hmember_conductor1 :
@@ -8434,7 +8452,7 @@ Section McpCadenceLivenessProofs.
           (acs_conductor_after_completion_proposed_member_source
              completed_slot now conductor window
              Hcompletion Hmember_conductor1)
-          as [Hbefore | [first_slot Hin_conductor]].
+          as [Hbefore | [first_slot [Hpositive Hin_conductor]]].
         {
           left.
           exact Hbefore.
@@ -8442,20 +8460,32 @@ Section McpCadenceLivenessProofs.
         {
           right.
           exists first_slot.
-          apply in_or_app.
-          left.
-          rewrite Hrouted.
-          eapply cadence_route_conductor_outputs_contains.
-          exact Hin_conductor.
+          split.
+          {
+            exact Hpositive.
+          }
+          {
+            apply in_or_app.
+            left.
+            rewrite Hrouted.
+            eapply cadence_route_conductor_outputs_contains.
+            exact Hin_conductor.
+          }
         }
       }
       {
         right.
         exists first_slot.
-        apply in_or_app.
-        right.
-        rewrite Hrest.
-        exact Hin_rest.
+        split.
+        {
+          exact Hpositive.
+        }
+        {
+          apply in_or_app.
+          right.
+          rewrite Hrest.
+          exact Hin_rest.
+        }
       }
     }
   Qed.
@@ -8484,6 +8514,7 @@ Section McpCadenceLivenessProofs.
     acs_conductor_member
       window (acs_proposed_windows conductor) = true \/
     exists first_slot,
+      0 < first_slot /\
       In
         (COutputConductor
            (AcsCOutputAcsPropose window first_slot))
@@ -8506,7 +8537,7 @@ Section McpCadenceLivenessProofs.
     destruct
       (cadence_feed_chorus_completions_proposed_member_source
          me now mcp_outputs conductor acs window)
-      as [Hbefore | [first_slot Hin]].
+      as [Hbefore | [first_slot [Hpositive Hin]]].
     {
       rewrite <- Hrouted.
       simpl.
@@ -8519,11 +8550,17 @@ Section McpCadenceLivenessProofs.
     {
       right.
       exists first_slot.
-      apply in_or_app.
-      right.
-      rewrite <- Hrouted in Hin.
-      simpl in Hin.
-      exact Hin.
+      split.
+      {
+        exact Hpositive.
+      }
+      {
+        apply in_or_app.
+        right.
+        rewrite <- Hrouted in Hin.
+        simpl in Hin.
+        exact Hin.
+      }
     }
   Qed.
 
@@ -8585,6 +8622,7 @@ Section McpCadenceLivenessProofs.
       acs_conductor_member
         window (acs_proposed_windows (cls_conductor st)) = true \/
       exists first_slot,
+        0 < first_slot /\
         In
           (COutputConductor
              (AcsCOutputAcsPropose window first_slot))
@@ -8659,6 +8697,7 @@ Section McpCadenceLivenessProofs.
       acs_conductor_member
         window (acs_proposed_windows (cls_conductor st)) = true \/
       exists first_slot,
+        0 < first_slot /\
         In
           (COutputConductor
              (AcsCOutputAcsPropose window first_slot))
@@ -8731,6 +8770,7 @@ Section McpCadenceLivenessProofs.
       acs_conductor_member
         window (acs_proposed_windows (cls_conductor st)) = true \/
       exists first_slot,
+        0 < first_slot /\
         In
           (COutputConductor
              (AcsCOutputAcsPropose window first_slot))
@@ -8815,10 +8855,11 @@ Section McpCadenceLivenessProofs.
       validators conductor_config acs_decision_delay me st =
       (outputs, st', sent, timers) ->
     forall window,
-      acs_conductor_member
-        window (acs_proposed_windows (cls_conductor st')) = true ->
-      exists first_slot,
-        In
+    acs_conductor_member
+      window (acs_proposed_windows (cls_conductor st')) = true ->
+    exists first_slot,
+      0 < first_slot /\
+      In
           (COutputConductor
              (AcsCOutputAcsPropose window first_slot))
           outputs.
@@ -8890,6 +8931,7 @@ Section McpCadenceLivenessProofs.
       acs_conductor_member
         window (acs_proposed_windows (cls_conductor st)) = true \/
       exists first_slot,
+        0 < first_slot /\
         @event_outputs CadenceTimedParamsT v
           (COutputConductor
              (AcsCOutputAcsPropose window first_slot))
@@ -8899,17 +8941,20 @@ Section McpCadenceLivenessProofs.
     pose proof Hstep as Hsource.
     eapply cadence_timed_step_slot_source_for_node
       with
+        (v := v)
         (marked := fun st0 window0 =>
           acs_conductor_member
             window0 (acs_proposed_windows (cls_conductor st0)))
         (source_output := fun _ window0 out =>
           exists first_slot,
+            0 < first_slot /\
             out =
             COutputConductor
               (AcsCOutputAcsPropose window0 first_slot))
       in Hsource.
     {
-      destruct Hsource as [Hold | [out [[first_slot ->] Hout]]].
+      destruct Hsource as
+        [Hold | [out [[first_slot [Hpositive ->]] Hout]]].
       {
         left.
         exact Hold.
@@ -8917,7 +8962,13 @@ Section McpCadenceLivenessProofs.
       {
         right.
         exists first_slot.
-        exact Hout.
+        split.
+        {
+          exact Hpositive.
+        }
+        {
+          exact Hout.
+        }
       }
     }
     {
@@ -8926,7 +8977,7 @@ Section McpCadenceLivenessProofs.
       destruct
         (@cadence_honest_net_handler_proposed_member_source
            now me src msg st0 st1 outputs sent Hhandler window0 Hmark)
-        as [Hold | [first_slot Hin]].
+        as [Hold | [first_slot [Hpositive Hin]]].
       {
         left.
         exact Hold.
@@ -8939,7 +8990,13 @@ Section McpCadenceLivenessProofs.
         split.
         {
           exists first_slot.
-          reflexivity.
+          split.
+          {
+            exact Hpositive.
+          }
+          {
+            reflexivity.
+          }
         }
         {
           exact Hin.
@@ -8951,7 +9008,7 @@ Section McpCadenceLivenessProofs.
       destruct
         (@cadence_honest_input_handler_proposed_member_source
            me inp st0 st1 outputs sent Hhandler window0 Hmark)
-        as [Hold | [first_slot Hin]].
+        as [Hold | [first_slot [Hpositive Hin]]].
       {
         left.
         exact Hold.
@@ -8964,7 +9021,13 @@ Section McpCadenceLivenessProofs.
         split.
         {
           exists first_slot.
-          reflexivity.
+          split.
+          {
+            exact Hpositive.
+          }
+          {
+            reflexivity.
+          }
         }
         {
           exact Hin.
@@ -8978,14 +9041,20 @@ Section McpCadenceLivenessProofs.
       destruct
         (@cadence_honest_startup_handler_proposed_member_source
            me st0 st1 outputs sent timer_commands Hhandler window0 Hmark)
-        as [first_slot Hin].
+        as [first_slot [Hpositive Hin]].
       exists
         (COutputConductor
            (AcsCOutputAcsPropose window0 first_slot)).
       split.
       {
         exists first_slot.
-        reflexivity.
+        split.
+        {
+          exact Hpositive.
+        }
+        {
+          reflexivity.
+        }
       }
       {
         exact Hin.
@@ -8998,7 +9067,7 @@ Section McpCadenceLivenessProofs.
         (@cadence_honest_timer_handler_proposed_member_source
            now me tm st0 st1 outputs sent timer_commands
            Hhandler window0 Hmark)
-        as [Hold | [first_slot Hin]].
+        as [Hold | [first_slot [Hpositive Hin]]].
       {
         left.
         exact Hold.
@@ -9011,7 +9080,13 @@ Section McpCadenceLivenessProofs.
         split.
         {
           exists first_slot.
-          reflexivity.
+          split.
+          {
+            exact Hpositive.
+          }
+          {
+            reflexivity.
+          }
         }
         {
           exact Hin.
@@ -9041,6 +9116,7 @@ Section McpCadenceLivenessProofs.
       acs_conductor_member
         window (acs_proposed_windows (cls_conductor st)) = true \/
       exists ev_proposed first_slot,
+        0 < first_slot /\
         In ev_proposed tr /\
         @event_outputs CadenceTimedParamsT v
           (COutputConductor
@@ -9067,14 +9143,15 @@ Section McpCadenceLivenessProofs.
         as [st2 Hstate2].
       destruct (IH st2 st3 Hstate2 Hstate3 window Hproposed)
         as [Hproposed_mid | [ev_done [first_slot_done
-          [Hin_done Hout_done]]]].
+          [Hpositive_done [Hin_done Hout_done]]]]].
       {
         destruct
           (cadence_timed_step_proposed_member_source_for_node
              (net:=net1) (net':=net2) (ev:=ev)
              (st:=st0) (st':=st2)
              v Hstep Hstate0 Hstate2 window Hproposed_mid)
-          as [Hproposed_initial | [first_slot_step Hout_step]].
+          as [Hproposed_initial |
+              [first_slot_step [Hpositive_step Hout_step]]].
         {
           left.
           exact Hproposed_initial.
@@ -9085,12 +9162,18 @@ Section McpCadenceLivenessProofs.
           exists first_slot_step.
           split.
           {
-            simpl.
-            left.
-            reflexivity.
+            exact Hpositive_step.
           }
           {
-            exact Hout_step.
+            split.
+            {
+              simpl.
+              left.
+              reflexivity.
+            }
+            {
+              exact Hout_step.
+            }
           }
         }
       }
@@ -9100,12 +9183,18 @@ Section McpCadenceLivenessProofs.
         exists first_slot_done.
         split.
         {
-          simpl.
-          right.
-          exact Hin_done.
+          exact Hpositive_done.
         }
         {
-          exact Hout_done.
+          split.
+          {
+            simpl.
+            right.
+            exact Hin_done.
+          }
+          {
+            exact Hout_done.
+          }
         }
       }
     }
@@ -10592,6 +10681,7 @@ Section McpCadenceLivenessProofs.
            1 (acs_conductor_readiness_threshold conductor_config)) ->
       cadence_slot_completed_by_time tr t v slot_no) ->
     exists first_slot,
+      0 < first_slot /\
       cadence_acs_proposed_by_time tr t v 2 first_slot.
   Proof.
     intros Hexec Hhonest Hcompleted.
@@ -10814,7 +10904,8 @@ Section McpCadenceLivenessProofs.
          (net':=net_after) (tr:=pre ++ [latest])
          v Hprefix_execution Hinit_state Hstate_final 2 Hproposed)
       as [Hinitial_proposed |
-          [ev_proposed [first_slot [Hin_proposed Hout_proposed]]]].
+          [ev_proposed [first_slot
+            [Hpositive [Hin_proposed Hout_proposed]]]]].
     {
       cbn
         [cadence_initial_local_state
@@ -10823,6 +10914,10 @@ Section McpCadenceLivenessProofs.
       discriminate.
     }
     exists first_slot.
+    split.
+    {
+      exact Hpositive.
+    }
     unfold cadence_acs_proposed_by_time.
     exists ev_proposed.
     split.
