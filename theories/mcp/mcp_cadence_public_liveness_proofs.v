@@ -11795,7 +11795,8 @@ Section CadencePublicLiveness.
         (pre & post & net_before & net_after & st_before
          & now & outputs & st_after & sent & timers & conductor_outputs
          & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
-         & Hnow & Hhandler & Hdecision_in_outputs & Hconductor).
+         & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
+         & Houtput_source).
     assert
       (Htimer :
         @event_timer CadencePublicTimedParamsT
@@ -11878,6 +11879,12 @@ Section CadencePublicLiveness.
       }
       destruct
         (cadence_public_initial_window_slot_completed
+           (GST:=GST) (source_ell:=ell)
+           (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (watched_slots:=watched_slots)
+           (source_trace:=tr) (source_net:=net)
+           completed_slot (receiver:=v)
            Hexec Hsafety Henv Hinitial Hcompletion_horizon Hhonest_bool)
         as
           [ev_completed
@@ -11893,9 +11900,19 @@ Section CadencePublicLiveness.
         intros Heq.
         subst ev_completed.
         unfold cadence_chorus_event_outputs in Hcompleted_output.
-        eapply
-          (cadence_honest_acs_decision_handler_no_chorus_output Hhandler).
-        exact Hcompleted_output.
+        eapply cadence_timed_step_honest_acs_decision_no_chorus_output.
+        {
+          exact Hstep.
+        }
+        {
+          exact Hstate_before.
+        }
+        {
+          exact Hdecision_output.
+        }
+        {
+          exact Hcompleted_output.
+        }
       }
       pose proof Hexec as Hexec_star.
       unfold initialized_timed_execution in Hexec_star.
@@ -11906,8 +11923,20 @@ Section CadencePublicLiveness.
           (@timed_step_star_bounded_distinct_event_in_prefix
              CadencePublicTimedParamsT
              (@timed_init_network CadencePublicTimedParamsT)
-             net pre post ev_completed ev_decision);
-          eauto.
+             net pre post ev_completed ev_decision).
+        {
+          exact Hexec_star.
+        }
+        {
+          rewrite Htr in Hin_completed.
+          exact Hin_completed.
+        }
+        {
+          exact Hcompleted_before.
+        }
+        {
+          exact Hdistinct.
+        }
       }
       assert
         (Hcompleted_in_prefix :
@@ -11963,16 +11992,17 @@ Section CadencePublicLiveness.
     {
       destruct
         (acs_conductor_ready_next_decision_schedules_slot
-           (now:=now) (window:=2) (pairs:=pairs)
-           (conductor:=cls_conductor st_before)
+           now (window:=2) pairs
+           (cls_conductor st_before)
            (conductor':=cls_conductor st_after)
-           (outputs:=conductor_outputs) (slot_no:=slot_no)
+           (outputs:=conductor_outputs) slot_no
            (ltac:(lia))
            (Hready_if_initial Hcurrent_initial)
            Hin_slot Hconductor)
         as [deadline Hschedule_output].
       exists ev_decision, deadline.
       repeat split; try assumption.
+      apply Houtput_source.
       eapply cadence_honest_acs_decision_handler_routes_schedule;
         eauto.
     }
@@ -12016,7 +12046,7 @@ Section CadencePublicLiveness.
         as Hhistory.
       destruct
         (cadence_public_history_entered_windows_scheduled
-           Hhistory 2 (ltac:(lia)) Hcurrent_two)
+           Hhistory (window:=2) (ltac:(lia)) Hcurrent_two)
         as [pairs_seen [Hseen Hmembers]].
       assert
         (Hdecision_seen :
@@ -12044,13 +12074,12 @@ Section CadencePublicLiveness.
           tn_state (@timed_init_network CadencePublicTimedParamsT) v =
           CadenceHonestNodeState cadence_initial_local_state).
       {
-        replace (tn_state (@timed_init_network CadencePublicTimedParamsT) v)
-          with
-            (@cadence_initial_node_state
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert CadenceByzantineData
-               node_is_honest cadence_public_byzantine_init v)
-          by reflexivity.
+        change
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCertT CadenceByzantineDataT
+             node_is_honest cadence_public_byzantine_init v =
+           CadenceHonestNodeState cadence_initial_local_state).
         unfold cadence_initial_node_state.
         rewrite Hhonest_bool.
         reflexivity.
@@ -12087,7 +12116,18 @@ Section CadencePublicLiveness.
              net_before pre ev_sched Hprefix Hin_sched)
           as [_Hstart Hbefore].
         pose proof (timed_step_time Hstep) as [Hstep_time _Hafter].
-        lia.
+        eapply Nat.le_trans with (m := tn_time net_before).
+        {
+          exact Hbefore.
+        }
+        eapply Nat.le_trans with (m := te_time ev_decision).
+        {
+          apply Nat.lt_le_incl.
+          exact Hstep_time.
+        }
+        {
+          exact Hdecision_deadline.
+        }
       }
       {
         exact Hout_sched.

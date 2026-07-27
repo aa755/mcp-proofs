@@ -11178,4 +11178,96 @@ Section McpCadenceLivenessProofs.
     exact Hfinish.
   Qed.
 
+  Lemma cadence_timed_step_honest_acs_decision_no_chorus_output
+      (net net' : CadenceNetworkT)
+      (ev : CadenceEventT)
+      (v : Validator)
+      (st : CadenceLocalStateT)
+      (window : nat)
+      (pairs : list (Validator * nat))
+      (out : McpOutputT) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadenceTimedParamsT
+      v
+      (@COutputAcs Validator Payload Root Sig
+         (CAcsOutputDecided window pairs))
+      ev ->
+    ~ @event_outputs CadenceTimedParamsT
+        v (@COutputChorus Validator Payload Root Sig out) ev.
+  Proof.
+    intros Hstep Hstate Hdecision Hchorus.
+    assert
+      (Htimer_event :
+        @event_timer CadenceTimedParamsT
+          v (CTimerAcsDecide window) ev).
+    {
+      eapply cadence_timed_step_honest_event_acs_decision_output_is_timer.
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate.
+      }
+      {
+        exact Hdecision.
+      }
+    }
+    destruct Hstep as
+      [net0 event_time pre post p step_outputs d step_sent
+       step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp step_outputs d step_sent step_new_packets
+        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h inp step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h step_outputs d step_sent step_timer_commands
+        step_new_packets next_id' Htime Hstarted Hhandler Htag
+      | net0 event_time step_pre step_post scheduled step_outputs d step_sent
+        step_timer_commands step_new_packets next_id'
+        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time step_pre step_post p Htime Hpackets
+      | net0 event_time Htime ];
+      try solve [
+        simpl in Htimer_event;
+        repeat match type of Htimer_event with
+        | context[match ?x with _ => _ end] => destruct x
+        end;
+        simpl in Htimer_event;
+        contradiction
+      ].
+    destruct Htimer_event as [Howner Htimer].
+    subst v.
+    simpl in Hchorus.
+    destruct Hchorus as [_ Hchorus].
+    rewrite Hstate in Hhandler.
+    simpl in Hhandler.
+    rewrite Htimer in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         sign_proposal_root sign_entry sign_fallback_entry
+         sign_fallback_slot sign_commit_entries
+         valid_fast_metablock valid_fast_commit_certificate
+         valid_mvba_input try_fallback_metablock
+         conductor_config acs_decision_delay
+         (@local_time CadenceTimedParamsT
+            (st_owner scheduled) event_time)
+         (st_owner scheduled) (CTimerAcsDecide window) st)
+      as [[[honest_outputs honest_state] honest_sent] honest_timers]
+      eqn:Hhonest.
+    simpl in Hhandler.
+    injection Hhandler as Houtputs _ _ _.
+    subst step_outputs.
+    eapply cadence_honest_acs_decision_handler_no_chorus_output.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hchorus.
+    }
+  Qed.
+
 End McpCadenceLivenessProofs.

@@ -11539,7 +11539,11 @@ Section McpCadenceAcsProofs.
         conductor_config
         (AcsCInputAcsDecided window pairs now)
         (cls_conductor st) =
-        (conductor_outputs, cls_conductor st_after).
+        (conductor_outputs, cls_conductor st_after) /\
+      (forall out,
+        In out outputs ->
+        @event_outputs CadenceTimedParamsT
+          v out ev).
   Proof.
     intros Hstep Hstate Hout.
     assert
@@ -11644,8 +11648,20 @@ Section McpCadenceAcsProofs.
     {
       exact Hout.
     }
+    split.
     {
       exact Hconductor.
+    }
+    {
+      intros output Houtput.
+      simpl.
+      split.
+      {
+        reflexivity.
+      }
+      {
+        exact Houtput.
+      }
     }
   Qed.
 
@@ -12399,7 +12415,11 @@ Section McpCadenceAcsProofs.
         conductor_config
         (AcsCInputAcsDecided window pairs now)
         (cls_conductor st_before) =
-        (conductor_outputs, cls_conductor st_after).
+        (conductor_outputs, cls_conductor st_after) /\
+      (forall out,
+        In out outputs ->
+        @event_outputs CadenceTimedParamsT
+          v out ev).
   Proof.
     intros Hexec Hin Hhonest Hout.
     unfold initialized_timed_execution in Hexec.
@@ -12443,7 +12463,11 @@ Section McpCadenceAcsProofs.
             conductor_config
             (AcsCInputAcsDecided window pairs now)
             (cls_conductor st_before) =
-            (conductor_outputs, cls_conductor st_after)).
+            (conductor_outputs, cls_conductor st_after) /\
+          (forall out,
+            In out outputs ->
+            @event_outputs CadenceTimedParamsT
+              v out ev)).
     {
       eapply cadence_timed_step_honest_event_acs_decision_feeds_conductor.
       {
@@ -12462,7 +12486,8 @@ Section McpCadenceAcsProofs.
     destruct Hfeeds as [sent Hfeeds].
     destruct Hfeeds as [timers Hfeeds].
     destruct Hfeeds as [conductor_outputs Hfeeds].
-    destruct Hfeeds as [Hnow [Hhandler [Houtput Hconductor]]].
+    destruct Hfeeds as
+      [Hnow [Hhandler [Houtput [Hconductor Houtput_source]]]].
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
     split.
@@ -12497,8 +12522,12 @@ Section McpCadenceAcsProofs.
     {
       exact Houtput.
     }
+    split.
     {
       exact Hconductor.
+    }
+    {
+      exact Houtput_source.
     }
   Qed.
 
@@ -12745,10 +12774,11 @@ Section McpCadenceAcsProofs.
       (cadence_initialized_event_acs_decision_feeds_conductor
          (tr:=tr) (net:=net) (v:=v)
          ev window pairs Hexec Hin Hhonest Hout)
-      as [pre [post [net_before [net_after [st_before
-        [now [outputs [st_after [sent [timers [conductor_outputs
-          [Htr [Hprefix [Hstep [Hsuffix [Hstate [Hnow
-            [Hhandler [Houtput Hconductor]]]]]]]]]]]]]]]]]]].
+      as
+        (pre & post & net_before & net_after & st_before
+         & now & outputs & st_after & sent & timers & conductor_outputs
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate & Hnow
+         & Hhandler & Houtput & Hconductor & _Houtput_source).
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
     repeat split; assumption.
@@ -12929,7 +12959,11 @@ Section McpCadenceAcsProofs.
             conductor_config
             (AcsCInputAcsDecided window pairs now)
             (cls_conductor st_before) =
-            (conductor_outputs, cls_conductor st_after)).
+            (conductor_outputs, cls_conductor st_after) /\
+          (forall out,
+            In out outputs ->
+            @event_outputs CadenceTimedParamsT
+              v out ev)).
     {
       eapply cadence_initialized_event_acs_decision_feeds_conductor.
       {
@@ -12957,8 +12991,8 @@ Section McpCadenceAcsProofs.
     destruct Hfeeds as [timers Hfeeds].
     destruct Hfeeds as [conductor_outputs Hfeeds].
     destruct Hfeeds as
-      [Htr [Hprefix [Hstep [Hsuffix [Hstate [Hnow
-        [Hhandler [Houtput Hconductor]]]]]]]].
+      (Htr & Hprefix & Hstep & Hsuffix & Hstate & Hnow
+       & Hhandler & Houtput & Hconductor & _Houtput_source).
     exists pre, post, net_before, net_after, st_before.
     exists now, outputs, st_after, sent, timers, conductor_outputs.
     split.
