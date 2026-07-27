@@ -1371,4 +1371,130 @@ Section McpStaleLivenessProofs.
     exact Husable_later.
   Qed.
 
+  Definition mcp_stale_fallback_processing_witness
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (s : SlotT)
+      (sender : Validator) (ev : McpEventT) : Prop :=
+    exists vote,
+      fallback_vote_slot vote = s /\
+      fallback_vote_voter vote = sender /\
+      valid_fallback_vote sender vote = true /\
+      mcp_reactive_buffered_processing_event
+        tr net receiver (BufferedFallbackVote vote) ev.
+
+  (**
+    Collect one effective fallback-vote processing event per sender into a
+    finite event list.  The reverse direction excludes unrelated events, which
+    lets the subsequent latest-event argument recover the processed vote.
+  *)
+  Lemma mcp_stale_collect_fallback_processing_events
+      (tr : list McpEventT) (net : McpNetworkT)
+      (receiver : Validator) (s : SlotT)
+      (senders : list Validator) :
+    (forall sender,
+      In sender senders ->
+      exists ev,
+        mcp_stale_fallback_processing_witness
+          tr net receiver s sender ev) ->
+    exists events,
+      (forall sender,
+        In sender senders ->
+        exists ev,
+          In ev events /\
+          mcp_stale_fallback_processing_witness
+            tr net receiver s sender ev) /\
+      (forall ev,
+        In ev events ->
+        exists sender,
+          In sender senders /\
+          mcp_stale_fallback_processing_witness
+            tr net receiver s sender ev).
+  Proof.
+    induction senders as [|sender rest IH].
+    {
+      intros _.
+      exists [].
+      split.
+      {
+        intros sender Hin.
+        contradiction.
+      }
+      {
+        intros ev Hin.
+        contradiction.
+      }
+    }
+    intros Hsource.
+    destruct
+      (Hsource sender (or_introl eq_refl))
+      as [ev Hev].
+    destruct IH as [events [Hwitness Hcontents]].
+    {
+      intros sender' Hin.
+      apply Hsource.
+      right.
+      exact Hin.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros sender' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst sender'.
+        exists ev.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        {
+          exact Hev.
+        }
+      }
+      {
+        destruct (Hwitness sender' Hin) as [ev' [Hin_ev' Hev']].
+        exists ev'.
+        split.
+        {
+          right.
+          exact Hin_ev'.
+        }
+        {
+          exact Hev'.
+        }
+      }
+    }
+    {
+      intros ev' Hin.
+      simpl in Hin.
+      destruct Hin as [Heq | Hin].
+      {
+        subst ev'.
+        exists sender.
+        split.
+        {
+          left.
+          reflexivity.
+        }
+        {
+          exact Hev.
+        }
+      }
+      {
+        destruct (Hcontents ev' Hin) as [sender' [Hin_sender' Hev']].
+        exists sender'.
+        split.
+        {
+          right.
+          exact Hin_sender'.
+        }
+        {
+          exact Hev'.
+        }
+      }
+    }
+  Qed.
+
 End McpStaleLivenessProofs.
