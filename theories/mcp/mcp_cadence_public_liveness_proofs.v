@@ -11739,6 +11739,37 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_acs_common_decision_from_all_honest_proposals
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    0 < window ->
+    cadence_acs_all_honest_proposed_by_time
+      tr proposal_cutoff window ->
+    Nat.max proposal_cutoff GST + acs_decision_delay <= decision_cutoff ->
+    exists pairs,
+      cadence_acs_common_decision_by
+        tr proposal_cutoff decision_cutoff window pairs.
+  Proof.
+    intros Henv Hwindow Hall Hdeadline.
+    pose proof
+      (cadence_public_acs_participant_from_all_honest
+         (t:=proposal_cutoff) (window:=window) Henv Hall)
+      as Hparticipant.
+    pose proof
+      (cadence_public_liveness_acs_liveness Henv)
+      as Hacs.
+    unfold cadence_acs_boundary_liveness_contract in Hacs.
+    eapply Hacs;
+      eauto.
+  Qed.
+
   Lemma cadence_public_initial_acs_common_decision
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)

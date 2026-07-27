@@ -7079,6 +7079,116 @@ Section McpCadenceLivenessProofs.
   Qed.
 
   (**
+    If a completion transition emits a proposal for the next ACS window while
+    that window's decision is already buffered, the same transition schedules
+    every slot selected by the buffered decision.  This is the exact
+    decision-before-proposal ordering needed by the one-shot composition
+    proof.
+  *)
+  Lemma acs_conductor_completion_proposal_schedules_pending_window
+      (now : LocalTime)
+      (completed_slot window first_slot : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (scheduled_slot_no : nat) :
+    acs_conductor_lookup_decision
+      window (acs_pending_decisions conductor) = Some pairs ->
+    In
+      (AcsCOutputAcsPropose window first_slot)
+      conductor_outputs ->
+    In scheduled_slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (conductor_outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config scheduled_slot_no) deadline)
+        conductor_outputs.
+  Proof.
+    intros Hpending Hproposal Hin_slot Hcompletion.
+    pose proof
+      (acs_conductor_after_completion_output_next_window
+         conductor_config completed_slot now conductor
+         (conductor':=conductor')
+         (outputs:=conductor_outputs)
+         window first_slot
+         Hcompletion Hproposal)
+      as Hwindow.
+    subst window.
+    assert
+      (Hready :
+        acs_conductor_ready
+          conductor_config
+          {|
+            acs_current_window := acs_current_window conductor;
+            acs_scheduled_slots := acs_scheduled_slots conductor;
+            acs_completed_slots :=
+              acs_conductor_add_slot
+                completed_slot (acs_completed_slots conductor);
+            acs_last_slots := acs_last_slots conductor;
+            acs_proposed_windows := acs_proposed_windows conductor;
+            acs_pending_decisions := acs_pending_decisions conductor;
+          |} = true).
+    {
+      unfold acs_conductor_after_completion in Hcompletion.
+      set
+        (marked :=
+          {|
+            acs_current_window := acs_current_window conductor;
+            acs_scheduled_slots := acs_scheduled_slots conductor;
+            acs_completed_slots :=
+              acs_conductor_add_slot
+                completed_slot (acs_completed_slots conductor);
+            acs_last_slots := acs_last_slots conductor;
+            acs_proposed_windows := acs_proposed_windows conductor;
+            acs_pending_decisions := acs_pending_decisions conductor;
+          |})
+        in Hcompletion.
+      destruct
+        (acs_conductor_maybe_propose conductor_config now marked)
+        as [proposal_outputs proposed] eqn:Hpropose.
+      destruct
+        (acs_conductor_maybe_enter_pending conductor_config now proposed)
+        as [entry_outputs entered] eqn:Henter.
+      inversion Hcompletion; subst conductor_outputs conductor';
+        clear Hcompletion.
+      apply in_app_or in Hproposal.
+      destruct Hproposal as [Hproposal | Hproposal].
+      {
+        unfold acs_conductor_maybe_propose in Hpropose.
+        destruct
+          (acs_conductor_ready conductor_config marked &&
+           negb
+             (acs_conductor_member
+                (S (acs_current_window marked))
+                (acs_proposed_windows marked)))
+          eqn:Hguard.
+        {
+          apply Bool.andb_true_iff in Hguard.
+          destruct Hguard as [Hready _Hnot_proposed].
+          exact Hready.
+        }
+        {
+          inversion Hpropose; subst proposal_outputs proposed.
+          contradiction.
+        }
+      }
+      {
+        exfalso.
+        eapply acs_conductor_maybe_enter_pending_no_propose;
+          eauto.
+      }
+    }
+    eapply cadence_ready_completion_schedules_pending_window;
+      eauto.
+  Qed.
+
+  (**
     Non-completion Chorus outputs do not affect Conductor.  Therefore, when
     the first completion in a composed handler's output list makes Conductor
     ready, a previously buffered ACS decision produces its complete schedule
