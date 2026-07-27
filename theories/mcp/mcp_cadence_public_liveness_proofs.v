@@ -12809,6 +12809,129 @@ Section CadencePublicLiveness.
     exact Hschedule_time.
   Qed.
 
+  (**
+    The first post-recovery ACS decision opens every selected slot at every
+    honest validator.  ACS may return different list orders to different
+    validators; permutation invariance of the concrete median identifies the
+    same selected window before the executable schedule/timer argument runs.
+  *)
+  Lemma cadence_public_initial_selected_window_all_honest_opened
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (pairs : list (Validator * nat))
+      (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_acs_common_decision_by
+      tr
+      (GST +
+        acs_conductor_window_size conductor_config * slot_period)
+      (GST +
+        acs_conductor_window_size conductor_config * slot_period +
+        acs_decision_delay)
+      2 pairs ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    Nat.max
+      (GST +
+        acs_conductor_window_size conductor_config * slot_period +
+        acs_decision_delay)
+      (slot_start network_delta
+         (acs_slot_at conductor_config slot_no)) +
+      conductor_open_lag <= tn_time net ->
+    forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        tr
+        (Nat.max
+           (GST +
+             acs_conductor_window_size conductor_config * slot_period +
+             acs_decision_delay)
+           (slot_start network_delta
+              (acs_slot_at conductor_config slot_no)) +
+         conductor_open_lag)
+        v (acs_slot_at conductor_config slot_no).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hcommon Hin_slot Hhorizon v Hhonest.
+    destruct Hcommon as [Hvalid [Hall _Hagreement]].
+    pose proof
+      (cadence_acs_valid_decision_median_positive Hvalid)
+      as Hmedian_positive.
+    assert (Hslot_positive : 0 < slot_no).
+    {
+      eapply acs_conductor_window_slots_positive;
+        eauto.
+    }
+    destruct (Hall v Hhonest)
+      as [pairs_v [Hdecision Hpermutation]].
+    assert
+      (Hfirst_slot :
+        acs_conductor_decision_first_slot conductor_config pairs_v =
+        acs_conductor_decision_first_slot conductor_config pairs).
+    {
+      unfold acs_conductor_decision_first_slot.
+      apply acs_median_slot_number_permutation.
+      apply Permutation.Permutation_map.
+      exact Hpermutation.
+    }
+    assert
+      (Hin_slot_v :
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config pairs_v))).
+    {
+      rewrite Hfirst_slot.
+      exact Hin_slot.
+    }
+    assert
+      (Hdecision_horizon :
+        GST +
+          acs_conductor_window_size conductor_config * slot_period +
+          acs_decision_delay <=
+        tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        eapply Nat.le_trans.
+        {
+          apply Nat.le_max_l.
+        }
+        {
+          apply Nat.le_add_r.
+        }
+      }
+      exact Hhorizon.
+    }
+    destruct
+      (cadence_public_initial_acs_decision_schedules_selected_window_exact
+         (tr:=tr) (net:=net)
+         Hexec Hsafety Henv Hdecision_horizon
+         (v:=v) (pairs:=pairs_v)
+         Hhonest Hdecision slot_no Hin_slot_v)
+      as [ev_sched [deadline
+        [Hin_sched
+          [Hschedule_time [Hdeadline Hschedule_output]]]]].
+    eapply
+      (cadence_public_exact_scheduled_slot_opened_by_time
+         (tr:=tr) (net:=net)
+         (schedule_cutoff:=
+            GST +
+              acs_conductor_window_size conductor_config * slot_period +
+              acs_decision_delay)
+         (v:=v) (slot_no:=slot_no)
+         (deadline:=deadline) ev_sched);
+      eauto.
+  Qed.
+
   Lemma cadence_public_initial_acs_decision_schedules_selected_window
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
