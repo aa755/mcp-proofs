@@ -7634,7 +7634,7 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
-  Lemma acs_conductor_ready_next_decision_schedules_slot
+  Lemma acs_conductor_ready_next_decision_schedules_slot_exact
       (now : LocalTime) (window : nat)
       (pairs : list (Validator * nat))
       (conductor conductor' : @AcsConductorState Validator)
@@ -7652,6 +7652,7 @@ Section CadencePublicLiveness.
       conductor =
       (outputs, conductor') ->
     exists deadline,
+      deadline = acs_conductor_schedule_time conductor_config now slot_no /\
       In
         (AcsCOutputScheduleOpen
            (acs_slot_at conductor_config slot_no) deadline)
@@ -7683,6 +7684,10 @@ Section CadencePublicLiveness.
     cbn [acs_conductor_enter_window] in Hhandle.
     inversion Hhandle; subst outputs conductor'; clear Hhandle.
     exists (acs_conductor_schedule_time conductor_config now slot_no).
+    split.
+    {
+      reflexivity.
+    }
     unfold acs_conductor_schedule_window_outputs.
     change
       (In
@@ -7696,6 +7701,39 @@ Section CadencePublicLiveness.
                   conductor_config pairs)))).
     apply in_map.
     exact Hin.
+  Qed.
+
+  Lemma acs_conductor_ready_next_decision_schedules_slot
+      (now : LocalTime) (window : nat)
+      (pairs : list (Validator * nat))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (slot_no : nat) :
+    window = S (acs_current_window conductor) ->
+    acs_conductor_ready conductor_config conductor = true ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    acs_conductor_handle_input
+      conductor_config
+      (AcsCInputAcsDecided window pairs now)
+      conductor =
+      (outputs, conductor') ->
+    exists deadline,
+      In
+        (AcsCOutputScheduleOpen
+           (acs_slot_at conductor_config slot_no) deadline)
+        outputs.
+  Proof.
+    intros Hwindow Hready Hin Hhandle.
+    destruct
+      (@acs_conductor_ready_next_decision_schedules_slot_exact
+         now window pairs conductor conductor' outputs slot_no
+         Hwindow Hready Hin Hhandle)
+      as [deadline [_ Hschedule]].
+    exists deadline.
+    exact Hschedule.
   Qed.
 
   (**
