@@ -14633,13 +14633,9 @@ Section CadencePublicLiveness.
     tn_state net v = CadenceHonestNodeState st ->
     2 <= window ->
     window <= acs_current_window (cls_conductor st) ->
-    exists first_slot ev_proposal,
-      In ev_proposal tr /\
-      @event_outputs CadencePublicTimedParamsT
-        v
-        (COutputConductor
-           (AcsCOutputAcsPropose window first_slot))
-        ev_proposal.
+    exists first_slot,
+      cadence_acs_proposed_by_time
+        tr (tn_time net) v window first_slot.
   Proof using Type EqDecision1.
     intros Hexec Hhonest Hstarted Hstate Hwindow Hentered.
     pose proof
@@ -14697,9 +14693,17 @@ Section CadencePublicLiveness.
       as [first_slot [ev_proposal
         [Hin_proposal [_Hbefore Hproposal_output]]]].
     exists first_slot, ev_proposal.
-    split.
+    repeat split.
     {
       exact Hin_proposal.
+    }
+    {
+      exact
+        (proj2
+           (@event_time_in_timed_step_star_bounds
+              CadencePublicTimedParamsT
+              (@timed_init_network CadencePublicTimedParamsT)
+              net tr ev_proposal Hexec Hin_proposal)).
     }
     {
       exact Hproposal_output.
