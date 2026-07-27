@@ -14406,17 +14406,13 @@ Section McpReactiveLivenessProofs.
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
     mcp_slot_in_schedule slot_at target_slot ->
-    (forall s entries cert,
-      valid_fast_commit_certificate s entries cert = true ->
-      mcp_slot_in_schedule slot_at s) ->
-    (forall s entries cert,
-      fallback_commit_certificate_valid
-        validators sign_fallback_entry sign_commit_entries
-        s entries cert = true ->
-      mcp_slot_in_schedule slot_at s) ->
     In target_slot watched_slots ->
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest receiver ->
+    (forall opened,
+      mcp_slot_opened_by_time
+        tr (tn_time net) sender opened ->
+      mcp_slot_in_schedule slot_at opened) ->
     In ev tr ->
     mcp_event_outputs
       sender (MOutputCompleted (slot_number target_slot)) ev ->
@@ -14443,8 +14439,8 @@ Section McpReactiveLivenessProofs.
             target_slot entries cert = true)) /\
       te_time deliver_ev <= delivery_cutoff.
   Proof using All.
-    intros Hexec Hreliable Htarget_scheduled Hfast_scheduled
-      Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+    intros Hexec Hreliable Htarget_scheduled Hwatched
+      Hsender_honest Hreceiver_honest Hopenings_scheduled
       Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end.
     destruct
       (mcp_completion_event_broadcasts_valid_commit_evidence_packet
@@ -14453,6 +14449,40 @@ Section McpReactiveLivenessProofs.
          Hexec Hsender_honest Hin_ev Hcompleted Hreceiver_in)
       as (p & Hsent & _Hp_event & Hpacket_sender & Hpacket_src
         & Hpacket_dst & Hevidence & Hsent_at & _Hopened).
+    assert
+      (Hpacket_slot :
+        mcp_message_slot (tp_body p) = target_slot).
+    {
+      eapply mcp_liveness_scheduled_same_number_eq.
+      {
+        exact Htarget_scheduled.
+      }
+      {
+        eapply Hopenings_scheduled.
+        eapply mcp_slot_opened_by_time_monotone.
+        2: {
+          exact _Hopened.
+        }
+        eapply Nat.le_trans.
+        {
+          apply Nat.le_refl.
+        }
+        {
+          exact
+            (event_time_in_initialized_execution_le
+               ev Hexec Hin_ev).
+        }
+      }
+      {
+        destruct Hevidence as
+          [[s [entries [cert [Hbody [_Hvalid Hslot_number]]]]]
+          | [s [entries [cert [Hbody [_Hvalid Hslot_number]]]]]];
+          pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot;
+          cbn in Hmessage_slot;
+          rewrite Hmessage_slot;
+          exact Hslot_number.
+      }
+    }
     assert
       (Hevidence_target :
         (exists entries cert,
@@ -14471,30 +14501,22 @@ Section McpReactiveLivenessProofs.
         [[s [entries [cert [Hbody [Hvalid Hslot_number]]]]]
         | [s [entries [cert [Hbody [Hvalid Hslot_number]]]]]].
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
-        {
-          exact (Hfast_scheduled s entries cert Hvalid).
-        }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_number)
-          as Hs.
+        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
+        cbn in Hmessage_slot.
+        rewrite Hpacket_slot in Hmessage_slot.
+        symmetry in Hmessage_slot.
+        rename Hmessage_slot into Hs.
         subst s.
         left.
         exists entries, cert.
         split; assumption.
       }
       {
-        assert (Hs_scheduled : mcp_slot_in_schedule slot_at s).
-        {
-          exact (Hfallback_scheduled s entries cert Hvalid).
-        }
-        pose proof
-          (mcp_liveness_scheduled_same_number_eq
-             (s:=target_slot) (opened:=s)
-             Htarget_scheduled Hs_scheduled Hslot_number)
-          as Hs.
+        pose proof (f_equal mcp_message_slot Hbody) as Hmessage_slot.
+        cbn in Hmessage_slot.
+        rewrite Hpacket_slot in Hmessage_slot.
+        symmetry in Hmessage_slot.
+        rename Hmessage_slot into Hs.
         subst s.
         right.
         exists entries, cert.
@@ -14520,11 +14542,8 @@ Section McpReactiveLivenessProofs.
         }
       }
       {
-        destruct Hevidence_target as
-          [[entries [cert [Hbody _Hvalid]]]
-          | [entries [cert [Hbody _Hvalid]]]];
-          rewrite Hbody;
-          exact Hwatched.
+        rewrite Hpacket_slot.
+        exact Hwatched.
       }
     }
     assert
@@ -14618,14 +14637,6 @@ Section McpReactiveLivenessProofs.
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
     mcp_slot_in_schedule slot_at target_slot ->
-    (forall s entries cert,
-      valid_fast_commit_certificate s entries cert = true ->
-      mcp_slot_in_schedule slot_at s) ->
-    (forall s entries cert,
-      fallback_commit_certificate_valid
-        validators sign_fallback_entry sign_commit_entries
-        s entries cert = true ->
-      mcp_slot_in_schedule slot_at s) ->
     In target_slot watched_slots ->
     @honest_node Validator node_is_honest sender ->
     @honest_node Validator node_is_honest receiver ->
@@ -14642,9 +14653,10 @@ Section McpReactiveLivenessProofs.
       mcp_event_outputs receiver (MOutputOpened target_slot) ev_open /\
       te_time ev_open <= open_cutoff) ->
     open_cutoff <= delivery_cutoff ->
-    (forall opened,
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
       mcp_slot_opened_by_time
-        tr (tn_time net) receiver opened ->
+        tr (tn_time net) v opened ->
       mcp_slot_in_schedule slot_at opened) ->
     ~ mcp_slot_completed_by_time
         tr delivery_cutoff receiver (slot_number target_slot) ->
@@ -14653,8 +14665,8 @@ Section McpReactiveLivenessProofs.
     mcp_slot_completed_by_time
       tr delivery_cutoff receiver (slot_number target_slot).
   Proof using All.
-    intros Hexec Hreliable Htarget_scheduled Hfast_scheduled
-      Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+    intros Hexec Hreliable Htarget_scheduled Hwatched
+      Hsender_honest Hreceiver_honest
       Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end
       Hopened Hopen_deadline Hopenings_scheduled
       Hnot_completed_deadline Hnot_skipped_deadline.
@@ -14667,8 +14679,11 @@ Section McpReactiveLivenessProofs.
          (tr:=tr) (net:=net)
          (sender:=sender) (receiver:=receiver)
          ev (target_slot:=target_slot)
-         Hexec Hreliable Htarget_scheduled Hfast_scheduled
-         Hfallback_scheduled Hwatched Hsender_honest Hreceiver_honest
+         Hexec Hreliable Htarget_scheduled Hwatched
+         Hsender_honest Hreceiver_honest
+         (fun opened Hopened_by_time =>
+            Hopenings_scheduled
+              sender opened Hsender_honest Hopened_by_time)
          Hin_ev Hcompleted Hreceiver_in Hdelivery_deadline Hdelivery_end)
       as [delivered_packet [deliver_ev [outputs [new_packets
         [Hdeliver_in [Hdeliver_kind [Hpacket_dst
@@ -14725,7 +14740,10 @@ Section McpReactiveLivenessProofs.
            ev_open target_slot
            Hreceiver_honest Hopen_in Hopened_output
            Htr Hprefix Hstep Hsuffix Hstate_before Hopen_before
-           Hopenings_scheduled Hdeliver_by_deadline
+           (fun opened Hopened_by_time =>
+              Hopenings_scheduled
+                receiver opened Hreceiver_honest Hopened_by_time)
+           Hdeliver_by_deadline
            Hnot_completed_deadline Hnot_skipped_deadline)
         as [_Hcompleted_state
           [Hnot_finalized [Hnot_skipped_number Hactive]]].
@@ -15082,14 +15100,6 @@ Section McpReactiveLivenessProofs.
         In (mcp_message_slot (tp_body packet)) watched_slots)
       tr (tn_time net) ->
     mcp_slot_in_schedule slot_at s ->
-    (forall phase_slot entries cert,
-      valid_fast_commit_certificate phase_slot entries cert = true ->
-      mcp_slot_in_schedule slot_at phase_slot) ->
-    (forall phase_slot entries cert,
-      fallback_commit_certificate_valid
-        validators sign_fallback_entry sign_commit_entries
-        phase_slot entries cert = true ->
-      mcp_slot_in_schedule slot_at phase_slot) ->
     In s watched_slots ->
     @honest_node Validator node_is_honest receiver ->
     In receiver validators ->
@@ -15120,8 +15130,8 @@ Section McpReactiveLivenessProofs.
     mcp_slot_completed_by_time
       tr delivery_cutoff receiver (slot_number s).
   Proof using All.
-    intros Hexec Hreliable Hscheduled Hfast_scheduled
-      Hfallback_scheduled Hwatched Hreceiver_honest Hreceiver_in
+    intros Hexec Hreliable Hscheduled Hwatched
+      Hreceiver_honest Hreceiver_in
       Hopened Hopen_before_delivery Hopenings_scheduled
       Hreceiver_not_skipped Hdelivery_deadline Hdelivery_end
       Hunresolved_progress.
@@ -15299,12 +15309,6 @@ Section McpReactiveLivenessProofs.
         exact Hscheduled.
       }
       {
-        exact Hfast_scheduled.
-      }
-      {
-        exact Hfallback_scheduled.
-      }
-      {
         exact Hwatched.
       }
       {
@@ -15345,10 +15349,7 @@ Section McpReactiveLivenessProofs.
         exact Hopen_before_delivery.
       }
       {
-        intros opened Hopened_by_time.
-        exact
-          (Hopenings_scheduled
-             receiver opened Hreceiver_honest Hopened_by_time).
+        exact Hopenings_scheduled.
       }
       {
         exact Hreceiver_not_completed.
