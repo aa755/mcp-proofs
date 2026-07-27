@@ -4746,6 +4746,71 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_initialized_honest_fallback_packet_valid
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (tr : list CadencePublicEventT) (net : CadencePublicNetworkT)
+      (ev : CadencePublicEventT) (packet : CadencePublicPacketT)
+      (vote : FallbackVoteMessageT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    In ev tr ->
+    In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
+    node_is_honest (tp_sender packet) = true ->
+    tp_body packet = CMsgChorus (MMsgFallbackVote vote) ->
+    fallback_vote_voter vote = tp_sender packet /\
+    cadence_valid_fallback_vote (tp_sender packet) vote = true.
+  Proof.
+    intros Hexec Hevent Hpacket Hhonest Hbody.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev (tp_sender packet)
+         Hexec Hevent Hhonest)
+      as (prefix & suffix & net_before & net_after & st_before
+          & Htrace & Hprefix & Hstep & Hsuffix & Hstate).
+    assert
+      (Hvalid :
+        cadence_local_harvested_evidence_valid
+          (cls_chorus st_before)).
+    {
+      eapply cadence_public_initialized_harvested_evidence.
+      {
+        exact decode_authentic.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hstate.
+      }
+    }
+    eapply cadence_public_timed_step_honest_fallback_packet_valid.
+    {
+      exact decode_authentic.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      exact Hpacket.
+    }
+    {
+      exact Hbody.
+    }
+  Qed.
+
   Lemma cadence_mvba_prior_proposals_prefix
       (tr prefix suffix : list CadencePublicEventT) :
     tr = prefix ++ suffix ->
