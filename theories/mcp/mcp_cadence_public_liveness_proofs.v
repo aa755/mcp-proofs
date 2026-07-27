@@ -4098,15 +4098,18 @@ Section CadencePublicLiveness.
           proposer_signature =
             cadence_validator_sign_proposal_root proposer s0 root)
       (now : LocalTime) (me src dst : Validator) (msg : CadenceMessageT)
-      (st st' :
+      (st :
         @CadenceLocalState Validator Payload Root Chunk MerkleProof
           Share Sig FastCommitCertT)
+      (d : @CadenceNodeState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT
+        CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (vote : FallbackVoteMessageT) :
     @net_handlers CadencePublicTimedParamsT
       now me src msg (CadenceHonestNodeState st) =
-      (outputs, CadenceHonestNodeState st', sent) ->
+      (outputs, d, sent) ->
     cadence_local_harvested_evidence_valid (cls_chorus st) ->
     In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
     fallback_vote_voter vote = me /\
@@ -4130,7 +4133,7 @@ Section CadencePublicLiveness.
          cadence_try_fallback_metablock conductor_config acs_decision_delay
          now me src msg st)
       as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
-    inversion Hhandler; subst outputs st' sent.
+    inversion Hhandler; subst d outputs sent.
     split.
     {
       destruct
@@ -4172,16 +4175,19 @@ Section CadencePublicLiveness.
           proposer_signature =
             cadence_validator_sign_proposal_root proposer s0 root)
       (now : LocalTime) (me dst : Validator) (tm : @CadenceTimer Validator)
-      (st st' :
+      (st :
         @CadenceLocalState Validator Payload Root Chunk MerkleProof
           Share Sig FastCommitCertT)
+      (d : @CadenceNodeState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT
+        CadenceByzantineDataT)
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT))
       (timers : list (timer_command (@CadenceTimer Validator)))
       (vote : FallbackVoteMessageT) :
     @handle_timer CadencePublicTimedParamsT
       now me tm (CadenceHonestNodeState st) =
-      (outputs, CadenceHonestNodeState st', sent, timers) ->
+      (outputs, d, sent, timers) ->
     cadence_local_harvested_evidence_valid (cls_chorus st) ->
     In (dst, CMsgChorus (MMsgFallbackVote vote)) sent ->
     fallback_vote_voter vote = me /\
@@ -4206,7 +4212,7 @@ Section CadencePublicLiveness.
          now me tm st)
       as [[[honest_outputs honest_state'] honest_sent] honest_timers]
       eqn:Hhonest.
-    inversion Hhandler; subst outputs st' sent timers.
+    inversion Hhandler; subst d outputs sent timers.
     split.
     {
       destruct
@@ -4240,6 +4246,239 @@ Section CadencePublicLiveness.
         exact Hin.
       }
     }
+  Qed.
+
+  Lemma cadence_public_input_handler_sent_is_fallback_commit
+      (me dst : Validator) (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st :
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (d : @CadenceNodeState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT
+        CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT)) (msg : @McpMessage
+        Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert) :
+    @input_handlers CadencePublicTimedParamsT
+      me inp (CadenceHonestNodeState st) =
+      (outputs, d, sent) ->
+    In (dst, CMsgChorus msg) sent ->
+    exists vote, msg = MMsgFallbackCommitVote vote.
+  Proof.
+    intros Hhandler Hin.
+    cbn in Hhandler.
+    unfold cadence_input_handler in Hhandler.
+    destruct
+      (cadence_honest_input_handler
+         validators recover_proposals cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate
+         cadence_valid_mvba_input valid_mvba_certificate
+         conductor_config acs_decision_delay me inp st)
+      as [[honest_outputs honest_state'] honest_sent] eqn:Hhonest.
+    inversion Hhandler; subst d outputs sent.
+    eapply cadence_combined_honest_input_handler_sent_is_fallback_commit.
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hin.
+    }
+  Qed.
+
+  Lemma cadence_public_startup_handler_sends_no_chorus
+      (me dst : Validator)
+      (st :
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (d : @CadenceNodeState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT
+        CadenceByzantineDataT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (commands : list (timer_command (@CadenceTimer Validator)))
+      (msg : @McpMessage
+        Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert) :
+    @startup_handler CadencePublicTimedParamsT
+      me (CadenceHonestNodeState st) =
+      (outputs, d, sent, commands) ->
+    ~ In (dst, CMsgChorus msg) sent.
+  Proof.
+    intros Hhandler Hin.
+    cbn [cadence_startup_handler cadence_honest_startup_handler] in Hhandler.
+    inversion Hhandler; subst d outputs sent commands.
+    eapply cadence_route_conductor_outputs_no_chorus_sent.
+    exact Hin.
+  Qed.
+
+  Lemma cadence_public_timed_step_honest_fallback_packet_valid
+      (decode_authentic :
+        forall me0 s0 proposer votes chunks root proposer_signature,
+          fallback_decoded_root me0 s0 proposer votes chunks =
+            Some (root, proposer_signature) ->
+          proposer_signature =
+            cadence_validator_sign_proposal_root proposer s0 root)
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (packet : CadencePublicPacketT) (vote : FallbackVoteMessageT)
+      (st :
+        @CadenceLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net (tp_sender packet) = CadenceHonestNodeState st ->
+    cadence_local_harvested_evidence_valid (cls_chorus st) ->
+    In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
+    tp_body packet = CMsgChorus (MMsgFallbackVote vote) ->
+    fallback_vote_voter vote = tp_sender packet /\
+    cadence_valid_fallback_vote (tp_sender packet) vote = true.
+  Proof.
+    intros Hstep Hstate Hvalid Hpacket Hbody.
+    destruct Hstep as
+      [ net0 event_time pre post delivered outputs d sent new_packets
+        next_id' Htime Hqueue Hstarted Hhandler Htag
+      | net0 event_time node inp outputs d sent new_packets next_id'
+        Htime Hstarted Hhandler Htimer_empty Htag
+      | net0 event_time node inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted Hhandler Htimers Htag
+      | net0 event_time node outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent
+        timer_commands new_packets next_id' Htime Htimers Hstarted
+        Hdeadline Hhandler Htag
+      | net0 event_time pre post dropped Htime Hqueue
+      | net0 event_time Htime ];
+      autorewrite with timed_network_state in *.
+    {
+      cbn [event_sent_packets] in Hpacket.
+      destruct
+        (net_timer_commands
+           (local_time (tp_dst delivered) event_time)
+           (tp_dst delivered) (tp_src delivered) (tp_body delivered)
+           (tn_state net0 (tp_dst delivered)));
+        cbn in Hpacket.
+      all:
+        pose proof
+          (@tag_packets_from_sender CadencePublicTimedParamsT
+             event_time (tn_next_id net0) (tp_dst delivered) sent
+             new_packets next_id' packet Htag Hpacket) as Hsender;
+        destruct
+          (@tag_packets_from_in CadencePublicTimedParamsT
+             event_time (tn_next_id net0) (tp_dst delivered) sent
+             new_packets next_id' packet Htag Hpacket)
+          as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]];
+        rewrite Hsender in Hstate;
+        rewrite Hstate in Hhandler;
+        rewrite Hbody in Hpacket_body;
+        subst body dst;
+        pose proof
+          (cadence_public_net_handler_sent_fallback_vote_valid
+             decode_authentic
+             (local_time (tp_dst delivered) event_time)
+             (tp_dst delivered) (tp_src delivered) (tp_dst packet)
+             (tp_body delivered) st
+             (d:=d) (outputs:=outputs) (sent:=sent)
+             vote Hhandler Hvalid Hin)
+          as Hfacts;
+        rewrite Hsender;
+        exact Hfacts.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_public_input_handler_sent_is_fallback_commit
+           node (tp_dst packet) inp st
+           (outputs:=outputs) (sent:=sent)
+           (MMsgFallbackVote vote) Hhandler Hin)
+        as [fallback_vote Heq].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      destruct
+        (cadence_public_input_handler_sent_is_fallback_commit
+           node (tp_dst packet) inp st
+           (outputs:=outputs) (sent:=sent)
+           (MMsgFallbackVote vote) Hhandler Hin)
+        as [fallback_vote Heq].
+      discriminate Heq.
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadencePublicTimedParamsT
+           event_time (tn_next_id net0) node sent new_packets next_id'
+           packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      exfalso.
+      eapply cadence_public_startup_handler_sends_no_chorus.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hin.
+      }
+    }
+    {
+      cbn [event_sent_packets] in Hpacket.
+      pose proof
+        (@tag_packets_from_sender CadencePublicTimedParamsT
+           event_time (tn_next_id net0) (st_owner scheduled) sent
+           new_packets next_id' packet Htag Hpacket) as Hsender.
+      destruct
+        (@tag_packets_from_in CadencePublicTimedParamsT
+           event_time (tn_next_id net0) (st_owner scheduled) sent
+           new_packets next_id' packet Htag Hpacket)
+        as [dst [body [Hin [_ [Hdst [Hpacket_body _]]]]]].
+      rewrite Hsender in Hstate.
+      rewrite Hstate in Hhandler.
+      rewrite Hbody in Hpacket_body.
+      subst body dst.
+      pose proof
+        (cadence_public_timer_handler_sent_fallback_vote_valid
+           decode_authentic
+           (local_time (st_owner scheduled) event_time)
+           (st_owner scheduled) (tp_dst packet) (st_timer scheduled) st
+           (d:=d) (outputs:=outputs) (sent:=sent)
+           (timers:=timer_commands)
+           vote Hhandler Hvalid Hin)
+        as Hfacts.
+      rewrite Hsender.
+      exact Hfacts.
+    }
+    all: cbn [event_sent_packets] in Hpacket; contradiction.
   Qed.
 
   Lemma cadence_public_timed_step_preserves_harvested_evidence_for_node
