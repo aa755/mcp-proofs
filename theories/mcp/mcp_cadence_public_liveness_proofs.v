@@ -23,6 +23,7 @@ Require Import monad.proofs.consensus.mcp.mcp_reactive_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_stale_liveness_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_timer_invariant_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
@@ -10035,6 +10036,28 @@ Section CadencePublicLiveness.
          GST +
        mvba_latency).
 
+  Definition cadence_public_initial_slot_open_cutoff
+      (GST timer_lag slot_no : nat) : GlobalTime :=
+    Nat.max GST
+      (acs_conductor_schedule_time conductor_config 0 slot_no) +
+      clock_epsilon + timer_lag.
+
+  Lemma cadence_public_open_cutoff_before_one_shot_completion
+      (GST timer_lag mvba_latency open_cutoff : nat)
+      (s : SlotT) :
+    open_cutoff <=
+      cadence_public_one_shot_completion_deadline
+        GST timer_lag mvba_latency open_cutoff s.
+  Proof using Type.
+    pose proof
+      (@mcp_stale_open_cutoff_le_proposal_cutoff
+         Validator network_delta phase_gap clock_epsilon
+         GST timer_lag open_cutoff s) as Hproposal.
+    unfold cadence_public_one_shot_completion_deadline.
+    unfold reliable_delivery_deadline.
+    lia.
+  Qed.
+
   (**
     Executable stale one-shot Chorus completion in the projected Cadence trace.
 
@@ -10636,6 +10659,119 @@ Section CadencePublicLiveness.
       split; assumption.
     }
     eapply cadence_completed_by_time_from_projected_trace; eauto.
+  Qed.
+
+  (**
+    Startup and bounded timer fairness open every canonical slot in Conductor's
+    initial window.  The stale one-shot Chorus theorem then completes that slot
+    at every honest validator, even when its public slot start precedes GST.
+  *)
+  Lemma cadence_public_initial_window_slot_completed
+      (GST source_ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (source_trace : list CadencePublicEventT)
+      (source_net : CadencePublicNetworkT)
+      (slot_no : nat)
+      (receiver : Validator) :
+    @initialized_timed_execution
+      CadencePublicTimedParamsT source_trace source_net ->
+    CadenceSafetyEnvironment
+      registered_signer source_trace source_net ->
+    CadenceLivenessPublicEnvironment
+      GST source_ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots source_trace source_net ->
+    In slot_no
+      (acs_conductor_initial_window_slots conductor_config) ->
+    cadence_public_one_shot_completion_deadline
+      GST timer_lag mvba_latency
+      (cadence_public_initial_slot_open_cutoff GST timer_lag slot_no)
+      (acs_slot_at conductor_config slot_no) <=
+      tn_time source_net ->
+    node_is_honest receiver = true ->
+    cadence_slot_completed_by_time
+      source_trace
+      (cadence_public_one_shot_completion_deadline
+         GST timer_lag mvba_latency
+         (cadence_public_initial_slot_open_cutoff GST timer_lag slot_no)
+         (acs_slot_at conductor_config slot_no))
+      receiver slot_no.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hinitial Hhorizon Hreceiver.
+    assert (Hpositive : 0 < slot_no).
+    {
+      eapply acs_conductor_window_slots_positive
+        with (first:=1).
+      {
+        lia.
+      }
+      {
+        exact Hinitial.
+      }
+    }
+    assert
+      (Hscheduled :
+        cadence_slot_in_schedule
+          conductor_config (acs_slot_at conductor_config slot_no)).
+    {
+      unfold cadence_slot_in_schedule, slot_in_schedule.
+      split.
+      {
+        exact Hpositive.
+      }
+      {
+        reflexivity.
+      }
+    }
+    eapply
+      cadence_public_source_slot_completed_from_opening_by_cutoff;
+      eauto.
+    intros honest_v Hhonest_v.
+    eapply
+      (cadence_initial_window_slot_opened_by_time
+         (tr:=source_trace) (net:=source_net)
+         (GST:=GST) (clock_skew:=clock_epsilon)
+         (timer_lag:=timer_lag)
+         (observation_time:=
+            cadence_public_initial_slot_open_cutoff GST timer_lag slot_no)
+         honest_v
+         (slot_no:=slot_no)).
+    {
+      exact Hexec.
+    }
+    {
+      exact (cadence_public_liveness_conductor_safety_environment Henv).
+    }
+    {
+      exact (cadence_public_liveness_bounded_clock_skew Henv).
+    }
+    {
+      exact (cadence_public_liveness_timer_fairness Henv).
+    }
+    {
+      exact (cadence_public_liveness_honest_startup Henv).
+    }
+    {
+      exact Hhonest_v.
+    }
+    {
+      exact Hpositive.
+    }
+    {
+      exact Hinitial.
+    }
+    {
+      unfold cadence_public_initial_slot_open_cutoff.
+      reflexivity.
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        apply cadence_public_open_cutoff_before_one_shot_completion.
+      }
+      {
+        exact Hhorizon.
+      }
+    }
   Qed.
 
   (**
