@@ -11888,15 +11888,7 @@ Section CadencePublicLiveness.
     exact Hacs.
   Qed.
 
-  (**
-    A common ACS decision schedules the selected window at every honest
-    validator that observes it.  If the decision is for the validator's next
-    window, ACS integrity and the proposal-frontier invariant show that the
-    Conductor readiness guard has already fired.  If the validator has entered
-    that window, the executable public-history invariant supplies the earlier
-    schedule event instead.
-  *)
-  Lemma cadence_public_acs_decision_schedules_selected_window
+  Lemma cadence_public_prior_proposal_then_decision_schedules_window
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list CadencePublicEventT)
@@ -11907,13 +11899,22 @@ Section CadencePublicLiveness.
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots tr net ->
     forall
-        (decision_cutoff : GlobalTime)
         (v : Validator) (window : nat)
-        (pairs : list (Validator * nat)),
+        (pairs : list (Validator * nat))
+        (ev_decision : CadencePublicEventT),
       2 <= window ->
       node_is_honest v = true ->
-      cadence_acs_decision_output_by
-        tr decision_cutoff v window pairs ->
+      In ev_decision tr ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) ev_decision ->
+      (exists first_slot ev_proposal,
+        In ev_proposal tr /\
+        te_time ev_proposal < te_time ev_decision /\
+        cadence_event_outputs
+          v
+          (COutputConductor
+             (AcsCOutputAcsPropose window first_slot))
+          ev_proposal) ->
       forall slot_no : nat,
         In slot_no
           (acs_conductor_window_slots
@@ -11922,7 +11923,7 @@ Section CadencePublicLiveness.
                 conductor_config pairs)) ->
         exists ev_sched deadline,
           In ev_sched tr /\
-          te_time ev_sched <= decision_cutoff /\
+          te_time ev_sched <= te_time ev_decision /\
           cadence_event_outputs
             v
             (COutputConductor
@@ -11931,11 +11932,13 @@ Section CadencePublicLiveness.
             ev_sched.
   Proof using Type EqDecision1.
     intros Hexec Hsafety Henv
-      decision_cutoff v window pairs
-      Hwindow_min Hhonest Hdecision slot_no Hin_slot.
-    destruct Hdecision as
-      [ev_decision
-        [Hin_decision [Hdecision_deadline Hdecision_output]]].
+      v window pairs ev_decision
+      Hwindow_min Hhonest Hin_decision Hdecision_output
+      Hprior slot_no Hin_slot.
+    destruct Hprior as
+      [first_slot
+        [proposal_event
+          [Hin_proposal [Hproposal_before Hproposal]]]].
     pose proof Hhonest as Hhonest_bool.
     destruct
       (cadence_initialized_event_acs_decision_feeds_conductor
@@ -11979,11 +11982,11 @@ Section CadencePublicLiveness.
           window
           (acs_proposed_windows (cls_conductor st_before)) = true).
     {
-      destruct
-        (cadence_public_liveness_acs_integrity Henv
-           pre ev_decision post (v:=v) window pairs
-           Htr Hhonest Hdecision_output)
-        as [first_slot [proposal_event [Hin_proposal Hproposal]]].
+      assert (Hin_proposal_prefix : In proposal_event pre).
+      {
+        eapply cadence_event_strictly_before_split_in_prefix;
+          eauto.
+      }
       eapply cadence_timed_step_star_prior_proposal_recorded;
         eauto.
     }
@@ -12013,7 +12016,14 @@ Section CadencePublicLiveness.
            Hin_slot Hconductor)
         as [deadline Hschedule_output].
       exists ev_decision, deadline.
-      repeat split; try assumption.
+      split.
+      {
+        exact Hin_decision.
+      }
+      split.
+      {
+        reflexivity.
+      }
       apply Houtput_source.
       eapply cadence_honest_acs_decision_handler_routes_schedule;
         eauto.
@@ -12137,9 +12147,7 @@ Section CadencePublicLiveness.
           apply Nat.lt_le_incl.
           exact Hstep_time.
         }
-        {
-          exact Hdecision_deadline.
-        }
+        reflexivity.
       }
       {
         exact Hout_sched.
