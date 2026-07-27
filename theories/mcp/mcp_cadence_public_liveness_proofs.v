@@ -14710,4 +14710,60 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    If every honest estimate for an ACS window is the same slot, validity of
+    the decided set forces its median to be that slot.  Byzantine estimates
+    may be arbitrary: quorum size and the Byzantine bound place an honest
+    estimate on each side of the median.
+  *)
+  Lemma cadence_public_unanimous_honest_estimate_fixes_median
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff : GlobalTime)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment registered_signer tr net ->
+    cadence_acs_decision_valid_by_time
+      tr proposal_cutoff window pairs ->
+    (forall v proposed_slot,
+      node_is_honest v = true ->
+      cadence_acs_proposed_by_time
+        tr proposal_cutoff v window proposed_slot ->
+      proposed_slot = first_slot) ->
+    acs_conductor_decision_first_slot conductor_config pairs =
+      first_slot.
+  Proof.
+    intros Hsafety Hvalid Hunanimous.
+    pose proof Hvalid as Hvalid_pairs.
+    pose proof
+      (cadence_acs_valid_decision_median_range
+         (cadence_public_byzantine_bound Hsafety)
+         Hvalid)
+      as Hrange.
+    destruct Hrange as
+      [low_validator [low_slot
+        [high_validator [high_slot
+          [Hlow_in [Hlow_honest
+            [Hhigh_in [Hhigh_honest
+              [Hlow_bound Hhigh_bound]]]]]]]]].
+    destruct Hvalid_pairs as [_Hnodup [_Hquorum Hpair_valid]].
+    destruct
+      (Hpair_valid low_validator low_slot Hlow_in)
+      as [_Hlow_positive Hlow_source].
+    destruct
+      (Hpair_valid high_validator high_slot Hhigh_in)
+      as [_Hhigh_positive Hhigh_source].
+    pose proof
+      (Hunanimous
+         low_validator low_slot Hlow_honest
+         (Hlow_source Hlow_honest))
+      as Hlow.
+    pose proof
+      (Hunanimous
+         high_validator high_slot Hhigh_honest
+         (Hhigh_source Hhigh_honest))
+      as Hhigh.
+    lia.
+  Qed.
+
 End CadencePublicLiveness.
