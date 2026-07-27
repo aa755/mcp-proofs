@@ -14195,8 +14195,92 @@ Section McpCadenceLivenessProofs.
     current window.  Consequently every recorded proposal is at most one
     window ahead.  While the validator remains in a window, a recorded proposal
     to the immediately following window witnesses that the readiness guard has
-    fired; completion events can only preserve that readiness.
+    fired; completion events can only preserve that readiness.  Scheduled slots
+    remain duplicate-free because the executable scheduler inserts through
+    [acs_conductor_add_slot].
   *)
+  Lemma acs_conductor_add_slot_nodup
+      (slot_no : nat) (slots : list nat) :
+    List.NoDup slots ->
+    List.NoDup (acs_conductor_add_slot slot_no slots).
+  Proof.
+    intros Hnodup.
+    unfold acs_conductor_add_slot.
+    destruct (acs_conductor_member slot_no slots) eqn:Hmember.
+    {
+      exact Hnodup.
+    }
+    apply List.NoDup_app.
+    {
+      exact Hnodup.
+    }
+    {
+      constructor.
+      {
+        intros Hin.
+        contradiction.
+      }
+      {
+        constructor.
+      }
+    }
+    {
+      intros other Hin_slots Hin_singleton.
+      simpl in Hin_singleton.
+      destruct Hin_singleton as [Heq | Hin_empty].
+      {
+        subst other.
+        apply cadence_acs_conductor_member_in_true in Hin_slots.
+        rewrite Hin_slots in Hmember.
+        discriminate.
+      }
+      {
+        contradiction.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_add_slots_nodup
+      (new_slots slots : list nat) :
+    List.NoDup slots ->
+    List.NoDup (acs_conductor_add_slots new_slots slots).
+  Proof.
+    revert slots.
+    induction new_slots as [|slot_no rest IH];
+      intros slots Hnodup.
+    {
+      exact Hnodup.
+    }
+    simpl.
+    apply IH.
+    apply acs_conductor_add_slot_nodup.
+    exact Hnodup.
+  Qed.
+
+  Lemma acs_conductor_range_from_nodup
+      (first count : nat) :
+    List.NoDup (acs_conductor_range_from first count).
+  Proof.
+    revert first.
+    induction count as [|count IH]; intros first.
+    {
+      constructor.
+    }
+    simpl.
+    constructor.
+    {
+      intros Hin.
+      pose proof
+        (acs_conductor_range_from_in_bounds
+           (S first) count first Hin)
+        as [Hlower _Hupper].
+      lia.
+    }
+    {
+      apply IH.
+    }
+  Qed.
+
   Definition acs_conductor_proposal_frontier_invariant
       (conductor : @AcsConductorState Validator) : Prop :=
     (forall window,
@@ -14206,7 +14290,8 @@ Section McpCadenceLivenessProofs.
     (acs_conductor_member
        (S (acs_current_window conductor))
        (acs_proposed_windows conductor) = true ->
-     acs_conductor_ready conductor_config conductor = true).
+     acs_conductor_ready conductor_config conductor = true) /\
+    List.NoDup (acs_scheduled_slots conductor).
 
   Lemma acs_conductor_maybe_propose_proposal_frontier
       (now : LocalTime)
@@ -14217,7 +14302,7 @@ Section McpCadenceLivenessProofs.
       (outputs, conductor') ->
     acs_conductor_proposal_frontier_invariant conductor'.
   Proof.
-    intros [Hfrontier Hnext_ready] Hpropose.
+    intros [Hfrontier [Hnext_ready Hscheduled_nodup]] Hpropose.
     unfold acs_conductor_maybe_propose in Hpropose.
     destruct
       (acs_conductor_ready conductor_config conductor &&
@@ -14247,14 +14332,18 @@ Section McpCadenceLivenessProofs.
           lia.
         }
       }
+      split.
       {
         intros _Hmember.
         exact Hready.
       }
+      {
+        exact Hscheduled_nodup.
+      }
     }
     {
       inversion Hpropose; subst outputs conductor'; clear Hpropose.
-      split; assumption.
+      repeat split; assumption.
     }
   Qed.
 
@@ -14268,7 +14357,7 @@ Section McpCadenceLivenessProofs.
       (outputs, conductor') ->
     acs_conductor_proposal_frontier_invariant conductor'.
   Proof.
-    intros [Hfrontier Hnext_ready] Henter.
+    intros [Hfrontier [Hnext_ready Hscheduled_nodup]] Henter.
     unfold acs_conductor_maybe_enter_decided_window in Henter.
     destruct
       (bool_decide (window = S (acs_current_window conductor)) &&
@@ -14293,6 +14382,7 @@ Section McpCadenceLivenessProofs.
           lia.
         }
       }
+      split.
       {
         intros Hmember.
         simpl in Hmember.
@@ -14303,10 +14393,15 @@ Section McpCadenceLivenessProofs.
           as Hbound.
         lia.
       }
+      {
+        simpl.
+        apply acs_conductor_add_slots_nodup.
+        exact Hscheduled_nodup.
+      }
     }
     {
       inversion Henter; subst outputs conductor'; clear Henter.
-      split; assumption.
+      repeat split; assumption.
     }
   Qed.
 
@@ -14346,7 +14441,7 @@ Section McpCadenceLivenessProofs.
       (outputs, conductor') ->
     acs_conductor_proposal_frontier_invariant conductor'.
   Proof.
-    intros [Hfrontier Hnext_ready] Hcompletion.
+    intros [Hfrontier [Hnext_ready Hscheduled_nodup]] Hcompletion.
     unfold acs_conductor_after_completion in Hcompletion.
     set
       (marked :=
@@ -14383,6 +14478,7 @@ Section McpCadenceLivenessProofs.
         change (window <= S (acs_current_window conductor)).
         exact (Hfrontier window Hmember).
       }
+      split.
       {
         intros Hmember.
         change
@@ -14403,6 +14499,9 @@ Section McpCadenceLivenessProofs.
         {
           exact (Hnext_ready Hmember).
         }
+      }
+      {
+        exact Hscheduled_nodup.
       }
     }
     pose proof
@@ -14932,10 +15031,16 @@ Section McpCadenceLivenessProofs.
       simpl in Hmember.
       discriminate.
     }
+    split.
     {
       intros Hmember.
       simpl in Hmember.
       discriminate.
+    }
+    {
+      unfold acs_conductor_initial_window_slots,
+        acs_conductor_window_slots.
+      apply acs_conductor_range_from_nodup.
     }
   Qed.
 
