@@ -11082,4 +11082,42 @@ Section McpCadenceLivenessProofs.
     exact Hin_scheduled.
   Qed.
 
+  Lemma cadence_honest_acs_decision_handler_no_chorus_output
+      (now : LocalTime) (me : Validator)
+      (window : nat)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command CadenceTimerT))
+      (out : McpOutputT) :
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      sign_proposal_root sign_entry sign_fallback_entry
+      sign_fallback_slot sign_commit_entries
+      valid_fast_metablock valid_fast_commit_certificate
+      valid_mvba_input try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me (CTimerAcsDecide window) st =
+      (outputs, st', sent, timers) ->
+    ~ In (COutputChorus out) outputs.
+  Proof.
+    cbn [cadence_honest_timer_handler].
+    destruct
+      (cadence_acs_handle_decide_timer
+         validators window (cls_acs st))
+      as [acs_outputs acs'].
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[outputs0 st0] timers0] eqn:Hfinish.
+    intros Hhandler.
+    inversion Hhandler; subst outputs0 st0 timers0; clear Hhandler.
+    eapply cadence_finish_acs_step_no_chorus.
+    exact Hfinish.
+  Qed.
+
 End McpCadenceLivenessProofs.
