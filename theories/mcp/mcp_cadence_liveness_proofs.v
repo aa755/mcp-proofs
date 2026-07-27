@@ -19277,6 +19277,187 @@ Section McpCadenceLivenessProofs.
     }
   Qed.
 
+  Lemma cadence_timed_step_proposal_enters_pending_window_for_node
+      (net net' : CadenceNetworkT) (ev : CadenceEventT)
+      (v : Validator) (st st' : CadenceLocalStateT)
+      (window first_slot : nat)
+      (pairs : list (Validator * nat)) :
+    @timed_step CadenceTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    @event_outputs CadenceTimedParamsT v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    acs_conductor_lookup_decision
+      window
+      (acs_pending_decisions (cls_conductor st)) = Some pairs ->
+    window <= acs_current_window (cls_conductor st').
+  Proof.
+    intros Hstep Hstate Hstate_after Hproposal Hpending.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadenceTimedParamsT CadenceTimedProtocolParams
+         CadenceTimedEnvironmentParams]
+        in *;
+      autorewrite with timed_network_state in *;
+      simpl in Hproposal;
+      try contradiction.
+    {
+      match type of Hproposal with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands
+      end.
+      all: simpl in Hproposal |- *.
+      all: destruct Hproposal as [Hdst Hproposal].
+      all: subst v.
+      all: rewrite update_node_state_eq in Hstate_after.
+      all: rewrite Hstate in Hhandler.
+      all: cbn in Hhandler.
+      all: destruct
+        (cadence_honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_entry sign_fallback_entry sign_fallback_slot
+           sign_commit_entries
+           valid_chunk_message valid_vote_message valid_fast_metablock
+           valid_commit_vote valid_fast_commit_certificate
+           valid_fallback_vote valid_mvba_input
+           try_fast_metablock try_fast_commit_certificate
+           try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: match goal with
+      | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      all: eapply cadence_honest_net_handler_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct Hproposal as [Hv Hproposal].
+      subst v.
+      rewrite update_node_state_eq in Hstate_after.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           conductor_config acs_decision_delay
+           h inp st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      match goal with
+      | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      eapply cadence_honest_input_handler_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct Hproposal as [Hv Hproposal].
+      subst v.
+      rewrite update_node_state_eq in Hstate_after.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           sign_fallback_entry sign_commit_entries
+           valid_fast_commit_certificate valid_mvba_input
+           valid_mvba_certificate
+           conductor_config acs_decision_delay
+           h inp st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      match goal with
+      | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      eapply cadence_honest_input_handler_proposal_enters_pending_window;
+        eauto.
+    }
+    {
+      destruct Hproposal as [Hv Hproposal].
+      subst h.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (@cadence_honest_startup_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCert MvbaCert _
+           validators conductor_config acs_decision_delay v st)
+        as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      assert
+        (Hsource :
+          In
+            (AcsCOutputAcsPropose window first_slot)
+            (List.map
+               (acs_conductor_schedule_open_output conductor_config 0)
+               (acs_conductor_initial_window_slots conductor_config))).
+      {
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      apply in_map_iff in Hsource.
+      destruct Hsource as [schedule_output [Himpossible _Hin]].
+      unfold acs_conductor_schedule_open_output in Himpossible.
+      discriminate Himpossible.
+    }
+    {
+      destruct Hproposal as [Hv Hproposal].
+      subst v.
+      rewrite update_node_state_eq in Hstate_after.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           sign_proposal_root sign_entry sign_fallback_entry
+           sign_fallback_slot sign_commit_entries
+           valid_fast_metablock valid_fast_commit_certificate
+           valid_mvba_input try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st)
+        as [[[outs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      match goal with
+      | H : CadenceHonestNodeState _ = CadenceHonestNodeState _ |- _ =>
+          inversion H; subst; clear H
+      end.
+      eapply cadence_honest_timer_handler_proposal_enters_pending_window;
+        eauto.
+    }
+  Qed.
+
   Lemma cadence_feed_chorus_completions_without_completed
       (me : Validator) (now : LocalTime)
       (mcp_outputs : list McpOutputT)
