@@ -3206,4 +3206,206 @@ Section McpStaleLivenessProofs.
     }
   Qed.
 
+  Lemma mcp_stale_open_cutoff_le_proposal_cutoff
+      (GST timer_lag open_cutoff : nat) (s : SlotT) :
+    open_cutoff <=
+      mcp_stale_proposal_cutoff GST timer_lag open_cutoff s.
+  Proof.
+    unfold mcp_stale_proposal_cutoff, mcp_stale_mvba_timer_cutoff.
+    eapply Nat.le_trans.
+    {
+      apply Nat.le_max_l.
+    }
+    eapply Nat.le_trans.
+    {
+      apply Nat.le_add_r.
+    }
+    {
+      apply Nat.le_max_r.
+    }
+  Qed.
+
+  (**
+    The stale one-shot handlers satisfy the input side of the distributed MVBA
+    liveness contract.
+
+    The preceding theorem derives one valid proposal for every honest
+    participant.  This theorem adds only the third-party MVBA termination
+    contract: once an honest participant exists and every participating honest
+    validator has proposed a valid value, the MVBA instance returns one common
+    certified decision by its latency bound.
+  *)
+  Lemma mcp_stale_opened_slot_reaches_common_mvba_decision
+      (fast_metablock_merge_usable :
+        forall phase_slot mb evidence,
+          valid_fast_metablock mb = true ->
+          metablock_slot mb = phase_slot ->
+          exists reconstructed,
+            fast_metablock_from_evidence
+              phase_slot (metablock_evidence mb ++ evidence) =
+              Some reconstructed /\
+            valid_fast_metablock reconstructed = true)
+      (fast_metablock_mvba_valid :
+        forall mb,
+          valid_fast_metablock mb = true ->
+          valid_mvba_input mb = true)
+      (fallback_aggregation_complete :
+        forall phase_slot votes,
+          @mcp_contains_fallback_quorum_for_slot
+            Validator Root Sig validators valid_fallback_vote
+            phase_slot votes ->
+          exists mb,
+            try_fallback_metablock phase_slot votes = Some mb /\
+            metablock_for_slot phase_slot mb = true /\
+            valid_mvba_input mb = true)
+      (GST timer_lag open_cutoff mvba_latency callback_deadline : nat)
+      (watched_slots : list SlotT)
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (participant : Validator) :
+    @initialized_timed_execution McpTimedParamsT tr net ->
+    McpLocalTimerClockEnvironment
+      timer_lag watched_slots tr (tn_time net) ->
+    @same_contents_reliable_delivery_across_gst McpTimedParamsT
+      GST network_delta
+      (fun packet =>
+        mcp_reliable_packet packet /\
+        In (mcp_message_slot (tp_body packet)) watched_slots)
+      tr (tn_time net) ->
+    mcp_honest_quorum validators node_is_honest ->
+    @honest_node Validator node_is_honest participant ->
+    In s watched_slots ->
+    (forall v,
+      In v validators ->
+      @honest_node Validator node_is_honest v ->
+      exists ev_open,
+        In ev_open tr /\
+        mcp_open_slot_input_event v s ev_open /\
+        mcp_event_outputs v (MOutputOpened s) ev_open /\
+        te_time ev_open <= open_cutoff) ->
+    (forall v opened,
+      @honest_node Validator node_is_honest v ->
+      mcp_slot_opened_by_time tr (tn_time net) v opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_completed_by_time
+          tr
+          (mcp_stale_proposal_cutoff
+             GST timer_lag open_cutoff s)
+          v (slot_number s)) ->
+    (forall v,
+      @honest_node Validator node_is_honest v ->
+      ~ mcp_slot_skipped_by_time
+          tr
+          (mcp_stale_proposal_cutoff
+             GST timer_lag open_cutoff s)
+          v (slot_number s)) ->
+    (forall v phase_slot slot_state,
+      @honest_node Validator node_is_honest v ->
+      valid_vote_message v
+        (vote_message_for decrypt_share sign_entry
+           v phase_slot slot_state) = true) ->
+    mcp_honest_fallback_packets_verify tr ->
+    mcp_stale_proposal_cutoff GST timer_lag open_cutoff s <=
+      tn_time net ->
+    (forall phase_slot cutoff deadline,
+      mcp_mvba_honest_participant_by_time
+        tr cutoff phase_slot ->
+      mcp_mvba_all_participating_honest_proposed_by_time
+        tr cutoff phase_slot ->
+      Nat.max cutoff GST + mvba_latency <= deadline ->
+      exists mb,
+        mcp_mvba_common_decision_between
+          tr cutoff (Nat.max cutoff GST) deadline phase_slot mb) ->
+    Nat.max
+        (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s) GST +
+      mvba_latency <= callback_deadline ->
+    exists mb,
+      mcp_mvba_common_decision_between
+        tr
+        (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s)
+        (Nat.max
+           (mcp_stale_proposal_cutoff GST timer_lag open_cutoff s)
+           GST)
+        callback_deadline s mb.
+  Proof using All.
+    intros Hexec Hclock Hreliable Hhonest_quorum
+      Hhonest_participant Hwatched Hopened_all Hopenings_scheduled
+      Hnot_completed Hnot_skipped Hvalid_vote Htrace Htrace_end
+      Hmvba Hcallback_deadline.
+    set
+      (proposal_cutoff :=
+        mcp_stale_proposal_cutoff GST timer_lag open_cutoff s).
+    assert (Hopen_le_cutoff : open_cutoff <= proposal_cutoff).
+    {
+      subst proposal_cutoff.
+      apply mcp_stale_open_cutoff_le_proposal_cutoff.
+    }
+    assert
+      (Hparticipant :
+        mcp_mvba_participating_by_time
+          tr proposal_cutoff participant s).
+    {
+      split.
+      {
+        destruct
+          (Hopened_all participant
+             (validators_all participant) Hhonest_participant)
+          as [ev_open [Hin_open [_Hinput [Hopened Hopen_upper]]]].
+        exists ev_open.
+        split.
+        {
+          exact Hin_open.
+        }
+        split.
+        {
+          eapply Nat.le_trans.
+          {
+            exact Hopen_upper.
+          }
+          {
+            exact Hopen_le_cutoff.
+          }
+        }
+        {
+          exact Hopened.
+        }
+      }
+      split.
+      {
+        exact (Hnot_completed participant Hhonest_participant).
+      }
+      {
+        exact (Hnot_skipped participant Hhonest_participant).
+      }
+    }
+    assert
+      (Hhonest_participates :
+        mcp_mvba_honest_participant_by_time
+          tr proposal_cutoff s).
+    {
+      exists participant.
+      split; assumption.
+    }
+    assert
+      (Hall_proposed :
+        mcp_mvba_all_participating_honest_proposed_by_time
+          tr proposal_cutoff s).
+    {
+      intros v Hhonest_v _Hparticipating_v.
+      subst proposal_cutoff.
+      eapply
+        (mcp_stale_opened_slot_proposes_valid_mvba_by_cutoff
+           fast_metablock_merge_usable fast_metablock_mvba_valid
+           fallback_aggregation_complete
+           (GST:=GST) (timer_lag:=timer_lag)
+           (open_cutoff:=open_cutoff)
+           (watched_slots:=watched_slots)
+           (tr:=tr) (net:=net) s (dst:=v));
+        eauto.
+    }
+    subst proposal_cutoff.
+    eapply Hmvba; eauto.
+  Qed.
+
 End McpStaleLivenessProofs.
