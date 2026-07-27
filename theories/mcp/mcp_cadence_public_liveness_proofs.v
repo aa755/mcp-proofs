@@ -7671,4 +7671,178 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    Every honest opening visible in the one-slot projection is the projected
+    watched slot.  This is the trace-level form of the opening component of
+    [cadence_event_observations_project].
+  *)
+  Lemma cadence_public_projected_opened_slot_eq
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (deadline : GlobalTime) (v : Validator) (opened : SlotT) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    mcp_slot_opened_by_time target_trace deadline v opened ->
+    opened = watched_slot.
+  Proof.
+    intros Hobservations Hhonest Hopened.
+    destruct Hopened as
+      [target_event
+        [Htarget_event [_Htarget_time Htarget_output]]].
+    destruct
+      (cadence_forall2_projected_event_in_target
+         target_event Hobservations Htarget_event)
+      as [source_event [_Hsource_event Hobservation]].
+    destruct Hobservation as [_Htime [_Hfinalization Hopening]].
+    exact (proj1 (Hopening v opened Hhonest Htarget_output)).
+  Qed.
+
+  (**
+    The projected one-slot trace cannot both open and skip one honest slot
+    number.  Both opening witnesses would have to be [watched_slot], while the
+    definition of skipping requires the latter opening to have a strictly
+    larger slot number.
+  *)
+  Lemma cadence_public_projected_no_honest_open_skip_conflict
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot))) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    forall v_open v_skip t_open t_skip slot_no,
+      node_is_honest v_open = true ->
+      node_is_honest v_skip = true ->
+      mcp_slot_number_opened_by_time
+        target_trace t_open v_open slot_no ->
+      mcp_slot_skipped_by_time
+        target_trace t_skip v_skip slot_no ->
+      False.
+  Proof.
+    intros Hobservations v_open v_skip t_open t_skip slot_no
+      Hopen_honest Hskip_honest Hopened Hskipped.
+    destruct Hopened as [opened [Hopened_number Hopened]].
+    assert (Hopened_eq : opened = watched_slot).
+    {
+      exact
+        (cadence_public_projected_opened_slot_eq
+           (source_trace:=source_trace) (watched_slot:=watched_slot)
+           (target_trace:=target_trace) (deadline:=t_open)
+           (v:=v_open) (opened:=opened)
+           Hobservations Hopen_honest Hopened).
+    }
+    destruct Hskipped as
+      [higher [target_event [Hlower
+        [Htarget_event [_Htarget_time [Hhigher_output _Hrest]]]]]].
+    assert
+      (Hhigher_opened :
+        mcp_slot_opened_by_time
+          target_trace (te_time target_event) v_skip higher).
+    {
+      exists target_event.
+      repeat split; try assumption.
+      reflexivity.
+    }
+    assert (Hhigher_eq : higher = watched_slot).
+    {
+      exact
+        (cadence_public_projected_opened_slot_eq
+           (source_trace:=source_trace) (watched_slot:=watched_slot)
+           (target_trace:=target_trace)
+           (deadline:=te_time target_event)
+           (v:=v_skip) (opened:=higher)
+           Hobservations Hskip_honest Hhigher_opened).
+    }
+    subst opened higher.
+    lia.
+  Qed.
+
+  (**
+    Opening the watched slot resolves every positive lower number in the
+    projected execution.  A lower number completed before the deadline is
+    already resolved.  Otherwise the watched opening is a valid skip witness:
+    projection rules out an earlier opening of a different slot, and the
+    completion case was excluded explicitly.
+  *)
+  Lemma cadence_public_projected_resolves_prefix_from_opening
+      (source_trace : list CadencePublicEventT)
+      (watched_slot : SlotT)
+      (target_trace :
+        list
+          (@timed_event
+             (CadencePublicProjectedMcpTimedParams
+                source_trace watched_slot)))
+      (deadline : GlobalTime) (v : Validator) :
+    List.Forall2
+      (cadence_event_observations_project
+         (source_trace:=source_trace) (watched_slot:=watched_slot))
+      source_trace target_trace ->
+    node_is_honest v = true ->
+    mcp_slot_opened_by_time target_trace deadline v watched_slot ->
+    forall slot_no,
+      0 < slot_no ->
+      slot_no < slot_number watched_slot ->
+      mcp_slot_resolved_by_time target_trace deadline v slot_no.
+  Proof.
+    intros Hobservations Hhonest Hopened slot_no Hpositive Hlower.
+    destruct
+      (classic
+         (mcp_slot_completed_by_time
+            target_trace deadline v slot_no))
+      as [Hcompleted | Hnot_completed].
+    {
+      left.
+      exact Hcompleted.
+    }
+    right.
+    destruct Hopened as
+      [target_event
+        [Htarget_event [Htarget_time Htarget_output]]].
+    exists watched_slot, target_event.
+    repeat split; try assumption.
+    {
+      intros
+        [opened [earlier
+          [Hopened_number [Hearlier
+            [Hearlier_time Hearlier_output]]]]].
+      assert
+        (Hopened_by_time :
+          mcp_slot_opened_by_time
+            target_trace (te_time earlier) v opened).
+      {
+        exists earlier.
+        repeat split; try assumption.
+        reflexivity.
+      }
+      assert (Hopened_eq : opened = watched_slot).
+      {
+        eapply cadence_public_projected_opened_slot_eq; eauto.
+      }
+      subst opened.
+      lia.
+    }
+    {
+      intros
+        [earlier
+          [Hearlier [Hearlier_time Hearlier_output]]].
+      apply Hnot_completed.
+      exists earlier.
+      repeat split; try assumption.
+      lia.
+    }
+  Qed.
+
 End CadencePublicLiveness.
