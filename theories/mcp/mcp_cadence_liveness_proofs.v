@@ -16646,7 +16646,7 @@ Section McpCadenceLivenessProofs.
          Hstep Hstate Hdecision)
       as
         (now & outputs & st_after & sent & timers & conductor_outputs
-         & Hnow & Hhonest & _Hdecision_output & Hconductor
+         & Hnow & Hstate_after & Hhonest & _Hdecision_output & Hconductor
          & _Houtput_source).
     subst now.
     assert
@@ -16658,64 +16658,10 @@ Section McpCadenceLivenessProofs.
       eapply acs_conductor_after_decision_records_pending_entry.
       exact Hconductor.
     }
-    assert
-      (Htimer :
-        @event_timer CadenceTimedParamsT
-          v (CTimerAcsDecide window) ev).
-    {
-      eapply cadence_timed_step_honest_event_acs_decision_output_is_timer;
-        eauto.
-    }
-    destruct Hstep as
-      [ net0 event_time pre post p step_outputs d step_sent
-        step_new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
-      | net0 event_time h inp step_outputs d step_sent step_new_packets
-        next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
-      | net0 event_time h inp step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
-      | net0 event_time h step_outputs d step_sent step_timer_commands
-        step_new_packets next_id' Htime Hnot_started Hhandler Htag
-      | net0 event_time pre post scheduled step_outputs d step_sent
-        step_timer_commands step_new_packets next_id'
-        Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
-      | net0 event_time pre post p Htime Hpackets
-      | net0 event_time Htime ];
-      try solve [
-        simpl in Htimer;
-        repeat match type of Htimer with
-        | context[match ?commands with _ => _ end] =>
-            destruct commands
-        end;
-        simpl in Htimer;
-        contradiction
-      ].
-    destruct Htimer as [Howner Htimer].
-    subst v.
-    autorewrite with timed_network_state.
-    rewrite Hstate in Hhandler.
-    cbn in Hhandler.
-    rewrite Htimer in Hhandler.
-    change
-      (cadence_honest_timer_handler
-         validators network_delta phase_gap clock_epsilon
-         proposal_root proposal_chunk proposal_merkle_proof
-         fallback_reencoded_chunk fallback_reencoded_merkle_proof
-         decrypt_share recover_proposals fallback_decoded_root
-         sign_proposal_root sign_entry sign_fallback_entry
-         sign_fallback_slot sign_commit_entries
-         valid_fast_metablock valid_fast_commit_certificate
-         valid_mvba_input try_fallback_metablock
-         conductor_config acs_decision_delay
-         (local_clock (st_owner scheduled) event_time)
-         (st_owner scheduled) (CTimerAcsDecide window) st =
-       (outputs, st_after, sent, timers))
-      in Hhonest.
-    rewrite Hhonest in Hhandler.
-    inversion Hhandler; subst d; clear Hhandler.
     exists st_after.
     split.
     {
-      reflexivity.
+      exact Hstate_after.
     }
     {
       exact Hrecorded.
@@ -17814,7 +17760,7 @@ Section McpCadenceLivenessProofs.
          Hstep Hstate Hdecision)
       as
         (now & outputs & st_after & sent & timers & conductor_outputs
-         & Hnow & Hhonest & _Hdecision_output & _Hconductor
+         & Hnow & _Hstate_after & Hhonest & _Hdecision_output & _Hconductor
          & _Houtput_source).
     subst now.
     assert
