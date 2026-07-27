@@ -2214,6 +2214,38 @@ Section McpConductorAcsTheoremProofs.
     }
   Qed.
 
+  Lemma acs_conductor_maybe_propose_output_contiguous
+      (cfg : @AcsConductorConfig Validator)
+      now st outputs st' window slot :
+    acs_conductor_first_slot_oracle_correct cfg ->
+    0 < acs_conductor_current_last st ->
+    now <=
+      acs_conductor_slot_start cfg (acs_conductor_current_last st) ->
+    acs_conductor_maybe_propose cfg now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window slot) outputs ->
+    slot = S (acs_conductor_current_last st).
+  Proof.
+    intros Horacle Hlast_positive Hbefore_last Hhandle Hout.
+    unfold acs_conductor_maybe_propose in Hhandle.
+    destruct
+      (acs_conductor_ready cfg st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st))).
+    {
+      inversion Hhandle; subst outputs st'; clear Hhandle.
+      simpl in Hout.
+      destruct Hout as [Hout | []].
+      inversion Hout; subst window slot.
+      apply acs_conductor_next_estimate_contiguous;
+        assumption.
+    }
+    {
+      inversion Hhandle; subst outputs st'; clear Hhandle.
+      contradiction.
+    }
+  Qed.
+
   Lemma acs_conductor_after_completion_proposal_after_current_last
       (cfg : @AcsConductorConfig Validator)
       completed_slot now st outputs st' window slot :
@@ -2251,6 +2283,73 @@ Section McpConductorAcsTheoremProofs.
       change (acs_conductor_current_last st)
         with (acs_conductor_current_last marked).
       eapply acs_conductor_maybe_propose_output_after_current_last.
+      {
+        exact Hpropose.
+      }
+      {
+        exact Hproposal.
+      }
+    }
+    {
+      exfalso.
+      eapply acs_conductor_maybe_enter_pending_no_propose.
+      {
+        exact Henter.
+      }
+      {
+        exact Hentry.
+      }
+    }
+  Qed.
+
+  Lemma acs_conductor_after_completion_proposal_contiguous
+      (cfg : @AcsConductorConfig Validator)
+      completed_slot now st outputs st' window slot :
+    acs_conductor_first_slot_oracle_correct cfg ->
+    0 < acs_conductor_current_last st ->
+    now <=
+      acs_conductor_slot_start cfg (acs_conductor_current_last st) ->
+    acs_conductor_after_completion
+      cfg completed_slot now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window slot) outputs ->
+    slot = S (acs_conductor_current_last st).
+  Proof.
+    intros Horacle Hlast_positive Hbefore_last Hhandle Hout.
+    unfold acs_conductor_after_completion in Hhandle.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot completed_slot
+              (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose cfg now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending cfg now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hhandle; subst outputs st'; clear Hhandle.
+    apply in_app_or in Hout.
+    destruct Hout as [Hproposal | Hentry].
+    {
+      change (slot = S (acs_conductor_current_last marked)).
+      eapply acs_conductor_maybe_propose_output_contiguous.
+      {
+        exact Horacle.
+      }
+      {
+        exact Hlast_positive.
+      }
+      {
+        exact Hbefore_last.
+      }
       {
         exact Hpropose.
       }
