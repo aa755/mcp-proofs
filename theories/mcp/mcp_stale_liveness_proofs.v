@@ -509,8 +509,19 @@ Section McpStaleLivenessProofs.
              (get_slot_state
                 (fallback_vote_slot vote) st_after_process)) = true).
     {
-      eapply mcp_liveness_honest_net_handler_fallback_vote_seen;
-        eauto.
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hvalid.
+      }
+      {
+        exact Hactive_process.
+      }
     }
     destruct
       (mcp_liveness_timed_step_star_preserves_fallback_vote_seen
@@ -1495,6 +1506,481 @@ Section McpStaleLivenessProofs.
         }
       }
     }
+  Qed.
+
+  (**
+    The latest event among one fallback-vote processing witness per honest
+    sender leaves the receiver with a concrete fallback quorum.
+
+    Earlier votes are reflected into the latest event's pre-state; the latest
+    handler records its own vote.  Signature validity is obtained from the
+    initialized trace invariant rather than assumed for the resulting local
+    list.
+  *)
+  Lemma mcp_stale_latest_fallback_processing_reaches_quorum
+      (tr : list McpEventT) (net : McpNetworkT)
+      (s : SlotT) (receiver : Validator)
+      (events : list McpEventT) (cutoff : nat) :
+    @honest_node Validator node_is_honest receiver ->
+    mcp_honest_quorum validators node_is_honest ->
+    (forall sender,
+      In sender (List.filter node_is_honest validators) ->
+      exists ev,
+        In ev events /\
+        mcp_stale_fallback_processing_witness
+          tr net receiver s sender ev) ->
+    (forall ev,
+      In ev events ->
+      exists sender,
+        In sender (List.filter node_is_honest validators) /\
+        mcp_stale_fallback_processing_witness
+          tr net receiver s sender ev) ->
+    (forall ev,
+      In ev events ->
+      te_time ev <= cutoff) ->
+    (forall opened,
+      mcp_slot_opened_by_time tr (tn_time net) receiver opened ->
+      mcp_slot_in_schedule slot_at opened) ->
+    ~ mcp_slot_completed_by_time
+        tr cutoff receiver (slot_number s) ->
+    ~ mcp_slot_skipped_by_time
+        tr cutoff receiver (slot_number s) ->
+    mcp_honest_fallback_packets_verify tr ->
+    exists latest latest_vote
+      pre post net_before net_after
+      (st_before st_after : McpLocalStateT),
+      In latest events /\
+      (forall ev,
+        In ev events ->
+        te_time ev <= te_time latest) /\
+      fallback_vote_slot latest_vote = s /\
+      valid_fallback_vote
+        (fallback_vote_voter latest_vote) latest_vote = true /\
+      mcp_reactive_buffered_processing_event
+        tr net receiver (BufferedFallbackVote latest_vote) latest /\
+      tr = pre ++ latest :: post /\
+      @timed_step_star
+        McpTimedParamsT (@timed_init_network McpTimedParamsT)
+        net_before pre /\
+      @timed_step McpTimedParamsT net_before net_after latest /\
+      @timed_step_star McpTimedParamsT net_after net post /\
+      tn_state net_before receiver = McpHonestState st_before /\
+      tn_state net_after receiver = McpHonestState st_after /\
+      active_participating
+        (fallback_vote_slot latest_vote) st_before = true /\
+      (exists original_src outputs sent,
+        @honest_net_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCert MvbaCert _ _ _ _ _
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share recover_proposals fallback_decoded_root
+          sign_entry sign_fallback_entry sign_fallback_slot
+          sign_commit_entries valid_chunk_message valid_vote_message
+          valid_fast_metablock valid_commit_vote
+          valid_fast_commit_certificate valid_fallback_vote
+          valid_mvba_input try_fast_metablock
+          try_fast_commit_certificate try_fallback_metablock
+          (local_clock receiver (te_time latest))
+          receiver original_src (MMsgFallbackVote latest_vote) st_before =
+        (outputs, st_after, sent)) /\
+      (forall voter,
+        In voter validators ->
+        node_is_honest voter = true ->
+        exists vote,
+          fallback_vote_slot vote = s /\
+          fallback_vote_voter vote = voter /\
+          valid_fallback_vote voter vote = true /\
+          fallback_vote_seen vote
+            (mss_fallback_votes (get_slot_state s st_after)) = true) /\
+      @mcp_contains_fallback_quorum_for_slot
+        Validator Root Sig validators valid_fallback_vote s
+        (mss_fallback_votes (get_slot_state s st_after)) /\
+      te_time latest <= cutoff.
+  Proof using All.
+    intros Hreceiver_honest Hhonest_quorum Hwitness Hsource Htime
+      Hopenings_scheduled Hnot_completed Hnot_skipped Htrace.
+    assert
+      (Hreceiver_filter :
+        In receiver (List.filter node_is_honest validators)).
+    {
+      apply List.filter_In.
+      split.
+      {
+        exact (validators_all receiver).
+      }
+      {
+        exact Hreceiver_honest.
+      }
+    }
+    destruct (Hwitness receiver Hreceiver_filter)
+      as [receiver_event [Hreceiver_event_in _]].
+    assert (Hevents_nonempty : events <> []).
+    {
+      intros Hevents.
+      subst events.
+      contradiction.
+    }
+    destruct (mcp_liveness_event_list_latest Hevents_nonempty)
+      as [latest [Hlatest_in Hlatest_max]].
+    destruct (Hsource latest Hlatest_in)
+      as [latest_sender [Hlatest_sender_filter Hlatest_witness]].
+    destruct Hlatest_witness
+      as [latest_vote
+        [Hlatest_slot [Hlatest_voter
+          [Hlatest_valid_sender Hlatest_process]]]].
+    assert
+      (Hlatest_valid :
+        valid_fallback_vote
+          (fallback_vote_voter latest_vote) latest_vote = true).
+    {
+      rewrite Hlatest_voter.
+      exact Hlatest_valid_sender.
+    }
+    pose proof Hlatest_process as Hlatest_process_split.
+    destruct Hlatest_process_split as
+      (transport_packet & outputs & new_packets & original_src & sent
+       & pre & post & net_before & net_after & st_before & st_after
+       & Htr & Hprefix & Hstep & Hsuffix
+       & Hstate_before & Hstate_after & Hkind & Hdst & Hbody
+       & Hactive & Hhandler).
+    assert (Hlatest_time : te_time latest <= cutoff).
+    {
+      exact (Htime latest Hlatest_in).
+    }
+    assert
+      (Hnot_completed_latest :
+        ~ mcp_slot_completed_by_time
+            tr (te_time latest) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_completed_by_later_time.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hnot_completed.
+      }
+    }
+    assert
+      (Hnot_skipped_latest :
+        ~ mcp_slot_skipped_by_time
+            tr (te_time latest) receiver (slot_number s)).
+    {
+      eapply mcp_slot_not_skipped_by_later_time.
+      {
+        exact Hlatest_time.
+      }
+      {
+        exact Hnot_skipped.
+      }
+    }
+    assert
+      (Hlatest_seen :
+        fallback_vote_seen latest_vote
+          (mss_fallback_votes
+             (get_slot_state
+                (fallback_vote_slot latest_vote) st_after)) = true).
+    {
+      eapply mcp_liveness_honest_net_handler_fallback_vote_seen.
+      {
+        exact Hhandler.
+      }
+      {
+        apply validator_member_true_iff.
+        exact (validators_all (fallback_vote_voter latest_vote)).
+      }
+      {
+        exact Hlatest_valid.
+      }
+      {
+        exact Hactive.
+      }
+    }
+    assert
+      (Hseen_all :
+        forall voter,
+          In voter validators ->
+          node_is_honest voter = true ->
+          exists vote,
+            fallback_vote_slot vote = s /\
+            fallback_vote_voter vote = voter /\
+            valid_fallback_vote voter vote = true /\
+            fallback_vote_seen vote
+              (mss_fallback_votes (get_slot_state s st_after)) = true).
+    {
+      intros voter Hvoter_in Hvoter_honest.
+      assert
+        (Hvoter_filter :
+          In voter (List.filter node_is_honest validators)).
+      {
+        apply List.filter_In.
+        split; assumption.
+      }
+      destruct (Hwitness voter Hvoter_filter)
+        as [ev [Hev_in Hev_witness]].
+      destruct Hev_witness
+        as [vote [Hvote_slot [Hvote_voter [Hvote_valid Hvote_process]]]].
+      pose proof (Hlatest_max ev Hev_in) as Hev_time.
+      destruct (PeanoNat.Nat.eq_dec (te_time ev) (te_time latest))
+        as [Hsame_time | Hdifferent_time].
+      {
+        assert (Hev_eq : ev = latest).
+        {
+          eapply mcp_liveness_event_at_split_time_is_split_event.
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            destruct Hvote_process as
+              (p & outs & packets & src & sent0
+               & pre0 & post0 & net0 & net1 & st0 & st1
+               & Htr0 & _).
+            rewrite Htr0.
+            apply in_app_iff.
+            right.
+            simpl.
+            auto.
+          }
+          {
+            exact Hsame_time.
+          }
+        }
+        subst ev.
+        assert (Hvote_eq : vote = latest_vote).
+        {
+          eapply mcp_stale_fallback_processing_vote_unique.
+          {
+            exact Hvote_process.
+          }
+          {
+            exact Hlatest_process.
+          }
+        }
+        subst vote.
+        rewrite Hlatest_slot in Hlatest_seen.
+        exists latest_vote.
+        repeat split; try assumption.
+      }
+      {
+        assert (Hev_before : te_time ev < te_time latest).
+        {
+          apply Nat.lt_eq_cases in Hev_time.
+          destruct Hev_time as [Hev_before | Hev_eq].
+          {
+            exact Hev_before.
+          }
+          {
+            contradiction.
+          }
+        }
+        assert
+          (Hseen_before :
+            fallback_vote_seen vote
+              (mss_fallback_votes
+                 (get_slot_state
+                    (fallback_vote_slot vote) st_before)) = true).
+        {
+          eapply mcp_stale_processing_fallback_seen_in_later_prestate.
+          {
+            exact Hreceiver_honest.
+          }
+          {
+            exact Hvote_process.
+          }
+          {
+            exact Htr.
+          }
+          {
+            exact Hprefix.
+          }
+          {
+            exact Hstep.
+          }
+          {
+            exact Hsuffix.
+          }
+          {
+            exact Hstate_before.
+          }
+          {
+            exact Hev_before.
+          }
+          {
+            exact Hopenings_scheduled.
+          }
+          {
+            rewrite Hvote_slot.
+            exact Hnot_completed_latest.
+          }
+          {
+            rewrite Hvote_slot.
+            exact Hnot_skipped_latest.
+          }
+          {
+            apply validator_member_true_iff.
+            rewrite Hvote_voter.
+            exact Hvoter_in.
+          }
+          {
+            rewrite Hvote_voter.
+            exact Hvote_valid.
+          }
+        }
+        destruct
+          (mcp_liveness_timed_step_preserves_fallback_vote_seen
+             (net:=net_before) (net':=net_after)
+             (ev:=latest) (v:=receiver)
+             (fallback_vote_slot vote) vote
+             Hreceiver_honest Hstep)
+          as [st_after' [Hstate_after' Hseen_after']].
+        {
+          exists st_before.
+          split; assumption.
+        }
+        assert (Hst_after_eq : st_after' = st_after).
+        {
+          assert
+            (Hstates :
+              @McpHonestState
+                Validator Payload Root Chunk MerkleProof Share Sig
+                FastCommitCert ByzantineData st_after' =
+              McpHonestState st_after).
+          {
+            transitivity (tn_state net_after receiver).
+            {
+              symmetry.
+              exact Hstate_after'.
+            }
+            {
+              exact Hstate_after.
+            }
+          }
+          inversion Hstates.
+          reflexivity.
+        }
+        subst st_after'.
+        rewrite Hvote_slot in Hseen_after'.
+        exists vote.
+        repeat split; assumption.
+      }
+    }
+    assert
+      (Hthrough :
+        @timed_step_star
+          McpTimedParamsT (@timed_init_network McpTimedParamsT)
+          net_after (pre ++ [latest])).
+    {
+      eapply mcp_timed_step_star_app.
+      {
+        exact Hprefix.
+      }
+      {
+        econstructor.
+        {
+          exact Hstep.
+        }
+        {
+          constructor.
+        }
+      }
+    }
+    assert
+      (Hvalid_after :
+        fallback_votes_valid valid_fallback_vote
+          (mss_fallback_votes (get_slot_state s st_after))).
+    {
+      destruct
+        (mcp_liveness_initialized_fallback_votes_valid_state
+           (full_tr:=tr) (tr:=pre ++ [latest])
+           (net:=net_after) (v:=receiver)
+           Hreceiver_honest Hthrough)
+        as [st_valid [Hstate_valid Hvalid_state]].
+      {
+        intros ev Hin.
+        rewrite Htr.
+        apply in_app_iff in Hin.
+        apply in_app_iff.
+        destruct Hin as [Hin | Hin].
+        {
+          left.
+          exact Hin.
+        }
+        {
+          right.
+          simpl in Hin.
+          destruct Hin as [Heq | []].
+          subst ev.
+          simpl.
+          auto.
+        }
+      }
+      {
+        exact Htrace.
+      }
+      assert (Hst_valid_eq : st_valid = st_after).
+      {
+        assert
+          (Hstates :
+            @McpHonestState
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCert ByzantineData st_valid =
+            McpHonestState st_after).
+        {
+          transitivity (tn_state net_after receiver).
+          {
+            symmetry.
+            exact Hstate_valid.
+          }
+          {
+            exact Hstate_after.
+          }
+        }
+        inversion Hstates.
+        reflexivity.
+      }
+      subst st_valid.
+      exact (Hvalid_state s).
+    }
+    assert
+      (Hquorum :
+        @mcp_contains_fallback_quorum_for_slot
+          Validator Root Sig validators valid_fallback_vote s
+          (mss_fallback_votes (get_slot_state s st_after))).
+    {
+      eapply
+        (mcp_liveness_contains_fallback_quorum_from_honest_seen_valid
+           validators_nodup valid_fallback_vote
+           (mss_fallback_votes (get_slot_state s st_after))).
+      {
+        exact Hhonest_quorum.
+      }
+      {
+        intros v Hv Hhonest_v.
+        destruct (Hseen_all v Hv Hhonest_v)
+          as [vote [Hslot_vote [Hvoter_vote [_Hvalid_vote Hseen_vote]]]].
+        exists vote.
+        repeat split; assumption.
+      }
+      {
+        intros v vote Hv Hhonest_v Hin_vote Hslot_vote Hvoter_vote.
+        rewrite <- Hvoter_vote.
+        exact (Hvalid_after vote Hin_vote).
+      }
+    }
+    exists latest, latest_vote, pre, post, net_before, net_after,
+      st_before, st_after.
+    repeat split; try assumption.
+    exists original_src, outputs, sent.
+    exact Hhandler.
   Qed.
 
 End McpStaleLivenessProofs.
