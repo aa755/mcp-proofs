@@ -16280,6 +16280,212 @@ Section McpCadenceLivenessProofs.
       eauto.
   Qed.
 
+  Lemma cadence_feed_acs_decisions_entered_pending
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list CadenceOutputT)
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    @cadence_feed_acs_decisions
+      Validator Payload Root Sig
+      conductor_config now acs_outputs conductor =
+      (outputs, conductor', timer_commands) ->
+    cadence_entered_windows_have_pending_decisions conductor'.
+  Proof.
+    revert conductor conductor' outputs timer_commands.
+    induction acs_outputs as [|acs_output rest IH];
+      intros conductor conductor' outputs timer_commands
+        Hentered Hfeed.
+    {
+      simpl in Hfeed.
+      inversion Hfeed; subst.
+      exact Hentered.
+    }
+    destruct acs_output as [window pairs].
+    simpl in Hfeed.
+    destruct
+      (acs_conductor_after_decision
+         conductor_config window pairs now conductor)
+      as [conductor_outputs conductor_after] eqn:Hdecision.
+    destruct
+      (@cadence_route_conductor_schedule_outputs
+         Validator Payload Root Sig conductor_outputs)
+      as [scheduled_outputs scheduled_timers].
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now rest conductor_after)
+      as [[rest_outputs conductor_final] rest_timers]
+      eqn:Hrest.
+    inversion Hfeed; subst conductor' outputs timer_commands; clear Hfeed.
+    eapply IH.
+    {
+      eapply acs_conductor_after_decision_entered_pending;
+        eauto.
+    }
+    {
+      exact Hrest.
+    }
+  Qed.
+
+  Lemma cadence_route_conductor_outputs_entered_pending
+      (me : Validator) (now : LocalTime)
+      (conductor_outputs : list (@AcsConductorOutput Validator))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    cadence_entered_windows_have_pending_decisions
+      (cr_conductor
+         (@cadence_route_conductor_outputs
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now conductor_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction conductor_outputs as [|output rest IH];
+      intros conductor acs Hentered.
+    {
+      exact Hentered.
+    }
+    destruct output as
+      [scheduled_slot scheduled_not_before
+      | proposed_window proposed_first_slot].
+    {
+      simpl.
+      apply IH.
+      exact Hentered.
+    }
+    cbn [cadence_route_conductor_outputs cr_conductor].
+    destruct
+      (cadence_acs_handle_input
+         validators me
+         (CAcsInputPropose proposed_window proposed_first_slot) acs)
+      as [[acs_outputs acs'] acs_sent].
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers]
+      eqn:Hdecisions.
+    apply IH.
+    eapply cadence_feed_acs_decisions_entered_pending;
+      eauto.
+  Qed.
+
+  Lemma cadence_feed_chorus_completions_entered_pending
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    cadence_entered_windows_have_pending_decisions
+      (cr_conductor
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCert MvbaCert _
+            validators conductor_config acs_decision_delay
+            me now mcp_outputs conductor acs)).
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|output rest IH];
+      intros conductor acs Hentered.
+    {
+      exact Hentered.
+    }
+    destruct output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions cr_conductor].
+    all: try solve [apply IH; exact Hentered].
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input].
+    rewrite Hcompletion.
+    cbn [cr_conductor].
+    apply IH.
+    apply cadence_route_conductor_outputs_entered_pending.
+    eapply acs_conductor_after_completion_entered_pending;
+      eauto.
+  Qed.
+
+  Lemma cadence_finish_chorus_step_entered_pending
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list McpOutputT)
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    cadence_finish_chorus_step
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timer_commands) ->
+    cadence_entered_windows_have_pending_decisions
+      (cls_conductor st').
+  Proof.
+    intros Hentered Hfinish.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCert MvbaCert _
+         validators conductor_config acs_decision_delay
+         me now mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timer_commands; clear Hfinish.
+    simpl.
+    pose proof
+      (cadence_feed_chorus_completions_entered_pending
+         me now mcp_outputs (conductor := conductor) acs Hentered)
+      as Hinvariant.
+    rewrite <- Hrouted in Hinvariant.
+    exact Hinvariant.
+  Qed.
+
+  Lemma cadence_finish_acs_step_entered_pending
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timer_commands : list (timer_command CadenceTimerT)) :
+    cadence_entered_windows_have_pending_decisions conductor ->
+    cadence_finish_acs_step
+      conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', timer_commands) ->
+    cadence_entered_windows_have_pending_decisions
+      (cls_conductor st').
+  Proof.
+    intros Hentered Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig
+         conductor_config now acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers]
+      eqn:Hfeed.
+    inversion Hfinish; subst outputs st' timer_commands; clear Hfinish.
+    simpl.
+    eapply cadence_feed_acs_decisions_entered_pending;
+      eauto.
+  Qed.
+
   Lemma cadence_timed_step_acs_decision_no_proposal_for_node
       (net net' : CadenceNetworkT) (ev : CadenceEventT)
       (v : Validator) (st : CadenceLocalStateT)
