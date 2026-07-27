@@ -544,6 +544,31 @@ Section McpCadenceTheoremStatements.
           proposer (MOutputMvbaPropose s mb) proposal_event.
 
   (**
+    Integrity of the distributed ACS module at the Cadence boundary.
+
+    If ACS returns a decision for [window] to an honest validator, that same
+    validator must previously have invoked [propose] for the instance.  The
+    source event is local to the deciding validator and lies strictly before
+    the callback in the trace.  This is the paper's ACS Integrity property; it
+    constrains a third-party callback but does not assert that Conductor ever
+    becomes ready or invokes ACS.
+  *)
+  Definition cadence_acs_decisions_have_prior_local_proposals
+      (tr : list CadenceEventT) : Prop :=
+    forall prefix callback suffix v window pairs,
+      tr = prefix ++ callback :: suffix ->
+      cadence_honest_node v ->
+      cadence_event_outputs
+        v (COutputAcs (CAcsOutputDecided window pairs)) callback ->
+      exists first_slot proposal_event,
+        In proposal_event prefix /\
+        cadence_event_outputs
+          v
+          (COutputConductor
+             (AcsCOutputAcsPropose window first_slot))
+          proposal_event.
+
+  (**
     Conductor submitted [first_slot] as validator [v]'s estimate to ACS window
     [window] by global time [t].  This is observed at the Cadence boundary as a
     [COutputConductor] output; the ACS implementation itself is treated as a
@@ -1561,6 +1586,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_valid tr;
     cadence_public_liveness_acs_decision_sets_agree :
       cadence_acs_decision_sets_agree tr;
+    cadence_public_liveness_acs_integrity :
+      cadence_acs_decisions_have_prior_local_proposals tr;
     cadence_public_liveness_acs_liveness :
       cadence_acs_boundary_liveness_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
