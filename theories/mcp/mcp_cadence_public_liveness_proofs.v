@@ -10487,23 +10487,6 @@ Section CadencePublicLiveness.
       }
     }
     assert
-      (Htarget_env :
-        McpLivenessEnvironment
-          (acs_slot_at conductor_config)
-          GST 0 conductor_open_lag timer_lag mvba_latency
-          1
-          (S
-             (mcp_liveness_sender_packet_budget validators 1 *
-              (network_delta + 1)))
-          [watched_slot] target_trace target_net).
-    {
-      eapply
-        cadence_public_projected_liveness_environment_from_opening
-          with (source_ell:=source_ell) (target_ell:=0);
-        eauto.
-      split; assumption.
-    }
-    assert
       (Htarget_completed :
         mcp_slot_completed_by_time
           target_trace
@@ -10513,11 +10496,9 @@ Section CadencePublicLiveness.
           v (slot_number watched_slot)).
     {
       eapply
-        cadence_public_projected_slot_completed_by_deadline_with_target_ell
-          with (source_ell:=source_ell) (target_ell:=0);
+        cadence_public_projected_one_shot_slot_completed;
         eauto.
-      unfold cadence_liveness_slot_eligible.
-      lia.
+      split; assumption.
     }
     eapply cadence_completed_by_time_from_projected_trace; eauto.
   Qed.
