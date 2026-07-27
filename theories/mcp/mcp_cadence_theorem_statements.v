@@ -1168,6 +1168,11 @@ Section McpCadenceTheoremStatements.
         cadence_mvba_common_decision_between
           tr t (Nat.max t GST) deadline s mb.
 
+  (**
+    Byzantine validators satisfy the paper's fault bound.  Conductor's ACS
+    median proof uses this bound independently of the progress requirement
+    that honest validators alone can form a concrete Chorus quorum.
+  *)
   Definition cadence_honest_quorum : Prop :=
     forall byz,
       List.NoDup byz ->
@@ -1548,6 +1553,15 @@ Section McpCadenceTheoremStatements.
           sign_proposal_root proposer s root;
     cadence_public_liveness_honest_quorum :
       cadence_honest_quorum;
+    (**
+      Honest validators alone reach the concrete Chorus quorum.  This is not
+      implied by the preceding floor-based Byzantine bound for validator-set
+      sizes divisible by three, so liveness states the required cardinality
+      explicitly.
+    *)
+    cadence_public_liveness_chorus_honest_quorum :
+      mcp_quorum_size validators <=
+        length (List.filter node_is_honest validators);
     (**
       First-round votes produced by honest handlers pass the abstract
       vote-message verifier.  This is signature/verifier compatibility for the
