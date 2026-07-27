@@ -2454,6 +2454,154 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_open_chorus_slot_preserves_harvested_evidence
+      (me : Validator) (s : SlotT)
+      (chorus chorus' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_chorus_slot
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate
+      me s chorus = (outputs, chorus', sent, timers) ->
+    cadence_local_harvested_evidence_valid chorus ->
+    cadence_local_harvested_evidence_valid chorus'.
+  Proof.
+    intros Hopen Hstate.
+    unfold cadence_open_chorus_slot in Hopen.
+    destruct (slot_opened s chorus || slot_resolved s chorus).
+    {
+      inversion Hopen; subst outputs chorus' sent timers.
+      exact Hstate.
+    }
+    remember (open_slot_and_skip_lower s chorus) as opened.
+    assert
+      (Hopened : cadence_local_harvested_evidence_valid opened).
+    {
+      subst opened.
+      apply cadence_open_slot_preserves_harvested_evidence.
+      exact Hstate.
+    }
+    destruct
+      (finalization_certificate_for
+         s (mls_finalization_certificates opened))
+      as [cert |] eqn:Hcert.
+    2: {
+      inversion Hopen; subst outputs chorus' sent timers.
+      exact Hopened.
+    }
+    destruct
+      (retained_finalization_certificate_valid
+         validators cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate cert).
+    2: {
+      inversion Hopen; subst outputs chorus' sent timers.
+      exact Hopened.
+    }
+    destruct
+      (finalize_retained_certificate
+         validators recover_proposals cert opened)
+      as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+    inversion Hopen; subst outputs chorus' sent timers.
+    eapply cadence_finalize_retained_preserves_harvested_evidence.
+    {
+      exact Hfinalize.
+    }
+    {
+      exact Hopened.
+    }
+  Qed.
+
+  Lemma cadence_open_scheduled_prefix_preserves_harvested_evidence
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' :
+        @McpLocalState Validator Payload Root Chunk MerkleProof
+          Share Sig FastCommitCertT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list (Validator *
+        @McpMessage Validator Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator))) :
+    cadence_open_scheduled_prefix
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    cadence_local_harvested_evidence_valid chorus ->
+    cadence_local_harvested_evidence_valid chorus'.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hstate.
+    {
+      cbn [cadence_open_scheduled_prefix] in Hprefix.
+      inversion Hprefix; subst outputs chorus' sent timers.
+      exact Hstate.
+    }
+    cbn [cadence_open_scheduled_prefix] in Hprefix.
+    destruct (bool_decide (slot_no <= target_slot_no)).
+    {
+      destruct
+        (cadence_open_chorus_slot
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate me
+           (acs_slot_at conductor_config slot_no) chorus)
+        as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate conductor_config
+           me target_slot_no rest chorus1)
+        as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+      inversion Hprefix; subst outputs chorus' sent timers.
+      eapply IH.
+      {
+        exact Hrest.
+      }
+      {
+        eapply cadence_open_chorus_slot_preserves_harvested_evidence.
+        {
+          exact Hopen.
+        }
+        {
+          exact Hstate.
+        }
+      }
+    }
+    {
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate conductor_config
+           me target_slot_no rest chorus)
+        as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+      inversion Hprefix; subst outputs chorus' sent timers.
+      eapply IH.
+      {
+        exact Hrest.
+      }
+      {
+        exact Hstate.
+      }
+    }
+  Qed.
+
   Lemma cadence_mvba_prior_proposals_prefix
       (tr prefix suffix : list CadencePublicEventT) :
     tr = prefix ++ suffix ->
