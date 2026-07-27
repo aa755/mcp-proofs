@@ -8764,6 +8764,45 @@ Section McpCadenceLivenessProofs.
   Qed.
 
   (**
+    Once the current window is ready, [acs_conductor_maybe_propose] records a
+    proposal to the immediately following ACS instance.  If that proposal was
+    already recorded, the state is unchanged; otherwise this transition emits
+    it and records it.
+  *)
+  Lemma acs_conductor_maybe_propose_ready_next_member
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator)) :
+    acs_conductor_ready conductor_config conductor = true ->
+    acs_conductor_maybe_propose conductor_config now conductor =
+      (outputs, conductor') ->
+    acs_conductor_member
+      (S (acs_current_window conductor))
+      (acs_proposed_windows conductor') = true.
+  Proof.
+    intros Hready Hpropose.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    rewrite Hready in Hpropose.
+    simpl in Hpropose.
+    destruct
+      (acs_conductor_member
+         (S (acs_current_window conductor))
+         (acs_proposed_windows conductor))
+      eqn:Hmember.
+    {
+      simpl in Hpropose.
+      inversion Hpropose; subst outputs conductor'; clear Hpropose.
+      exact Hmember.
+    }
+    {
+      simpl in Hpropose.
+      inversion Hpropose; subst outputs conductor'; clear Hpropose.
+      simpl.
+      apply acs_conductor_member_add_slot_same.
+    }
+  Qed.
+
+  (**
     If [acs_conductor_maybe_propose] newly records an ACS window, the same
     transition emits the corresponding proposal.  This is the local
     provenance fact needed to derive ACS participation from executable
