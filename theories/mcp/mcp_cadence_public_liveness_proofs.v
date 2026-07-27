@@ -11488,4 +11488,114 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
+  Lemma cadence_public_acs_participant_from_all_honest
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (t : GlobalTime) (window : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_acs_all_honest_proposed_by_time tr t window ->
+    cadence_acs_honest_participant_by_time tr t window.
+  Proof.
+    intros Henv Hall.
+    pose proof
+      (cadence_public_liveness_chorus_honest_quorum Henv)
+      as Hquorum.
+    destruct
+      (List.filter node_is_honest validators)
+      as [| v honest_validators] eqn:Hhonest_validators.
+    {
+      simpl in Hquorum.
+      unfold mcp_quorum_size in Hquorum.
+      lia.
+    }
+    exists v.
+    assert
+      (Hin_filter :
+        In v (List.filter node_is_honest validators)).
+    {
+      rewrite Hhonest_validators.
+      simpl.
+      auto.
+    }
+    apply List.filter_In in Hin_filter.
+    destruct Hin_filter as [_ Hhonest].
+    split.
+    {
+      exact Hhonest.
+    }
+    {
+      apply Hall.
+      exact Hhonest.
+    }
+  Qed.
+
+  Lemma cadence_public_initial_acs_common_decision
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    GST +
+      acs_conductor_window_size conductor_config * slot_period +
+      acs_decision_delay <=
+      tn_time net ->
+    exists pairs,
+      cadence_acs_common_decision_between
+        tr
+        (GST +
+          acs_conductor_window_size conductor_config * slot_period)
+        (GST +
+          acs_conductor_window_size conductor_config * slot_period)
+        (GST +
+          acs_conductor_window_size conductor_config * slot_period +
+          acs_decision_delay)
+        2 pairs.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hhorizon.
+    set
+      (proposal_cutoff :=
+        GST +
+          acs_conductor_window_size conductor_config * slot_period).
+    assert
+      (Hall :
+        cadence_acs_all_honest_proposed_by_time
+          tr proposal_cutoff 2).
+    {
+      subst proposal_cutoff.
+      eapply
+        cadence_public_initial_window_all_honest_propose_before_recovery;
+        eauto.
+      lia.
+    }
+    assert
+      (Hparticipant :
+        cadence_acs_honest_participant_by_time
+          tr proposal_cutoff 2).
+    {
+      eapply cadence_public_acs_participant_from_all_honest;
+        eauto.
+    }
+    pose proof
+      (cadence_public_liveness_acs_liveness Henv)
+      as Hacs.
+    unfold cadence_acs_boundary_liveness_contract in Hacs.
+    specialize
+      (Hacs
+         2 proposal_cutoff
+         (proposal_cutoff + acs_decision_delay)
+         ltac:(lia) Hparticipant Hall).
+    rewrite Nat.max_l in Hacs by (subst proposal_cutoff; lia).
+    specialize (Hacs ltac:(lia)).
+    subst proposal_cutoff.
+    exact Hacs.
+  Qed.
+
 End CadencePublicLiveness.
