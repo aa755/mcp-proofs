@@ -12810,39 +12810,35 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
-    The first post-recovery ACS decision opens every selected slot at every
+    A common ACS decision opens every slot in its selected window at every
     honest validator.  ACS may return different list orders to different
     validators; permutation invariance of the concrete median identifies the
     same selected window before the executable schedule/timer argument runs.
   *)
-  Lemma cadence_public_initial_selected_window_all_honest_opened
+  Lemma cadence_public_selected_window_all_honest_opened
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT)
-      (pairs : list (Validator * nat))
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat))
       (slot_no : nat) :
     @initialized_timed_execution CadencePublicTimedParamsT tr net ->
     CadenceSafetyEnvironment registered_signer tr net ->
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots tr net ->
+    2 <= window ->
+    cadence_acs_all_honest_proposed_by_time
+      tr proposal_cutoff window ->
     cadence_acs_common_decision_by
-      tr
-      (GST +
-        acs_conductor_window_size conductor_config * slot_period)
-      (GST +
-        acs_conductor_window_size conductor_config * slot_period +
-        acs_decision_delay)
-      2 pairs ->
+      tr proposal_cutoff decision_cutoff window pairs ->
     In slot_no
       (acs_conductor_window_slots
          conductor_config
          (acs_conductor_decision_first_slot conductor_config pairs)) ->
     Nat.max
-      (GST +
-        acs_conductor_window_size conductor_config * slot_period +
-        acs_decision_delay)
+      (Nat.max proposal_cutoff decision_cutoff)
       (slot_start network_delta
          (acs_slot_at conductor_config slot_no)) +
       conductor_open_lag <= tn_time net ->
@@ -12851,15 +12847,14 @@ Section CadencePublicLiveness.
       cadence_slot_opened_by_time
         tr
         (Nat.max
-           (GST +
-             acs_conductor_window_size conductor_config * slot_period +
-             acs_decision_delay)
+           (Nat.max proposal_cutoff decision_cutoff)
            (slot_start network_delta
               (acs_slot_at conductor_config slot_no)) +
          conductor_open_lag)
         v (acs_slot_at conductor_config slot_no).
   Proof using Type EqDecision1.
-    intros Hexec Hsafety Henv Hcommon Hin_slot Hhorizon v Hhonest.
+    intros Hexec Hsafety Henv Hwindow Hproposals Hcommon
+      Hin_slot Hhorizon v Hhonest.
     destruct Hcommon as [Hvalid [Hall _Hagreement]].
     pose proof
       (cadence_acs_valid_decision_median_positive Hvalid)
@@ -12869,6 +12864,8 @@ Section CadencePublicLiveness.
       eapply acs_conductor_window_slots_positive;
         eauto.
     }
+    destruct (Hproposals v Hhonest)
+      as [first_slot [_Hfirst_positive Hproposal]].
     destruct (Hall v Hhonest)
       as [pairs_v [Hdecision Hpermutation]].
     assert
@@ -12892,71 +12889,50 @@ Section CadencePublicLiveness.
       rewrite Hfirst_slot.
       exact Hin_slot.
     }
-    assert
-      (Hdecision_horizon :
-        GST +
-          acs_conductor_window_size conductor_config * slot_period +
-          acs_decision_delay <=
-        tn_time net).
-    {
-      eapply Nat.le_trans.
-      {
-        eapply Nat.le_trans.
-        {
-          apply Nat.le_max_l.
-        }
-        {
-          apply Nat.le_add_r.
-        }
-      }
-      exact Hhorizon.
-    }
     destruct
-      (cadence_public_initial_acs_decision_schedules_selected_window_exact
+      (cadence_public_proposal_and_decision_schedule_selected_window_exact
          (tr:=tr) (net:=net)
-         Hexec Hsafety Henv Hdecision_horizon
-         (v:=v) (pairs:=pairs_v)
-         Hhonest Hdecision slot_no Hin_slot_v)
+         Hexec Hsafety Henv
+         (proposal_cutoff:=proposal_cutoff)
+         (decision_cutoff:=decision_cutoff)
+         (v:=v) (window:=window) (first_slot:=first_slot)
+         (pairs:=pairs_v)
+         Hwindow Hhonest Hproposal Hdecision slot_no Hin_slot_v)
       as [ev_sched [deadline
         [Hin_sched
           [Hschedule_time [Hdeadline Hschedule_output]]]]].
     eapply
       (cadence_public_exact_scheduled_slot_opened_by_time
          (tr:=tr) (net:=net)
-         (schedule_cutoff:=
-            GST +
-              acs_conductor_window_size conductor_config * slot_period +
-              acs_decision_delay)
+         (schedule_cutoff:=Nat.max proposal_cutoff decision_cutoff)
          (v:=v) (slot_no:=slot_no)
          (deadline:=deadline) ev_sched);
       eauto.
   Qed.
 
   (**
-    Every slot selected by the first post-recovery ACS decision completes at
-    every honest validator.  The proof composes the preceding executable
-    opening theorem with the existing one-shot Chorus projection theorem.
+    Every slot selected by a common ACS decision completes at every honest
+    validator.  The proof composes the preceding executable opening theorem
+    with the existing one-shot Chorus projection theorem.
   *)
-  Lemma cadence_public_initial_selected_window_all_honest_completed
+  Lemma cadence_public_selected_window_all_honest_completed
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT)
-      (pairs : list (Validator * nat))
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat))
       (slot_no : nat) :
     @initialized_timed_execution CadencePublicTimedParamsT tr net ->
     CadenceSafetyEnvironment registered_signer tr net ->
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
       slot_period watched_slots tr net ->
+    2 <= window ->
+    cadence_acs_all_honest_proposed_by_time
+      tr proposal_cutoff window ->
     cadence_acs_common_decision_by
-      tr
-      (GST +
-        acs_conductor_window_size conductor_config * slot_period)
-      (GST +
-        acs_conductor_window_size conductor_config * slot_period +
-        acs_decision_delay)
-      2 pairs ->
+      tr proposal_cutoff decision_cutoff window pairs ->
     In slot_no
       (acs_conductor_window_slots
          conductor_config
@@ -12964,9 +12940,7 @@ Section CadencePublicLiveness.
     cadence_public_one_shot_completion_deadline
       GST timer_lag mvba_latency
       (Nat.max
-         (GST +
-           acs_conductor_window_size conductor_config * slot_period +
-           acs_decision_delay)
+         (Nat.max proposal_cutoff decision_cutoff)
          (slot_start network_delta
             (acs_slot_at conductor_config slot_no)) +
        conductor_open_lag)
@@ -12979,16 +12953,15 @@ Section CadencePublicLiveness.
         (cadence_public_one_shot_completion_deadline
            GST timer_lag mvba_latency
            (Nat.max
-              (GST +
-                acs_conductor_window_size conductor_config * slot_period +
-                acs_decision_delay)
+              (Nat.max proposal_cutoff decision_cutoff)
               (slot_start network_delta
                  (acs_slot_at conductor_config slot_no)) +
             conductor_open_lag)
            (acs_slot_at conductor_config slot_no))
         v slot_no.
   Proof using Type EqDecision1.
-    intros Hexec Hsafety Henv Hcommon Hin_slot Hhorizon v Hhonest.
+    intros Hexec Hsafety Henv Hwindow Hproposals Hcommon
+      Hin_slot Hhorizon v Hhonest.
     pose proof Hcommon as Hcommon_open.
     destruct Hcommon as [Hvalid _].
     pose proof
@@ -13016,8 +12989,7 @@ Section CadencePublicLiveness.
     eapply cadence_public_source_slot_completed_from_opening_by_cutoff;
       eauto.
     intros honest_v Hhonest_v.
-    eapply
-      cadence_public_initial_selected_window_all_honest_opened;
+    eapply cadence_public_selected_window_all_honest_opened;
       eauto.
     eapply Nat.le_trans.
     {
