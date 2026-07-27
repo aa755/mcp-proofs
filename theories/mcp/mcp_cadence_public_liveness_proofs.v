@@ -11802,6 +11802,265 @@ Section CadencePublicLiveness.
     exact Hacs.
   Qed.
 
+  (**
+    A common ACS decision schedules the selected window at every honest
+    validator that observes it.  If the decision is for the validator's next
+    window, ACS integrity and the proposal-frontier invariant show that the
+    Conductor readiness guard has already fired.  If the validator has entered
+    that window, the executable public-history invariant supplies the earlier
+    schedule event instead.
+  *)
+  Lemma cadence_public_acs_decision_schedules_selected_window
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    forall
+        (decision_cutoff : GlobalTime)
+        (v : Validator) (window : nat)
+        (pairs : list (Validator * nat)),
+      2 <= window ->
+      node_is_honest v = true ->
+      cadence_acs_decision_output_by
+        tr decision_cutoff v window pairs ->
+      forall slot_no : nat,
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config pairs)) ->
+        exists ev_sched deadline,
+          In ev_sched tr /\
+          te_time ev_sched <= decision_cutoff /\
+          cadence_event_outputs
+            v
+            (COutputConductor
+               (AcsCOutputScheduleOpen
+                  (acs_slot_at conductor_config slot_no) deadline))
+            ev_sched.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv
+      decision_cutoff v window pairs
+      Hwindow_min Hhonest Hdecision slot_no Hin_slot.
+    destruct Hdecision as
+      [ev_decision
+        [Hin_decision [Hdecision_deadline Hdecision_output]]].
+    pose proof Hhonest as Hhonest_bool.
+    destruct
+      (cadence_initialized_event_acs_decision_feeds_conductor
+         (tr:=tr) (net:=net) ev_decision v window pairs
+         Hexec Hin_decision Hhonest_bool Hdecision_output)
+      as
+        (pre & post & net_before & net_after & st_before
+         & now & outputs & st_after & sent & timers & conductor_outputs
+         & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+         & Hnow & Hhandler & Hdecision_in_outputs & Hconductor
+         & Houtput_source).
+    assert
+      (Htimer :
+        @event_timer CadencePublicTimedParamsT
+          v (CTimerAcsDecide window) ev_decision).
+    {
+      eapply
+        (cadence_initialized_event_acs_decision_output_is_timer
+           (tr:=tr) (net:=net) ev_decision v window pairs);
+        eauto.
+    }
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      exact
+        (@timed_step_timer_started_before
+           CadencePublicTimedParamsT
+           net_before net_after ev_decision v (CTimerAcsDecide window)
+           Hstep Htimer).
+    }
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    pose proof
+      (cadence_public_slot_schedule_config_wf Hschedule)
+      as Hconfig_wf.
+    destruct Hconfig_wf
+      as [_Hwindow_positive [_Hthreshold_below_window _Hschedule_wf]].
+    assert
+      (Hproposed :
+        acs_conductor_member
+          window
+          (acs_proposed_windows (cls_conductor st_before)) = true).
+    {
+      destruct
+        (cadence_public_liveness_acs_integrity Henv
+           pre ev_decision post (v:=v) window pairs
+           Htr Hhonest Hdecision_output)
+        as [first_slot [proposal_event [Hin_proposal Hproposal]]].
+      eapply cadence_timed_step_star_prior_proposal_recorded;
+        eauto.
+    }
+    pose proof
+      (cadence_initialized_network_proposal_frontier Hprefix)
+      as Hnetwork_frontier.
+    pose proof
+      (Hnetwork_frontier
+         v st_before Hhonest Hstarted_before Hstate_before)
+      as Hfrontier.
+    destruct Hfrontier as [Hfrontier Hnext_ready].
+    pose proof (Hfrontier window Hproposed) as Hwindow_bound.
+    destruct
+      (Nat.eq_dec
+         window (S (acs_current_window (cls_conductor st_before))))
+      as [Hnext | Hentered].
+    {
+      subst window.
+      destruct
+        (acs_conductor_ready_next_decision_schedules_slot
+           now (window:=S (acs_current_window (cls_conductor st_before))) pairs
+           (cls_conductor st_before)
+           (conductor':=cls_conductor st_after)
+           (outputs:=conductor_outputs) slot_no
+           eq_refl
+           (Hnext_ready Hproposed)
+           Hin_slot Hconductor)
+        as [deadline Hschedule_output].
+      exists ev_decision, deadline.
+      repeat split; try assumption.
+      apply Houtput_source.
+      eapply cadence_honest_acs_decision_handler_routes_schedule;
+        eauto.
+    }
+    {
+      assert
+        (Hcurrent_entered :
+          window <= acs_current_window (cls_conductor st_before)).
+      {
+        lia.
+      }
+      pose proof
+        (cadence_public_liveness_conductor_safety_environment Henv)
+        as Hconductor_env.
+      assert
+        (Hnetwork_history :
+          cadence_network_public_history tr net_before).
+      {
+        eapply cadence_timed_step_star_network_public_history.
+        {
+          exact Hconductor_env.
+        }
+        {
+          intros ev Hin.
+          rewrite Htr.
+          apply in_app_iff.
+          left.
+          exact Hin.
+        }
+        {
+          exact Hprefix.
+        }
+        {
+          intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+          simpl in Hstarted0.
+          contradiction.
+        }
+      }
+      pose proof
+        (Hnetwork_history
+           v st_before Hhonest Hstarted_before Hstate_before)
+        as Hhistory.
+      destruct
+        (cadence_public_history_entered_windows_scheduled
+           Hhistory (window:=window) Hwindow_min Hcurrent_entered)
+        as [pairs_seen [Hseen Hmembers]].
+      assert
+        (Hdecision_seen :
+          cadence_public_acs_decision_seen tr window pairs).
+      {
+        exists v, ev_decision.
+        repeat split; assumption.
+      }
+      pose proof
+        (cadence_public_acs_decision_seen_agree
+           Hconductor_env Hdecision_seen Hseen)
+        as Hfirst_slot_agree.
+      assert
+        (Hmember :
+          acs_conductor_member
+            slot_no
+            (acs_scheduled_slots (cls_conductor st_before)) = true).
+      {
+        apply Hmembers.
+        rewrite <- Hfirst_slot_agree.
+        exact Hin_slot.
+      }
+      assert
+        (Hinitial_state :
+          tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+          CadenceHonestNodeState cadence_initial_local_state).
+      {
+        change
+          (@cadence_initial_node_state
+             Validator Payload Root Chunk MerkleProof Share Sig
+             FastCommitCertT CadenceByzantineDataT
+             node_is_honest cadence_public_byzantine_init v =
+           CadenceHonestNodeState cadence_initial_local_state).
+        unfold cadence_initial_node_state.
+        rewrite Hhonest_bool.
+        reflexivity.
+      }
+      destruct
+        (cadence_timed_step_star_conductor_scheduled_member_source_for_node
+           (net:=@timed_init_network CadencePublicTimedParamsT)
+           (net':=net_before) (tr:=pre)
+           (st:=cadence_initial_local_state) (st':=st_before)
+           v Hprefix Hinitial_state Hstate_before slot_no Hmember)
+        as [Hinitial_member |
+            [ev_sched [deadline [Hin_sched Hout_sched]]]].
+      {
+        cbn
+          [cadence_initial_local_state
+           acs_conductor_init
+           acs_conductor_member]
+          in Hinitial_member.
+        discriminate.
+      }
+      exists ev_sched, deadline.
+      repeat split.
+      {
+        rewrite Htr.
+        apply in_app_iff.
+        left.
+        exact Hin_sched.
+      }
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             CadencePublicTimedParamsT
+             (@timed_init_network CadencePublicTimedParamsT)
+             net_before pre ev_sched Hprefix Hin_sched)
+          as [_Hstart Hbefore].
+        pose proof (timed_step_time Hstep) as [Hstep_time _Hafter].
+        eapply Nat.le_trans with (m := tn_time net_before).
+        {
+          exact Hbefore.
+        }
+        eapply Nat.le_trans with (m := te_time ev_decision).
+        {
+          apply Nat.lt_le_incl.
+          exact Hstep_time.
+        }
+        {
+          exact Hdecision_deadline.
+        }
+      }
+      {
+        exact Hout_sched.
+      }
+    }
+  Qed.
+
   Lemma cadence_public_initial_acs_decision_schedules_selected_window
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
