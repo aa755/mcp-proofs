@@ -14613,4 +14613,97 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    Reaching a Conductor window is executable evidence that the same node
+    previously proposed to that window's ACS instance.  The proof obtains the
+    decision that caused the window entry from the concrete Conductor history,
+    then follows the one-shot ACS decision timer back to the proposal event
+    that scheduled it.
+  *)
+  Lemma cadence_public_entered_window_has_prior_local_proposal
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (v : Validator)
+      (st : @CadenceLocalState
+        Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT)
+      (window : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In v (tn_started net) ->
+    tn_state net v = CadenceHonestNodeState st ->
+    2 <= window ->
+    window <= acs_current_window (cls_conductor st) ->
+    exists first_slot ev_proposal,
+      In ev_proposal tr /\
+      @event_outputs CadencePublicTimedParamsT
+        v
+        (COutputConductor
+           (AcsCOutputAcsPropose window first_slot))
+        ev_proposal.
+  Proof using Type EqDecision1.
+    intros Hexec Hhonest Hstarted Hstate Hwindow Hentered.
+    pose proof
+      (cadence_initialized_network_entered_windows_have_pending Hexec)
+      as Hnetwork_pending.
+    pose proof
+      (Hnetwork_pending v st Hhonest Hstarted Hstate)
+      as Hentered_pending.
+    destruct
+      (Hentered_pending window Hwindow Hentered)
+      as [pairs Hpending_entry].
+    destruct
+      (acs_conductor_pending_entry_has_lookup
+         window pairs
+         (acs_pending_decisions (cls_conductor st))
+         Hpending_entry)
+      as [lookup_pairs Hlookup].
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_conductor_pending_lookup_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net) (tr:=tr)
+         (st:=cadence_initial_local_state) (st':=st)
+         (pairs:=lookup_pairs) v window
+         Hexec Hinitial_state Hstate Hlookup)
+      as [Hinitial_lookup |
+          [ev_decision [Hin_decision Hdecision_output]]].
+    {
+      cbn
+        [cadence_initial_local_state
+         acs_conductor_init
+         acs_conductor_lookup_decision]
+        in Hinitial_lookup.
+      discriminate.
+    }
+    destruct
+      (cadence_public_acs_decision_has_prior_local_proposal
+         (tr:=tr) (net:=net)
+         ev_decision (v:=v) window lookup_pairs
+         Hexec Hhonest Hin_decision Hdecision_output)
+      as [first_slot [ev_proposal
+        [Hin_proposal [_Hbefore Hproposal_output]]]].
+    exists first_slot, ev_proposal.
+    split.
+    {
+      exact Hin_proposal.
+    }
+    {
+      exact Hproposal_output.
+    }
+  Qed.
+
 End CadencePublicLiveness.
