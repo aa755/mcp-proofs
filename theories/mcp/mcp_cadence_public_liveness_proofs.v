@@ -27657,6 +27657,300 @@ Section CadencePublicLiveness.
     exact Hcommon.
   Qed.
 
+  (** Absolute cutoff for synchronizing all honest proposals to a selected
+      ACS window whose first slot is [first_slot]. *)
+  Definition cadence_public_rebased_proposal_cutoff
+      (GST conductor_open_lag first_slot : nat) : GlobalTime :=
+    Nat.max GST
+      (slot_start network_delta
+         (acs_slot_at conductor_config first_slot)) +
+    clock_epsilon + network_delta + conductor_open_lag.
+
+  (** ACS decision cutoff following the rebased proposal cutoff. *)
+  Definition cadence_public_rebased_decision_cutoff
+      (GST conductor_open_lag first_slot : nat) : GlobalTime :=
+    cadence_public_rebased_proposal_cutoff
+      GST conductor_open_lag first_slot + acs_decision_delay.
+
+  (** Rebase an already selected successor window onto its public slot
+      schedule.  ACS validity supplies an honest estimate at or below the
+      median.  The executable proposal-time theorem bounds that estimate's
+      event by the median slot start; reliable delivery then synchronizes all
+      honest proposals, and the ACS boundary contract returns a common
+      decision at the absolute cutoff. *)
+  Lemma cadence_public_common_successor_rebased
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat)
+      (previous_pairs pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v0,
+        node_is_honest v0 = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v0 window0 pairs0) ->
+    (forall proposal_ev0 proposal_validator0 window0 first_slot0,
+      node_is_honest proposal_validator0 = true ->
+      In proposal_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        proposal_validator0
+        (COutputConductor
+           (AcsCOutputAcsPropose window0 first_slot0))
+        proposal_ev0 ->
+      te_time proposal_ev0 <=
+        slot_start network_delta
+          (acs_slot_at conductor_config first_slot0) + clock_epsilon) ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    cadence_public_rebased_decision_cutoff
+      GST conductor_open_lag
+      (acs_conductor_decision_first_slot conductor_config pairs) <=
+      tn_time net ->
+    exists rebased_pairs,
+      acs_conductor_decision_first_slot conductor_config rebased_pairs =
+        acs_conductor_decision_first_slot conductor_config pairs /\
+      cadence_acs_all_honest_proposed_by_time
+        tr
+        (cadence_public_rebased_proposal_cutoff
+           GST conductor_open_lag
+           (acs_conductor_decision_first_slot conductor_config pairs))
+        window /\
+      cadence_public_acs_decision_seen tr window rebased_pairs /\
+      cadence_acs_common_decision_by
+        tr
+        (cadence_public_rebased_proposal_cutoff
+           GST conductor_open_lag
+           (acs_conductor_decision_first_slot conductor_config pairs))
+        (cadence_public_rebased_decision_cutoff
+           GST conductor_open_lag
+           (acs_conductor_decision_first_slot conductor_config pairs))
+        window rebased_pairs.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hproposal_times Hprevious Hwindow
+      Hcommon Hhorizon.
+    set
+      (first_slot :=
+        acs_conductor_decision_first_slot conductor_config pairs).
+    set
+      (rebased_proposal_cutoff :=
+        cadence_public_rebased_proposal_cutoff
+          GST conductor_open_lag first_slot).
+    set
+      (rebased_decision_cutoff :=
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag first_slot).
+    destruct Hcommon as [Hvalid [Hdecisions Hagreement]].
+    pose proof
+      (cadence_acs_valid_decision_median_range
+         (cadence_public_byzantine_bound Hsafety)
+         Hvalid)
+      as Hrange.
+    destruct Hrange as
+      [low_validator [low_slot
+        [high_validator [high_slot
+          [Hlow_in [Hlow_honest
+            [Hhigh_in [Hhigh_honest
+              [Hlow_bound Hhigh_bound]]]]]]]]].
+    destruct Hvalid as [Hnodup [Hquorum Hpair_source]].
+    destruct (Hpair_source low_validator low_slot Hlow_in)
+      as [Hlow_positive Hlow_source].
+    pose proof (Hlow_source Hlow_honest) as Hlow_proposal.
+    destruct Hlow_proposal as
+      [proposal_ev
+        [Hin_proposal [Hproposal_time Hproposal_output]]].
+    assert
+      (Hproposal_absolute :
+        te_time proposal_ev <=
+        slot_start network_delta
+          (acs_slot_at conductor_config first_slot) + clock_epsilon).
+    {
+      pose proof
+        (Hproposal_times
+           proposal_ev low_validator window low_slot
+           Hlow_honest Hin_proposal Hproposal_output)
+        as Hlow_time.
+      pose proof
+        (cadence_public_liveness_recovery_timing Henv)
+        as Htiming.
+      assert (Hfirst_positive : 0 < first_slot).
+      {
+        subst first_slot.
+        exact (cadence_acs_valid_decision_median_positive
+                 (conj Hnodup (conj Hquorum Hpair_source))).
+      }
+      rewrite
+        (cadence_public_periodic_slot_starts Htiming Hlow_positive)
+        in Hlow_time.
+      rewrite
+        (cadence_public_periodic_slot_starts Htiming Hfirst_positive).
+      eapply Nat.le_trans.
+      {
+        exact Hlow_time.
+      }
+      apply Nat.add_le_mono_r.
+      apply Nat.mul_le_mono_r.
+      lia.
+    }
+    set
+      (source_rebase :=
+        reliable_delivery_deadline
+          GST network_delta (te_time proposal_ev) + conductor_open_lag).
+    assert (Hsource_rebase : source_rebase <= rebased_proposal_cutoff).
+    {
+      subst source_rebase rebased_proposal_cutoff.
+      unfold
+        cadence_public_rebased_proposal_cutoff,
+        reliable_delivery_deadline.
+      lia.
+    }
+    assert (Hsource_horizon : source_rebase <= tn_time net).
+    {
+      assert
+        (Hproposal_decision :
+          rebased_proposal_cutoff <=
+          cadence_public_rebased_decision_cutoff
+            GST conductor_open_lag first_slot).
+      {
+        subst rebased_proposal_cutoff.
+        unfold cadence_public_rebased_decision_cutoff.
+        lia.
+      }
+      eapply Nat.le_trans.
+      {
+        exact Hsource_rebase.
+      }
+      eapply Nat.le_trans.
+      {
+        exact Hproposal_decision.
+      }
+      subst first_slot.
+      exact Hhorizon.
+    }
+    assert
+      (Hall_source :
+        cadence_acs_all_honest_proposed_by_time
+          tr source_rebase window).
+    {
+      subst source_rebase.
+      eapply
+        (cadence_public_successor_proposal_rebases_all_honest
+           (source:=low_validator) proposal_ev
+           (window:=window) low_slot
+           (previous_pairs:=previous_pairs));
+        eauto.
+    }
+    assert
+      (Hall :
+        cadence_acs_all_honest_proposed_by_time
+          tr rebased_proposal_cutoff window).
+    {
+      intros v Hhonest.
+      destruct (Hall_source v Hhonest)
+        as [proposed_slot [Hpositive Hproposal]].
+      exists proposed_slot.
+      split.
+      {
+        exact Hpositive.
+      }
+      destruct Hproposal as
+        [ev [Hin_ev [Hev_time Hev_output]]].
+      exists ev.
+      repeat split; try assumption.
+      lia.
+    }
+    destruct
+      (cadence_public_acs_common_decision_from_all_honest_proposals
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=rebased_proposal_cutoff)
+         (decision_cutoff:=rebased_decision_cutoff)
+         (window:=window) Henv ltac:(lia) Hall)
+      as [rebased0 Hcommon0].
+    {
+      subst rebased_decision_cutoff.
+      unfold cadence_public_rebased_decision_cutoff.
+      assert (HGST : GST <= rebased_proposal_cutoff).
+      {
+        subst rebased_proposal_cutoff.
+        unfold cadence_public_rebased_proposal_cutoff.
+        lia.
+      }
+      rewrite Nat.max_l by exact HGST.
+      lia.
+    }
+    destruct
+      (cadence_public_common_decision_seen_representative
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=rebased_proposal_cutoff)
+         (decision_cutoff:=rebased_decision_cutoff)
+         (window:=window) (pairs:=rebased0) Henv Hcommon0)
+      as [rebased_pairs [Hrebased_seen
+        [_Hrebased_permutation Hrebased_common]]].
+    destruct
+      (cadence_public_common_decision_seen_representative
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=proposal_cutoff)
+         (decision_cutoff:=decision_cutoff)
+         (window:=window) (pairs:=pairs) Henv
+         (conj (conj Hnodup (conj Hquorum Hpair_source))
+            (conj Hdecisions Hagreement)))
+      as [old_pairs [Hold_seen [_Hold_permutation _Hold_common]]].
+    assert
+      (Hfirst :
+        acs_conductor_decision_first_slot conductor_config rebased_pairs =
+        acs_conductor_decision_first_slot conductor_config pairs).
+    {
+      eapply eq_trans.
+      {
+        eapply cadence_public_acs_decision_seen_agree.
+        {
+          exact
+            (cadence_public_liveness_conductor_safety_environment Henv).
+        }
+        {
+          exact Hrebased_seen.
+        }
+        exact Hold_seen.
+      }
+      unfold acs_conductor_decision_first_slot.
+      apply acs_median_slot_number_permutation.
+      apply Permutation.Permutation_map.
+      exact _Hold_permutation.
+    }
+    exists rebased_pairs.
+    split.
+    {
+      exact Hfirst.
+    }
+    split.
+    {
+      exact Hall.
+    }
+    split.
+    {
+      exact Hrebased_seen.
+    }
+    exact Hrebased_common.
+  Qed.
+
   (**
     The executable slot-search rule never proposes a slot whose scheduled
     start precedes the local time used for the search.  In the branch that
