@@ -31447,4 +31447,227 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
+  (** If an honest validator has opened a slot below one selected by the
+      current recovery window, that lower slot was itself selected no later
+      than the current window.  A purported source in a later ACS window would
+      contradict the executable Conductor's nonoverlapping window order. *)
+  Lemma cadence_public_lower_opened_selected_through
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window target_slot lower : nat)
+      (current_pairs : list (Validator * nat))
+      (v : Validator) (t : GlobalTime) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen tr current_window current_pairs ->
+    In target_slot
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs)) ->
+    lower < target_slot ->
+    node_is_honest v = true ->
+    cadence_slot_number_opened_by_time tr t v lower ->
+    cadence_public_slot_selected_through tr current_window lower.
+  Proof using Type EqDecision1.
+    intros Hexec Hconductor Hcurrent Hcurrent_seen Htarget Hlower
+      Hhonest Hopened.
+    destruct
+      (cadence_public_opened_observation_history_member
+         (tr:=tr) (net:=net) (v:=v) (t:=t) (slot_no:=lower)
+         Hexec Hconductor Hhonest Hopened)
+      as [conductor [Hhistory Hmember]].
+    destruct
+      (cadence_public_history_scheduled_slots_sourced
+         Hhistory lower Hmember)
+      as [Hinitial | [source_window [source_pairs
+        [Hsource_two [Hsource_current [Hsource_seen Hsource]]]]]].
+    {
+      left.
+      exact Hinitial.
+    }
+    destruct (decide (source_window <= current_window))
+      as [Hsource_before | Hsource_after].
+    {
+      right.
+      exists source_window, source_pairs.
+      repeat split; assumption.
+    }
+    exfalso.
+    assert (Hcurrent_source : current_window < source_window) by lia.
+    pose proof
+      (cadence_public_acs_decision_first_slots_ordered_seen
+         (tr:=tr) (net:=net)
+         (window1:=current_window) (window2:=source_window)
+         (pairs1:=current_pairs) (pairs2:=source_pairs)
+         Hexec Hconductor Hcurrent Hcurrent_source
+         Hcurrent_seen Hsource_seen)
+      as Hfirst_ordered.
+    unfold acs_conductor_window_slots in Htarget, Hsource.
+    pose proof
+      (acs_conductor_range_from_in_bounds
+         (acs_conductor_decision_first_slot conductor_config current_pairs)
+         (acs_conductor_window_size conductor_config)
+         target_slot Htarget)
+      as Htarget_bounds.
+    pose proof
+      (acs_conductor_range_from_in_bounds
+         (acs_conductor_decision_first_slot conductor_config source_pairs)
+         (acs_conductor_window_size conductor_config)
+         lower Hsource)
+      as Hsource_bounds.
+    lia.
+  Qed.
+
+  (** Every positive slot number below the recovery target is resolved by the
+      target deadline.  Selected lower slots complete; an unselected lower
+      slot is skipped by the target's opening event. *)
+  Lemma cadence_public_recovery_resolves_lower_slot_by_target
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window proposal_cutoff decision_cutoff target_slot lower : nat)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage)
+      (v : Validator) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_acs_all_honest_proposed_by_time
+      tr proposal_cutoff current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than current_window stages ->
+    proposal_cutoff <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    decision_cutoff <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    In target_slot
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs)) ->
+    GST <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    slot_start network_delta
+        (acs_slot_at conductor_config target_slot) +
+      cadence_open_to_complete_bound
+        phase_gap conductor_open_lag mvba_latency <= tn_time net ->
+    0 < lower ->
+    lower < target_slot ->
+    node_is_honest v = true ->
+    cadence_slot_resolved_by_time
+      tr
+      (slot_start network_delta
+         (acs_slot_at conductor_config target_slot) +
+       cadence_open_to_complete_bound
+         phase_gap conductor_open_lag mvba_latency)
+      v lower.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hall Hcurrent_seen Hcommon
+      Hcovers Hstages_seen Hstages_live Hstages_bounded Hstages_windows
+      Hproposal_before Hdecision_before Htarget_in HGST_target
+      Htarget_horizon Hlower_positive Hlower_target Hhonest.
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor.
+    destruct
+      (classic
+         (cadence_public_slot_selected_through
+            tr current_window lower))
+      as [Hselected | Hnot_selected].
+    {
+      left.
+      eapply cadence_public_selected_through_slot_completed_by_target;
+        eauto.
+    }
+    right.
+    set
+      (target_open_cutoff :=
+        Nat.max
+          (Nat.max proposal_cutoff decision_cutoff)
+          (slot_start network_delta
+             (acs_slot_at conductor_config target_slot)) +
+        conductor_open_lag).
+    assert (Hopen_horizon : target_open_cutoff <= tn_time net).
+    {
+      subst target_open_cutoff.
+      unfold cadence_open_to_complete_bound in Htarget_horizon.
+      lia.
+    }
+    assert
+      (Hopened :
+        cadence_slot_opened_by_time
+          tr target_open_cutoff v
+          (acs_slot_at conductor_config target_slot)).
+    {
+      subst target_open_cutoff.
+      eapply cadence_public_selected_window_all_honest_opened;
+        eauto.
+    }
+    destruct Hopened as [ev [Hin [Hopen_time Hopen_output]]].
+    exists (acs_slot_at conductor_config target_slot), ev.
+    repeat split.
+    {
+      exact Hlower_target.
+    }
+    {
+      exact Hin.
+    }
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hopen_time.
+      }
+      subst target_open_cutoff.
+      unfold cadence_open_to_complete_bound.
+      lia.
+    }
+    {
+      exact Hopen_output.
+    }
+    {
+      intros [opened_lower [ev_lower
+        [Hlower_number [Hin_lower [Hlower_time Hlower_output]]]]].
+      apply Hnot_selected.
+      eapply cadence_public_lower_opened_selected_through
+        with (v:=v) (t:=te_time ev);
+        eauto.
+      exists opened_lower.
+      split.
+      {
+        exact Hlower_number.
+      }
+      exists ev_lower.
+      repeat split; assumption.
+    }
+    {
+      intros [ev_completed
+        [Hin_completed [Hcompleted_time Hcompleted_output]]].
+      apply Hnot_selected.
+      eapply cadence_public_lower_opened_selected_through
+        with (v:=v) (t:=te_time ev);
+        eauto.
+      eapply cadence_completed_observation_implies_opened_by_time;
+        eauto.
+      exists ev_completed.
+      repeat split; assumption.
+    }
+  Qed.
+
 End CadencePublicLiveness.
