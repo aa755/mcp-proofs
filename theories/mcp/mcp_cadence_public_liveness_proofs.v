@@ -20127,6 +20127,119 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    All-honest form of executable successor progress.  The completion list is
+    shared, while ACS may deliver a different permutation of the current
+    decision to each validator; permutation invariance of the median rewrites
+    each local readiness boundary to the canonical one in the premises.
+  *)
+  Lemma cadence_public_completed_cover_all_honest_propose_successor_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff completion_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat))
+      (completion_slots : list nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= window ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    In
+      (acs_conductor_decision_first_slot conductor_config pairs +
+       acs_conductor_readiness_threshold conductor_config - 1)
+      completion_slots ->
+    (forall v slot_no,
+      node_is_honest v = true ->
+      In slot_no completion_slots ->
+      cadence_slot_completed_by_time
+        tr completion_cutoff v slot_no) ->
+    (forall conductor scheduled_slot,
+      CadenceConductorPublicHistory tr conductor ->
+      acs_current_window conductor = window ->
+      acs_conductor_member
+        scheduled_slot (acs_scheduled_slots conductor) = true ->
+      scheduled_slot <=
+        acs_conductor_decision_first_slot conductor_config pairs +
+        acs_conductor_readiness_threshold conductor_config - 1 ->
+      In scheduled_slot completion_slots) ->
+    cadence_acs_all_honest_proposed_by_time
+      tr completion_cutoff (S window).
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hwindow Hcommon Hreadiness_slot_in
+      Hcompleted Hcompletion_cover v Hhonest.
+    destruct Hcommon as [Hvalid [Hdecisions Hagreement]].
+    destruct (Hdecisions v Hhonest)
+      as [pairs_v [Hdecision_v Hpermutation_v]].
+    assert
+      (Hfirst_v :
+        acs_conductor_decision_first_slot conductor_config pairs_v =
+        acs_conductor_decision_first_slot conductor_config pairs).
+    {
+      unfold acs_conductor_decision_first_slot.
+      apply acs_median_slot_number_permutation.
+      apply Permutation.Permutation_map.
+      exact Hpermutation_v.
+    }
+    destruct
+      (cadence_public_completed_cover_proposes_successor_by_time
+         (tr:=tr) (net:=net)
+         (decision_cutoff:=decision_cutoff)
+         (completion_cutoff:=completion_cutoff)
+         (v:=v) (window:=window) (pairs:=pairs_v) completion_slots
+         Hexec Henv Hwindow Hhonest Hdecision_v)
+      as [first_slot Hproposal].
+    {
+      rewrite Hfirst_v.
+      exact Hreadiness_slot_in.
+    }
+    {
+      intros slot_no Hin_slot.
+      exact (Hcompleted v slot_no Hhonest Hin_slot).
+    }
+    {
+      intros conductor scheduled_slot Hhistory Hcurrent
+        Hmember Hbefore_readiness.
+      apply Hcompletion_cover with conductor.
+      {
+        exact Hhistory.
+      }
+      {
+        exact Hcurrent.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        rewrite <- Hfirst_v.
+        exact Hbefore_readiness.
+      }
+    }
+    exists first_slot.
+    split.
+    {
+      destruct Hproposal as
+        [proposal_ev
+          [Hin_proposal [_Hproposal_time Hproposal_output]]].
+      pose proof
+        (cadence_public_honest_acs_proposal_after_initial_window
+           (tr:=tr) (net:=net) (v:=v) proposal_ev
+           (S window) first_slot Hexec
+           (cadence_public_liveness_conductor_safety_environment Henv)
+           Hhonest Hin_proposal Hproposal_output)
+        as [_Hsuccessor Hafter_initial].
+      pose proof
+        (cadence_public_slot_schedule_config_wf
+           (cadence_public_liveness_slot_schedule Henv))
+        as [Hwindow_positive _Hconfig].
+      lia.
+    }
+    exact Hproposal.
+  Qed.
+
+  (**
     The successor proposal recovered from a completed cover cannot skip a
     target slot whose scheduled start is still in the future.  This is the
     trace-level form of the executable Conductor's least-unstarted-slot rule;
