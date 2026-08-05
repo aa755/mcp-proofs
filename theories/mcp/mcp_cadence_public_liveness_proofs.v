@@ -31865,7 +31865,7 @@ Section CadencePublicLiveness.
     destruct
       (cadence_public_resolved_slots_event_witnesses_with_sources
          (tr:=tr) (deadline:=deadline) (v:=v)
-         (slots:=seq 1 (target_slot - 1)))
+         (seq 1 (target_slot - 1)))
       as [prefix_events [Hprefix_witness Hprefix_sources]].
     {
       intros lower Hin_lower.
@@ -31919,15 +31919,19 @@ Section CadencePublicLiveness.
       as [st_before Hstate_before].
     exists latest, (ev_completed :: prefix_events), ev_completed.
     exists pre, post, net_before, net_after, st_before.
-    repeat split; try assumption.
+    split; [exact Hin_latest |].
+    split; [exact (proj1 Hlatest_trace) |].
+    split; [exact (proj2 Hlatest_trace) |].
+    split.
     {
       simpl.
       left.
       reflexivity.
     }
-    {
-      exact Hlatest.
-    }
+    split; [exact Hin_completed |].
+    split; [exact Hout_completed |].
+    split; [exact Hlatest |].
+    split.
     {
       intros lower Hpositive Hlower.
       destruct
@@ -31942,6 +31946,7 @@ Section CadencePublicLiveness.
       }
       exact Hresolution.
     }
+    split.
     {
       intros ev [Heq | Hin_prefix].
       {
@@ -31960,6 +31965,319 @@ Section CadencePublicLiveness.
       exists lower.
       repeat split; try lia; assumption.
     }
+    repeat split; assumption.
+  Qed.
+
+  (** A resolution event strictly before a chosen split is already reflected
+      in the honest validator's Chorus state immediately before the split. *)
+  Lemma cadence_public_resolution_event_strictly_before_split_reflected
+      (tr pre post : list CadencePublicEventT)
+      (net_before net_after net_final : CadencePublicNetworkT)
+      (ev_middle ev_resolution : CadencePublicEventT)
+      (v : Validator) (slot_no : nat) (st_before : CadenceLocalStateT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net_final ->
+    node_is_honest v = true ->
+    tr = pre ++ ev_middle :: post ->
+    @timed_step_star CadencePublicTimedParamsT
+      (@timed_init_network CadencePublicTimedParamsT) net_before pre ->
+    @timed_step CadencePublicTimedParamsT net_before net_after ev_middle ->
+    @timed_step_star CadencePublicTimedParamsT
+      net_after net_final post ->
+    tn_state net_before v = CadenceHonestNodeState st_before ->
+    0 < slot_no ->
+    In ev_resolution tr ->
+    cadence_public_slot_resolution_event tr v slot_no ev_resolution ->
+    te_time ev_resolution < te_time ev_middle ->
+    slot_number_resolved slot_no
+      (mls_completed_slots (cls_chorus st_before))
+      (mls_skipped_slots (cls_chorus st_before)) = true.
+  Proof using Type.
+    intros Hexec Hhonest Htr Hprefix Hstep Hsuffix Hstate Hpositive
+      Hin_resolution Hresolution Hstrict.
+    assert (Hin_pre : In ev_resolution pre).
+    {
+      eapply cadence_event_strictly_before_split_in_prefix; eauto.
+    }
+    destruct
+      (@timed_step_star_event_step
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net_before pre ev_resolution Hprefix Hin_pre)
+      as [pre_resolution [post_resolution
+        [net_before_resolution [net_after_resolution
+          [Hpre [Hbefore [Hresolution_step Hafter]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before_resolution) (tr:=pre_resolution)
+         (st:=cadence_initial_local_state) v
+         Hbefore Hinit_state)
+      as [st_resolution Hstate_resolution].
+    unfold cadence_public_slot_resolution_event in Hresolution.
+    destruct Hresolution as [Hcompleted | Hopened].
+    {
+      change
+        (@event_outputs CadencePublicTimedParamsT v
+           (COutputChorus (MOutputCompleted slot_no)) ev_resolution)
+        in Hcompleted.
+      destruct
+        (cadence_timed_step_completed_output_matches_post_state
+           (net:=net_before_resolution) (net':=net_after_resolution)
+           (ev:=ev_resolution) v (st:=st_resolution) slot_no
+           Hresolution_step Hstate_resolution Hcompleted)
+        as [st_after_resolution
+          [Hstate_after_resolution Hcompleted_after]].
+      pose proof
+        (cadence_timed_step_star_completed_slots_preserved_for_node
+           (net:=net_after_resolution) (net':=net_before)
+           (tr:=post_resolution) v
+           (st:=st_after_resolution) (st':=st_before)
+           Hafter Hstate_after_resolution Hstate)
+        as Hpreserved.
+      unfold slot_number_resolved.
+      rewrite (Hpreserved slot_no Hcompleted_after).
+      reflexivity.
+    }
+    destruct Hopened as [opened [Hlower [Hopened
+      [Hnot_opened Hnot_completed]]]].
+    change
+      (@event_outputs CadencePublicTimedParamsT v
+         (COutputChorus (MOutputOpened opened)) ev_resolution)
+      in Hopened.
+    assert
+      (Hnot_opened_state :
+        slot_number_opened slot_no
+          (mls_open_slots (cls_chorus st_resolution)) = false).
+    {
+      destruct
+        (slot_number_opened slot_no
+           (mls_open_slots (cls_chorus st_resolution)))
+        eqn:Hopened_state; [|reflexivity].
+      destruct
+        (cadence_timed_step_star_opened_slots_source_for_node
+           (net:=@timed_init_network CadencePublicTimedParamsT)
+           (net':=net_before_resolution) (tr:=pre_resolution)
+           (st:=cadence_initial_local_state) (st':=st_resolution)
+           v Hbefore Hinit_state Hstate_resolution
+           slot_no Hopened_state)
+        as [Hinitial | [ev_prior [opened_prior
+          [Hin_prior [Hslot_prior Hout_prior]]]]].
+      {
+        cbn in Hinitial.
+        discriminate.
+      }
+      exfalso.
+      apply Hnot_opened.
+      exists opened_prior, ev_prior.
+      split; [exact Hslot_prior |].
+      split.
+      {
+        rewrite Htr, Hpre.
+        apply List.in_app_iff.
+        left.
+        apply List.in_app_iff.
+        left.
+        exact Hin_prior.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             CadencePublicTimedParamsT
+             (@timed_init_network CadencePublicTimedParamsT)
+             net_before_resolution pre_resolution ev_prior
+             Hbefore Hin_prior)
+          as [_ Hprior_time].
+        destruct (timed_step_time Hresolution_step)
+          as [Hresolution_time _].
+        apply Nat.lt_le_incl.
+        lia.
+      }
+      change
+        (cadence_chorus_event_outputs
+           v (MOutputOpened opened_prior) ev_prior).
+      exact Hout_prior.
+    }
+    assert
+      (Hnot_completed_state :
+        slot_number_completed slot_no
+          (mls_completed_slots (cls_chorus st_resolution)) = false).
+    {
+      destruct
+        (slot_number_completed slot_no
+           (mls_completed_slots (cls_chorus st_resolution)))
+        eqn:Hcompleted_state; [|reflexivity].
+      destruct
+        (cadence_timed_step_star_completed_slots_source_for_node
+           (net:=@timed_init_network CadencePublicTimedParamsT)
+           (net':=net_before_resolution) (tr:=pre_resolution)
+           (st:=cadence_initial_local_state) (st':=st_resolution)
+           v Hbefore Hinit_state Hstate_resolution
+           slot_no Hcompleted_state)
+        as [Hinitial | [ev_prior [Hin_prior Hout_prior]]].
+      {
+        cbn in Hinitial.
+        discriminate.
+      }
+      exfalso.
+      apply Hnot_completed.
+      exists ev_prior.
+      split.
+      {
+        rewrite Htr, Hpre.
+        apply List.in_app_iff.
+        left.
+        apply List.in_app_iff.
+        left.
+        exact Hin_prior.
+      }
+      split.
+      {
+        pose proof
+          (@event_time_in_timed_step_star_bounds
+             CadencePublicTimedParamsT
+             (@timed_init_network CadencePublicTimedParamsT)
+             net_before_resolution pre_resolution ev_prior
+             Hbefore Hin_prior)
+          as [_ Hprior_time].
+        destruct (timed_step_time Hresolution_step)
+          as [Hresolution_time _].
+        apply Nat.lt_le_incl.
+        lia.
+      }
+      change
+        (cadence_chorus_event_outputs
+           v (MOutputCompleted slot_no) ev_prior).
+      exact Hout_prior.
+    }
+    destruct
+      (cadence_timed_step_opened_output_skips_lower_unresolved
+         (net:=net_before_resolution) (net':=net_after_resolution)
+         (ev:=ev_resolution) v (st:=st_resolution)
+         opened (slot_no:=slot_no)
+         Hresolution_step Hstate_resolution Hopened
+         (fun lower Hslot Hout_lower =>
+            Hnot_opened
+              (ex_intro _ lower
+                (ex_intro _ ev_resolution
+                  (conj Hslot
+                    (conj Hin_resolution
+                      (conj (Nat.le_refl _) Hout_lower))))))
+         ltac:(lia) Hlower Hnot_opened_state Hnot_completed_state)
+      as [st_after_resolution
+        [Hstate_after_resolution Hskipped_after]].
+    pose proof
+      (cadence_timed_step_star_skipped_slots_preserved_for_node
+         (net:=net_after_resolution) (net':=net_before)
+         (tr:=post_resolution) v
+         (st:=st_after_resolution) (st':=st_before)
+         Hafter Hstate_after_resolution Hstate)
+      as Hpreserved.
+    unfold slot_number_resolved.
+    rewrite (Hpreserved slot_no Hskipped_after).
+    destruct
+      (slot_number_completed slot_no
+         (mls_completed_slots (cls_chorus st_before)));
+      reflexivity.
+  Qed.
+
+  (** Each lower-slot witness is either the selected latest event itself or is
+      already represented in the latest event's pre-state. *)
+  Lemma cadence_public_prefix_resolution_events_before_or_latest_reflected
+      (tr pre post all_events : list CadencePublicEventT)
+      (net_before net_after net_final : CadencePublicNetworkT)
+      (latest : CadencePublicEventT)
+      (v : Validator) (target_slot : nat)
+      (st_before : CadenceLocalStateT) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net_final ->
+    In latest tr ->
+    (forall ev,
+      In ev all_events ->
+      te_time ev <= te_time latest) ->
+    node_is_honest v = true ->
+    tr = pre ++ latest :: post ->
+    @timed_step_star CadencePublicTimedParamsT
+      (@timed_init_network CadencePublicTimedParamsT) net_before pre ->
+    @timed_step CadencePublicTimedParamsT net_before net_after latest ->
+    @timed_step_star CadencePublicTimedParamsT
+      net_after net_final post ->
+    tn_state net_before v = CadenceHonestNodeState st_before ->
+    (forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      exists ev_resolution,
+        In ev_resolution all_events /\
+        cadence_public_slot_resolution_event
+          tr v slot_no ev_resolution) ->
+    (forall ev,
+      In ev all_events ->
+      In ev tr) ->
+    forall slot_no,
+      0 < slot_no ->
+      slot_no < target_slot ->
+      slot_number_resolved slot_no
+        (mls_completed_slots (cls_chorus st_before))
+        (mls_skipped_slots (cls_chorus st_before)) = true \/
+      cadence_public_slot_resolution_event tr v slot_no latest.
+  Proof using Type.
+    intros Hexec Hlatest_in Hlatest_max Hhonest Htr Hprefix Hstep
+      Hsuffix Hstate Hresolution_events Hall_events_trace
+      slot_no Hpositive Hlt.
+    destruct (Hresolution_events slot_no Hpositive Hlt)
+      as [ev_resolution [Hin_events Hresolution]].
+    pose proof (Hall_events_trace ev_resolution Hin_events) as Hin_trace.
+    rewrite Htr in Hin_trace.
+    apply List.in_app_iff in Hin_trace.
+    destruct Hin_trace as [Hin_pre | Hin_middle_or_post].
+    {
+      left.
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadencePublicTimedParamsT
+           (@timed_init_network CadencePublicTimedParamsT)
+           net_before pre ev_resolution Hprefix Hin_pre)
+        as [_ Hresolution_time].
+      destruct (timed_step_time Hstep) as [Hlatest_time _].
+      eapply
+        (cadence_public_resolution_event_strictly_before_split_reflected
+           (tr:=tr) (pre:=pre) (post:=post)
+           (net_before:=net_before) (net_after:=net_after)
+           (net_final:=net_final) (ev_middle:=latest)
+           (ev_resolution:=ev_resolution) (v:=v)
+           (slot_no:=slot_no) (st_before:=st_before));
+        eauto.
+      lia.
+    }
+    simpl in Hin_middle_or_post.
+    destruct Hin_middle_or_post as [Heq | Hin_post].
+    {
+      right.
+      subst ev_resolution.
+      exact Hresolution.
+    }
+    pose proof
+      (@event_time_in_timed_step_star_bounds
+         CadencePublicTimedParamsT net_after net_final post ev_resolution
+         Hsuffix Hin_post)
+      as [Hafter_latest _].
+    destruct (timed_step_time Hstep) as [_ Hlatest_end].
+    pose proof (Hlatest_max ev_resolution Hin_events) as Hnot_later.
+    lia.
   Qed.
 
 End CadencePublicLiveness.
