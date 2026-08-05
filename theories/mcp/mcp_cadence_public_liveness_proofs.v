@@ -29617,6 +29617,12 @@ Section CadencePublicLiveness.
       cadence_public_acs_decision_seen tr window pairs /\
       cadence_acs_common_decision_by
         tr proposal_cutoff decision_cutoff window pairs /\
+      proposal_cutoff <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot) /\
+      decision_cutoff <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot) /\
       In target_slot
         (acs_conductor_window_slots
            conductor_config
@@ -29684,6 +29690,16 @@ Section CadencePublicLiveness.
     GST + ell <=
       slot_start network_delta
         (acs_slot_at conductor_config target_slot) ->
+    cadence_public_rebased_proposal_cutoff
+      GST conductor_open_lag
+      (acs_conductor_decision_first_slot conductor_config current_pairs) <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    cadence_public_rebased_decision_cutoff
+      GST conductor_open_lag
+      (acs_conductor_decision_first_slot conductor_config current_pairs) <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
     slot_start network_delta
         (acs_slot_at conductor_config target_slot) <= tn_time net ->
     cadence_public_target_selected_by_recovery tr target_slot.
@@ -29693,7 +29709,8 @@ Section CadencePublicLiveness.
       intros current_window current_pairs stages
         Hexec Hsafety Henv Hwindow Hall Hcurrent_seen Hcommon
         Hcovers Hseen Hlive Hbounded Hstages_windows
-        Hfirst_le Hmeasure Heligible Htarget_horizon.
+        Hfirst_le Hmeasure Heligible Hproposal_before_target
+        Hcurrent_decision_before_target Htarget_horizon.
     {
       lia.
     }
@@ -29735,6 +29752,14 @@ Section CadencePublicLiveness.
       split.
       {
         exact Hcommon.
+      }
+      split.
+      {
+        exact Hproposal_before_target.
+      }
+      split.
+      {
+        exact Hcurrent_decision_before_target.
       }
       unfold acs_conductor_window_slots.
       apply acs_conductor_range_from_in_bounds_complete;
@@ -29842,6 +29867,16 @@ Section CadencePublicLiveness.
         subst completion_cutoff.
         exact Hnext_common.
       }
+      split.
+      {
+        subst completion_cutoff.
+        lia.
+      }
+      split.
+      {
+        subst completion_cutoff.
+        exact Hdecision_before.
+      }
       subst next_first.
       unfold acs_conductor_window_slots.
       apply acs_conductor_range_from_in_bounds_complete;
@@ -29863,6 +29898,46 @@ Section CadencePublicLiveness.
          next_pairs
          Henv eq_refl Hnext_positive Hafter_next' Heligible)
       as [_HGST_next [_Hcompletion_next Hdecision_next]].
+    assert
+      (Hnext_rebase_decision_before_target :
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag next_first <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      unfold cadence_public_recovery_completion_cutoff,
+        cadence_public_recovery_completion_base in Hdecision_next.
+      pose proof
+        (Nat.le_max_r
+           (cadence_public_rebased_proposal_cutoff
+              GST conductor_open_lag next_first)
+           (cadence_public_rebased_decision_cutoff
+              GST conductor_open_lag next_first)).
+      pose proof
+        (Nat.le_max_l
+           (Nat.max
+              (cadence_public_rebased_proposal_cutoff
+                 GST conductor_open_lag next_first)
+              (cadence_public_rebased_decision_cutoff
+                 GST conductor_open_lag next_first))
+           (slot_start network_delta
+              (acs_slot_at conductor_config
+                 (acs_conductor_decision_first_slot
+                    conductor_config next_pairs +
+                  acs_conductor_readiness_threshold conductor_config - 1)))).
+      lia.
+    }
+    assert
+      (Hnext_rebase_proposal_before_target :
+        cadence_public_rebased_proposal_cutoff
+          GST conductor_open_lag next_first <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      unfold cadence_public_rebased_decision_cutoff
+        in Hnext_rebase_decision_before_target.
+      lia.
+    }
     assert
       (Hrebase_horizon :
         cadence_public_rebased_decision_cutoff
@@ -29979,6 +30054,30 @@ Section CadencePublicLiveness.
          Hrebased_all Hrebased_seen Hrebased_common)
       as [Hcovers_next [Hseen_next [Hlive_next
         [Hbounded_next Hwindows_next]]]].
+    assert
+      (Hrebased_proposal_before_target :
+        cadence_public_rebased_proposal_cutoff
+          GST conductor_open_lag
+          (acs_conductor_decision_first_slot
+             conductor_config rebased_pairs) <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      rewrite Hrebased_first.
+      exact Hnext_rebase_proposal_before_target.
+    }
+    assert
+      (Hrebased_decision_before_target :
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag
+          (acs_conductor_decision_first_slot
+             conductor_config rebased_pairs) <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      rewrite Hrebased_first.
+      exact Hnext_rebase_decision_before_target.
+    }
     eapply IH with
       (current_window:=S current_window)
       (current_pairs:=rebased_pairs)
@@ -30189,6 +30288,14 @@ Section CadencePublicLiveness.
       {
         exact Hpairs2_common.
       }
+      split.
+      {
+        lia.
+      }
+      split.
+      {
+        exact Hinitial_decision_before_target.
+      }
       subst first2.
       unfold acs_conductor_window_slots.
       apply acs_conductor_range_from_in_bounds_complete;
@@ -30355,6 +30462,16 @@ Section CadencePublicLiveness.
       {
         subst completion2.
         exact Hpairs3_common.
+      }
+      split.
+      {
+        subst completion2 proposal2 decision2.
+        lia.
+      }
+      split.
+      {
+        subst completion2.
+        exact Hdecision3_before.
       }
       subst first3.
       unfold acs_conductor_window_slots.
@@ -30543,7 +30660,56 @@ Section CadencePublicLiveness.
     }
     subst first3.
     rewrite <- Hrebased3_first in Hfirst3_le, Hafter3'.
-    rewrite <- Hrebased3_first in Hrebased3_all, Hrebased3_common.
+    rewrite <- Hrebased3_first in Hrebased3_all, Hrebased3_common,
+      Hdecision4_before.
+    assert
+      (Hrebase3_decision_before_target :
+        rebase3_decision <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      subst rebase3_decision.
+      unfold cadence_public_recovery_completion_cutoff,
+        cadence_public_recovery_completion_base in Hdecision4_before.
+      pose proof
+        (Nat.le_max_r
+           (cadence_public_rebased_proposal_cutoff
+              GST conductor_open_lag
+              (acs_conductor_decision_first_slot
+                 conductor_config rebased3))
+           (cadence_public_rebased_decision_cutoff
+              GST conductor_open_lag
+              (acs_conductor_decision_first_slot
+                 conductor_config rebased3))).
+      pose proof
+        (Nat.le_max_l
+           (Nat.max
+              (cadence_public_rebased_proposal_cutoff
+                 GST conductor_open_lag
+                 (acs_conductor_decision_first_slot
+                    conductor_config rebased3))
+              (cadence_public_rebased_decision_cutoff
+                 GST conductor_open_lag
+                 (acs_conductor_decision_first_slot
+                    conductor_config rebased3)))
+           (slot_start network_delta
+              (acs_slot_at conductor_config
+                 (acs_conductor_decision_first_slot
+                    conductor_config rebased3 +
+                  acs_conductor_readiness_threshold conductor_config - 1)))).
+      lia.
+    }
+    assert
+      (Hrebase3_proposal_before_target :
+        rebase3_proposal <=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    {
+      subst rebase3_proposal rebase3_decision.
+      unfold cadence_public_rebased_decision_cutoff
+        in Hrebase3_decision_before_target.
+      lia.
+    }
     destruct
       (cadence_public_recovery_extend_stage_invariants
          (tr:=tr) (current_window:=2)
