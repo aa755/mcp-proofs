@@ -24362,6 +24362,26 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Trace-derived provenance for slots scheduled no later than [max_window].
+    The initial window is fixed by configuration; every later source carries
+    the ACS decision that selected its contiguous window.
+  *)
+  Definition cadence_public_slot_selected_through
+      (tr : list CadencePublicEventT)
+      (max_window candidate : nat) : Prop :=
+    In candidate
+      (acs_conductor_initial_window_slots conductor_config) \/
+    exists source_window source_pairs,
+      2 <= source_window /\
+      source_window <= max_window /\
+      cadence_public_acs_decision_seen tr source_window source_pairs /\
+      In candidate
+        (acs_conductor_window_slots
+           conductor_config
+           (acs_conductor_decision_first_slot
+              conductor_config source_pairs)).
+
+  (**
     If completion routing emits a noninitial ACS proposal, every slot that was
     already scheduled through the preceding window's readiness boundary is
     completed in the resulting Conductor state.  The proof follows the exact
@@ -24388,11 +24408,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -24429,7 +24446,7 @@ Section CadencePublicLiveness.
     induction mcp_outputs as [|mcp_output rest IH];
       intros conductor acs Henv Hnonoverlap Hhistory Hfrontier Hprevious
         Hwindow Hthreshold_positive Hthreshold_below
-        Hcandidate_in_window Hcandidate_before Hseen Hproposal.
+        Hcandidate_source Hcandidate_before Hseen Hproposal.
     {
       contradiction.
     }
@@ -24564,18 +24581,27 @@ Section CadencePublicLiveness.
           simpl.
           lia.
         }
+        destruct Hcandidate_source as
+          [Hcandidate_initial |
+           [source_window [source_pairs
+             [Hsource_two [Hsource_bound
+               [Hsource_seen Hcandidate_source]]]]]].
+        {
+          eapply cadence_public_history_initial_window_scheduled;
+            eauto.
+        }
         destruct
           (cadence_public_history_entered_windows_scheduled
-             Hmarked_history (window:=Nat.pred window) ltac:(lia)
-             Hprevious_entered)
+             Hmarked_history (window:=source_window) Hsource_two
+             ltac:(subst marked; simpl; lia))
           as [entered_pairs [Hentered_seen Hentered_scheduled]].
         pose proof
           (cadence_public_acs_decision_seen_agree
-             Henv Hentered_seen Hprevious)
+             Henv Hentered_seen Hsource_seen)
           as Hfirst_agree.
         apply Hentered_scheduled.
         rewrite Hfirst_agree.
-        exact Hcandidate_in_window.
+        exact Hcandidate_source.
       }
       assert
         (Hmarked_completed :
@@ -24724,11 +24750,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -24752,7 +24775,7 @@ Section CadencePublicLiveness.
       (acs_completed_slots (cls_conductor st')) = true.
   Proof using Type.
     intros Henv Hnonoverlap Hhistory Hfrontier Hprevious Hwindow
-      Hthreshold_positive Hthreshold_below Hcandidate_in_window
+      Hthreshold_positive Hthreshold_below Hcandidate_source
       Hcandidate_before Hfinish Hseen Hproposal.
     unfold cadence_finish_chorus_step in Hfinish.
     remember
@@ -24827,11 +24850,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -24864,7 +24884,7 @@ Section CadencePublicLiveness.
       (acs_completed_slots (cls_conductor st')) = true.
   Proof.
     intros Henv Hnonoverlap Hhistory Hfrontier Hprevious Hwindow
-      Hthreshold_positive Hthreshold_below Hcandidate_in_window
+      Hthreshold_positive Hthreshold_below Hcandidate_source
       Hcandidate_before Hhandler Hseen Hproposal.
     destruct msg as [chorus_msg | acs_msg];
       unfold cadence_honest_net_handler, cadence_honest_net_handler_full
@@ -24938,11 +24958,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -24968,7 +24985,7 @@ Section CadencePublicLiveness.
       (acs_completed_slots (cls_conductor st')) = true.
   Proof.
     intros Henv Hnonoverlap Hhistory Hfrontier Hprevious Hwindow
-      Hthreshold_positive Hthreshold_below Hcandidate_in_window
+      Hthreshold_positive Hthreshold_below Hcandidate_source
       Hcandidate_before Hhandler Hseen Hproposal.
     destruct inp as [proposal | input_now s mb cert];
       cbn [cadence_honest_input_handler] in Hhandler.
@@ -25038,11 +25055,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -25073,7 +25087,7 @@ Section CadencePublicLiveness.
       (acs_completed_slots (cls_conductor st')) = true.
   Proof.
     intros Henv Hnonoverlap Hhistory Hfrontier Hprevious Hwindow
-      Hthreshold_positive Hthreshold_below Hcandidate_in_window
+      Hthreshold_positive Hthreshold_below Hcandidate_source
       Hcandidate_before Hhandler Hseen Hproposal.
     destruct tm as [chorus_timer | open_slot | decision_window];
       cbn [cadence_honest_timer_handler] in Hhandler.
@@ -25167,11 +25181,8 @@ Section CadencePublicLiveness.
     0 < acs_conductor_readiness_threshold conductor_config ->
     acs_conductor_readiness_threshold conductor_config <
       acs_conductor_window_size conductor_config ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -25189,7 +25200,7 @@ Section CadencePublicLiveness.
         (acs_completed_slots (cls_conductor st')) = true.
   Proof.
     intros Henv Hnonoverlap Hhonest Hin_ev Hhistory Hfrontier Hprevious
-      Hwindow Hthreshold_positive Hthreshold_below Hcandidate_in_window
+      Hwindow Hthreshold_positive Hthreshold_below Hcandidate_source
       Hcandidate_before Hstep Hstate Hproposal.
     destruct
       (cadence_public_timed_step_output_matches_post_state
@@ -26230,11 +26241,8 @@ Section CadencePublicLiveness.
     cadence_public_acs_decision_seen
       tr (Nat.pred window) previous_pairs ->
     3 <= window ->
-    In candidate
-      (acs_conductor_window_slots
-         conductor_config
-         (acs_conductor_decision_first_slot
-            conductor_config previous_pairs)) ->
+    cadence_public_slot_selected_through
+      tr (Nat.pred window) candidate ->
     candidate <=
       acs_conductor_decision_first_slot
         conductor_config previous_pairs +
@@ -26242,7 +26250,7 @@ Section CadencePublicLiveness.
     cadence_slot_completed_by_time tr (te_time ev) v candidate.
   Proof using Type EqDecision1.
     intros Hexec Henv Hhonest Hin_ev Hproposal Hprevious Hwindow
-      Hcandidate_in_window Hcandidate_before.
+      Hcandidate_source Hcandidate_before.
     destruct
       (cadence_initialized_honest_event_pre_state
          (tr:=tr) (net:=net) ev v Hexec Hin_ev Hhonest)
@@ -26307,7 +26315,7 @@ Section CadencePublicLiveness.
          Hconductor_env Hnonoverlap Hhonest Hin_ev Hhistory Hfrontier
          Hprevious Hwindow
          (cadence_public_readiness_threshold_positive Henv)
-         Hthreshold_below Hcandidate_in_window Hcandidate_before
+         Hthreshold_below Hcandidate_source Hcandidate_before
          Hstep Hstate_before Hproposal)
       as [st_after [Hstate_after Hcandidate_completed]].
     assert
