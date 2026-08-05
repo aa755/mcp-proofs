@@ -27,6 +27,7 @@ Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_acs_theorem_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_conductor_periodic_config.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol.
+Require Import monad.proofs.consensus.mcp.mcp_cadence_protocol_proofs.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_parametricity.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_theorem_statements.
 Require Import monad.proofs.consensus.mcp.mcp_cadence_trace_observations.
@@ -23741,6 +23742,310 @@ Section CadencePublicLiveness.
     replace (S (length before) - length before) with 1 by lia.
     simpl.
     exact Hin.
+  Qed.
+
+  (**
+    In a reachable noninitial Conductor state, the numerical readiness slot is
+    exactly the boundary whose remaining schedule suffix is the configured
+    unready tail.  Thus readiness entails completion of every scheduled slot
+    no later than that boundary.
+  *)
+  Lemma cadence_public_ready_completes_through_current_readiness
+      (tr : list CadencePublicEventT)
+      (conductor : @AcsConductorState Validator)
+      (window : nat) (pairs : list (Validator * nat)) :
+    CadenceConductorSafetyEnvironment tr ->
+    cadence_acs_decisions_nonoverlap tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    acs_conductor_proposal_frontier_invariant
+      conductor_config conductor ->
+    2 <= window ->
+    acs_current_window conductor = window ->
+    cadence_public_acs_decision_seen tr window pairs ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    acs_conductor_readiness_threshold conductor_config <
+      acs_conductor_window_size conductor_config ->
+    acs_conductor_ready conductor_config conductor = true ->
+    forall candidate,
+      acs_conductor_member
+        candidate (acs_scheduled_slots conductor) = true ->
+      candidate <=
+        acs_conductor_decision_first_slot conductor_config pairs +
+        acs_conductor_readiness_threshold conductor_config - 1 ->
+      acs_conductor_member
+        candidate (acs_completed_slots conductor) = true.
+  Proof using Type.
+    intros Henv Hnonoverlap Hhistory Hfrontier Hwindow Hcurrent Hseen
+      Hthreshold_positive Hthreshold_below Hready candidate
+      Hcandidate_scheduled Hcandidate_before.
+    set
+      (first :=
+        acs_conductor_decision_first_slot conductor_config pairs).
+    set
+      (boundary :=
+        first + acs_conductor_readiness_threshold conductor_config - 1).
+    assert (Hfirst_positive : 0 < first).
+    {
+      subst first.
+      destruct Hseen as [v [ev [Hhonest [Hin Houtput]]]].
+      eapply cadence_conductor_safety_acs_decisions_positive;
+        eauto.
+    }
+    destruct
+      (cadence_public_history_entered_windows_scheduled
+         Hhistory (window:=window) Hwindow ltac:(lia))
+      as [entered_pairs [Hentered_seen Hentered_scheduled]].
+    assert
+      (Hentered_first :
+        acs_conductor_decision_first_slot
+          conductor_config entered_pairs = first).
+    {
+      subst first.
+      eapply cadence_public_acs_decision_seen_agree;
+        eauto.
+    }
+    assert
+      (Hboundary_in_window :
+        In boundary
+          (acs_conductor_window_slots conductor_config first)).
+    {
+      unfold acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete;
+        subst boundary;
+        lia.
+    }
+    assert
+      (Hboundary_scheduled :
+        acs_conductor_member
+          boundary (acs_scheduled_slots conductor) = true).
+    {
+      apply Hentered_scheduled.
+      rewrite Hentered_first.
+      exact Hboundary_in_window.
+    }
+    pose proof
+      (cadence_public_history_scheduled_slots_reached
+         Hhistory Hnonoverlap boundary Hboundary_scheduled)
+      as Hboundary_reached.
+    destruct
+      (scheduled_prefix_reaches_slot_decompose
+         boundary (acs_scheduled_slots conductor) Hboundary_reached)
+      as [before [after [Hscheduled Hbefore]]].
+    assert (Hnodup : List.NoDup (acs_scheduled_slots conductor)).
+    {
+      exact (proj2 (proj2 Hfrontier)).
+    }
+    assert (Hafter_nodup : List.NoDup after).
+    {
+      rewrite Hscheduled in Hnodup.
+      apply List.NoDup_app_remove_l in Hnodup.
+      inversion Hnodup.
+      assumption.
+    }
+    assert
+      (Hall_reached :
+        forall scheduled_slot,
+          acs_conductor_member
+            scheduled_slot (acs_scheduled_slots conductor) = true ->
+          scheduled_prefix_reaches_slot
+            scheduled_slot (acs_scheduled_slots conductor)).
+    {
+      intros scheduled_slot Hmember.
+      eapply cadence_public_history_scheduled_slots_reached;
+        eauto.
+    }
+    destruct
+      (cadence_public_history_current_window_bounds
+         Hhistory Hnonoverlap)
+      as [[Hinitial _Hinitial_bounds] |
+          [current_pairs [_Hcurrent_positive
+            [Hcurrent_seen Hcurrent_bounds]]]].
+    {
+      lia.
+    }
+    assert
+      (Hcurrent_first :
+        acs_conductor_decision_first_slot
+          conductor_config current_pairs = first).
+    {
+      rewrite Hcurrent in Hcurrent_seen.
+      subst first.
+      eapply cadence_public_acs_decision_seen_agree;
+        eauto.
+    }
+    set
+      (tail :=
+        acs_conductor_range_from
+          (S boundary)
+          (acs_conductor_window_size conductor_config -
+           acs_conductor_readiness_threshold conductor_config)).
+    assert (Hafter_in_tail : incl after tail).
+    {
+      intros later Hin_after.
+      assert
+        (Hlater_scheduled :
+          acs_conductor_member
+            later (acs_scheduled_slots conductor) = true).
+      {
+        apply cadence_acs_conductor_member_in_true.
+        rewrite Hscheduled.
+        apply in_or_app.
+        right.
+        simpl.
+        right.
+        exact Hin_after.
+      }
+      assert (Hboundary_later : boundary < later).
+      {
+        eapply scheduled_prefix_reaches_later_slot.
+        {
+          rewrite <- Hscheduled.
+          exact Hnodup.
+        }
+        {
+          exact Hin_after.
+        }
+        {
+          rewrite <- Hscheduled.
+          exact (Hall_reached later Hlater_scheduled).
+        }
+      }
+      pose proof (Hcurrent_bounds later Hlater_scheduled) as Hlater_upper.
+      unfold tail.
+      apply acs_conductor_range_from_in_bounds_complete;
+        rewrite Hcurrent_first in Hlater_upper;
+        subst boundary;
+        lia.
+    }
+    assert (Htail_in_after : incl tail after).
+    {
+      intros later Hin_tail.
+      assert
+        (Htail_bounds :
+          S boundary <= later <
+          S boundary +
+            (acs_conductor_window_size conductor_config -
+             acs_conductor_readiness_threshold conductor_config)).
+      {
+        unfold tail in Hin_tail.
+        exact
+          (acs_conductor_range_from_in_bounds
+             (S boundary)
+             (acs_conductor_window_size conductor_config -
+              acs_conductor_readiness_threshold conductor_config)
+             later Hin_tail).
+      }
+      assert
+        (Hlater_in_window :
+          In later
+            (acs_conductor_window_slots conductor_config first)).
+      {
+        unfold acs_conductor_window_slots.
+        apply acs_conductor_range_from_in_bounds_complete;
+          subst boundary;
+          lia.
+      }
+      assert
+        (Hlater_scheduled :
+          acs_conductor_member
+            later (acs_scheduled_slots conductor) = true).
+      {
+        apply Hentered_scheduled.
+        rewrite Hentered_first.
+        exact Hlater_in_window.
+      }
+      apply cadence_acs_conductor_member_true_in in Hlater_scheduled.
+      rewrite Hscheduled in Hlater_scheduled.
+      apply in_app_or in Hlater_scheduled.
+      destruct Hlater_scheduled as [Hin_before | Hin_boundary_after].
+      {
+        apply Forall_forall with (x:=later) in Hbefore;
+          try assumption.
+        lia.
+      }
+      simpl in Hin_boundary_after.
+      destruct Hin_boundary_after as [Heq | Hin_after].
+      {
+        subst later.
+        lia.
+      }
+      exact Hin_after.
+    }
+    assert (Htail_nodup : List.NoDup tail).
+    {
+      unfold tail.
+      apply acs_conductor_range_from_nodup.
+    }
+    assert (Hafter_length : length after = length tail).
+    {
+      pose proof
+        (List.NoDup_incl_length Hafter_nodup Hafter_in_tail)
+        as Hle.
+      pose proof
+        (List.NoDup_incl_length Htail_nodup Htail_in_after)
+        as Hge.
+      lia.
+    }
+    assert
+      (Htail_length :
+        length after =
+          acs_conductor_window_size conductor_config -
+          acs_conductor_readiness_threshold conductor_config).
+    {
+      rewrite Hafter_length.
+      unfold tail.
+      apply acs_conductor_range_from_length.
+    }
+    eapply
+      (acs_conductor_ready_completed_before_exact_tail
+         conductor before after boundary candidate).
+    {
+      exact Hscheduled.
+    }
+    {
+      exact Htail_length.
+    }
+    {
+      exact Hready.
+    }
+    pose proof Hcandidate_scheduled as Hcandidate_member.
+    apply cadence_acs_conductor_member_true_in in Hcandidate_scheduled.
+    rewrite Hscheduled in Hcandidate_scheduled.
+    apply in_app_or in Hcandidate_scheduled.
+    destruct Hcandidate_scheduled as [Hin_before | Hin_boundary_after].
+    {
+      apply in_or_app.
+      left.
+      exact Hin_before.
+    }
+    simpl in Hin_boundary_after.
+    destruct Hin_boundary_after as [Heq | Hin_after].
+    {
+      subst candidate.
+      apply in_or_app.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    exfalso.
+    assert (Hboundary_candidate : boundary < candidate).
+    {
+      eapply scheduled_prefix_reaches_later_slot.
+      {
+        rewrite <- Hscheduled.
+        exact Hnodup.
+      }
+      {
+        exact Hin_after.
+      }
+      {
+        rewrite <- Hscheduled.
+        exact (Hall_reached candidate Hcandidate_member).
+      }
+    }
+    subst boundary.
+    lia.
   Qed.
 
 End CadencePublicLiveness.
