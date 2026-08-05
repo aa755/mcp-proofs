@@ -22160,6 +22160,60 @@ Section CadencePublicLiveness.
     exact (conj Hvalid (conj Hdecisions Hagreement)).
   Qed.
 
+  (** Every honest callback represented by a common ACS decision has an
+      earlier local proposal to that same distributed ACS instance. *)
+  Lemma cadence_public_common_decision_all_honest_proposed
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    cadence_acs_all_honest_proposed_by_time
+      tr decision_cutoff window.
+  Proof.
+    intros Hexec Henv [_Hvalid [Hdecisions _Hagreement]] v Hhonest.
+    change (node_is_honest v = true) in Hhonest.
+    destruct (Hdecisions v Hhonest)
+      as [pairs_v [Hdecision _Hpermutation]].
+    destruct Hdecision as
+      [decision_ev
+        [Hin_decision [Hdecision_time Hdecision_output]]].
+    destruct
+      (cadence_public_acs_decision_has_prior_local_proposal
+         (tr:=tr) (net:=net) decision_ev (v:=v) window pairs_v
+         Hexec Hhonest Hin_decision Hdecision_output)
+      as [first_slot [proposal_ev
+        [Hin_proposal [Hproposal_before Hproposal_output]]]].
+    exists first_slot.
+    split.
+    {
+      pose proof
+        (cadence_public_honest_acs_proposal_after_initial_window
+           (tr:=tr) (net:=net) (v:=v) proposal_ev
+           window first_slot Hexec Henv Hhonest
+           Hin_proposal Hproposal_output)
+        as [_Hwindow Hpositive].
+      lia.
+    }
+    exists proposal_ev.
+    split.
+    {
+      exact Hin_proposal.
+    }
+    split.
+    {
+      eapply Nat.le_trans.
+      {
+        exact (Nat.lt_le_incl _ _ Hproposal_before).
+      }
+      exact Hdecision_time.
+    }
+    exact Hproposal_output.
+  Qed.
+
   (**
     The executable completion/Conductor step followed by the third-party ACS
     callback contract constructs the next recovery stage.  No callback is
