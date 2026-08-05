@@ -19943,6 +19943,99 @@ Section CadencePublicLiveness.
       In stage stages ->
       2 <= cprs_window stage <= current_window.
 
+  (** The executable Conductor history supplies one witnessed ACS decision for
+      every window that the local state has entered.  The cutoffs are irrelevant
+      for this structural use of recovery stages, so they are set to zero. *)
+  Lemma cadence_public_history_has_recovery_stages
+      (tr : list CadencePublicEventT)
+      (conductor : AcsConductorState) :
+    CadenceConductorPublicHistory tr conductor ->
+    exists stages,
+      cadence_public_recovery_stages_cover_through
+        (acs_current_window conductor) stages /\
+      cadence_public_recovery_stages_seen tr stages /\
+      cadence_public_recovery_stages_no_later_than
+        (acs_current_window conductor) stages.
+  Proof using Type.
+    intros Hhistory.
+    assert
+      (Hbuild :
+        forall current_window,
+          (forall window,
+            2 <= window <= current_window ->
+            exists pairs,
+              cadence_public_acs_decision_seen tr window pairs) ->
+          exists stages,
+            cadence_public_recovery_stages_cover_through
+              current_window stages /\
+            cadence_public_recovery_stages_seen tr stages /\
+            cadence_public_recovery_stages_no_later_than
+              current_window stages).
+    {
+      induction current_window as [|current_window IH]; intros Hseen.
+      {
+        exists [].
+        split.
+        - intros window Hwindow. lia.
+        - split.
+          + intros stage Hstage. contradiction.
+          + intros stage Hstage. contradiction.
+      }
+      destruct (decide (2 <= S current_window)) as [Hcurrent | Hbefore_two].
+      2: {
+        exists [].
+        split.
+        - intros window Hwindow. lia.
+        - split.
+          + intros stage Hstage. contradiction.
+          + intros stage Hstage. contradiction.
+      }
+      destruct
+        (IH
+           (fun window Hwindow =>
+             Hseen window ltac:(lia)))
+        as [stages [Hcovers [Hstages_seen Hstages_bounded]]].
+      destruct (Hseen (S current_window) ltac:(lia))
+        as [pairs Hpairs_seen].
+      set
+        (stage :=
+          {| cprs_window := S current_window;
+             cprs_proposal_cutoff := 0;
+             cprs_decision_cutoff := 0;
+             cprs_pairs := pairs |}).
+      exists (stage :: stages).
+      split.
+      - intros window Hwindow.
+        destruct (decide (window = S current_window)) as [Heq | Hneq].
+        + subst window.
+          exists stage.
+          split; simpl; auto.
+        + destruct (Hcovers window ltac:(lia)) as [old [Hin Hold]].
+          exists old.
+          split; simpl; auto.
+      - split.
+        + intros candidate Hcandidate.
+          simpl in Hcandidate.
+          destruct Hcandidate as [Heq | Hin].
+          * subst candidate.
+            exact Hpairs_seen.
+          * exact (Hstages_seen candidate Hin).
+        + intros candidate Hcandidate.
+          simpl in Hcandidate.
+          destruct Hcandidate as [Heq | Hin].
+          * subst candidate. subst stage. simpl. lia.
+          * pose proof (Hstages_bounded candidate Hin). lia.
+    }
+    apply Hbuild.
+    intros window Hwindow.
+    destruct
+      (cadence_public_history_entered_windows_scheduled
+         Hhistory (window:=window) (proj1 Hwindow) (proj2 Hwindow))
+      as [pairs [Hseen _Hscheduled]].
+    exists pairs.
+    exact Hseen.
+  Qed.
+
   Definition cadence_public_recovery_completion_base
       (proposal_cutoff decision_cutoff : GlobalTime)
       (pairs : list (Validator * nat)) : GlobalTime :=
@@ -24380,6 +24473,63 @@ Section CadencePublicLiveness.
            conductor_config
            (acs_conductor_decision_first_slot
               conductor_config source_pairs)).
+
+  (** Every member of the finite readiness cover is sourced by either the
+      configured initial window or one of the witnessed ACS decisions. *)
+  Lemma cadence_public_recovery_completion_slot_selected_through
+      (tr : list CadencePublicEventT)
+      (current_window : nat)
+      (stages : list CadencePublicRecoveryStage)
+      (candidate : nat) :
+    acs_conductor_readiness_threshold conductor_config <
+      acs_conductor_window_size conductor_config ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    In candidate
+      (cadence_public_recovery_completion_slots
+         current_window stages) ->
+    cadence_public_slot_selected_through
+      tr current_window candidate.
+  Proof using Type.
+    intros Hthreshold Hseen Hbounded Hcandidate.
+    unfold cadence_public_recovery_completion_slots in Hcandidate.
+    apply in_app_iff in Hcandidate.
+    destruct Hcandidate as [Hinitial | Hselected].
+    {
+      left.
+      exact Hinitial.
+    }
+    apply in_flat_map in Hselected.
+    destruct Hselected as [stage [Hstage Hcandidate]].
+    right.
+    exists (cprs_window stage), (cprs_pairs stage).
+    repeat split.
+    - exact (proj1 (Hbounded stage Hstage)).
+    - exact (proj2 (Hbounded stage Hstage)).
+    - exact (Hseen stage Hstage).
+    - unfold cadence_public_recovery_stage_completion_slots in Hcandidate.
+      destruct
+        (bool_decide (cprs_window stage = current_window)) eqn:Heq.
+      + unfold acs_conductor_window_slots.
+        apply acs_conductor_range_from_in_bounds_complete.
+        * exact
+            (proj1
+               (acs_conductor_range_from_in_bounds
+                  (acs_conductor_decision_first_slot
+                     conductor_config (cprs_pairs stage))
+                  (acs_conductor_readiness_threshold conductor_config)
+                  candidate Hcandidate)).
+        * pose proof
+            (proj2
+               (acs_conductor_range_from_in_bounds
+                  (acs_conductor_decision_first_slot
+                     conductor_config (cprs_pairs stage))
+                  (acs_conductor_readiness_threshold conductor_config)
+                  candidate Hcandidate)).
+          lia.
+      + exact Hcandidate.
+  Qed.
 
   (**
     If completion routing emits a noninitial ACS proposal, every slot that was
