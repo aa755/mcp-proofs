@@ -19510,6 +19510,56 @@ Section CadencePublicLiveness.
       cadence_public_acs_decision_seen
         tr (cprs_window stage) (cprs_pairs stage).
 
+  Definition cadence_public_recovery_stage_live
+      (tr : list CadencePublicEventT)
+      (stage : CadencePublicRecoveryStage) : Prop :=
+    cadence_acs_all_honest_proposed_by_time
+      tr (cprs_proposal_cutoff stage) (cprs_window stage) /\
+    cadence_acs_common_decision_by
+      tr (cprs_proposal_cutoff stage) (cprs_decision_cutoff stage)
+      (cprs_window stage) (cprs_pairs stage).
+
+  Definition cadence_public_recovery_stages_live
+      (tr : list CadencePublicEventT)
+      (stages : list CadencePublicRecoveryStage) : Prop :=
+    forall stage,
+      In stage stages ->
+      cadence_public_recovery_stage_live tr stage.
+
+  Definition cadence_public_recovery_stages_bounded_by
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (stages : list CadencePublicRecoveryStage) : Prop :=
+    forall stage,
+      In stage stages ->
+      cprs_proposal_cutoff stage <= proposal_cutoff /\
+      cprs_decision_cutoff stage <= decision_cutoff.
+
+  Definition cadence_public_recovery_stages_no_later_than
+      (current_window : nat)
+      (stages : list CadencePublicRecoveryStage) : Prop :=
+    forall stage,
+      In stage stages ->
+      2 <= cprs_window stage <= current_window.
+
+  Definition cadence_public_recovery_completion_base
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (pairs : list (Validator * nat)) : GlobalTime :=
+    Nat.max
+      (Nat.max proposal_cutoff decision_cutoff)
+      (slot_start network_delta
+         (acs_slot_at conductor_config
+            (acs_conductor_decision_first_slot conductor_config pairs +
+             acs_conductor_readiness_threshold conductor_config - 1))).
+
+  Definition cadence_public_recovery_completion_cutoff
+      (conductor_open_lag mvba_latency : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (pairs : list (Validator * nat)) : GlobalTime :=
+    cadence_public_recovery_completion_base
+      proposal_cutoff decision_cutoff pairs +
+    cadence_open_to_complete_bound
+      phase_gap conductor_open_lag mvba_latency.
+
   Lemma cadence_public_recovery_stage_slot_in_completion_cover
       (current_window : nat)
       (stages : list CadencePublicRecoveryStage)
@@ -19643,6 +19693,93 @@ Section CadencePublicLiveness.
       unfold acs_conductor_window_slots.
       rewrite <- Hsource_first.
       exact Hsource_slot.
+    }
+  Qed.
+
+  Lemma cadence_public_recovery_stage_completion_slot_bounds
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (current_pairs : list (Validator * nat))
+      (stage : CadencePublicRecoveryStage) (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_public_acs_decision_seen
+      tr (cprs_window stage) (cprs_pairs stage) ->
+    2 <= cprs_window stage <= current_window ->
+    In slot_no
+      (cadence_public_recovery_stage_completion_slots
+         current_window stage) ->
+    0 < slot_no /\
+    slot_no <=
+      acs_conductor_decision_first_slot conductor_config current_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hthreshold_positive Hcurrent_seen Hstage_seen
+      Hstage_window Hslot.
+    unfold cadence_public_recovery_stage_completion_slots in Hslot.
+    destruct (bool_decide (cprs_window stage = current_window)) eqn:Heq.
+    {
+      apply bool_decide_eq_true in Heq.
+      subst current_window.
+      pose proof
+        (cadence_public_acs_decision_seen_agree
+           Henv Hstage_seen Hcurrent_seen)
+        as Hfirst.
+      pose proof
+        (acs_conductor_range_from_in_bounds
+           (acs_conductor_decision_first_slot
+              conductor_config (cprs_pairs stage))
+           (acs_conductor_readiness_threshold conductor_config)
+           slot_no Hslot)
+        as [Hlower Hupper].
+      assert
+        (Hfirst_positive :
+          0 < acs_conductor_decision_first_slot
+                conductor_config (cprs_pairs stage)).
+      {
+        destruct Hstage_seen as
+          [v [ev [Hhonest [Hin_ev Hdecision]]]].
+        eapply cadence_conductor_safety_acs_decisions_positive;
+          eauto.
+      }
+      split;
+        lia.
+    }
+    {
+      apply bool_decide_eq_false in Heq.
+      assert (Hstage_before : cprs_window stage < current_window) by lia.
+      pose proof
+        (cadence_public_acs_decision_first_slots_ordered_seen
+           (tr:=tr) (net:=net)
+           (window1:=cprs_window stage) (window2:=current_window)
+           (pairs1:=cprs_pairs stage) (pairs2:=current_pairs)
+           Hexec Henv (proj1 Hstage_window) Hstage_before
+           Hstage_seen Hcurrent_seen)
+        as Hfirst_ordered.
+      unfold acs_conductor_window_slots in Hslot.
+      pose proof
+        (acs_conductor_range_from_in_bounds
+           (acs_conductor_decision_first_slot
+              conductor_config (cprs_pairs stage))
+           (acs_conductor_window_size conductor_config)
+           slot_no Hslot)
+        as [Hlower Hupper].
+      assert
+        (Hfirst_positive :
+          0 < acs_conductor_decision_first_slot
+                conductor_config (cprs_pairs stage)).
+      {
+        destruct Hstage_seen as
+          [v [ev [Hhonest [Hin_ev Hdecision]]]].
+        eapply cadence_conductor_safety_acs_decisions_positive;
+          eauto.
+      }
+      split;
+        lia.
     }
   Qed.
 
