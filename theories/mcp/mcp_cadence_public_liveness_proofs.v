@@ -33630,4 +33630,233 @@ Section CadencePublicLiveness.
     eapply IH; eassumption.
   Qed.
 
+  Lemma cadence_public_mcp_net_handler_completed_resolved_log_contains
+      (now : LocalTime) (me src : Validator)
+      (msg : @McpMessage
+        Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert)
+      (st st' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (MOutputCompleted slot_no) outputs ->
+    S (last_log_slot_number (mls_log st)) <= slot_no ->
+    slot_number_skipped slot_no (mls_skipped_slots st) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log st)) <= lower ->
+      lower < slot_no ->
+      slot_number_resolved lower
+        (slot_no :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outputs /\
+      In (MOutputLog log) outputs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover Hhandler Hcompleted Hnext Hnot_skipped Hresolved.
+    pose proof
+      (@mcp_honest_net_handler_completed_output_message_source
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+         cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+         cadence_valid_fallback_vote cadence_valid_mvba_input
+         cadence_try_fast_metablock cadence_try_fast_commit_certificate
+         cadence_try_fallback_metablock
+         now me src msg st st' outputs sent slot_no Hhandler Hcompleted)
+      as Hsource.
+    destruct Hsource as
+      [[s [mb [cert Hmessage]]]
+      | [[commit_vote Hmessage]
+        | [[s [entries [cert Hmessage]]]
+          | [[fallback_vote Hmessage]
+            | [s [entries [cert Hmessage]]]]]]].
+    all:
+      pose proof
+        (@mcp_liveness_honest_net_handler_effective
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _ _ _ _ _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src msg
+           (erm_src (effective_received_message src msg)) _
+           st st' outputs sent eq_refl Hmessage Hhandler)
+        as Heffective.
+    {
+      eapply mcp_honest_net_handler_commit_completed_log_contains;
+        eassumption.
+    }
+    {
+      eapply mcp_honest_net_handler_commit_vote_completed_log_contains;
+        eassumption.
+    }
+    {
+      eapply mcp_honest_net_handler_fast_commit_qc_completed_log_contains;
+        eassumption.
+    }
+    {
+      eapply
+        mcp_honest_net_handler_fallback_commit_vote_completed_log_contains;
+        eassumption.
+    }
+    eapply mcp_honest_net_handler_fallback_commit_qc_completed_log_contains;
+      eassumption.
+  Qed.
+
+  Lemma
+    cadence_public_mcp_net_handler_completed_resolved_retained_log_contains
+      (now : LocalTime) (me src : Validator)
+      (msg : @McpMessage
+        Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert)
+      (st st' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert))
+      (completed_slot target_slot : nat)
+      (pv : @ProposalVector Validator Payload) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (MOutputCompleted completed_slot) outputs ->
+    target_slot <> completed_slot ->
+    slot_number (pv_slot pv) = target_slot ->
+    finalized_vector_for_slot target_slot (mls_finalized_vectors st) =
+      Some pv ->
+    S (last_log_slot_number (mls_log st)) <= target_slot ->
+    slot_number_completed target_slot
+      (completed_slot :: mls_completed_slots st) = true ->
+    slot_number_skipped target_slot (mls_skipped_slots st) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log st)) <= lower ->
+      lower < target_slot ->
+      slot_number_resolved lower
+        (completed_slot :: mls_completed_slots st)
+        (mls_skipped_slots st) = true) ->
+    exists log,
+      In (MOutputLog log) outputs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover Hhandler Hcompleted Hneq Hpv_slot Hfound Hnext
+      Htarget_completed Hnot_skipped Hresolved.
+    pose proof
+      (@mcp_honest_net_handler_completed_output_message_source
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _ _ _ _ _
+         validators phase_gap
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+         cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+         cadence_valid_fallback_vote cadence_valid_mvba_input
+         cadence_try_fast_metablock cadence_try_fast_commit_certificate
+         cadence_try_fallback_metablock
+         now me src msg st st' outputs sent completed_slot
+         Hhandler Hcompleted)
+      as Hsource.
+    destruct Hsource as
+      [[s [mb [cert Hmessage]]]
+      | [[commit_vote Hmessage]
+        | [[s [entries [cert Hmessage]]]
+          | [[fallback_vote Hmessage]
+            | [s [entries [cert Hmessage]]]]]]].
+    all:
+      pose proof
+        (@mcp_liveness_honest_net_handler_effective
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _ _ _ _ _
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src msg
+           (erm_src (effective_received_message src msg)) _
+           st st' outputs sent eq_refl Hmessage Hhandler)
+        as Heffective.
+    {
+      eapply mcp_honest_net_handler_commit_completed_log_contains_retained_vector;
+        eassumption.
+    }
+    {
+      eapply
+        mcp_honest_net_handler_commit_vote_completed_log_contains_retained_vector;
+        eassumption.
+    }
+    {
+      eapply
+        mcp_honest_net_handler_fast_commit_qc_completed_log_contains_retained_vector;
+        eassumption.
+    }
+    {
+      eapply
+        mcp_honest_net_handler_fallback_commit_vote_completed_log_contains_retained_vector;
+        eassumption.
+    }
+    eapply
+      mcp_honest_net_handler_fallback_commit_qc_completed_log_contains_retained_vector;
+      eassumption.
+  Qed.
+
 End CadencePublicLiveness.
