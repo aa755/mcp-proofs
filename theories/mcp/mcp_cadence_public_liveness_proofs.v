@@ -15263,6 +15263,348 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    The executable schedule-search rule cannot jump beyond a positive target
+    slot whose start has not yet passed.  If the target is after the current
+    window, either the rule returns the immediate successor of that window or
+    its configured least not-yet-started slot; oracle minimality bounds both
+    cases by [target_slot].
+  *)
+  Lemma cadence_public_next_estimate_at_most_target
+      (st : @AcsConductorState Validator)
+      (now : LocalTime) (target_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    0 < target_slot ->
+    acs_conductor_current_last st < target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    acs_conductor_next_estimate conductor_config st now <= target_slot.
+  Proof.
+    intros Horacle Htarget_positive Hcurrent_before Htime.
+    pose proof (Horacle now)
+      as [Hcandidate_positive
+        [Hcandidate_start Hcandidate_minimal]].
+    unfold acs_conductor_next_estimate.
+    case_bool_decide as Hcandidate_before.
+    {
+      lia.
+    }
+    {
+      assert
+        (Hcandidate_target :
+          acs_first_slot_starting_at_or_after conductor_config now <=
+            target_slot).
+      {
+        apply Nat.nlt_ge.
+        intros Htarget_before_candidate.
+        pose proof
+          (Hcandidate_minimal
+             target_slot Htarget_positive Htarget_before_candidate)
+          as Htarget_start.
+        lia.
+      }
+      exact Hcandidate_target.
+    }
+  Qed.
+
+  Lemma cadence_public_maybe_propose_at_most_target
+      (now : LocalTime) (st st' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot target_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    0 < target_slot ->
+    acs_conductor_current_last st < target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    acs_conductor_maybe_propose conductor_config now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    first_slot <= target_slot.
+  Proof.
+    intros Horacle Htarget_positive Hcurrent_before Htime Hpropose Hout.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    destruct
+      (acs_conductor_ready conductor_config st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st))).
+    {
+      inversion Hpropose; subst outputs st'; clear Hpropose.
+      simpl in Hout.
+      destruct Hout as [Hout | []].
+      inversion Hout; subst window first_slot.
+      eapply cadence_public_next_estimate_at_most_target;
+        eassumption.
+    }
+    {
+      inversion Hpropose; subst outputs st'; clear Hpropose.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_public_after_completion_proposal_at_most_target
+      (completed_slot now : nat)
+      (st st' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot target_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    0 < target_slot ->
+    acs_conductor_current_last st < target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    first_slot <= target_slot.
+  Proof.
+    intros Horacle Htarget_positive Hcurrent_before Htime Hcompletion Hout.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot completed_slot (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs st'; clear Hcompletion.
+    apply in_app_or in Hout.
+    destruct Hout as [Hout | Hout].
+    {
+      eapply
+        (cadence_public_maybe_propose_at_most_target
+           marked window first_slot).
+      {
+        exact Horacle.
+      }
+      {
+        exact Htarget_positive.
+      }
+      {
+        change (acs_conductor_current_last st < target_slot).
+        exact Hcurrent_before.
+      }
+      {
+        exact Htime.
+      }
+      {
+        exact Hpropose.
+      }
+      {
+        exact Hout.
+      }
+    }
+    {
+      exfalso.
+      eapply acs_conductor_maybe_enter_pending_no_propose;
+        eauto.
+    }
+  Qed.
+
+  (**
+    The initial recovery proposal may skip slots that became stale before GST,
+    but it cannot skip a positive target slot whose start is still in the
+    future.  At the event that emits the window-two proposal, public Conductor
+    history identifies the current last slot with the end of the initial
+    window.  The configured least-not-yet-started-slot oracle then bounds the
+    emitted estimate by [target_slot].
+  *)
+  Lemma cadence_public_feed_chorus_completions_window_two_at_most
+      (tr : list CadencePublicEventT)
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs :
+        list (@McpOutput Validator Payload Root Sig))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (first_slot target_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    CadenceConductorSafetyEnvironment tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    acs_conductor_window_size conductor_config < target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    (forall decision_window pairs,
+      In
+        (COutputAcs (CAcsOutputDecided decision_window pairs))
+        (cr_outputs
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCertT MvbaCert _
+              validators conductor_config acs_decision_delay me now
+              mcp_outputs conductor acs)) ->
+      cadence_public_acs_decision_seen
+        tr decision_window pairs) ->
+    In
+      (COutputConductor
+         (AcsCOutputAcsPropose 2 first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert _
+            validators conductor_config acs_decision_delay me now
+            mcp_outputs conductor acs)) ->
+    first_slot <= target_slot.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|mcp_output rest IH];
+      intros conductor acs Horacle Henv Hhistory Htarget_after
+        Htarget_time Hseen Hproposal.
+    {
+      contradiction.
+    }
+    destruct mcp_output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions] in Hproposal |- *;
+      try (eapply IH; eauto; fail).
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input] in Hproposal |- *.
+    rewrite Hcompletion in Hproposal.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         conductor_outputs conductor_after acs)
+      as routed_conductor eqn:Hrouted.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         rest
+         (cr_conductor routed_conductor)
+         (cr_acs routed_conductor))
+      as routed_rest eqn:Hrest.
+    change
+      (In
+         (COutputConductor (AcsCOutputAcsPropose 2 first_slot))
+         (cr_outputs routed_conductor ++ cr_outputs routed_rest))
+      in Hproposal.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      assert
+        (Hconductor_proposal :
+          In
+            (AcsCOutputAcsPropose 2 first_slot)
+            conductor_outputs).
+      {
+        rewrite Hrouted in Hproposal.
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      pose proof
+        (acs_conductor_after_completion_output_next_window
+           conductor_config completed_slot now conductor
+           (conductor':=conductor_after)
+           (outputs:=conductor_outputs)
+           2 first_slot Hcompletion Hconductor_proposal)
+        as Hnext_window.
+      destruct
+        (cadence_public_history_current_last Hhistory)
+        as [[Hinitial_window Hinitial_last] |
+            [current_pairs
+              [Hcurrent_window [Hcurrent_seen Hcurrent_last]]]].
+      {
+        eapply
+          (cadence_public_after_completion_proposal_at_most_target
+             completed_slot conductor 2 first_slot).
+        {
+          exact Horacle.
+        }
+        {
+          lia.
+        }
+        {
+          rewrite Hinitial_last.
+          exact Htarget_after.
+        }
+        {
+          exact Htarget_time.
+        }
+        {
+          exact Hcompletion.
+        }
+        {
+          exact Hconductor_proposal.
+        }
+      }
+      {
+        lia.
+      }
+    }
+    {
+      eapply
+        (IH
+           (cr_conductor routed_conductor)
+           (cr_acs routed_conductor));
+        try eassumption.
+      {
+        rewrite Hrouted.
+        eapply cadence_route_conductor_outputs_public_history.
+        {
+          exact Henv.
+        }
+        {
+          eapply acs_conductor_public_history_after_completion.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhistory.
+          }
+          {
+            exact Hcompletion.
+          }
+        }
+        {
+          intros decision_window pairs Hin.
+          apply Hseen.
+          cbn
+            [cadence_feed_chorus_completions
+             acs_conductor_handle_input].
+          rewrite Hcompletion.
+          apply in_or_app.
+          left.
+          exact Hin.
+        }
+      }
+      {
+        intros decision_window pairs Hin.
+        apply Hseen.
+        cbn
+          [cadence_feed_chorus_completions
+           acs_conductor_handle_input].
+        rewrite Hcompletion.
+        apply in_or_app.
+        right.
+        rewrite <- Hrouted.
+        exact Hin.
+      }
+      {
+        rewrite Hrest in Hproposal.
+        exact Hproposal.
+      }
+    }
+  Qed.
+
+  (**
     Before the last slot of the preceding window starts, the executable
     Conductor cannot jump over a slot when proposing the successor window.
     The recursion follows the concrete list of Chorus completion outputs:
@@ -17114,50 +17456,6 @@ Section CadencePublicLiveness.
          (Hhigh_source Hhigh_honest))
       as Hhigh.
     lia.
-  Qed.
-
-  (**
-    The executable schedule-search rule cannot jump beyond a positive target
-    slot whose start has not yet passed.  If the target is after the current
-    window, either the rule returns the immediate successor of that window or
-    its configured least not-yet-started slot; oracle minimality bounds both
-    cases by [target_slot].
-  *)
-  Lemma cadence_public_next_estimate_at_most_target
-      (st : @AcsConductorState Validator)
-      (now : LocalTime) (target_slot : nat) :
-    @acs_conductor_first_slot_oracle_correct
-      Validator conductor_config ->
-    0 < target_slot ->
-    acs_conductor_current_last st < target_slot ->
-    now <= acs_conductor_slot_start conductor_config target_slot ->
-    acs_conductor_next_estimate conductor_config st now <= target_slot.
-  Proof.
-    intros Horacle Htarget_positive Hcurrent_before Htime.
-    pose proof (Horacle now)
-      as [Hcandidate_positive
-        [Hcandidate_start Hcandidate_minimal]].
-    unfold acs_conductor_next_estimate.
-    case_bool_decide as Hcandidate_before.
-    {
-      lia.
-    }
-    {
-      assert
-        (Hcandidate_target :
-          acs_first_slot_starting_at_or_after conductor_config now <=
-            target_slot).
-      {
-        apply Nat.nlt_ge.
-        intros Htarget_before_candidate.
-        pose proof
-          (Hcandidate_minimal
-             target_slot Htarget_positive Htarget_before_candidate)
-          as Htarget_start.
-        lia.
-      }
-      exact Hcandidate_target.
-    }
   Qed.
 
   (**
