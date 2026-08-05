@@ -31670,4 +31670,296 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** One trace event that resolves [slot_no] for [v].  Completion resolves it
+      directly.  A higher opening resolves it only when no opening or
+      completion of [slot_no] has occurred by that event. *)
+  Definition cadence_public_slot_resolution_event
+      (tr : list CadencePublicEventT) (v : Validator)
+      (slot_no : nat) (ev : CadencePublicEventT) : Prop :=
+    cadence_chorus_event_outputs v (MOutputCompleted slot_no) ev \/
+    exists opened,
+      slot_no < slot_number opened /\
+      cadence_chorus_event_outputs v (MOutputOpened opened) ev /\
+      ( ~ exists lower ev_lower,
+          slot_number lower = slot_no /\
+          In ev_lower tr /\
+          te_time ev_lower <= te_time ev /\
+          cadence_chorus_event_outputs
+            v (MOutputOpened lower) ev_lower) /\
+      ~ exists ev_completed,
+          In ev_completed tr /\
+          te_time ev_completed <= te_time ev /\
+          cadence_chorus_event_outputs
+            v (MOutputCompleted slot_no) ev_completed.
+
+  Lemma cadence_public_slot_resolved_event_witness
+      (tr : list CadencePublicEventT) (deadline : GlobalTime)
+      (v : Validator) (slot_no : nat) :
+    cadence_slot_resolved_by_time tr deadline v slot_no ->
+    exists ev,
+      In ev tr /\
+      te_time ev <= deadline /\
+      cadence_public_slot_resolution_event tr v slot_no ev.
+  Proof using Type.
+    intros [Hcompleted | Hskipped].
+    {
+      destruct Hcompleted as [ev [Hin [Htime Houtput]]].
+      exists ev.
+      repeat split; try assumption.
+      left.
+      exact Houtput.
+    }
+    destruct Hskipped as [opened [ev
+      [Hlower [Hin [Htime [Houtput [Hnot_opened Hnot_completed]]]]]]].
+    exists ev.
+    repeat split; try assumption.
+    right.
+    exists opened.
+    repeat split; assumption.
+  Qed.
+
+  Lemma cadence_public_resolved_slots_event_witnesses_with_sources
+      (tr : list CadencePublicEventT) (deadline : GlobalTime)
+      (v : Validator) (slots : list nat) :
+    (forall slot_no,
+      In slot_no slots ->
+      cadence_slot_resolved_by_time tr deadline v slot_no) ->
+    exists events,
+      (forall slot_no,
+        In slot_no slots ->
+        exists ev,
+          In ev events /\
+          cadence_public_slot_resolution_event tr v slot_no ev) /\
+      (forall ev,
+        In ev events ->
+        In ev tr /\
+        te_time ev <= deadline /\
+        exists slot_no,
+          In slot_no slots /\
+          cadence_public_slot_resolution_event tr v slot_no ev).
+  Proof using Type.
+    induction slots as [|slot_no rest IH]; intros Hresolved.
+    {
+      exists [].
+      split; intros; contradiction.
+    }
+    destruct
+      (cadence_public_slot_resolved_event_witness
+         (tr:=tr) (deadline:=deadline) (v:=v) (slot_no:=slot_no)
+         (Hresolved slot_no (or_introl eq_refl)))
+      as [ev [Hin_ev [Htime_ev Hresolution_ev]]].
+    destruct IH as [events [Hevents_witness Hevents_sources]].
+    {
+      intros lower Hin_lower.
+      apply Hresolved.
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exists (ev :: events).
+    split.
+    {
+      intros lower [Heq | Hin_lower].
+      {
+        subst lower.
+        exists ev.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        exact Hresolution_ev.
+      }
+      destruct (Hevents_witness lower Hin_lower)
+        as [ev_lower [Hin_event Hresolution]].
+      exists ev_lower.
+      split.
+      {
+        simpl.
+        right.
+        exact Hin_event.
+      }
+      exact Hresolution.
+    }
+    intros ev' [Heq | Hin_events].
+    {
+      subst ev'.
+      split; [exact Hin_ev |].
+      split; [exact Htime_ev |].
+      exists slot_no.
+      split.
+      {
+        simpl.
+        left.
+        reflexivity.
+      }
+      exact Hresolution_ev.
+    }
+    destruct (Hevents_sources ev' Hin_events)
+      as [Hin_trace [Htime [lower [Hin_lower Hresolution]]]].
+    split; [exact Hin_trace |].
+    split; [exact Htime |].
+    exists lower.
+    split.
+    {
+      simpl.
+      right.
+      exact Hin_lower.
+    }
+    exact Hresolution.
+  Qed.
+
+  (** Split the execution at the latest event among the target completion and
+      one resolution witness for each positive lower slot. *)
+  Lemma cadence_public_completed_prefix_latest_split
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (deadline : GlobalTime) (v : Validator) (target_slot : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    cadence_slot_completed_by_time tr deadline v target_slot ->
+    (forall lower,
+      0 < lower ->
+      lower < target_slot ->
+      cadence_slot_resolved_by_time tr deadline v lower) ->
+    exists latest all_events ev_completed pre post net_before net_after
+      (st_before : CadenceLocalStateT),
+      In latest all_events /\
+      In latest tr /\
+      te_time latest <= deadline /\
+      In ev_completed all_events /\
+      In ev_completed tr /\
+      cadence_chorus_event_outputs
+        v (MOutputCompleted target_slot) ev_completed /\
+      (forall ev,
+        In ev all_events ->
+        te_time ev <= te_time latest) /\
+      (forall lower,
+        0 < lower ->
+        lower < target_slot ->
+        exists ev,
+          In ev all_events /\
+          cadence_public_slot_resolution_event tr v lower ev) /\
+      (forall ev,
+        In ev all_events ->
+        In ev tr /\
+        te_time ev <= deadline /\
+        (ev = ev_completed \/
+         exists lower,
+           0 < lower /\
+           lower < target_slot /\
+           cadence_public_slot_resolution_event tr v lower ev)) /\
+      tr = pre ++ latest :: post /\
+      @timed_step_star CadencePublicTimedParamsT
+        (@timed_init_network CadencePublicTimedParamsT) net_before pre /\
+      @timed_step CadencePublicTimedParamsT
+        net_before net_after latest /\
+      @timed_step_star CadencePublicTimedParamsT
+        net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before.
+  Proof using Type.
+    intros Hexec Hhonest Hcompleted Hresolved.
+    destruct Hcompleted as
+      [ev_completed [Hin_completed [Htime_completed Hout_completed]]].
+    destruct
+      (cadence_public_resolved_slots_event_witnesses_with_sources
+         (tr:=tr) (deadline:=deadline) (v:=v)
+         (slots:=seq 1 (target_slot - 1)))
+      as [prefix_events [Hprefix_witness Hprefix_sources]].
+    {
+      intros lower Hin_lower.
+      apply List.in_seq in Hin_lower.
+      apply Hresolved; lia.
+    }
+    destruct
+      (@timed_event_list_latest
+         CadencePublicTimedParamsT (ev_completed :: prefix_events)
+         ltac:(discriminate))
+      as [latest [Hin_latest Hlatest]].
+    assert (Hlatest_trace : In latest tr /\ te_time latest <= deadline).
+    {
+      destruct Hin_latest as [Heq | Hin_prefix].
+      {
+        subst latest.
+        split; assumption.
+      }
+      destruct (Hprefix_sources latest Hin_prefix)
+        as [Hin_trace [Htime _Hsource]].
+      split; assumption.
+    }
+    destruct
+      (@timed_step_star_event_step
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net tr latest Hexec (proj1 Hlatest_trace))
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_timed_step_star_preserves_honest_state_shape_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hprefix Hinit_state)
+      as [st_before Hstate_before].
+    exists latest, (ev_completed :: prefix_events), ev_completed.
+    exists pre, post, net_before, net_after, st_before.
+    repeat split; try assumption.
+    {
+      simpl.
+      left.
+      reflexivity.
+    }
+    {
+      exact Hlatest.
+    }
+    {
+      intros lower Hpositive Hlower.
+      destruct
+        (Hprefix_witness lower ltac:(apply List.in_seq; lia))
+        as [ev [Hin_event Hresolution]].
+      exists ev.
+      split.
+      {
+        simpl.
+        right.
+        exact Hin_event.
+      }
+      exact Hresolution.
+    }
+    {
+      intros ev [Heq | Hin_prefix].
+      {
+        subst ev.
+        split; [exact Hin_completed |].
+        split; [exact Htime_completed |].
+        left.
+        reflexivity.
+      }
+      destruct (Hprefix_sources ev Hin_prefix)
+        as [Hin_trace [Htime [lower [Hin_lower Hresolution]]]].
+      apply List.in_seq in Hin_lower.
+      split; [exact Hin_trace |].
+      split; [exact Htime |].
+      right.
+      exists lower.
+      repeat split; try lia; assumption.
+    }
+  Qed.
+
 End CadencePublicLiveness.
