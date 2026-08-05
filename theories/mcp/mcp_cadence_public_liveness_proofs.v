@@ -29275,4 +29275,381 @@ Section CadencePublicLiveness.
            conductor_config
            (acs_conductor_decision_first_slot conductor_config pairs)).
 
+  (** Finite recovery search from an already rebased ACS stage.  Each
+      recursive step is an executable Conductor completion followed by the ACS
+      boundary contract.  Strict growth of selected first slots supplies the
+      well-founded measure; no fairness or progress premise is introduced by
+      the induction itself. *)
+  Lemma cadence_public_rebased_recovery_reaches_target
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (target_slot fuel current_window : nat)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    3 <= current_window ->
+    cadence_acs_all_honest_proposed_by_time
+      tr
+      (cadence_public_rebased_proposal_cutoff
+         GST conductor_open_lag
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs))
+      current_window ->
+    cadence_public_acs_decision_seen tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr
+      (cadence_public_rebased_proposal_cutoff
+         GST conductor_open_lag
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs))
+      (cadence_public_rebased_decision_cutoff
+         GST conductor_open_lag
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs))
+      current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      (cadence_public_rebased_proposal_cutoff
+         GST conductor_open_lag
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs))
+      (cadence_public_rebased_decision_cutoff
+         GST conductor_open_lag
+         (acs_conductor_decision_first_slot
+            conductor_config current_pairs))
+      stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    acs_conductor_decision_first_slot conductor_config current_pairs <=
+      target_slot ->
+    target_slot -
+      acs_conductor_decision_first_slot conductor_config current_pairs <
+      fuel ->
+    GST + ell <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    slot_start network_delta
+        (acs_slot_at conductor_config target_slot) <= tn_time net ->
+    cadence_public_target_selected_by_recovery tr target_slot.
+  Proof using Type EqDecision1.
+    revert current_window current_pairs stages.
+    induction fuel as [|fuel IH];
+      intros current_window current_pairs stages
+        Hexec Hsafety Henv Hwindow Hall Hcurrent_seen Hcommon
+        Hcovers Hseen Hlive Hbounded Hstages_windows
+        Hfirst_le Hmeasure Heligible Htarget_horizon.
+    {
+      lia.
+    }
+    set
+      (current_first :=
+        acs_conductor_decision_first_slot
+          conductor_config current_pairs).
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    pose proof (cadence_conductor_safety_schedule_config_wf Hconductor_env)
+      as Hconfig_wf.
+    destruct Hconfig_wf as [Hwindow_size_positive _Hconfig_wf].
+    destruct
+      (decide
+         (target_slot <
+          current_first + acs_conductor_window_size conductor_config))
+      as [Hin_current | Hafter_current].
+    {
+      exists current_window,
+        (cadence_public_rebased_proposal_cutoff
+           GST conductor_open_lag current_first),
+        (cadence_public_rebased_decision_cutoff
+           GST conductor_open_lag current_first),
+        current_pairs.
+      subst current_first.
+      split.
+      {
+        lia.
+      }
+      split.
+      {
+        exact Hall.
+      }
+      split.
+      {
+        exact Hcurrent_seen.
+      }
+      split.
+      {
+        exact Hcommon.
+      }
+      unfold acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete;
+        lia.
+    }
+    assert
+      (Hafter_current' :
+        current_first + acs_conductor_window_size conductor_config <=
+          target_slot)
+      by lia.
+    assert (Hcurrent_positive : 0 < current_first).
+    {
+      subst current_first.
+      exact
+        (cadence_acs_valid_decision_median_positive (proj1 Hcommon)).
+    }
+    destruct
+      (cadence_public_rebased_recovery_fits_target
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         (first_slot:=current_first) (target_slot:=target_slot)
+         current_pairs
+         Henv eq_refl Hcurrent_positive Hafter_current' Heligible)
+      as [HGST_base [Hcompletion_before Hdecision_before]].
+    assert
+      (Hdecision_horizon :
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          (cadence_public_rebased_proposal_cutoff
+             GST conductor_open_lag current_first)
+          (cadence_public_rebased_decision_cutoff
+             GST conductor_open_lag current_first)
+          current_pairs + acs_decision_delay <= tn_time net)
+      by lia.
+    destruct
+      (cadence_public_recovery_successor_stage_at_most_target
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         (current_window:=current_window) (target_slot:=target_slot)
+         (proposal_cutoff:=
+            cadence_public_rebased_proposal_cutoff
+              GST conductor_open_lag current_first)
+         (decision_cutoff:=
+            cadence_public_rebased_decision_cutoff
+              GST conductor_open_lag current_first)
+         (current_pairs:=current_pairs) (stages:=stages)
+         Hexec Hsafety Henv ltac:(lia) Hcurrent_seen Hcommon
+         Hcovers Hseen Hlive Hbounded Hstages_windows HGST_base
+         Hafter_current' Hcompletion_before Hdecision_horizon)
+      as [next_pairs [Hnext_all
+        [Hnext_seen [Hnext_common Hnext_le_target]]]].
+    set
+      (completion_cutoff :=
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          (cadence_public_rebased_proposal_cutoff
+             GST conductor_open_lag current_first)
+          (cadence_public_rebased_decision_cutoff
+             GST conductor_open_lag current_first)
+          current_pairs).
+    set
+      (next_first :=
+        acs_conductor_decision_first_slot conductor_config next_pairs).
+    assert
+      (Hnext_order :
+        current_first + acs_conductor_window_size conductor_config <=
+          next_first).
+    {
+      subst current_first next_first.
+      exact
+        (cadence_public_acs_decision_first_slots_ordered_seen
+           (tr:=tr) (net:=net)
+           (window1:=current_window) (window2:=S current_window)
+           (pairs1:=current_pairs) (pairs2:=next_pairs)
+           Hexec Hconductor_env ltac:(lia) ltac:(lia)
+           Hcurrent_seen Hnext_seen).
+    }
+    destruct
+      (decide
+         (target_slot <
+          next_first + acs_conductor_window_size conductor_config))
+      as [Hin_next | Hafter_next].
+    {
+      exists (S current_window), completion_cutoff,
+        (completion_cutoff + acs_decision_delay), next_pairs.
+      split.
+      {
+        lia.
+      }
+      split.
+      {
+        subst completion_cutoff.
+        exact Hnext_all.
+      }
+      split.
+      {
+        exact Hnext_seen.
+      }
+      split.
+      {
+        subst completion_cutoff.
+        exact Hnext_common.
+      }
+      subst next_first.
+      unfold acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete;
+        lia.
+    }
+    assert
+      (Hafter_next' :
+        next_first + acs_conductor_window_size conductor_config <=
+          target_slot)
+      by lia.
+    assert (Hnext_positive : 0 < next_first) by lia.
+    destruct
+      (cadence_public_rebased_recovery_fits_target
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         (first_slot:=next_first) (target_slot:=target_slot)
+         next_pairs
+         Henv eq_refl Hnext_positive Hafter_next' Heligible)
+      as [_HGST_next [_Hcompletion_next Hdecision_next]].
+    assert
+      (Hrebase_horizon :
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag next_first <= tn_time net).
+    {
+      assert
+        (Hdecision_le_completion :
+          cadence_public_rebased_decision_cutoff
+            GST conductor_open_lag next_first <=
+          cadence_public_recovery_completion_cutoff
+            conductor_open_lag mvba_latency
+            (cadence_public_rebased_proposal_cutoff
+               GST conductor_open_lag next_first)
+            (cadence_public_rebased_decision_cutoff
+               GST conductor_open_lag next_first)
+            next_pairs).
+      {
+        unfold cadence_public_recovery_completion_cutoff,
+          cadence_public_recovery_completion_base.
+        pose proof
+          (Nat.le_max_r
+             (cadence_public_rebased_proposal_cutoff
+                GST conductor_open_lag next_first)
+             (cadence_public_rebased_decision_cutoff
+                GST conductor_open_lag next_first)).
+        pose proof
+          (Nat.le_max_l
+             (Nat.max
+                (cadence_public_rebased_proposal_cutoff
+                   GST conductor_open_lag next_first)
+                (cadence_public_rebased_decision_cutoff
+                   GST conductor_open_lag next_first))
+             (slot_start network_delta
+                (acs_slot_at conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config next_pairs +
+                    acs_conductor_readiness_threshold conductor_config -
+                    1)))).
+        lia.
+      }
+      lia.
+    }
+    destruct
+      (cadence_public_common_successor_rebased
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         (proposal_cutoff:=completion_cutoff)
+         (decision_cutoff:=completion_cutoff + acs_decision_delay)
+         (window:=S current_window)
+         (previous_pairs:=current_pairs) (pairs:=next_pairs)
+         Hexec Hsafety Henv
+         (cadence_public_liveness_acs_totality Henv)
+         (fun proposal_ev proposal_validator window first_slot =>
+            cadence_public_honest_proposal_time_le_slot_start
+              (GST:=GST) (ell:=ell)
+              (conductor_open_lag:=conductor_open_lag)
+              (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+              (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+              proposal_ev (v:=proposal_validator) window first_slot
+              Hexec Henv)
+         Hcurrent_seen ltac:(lia) Hnext_common Hrebase_horizon)
+      as [rebased_pairs [Hrebased_first
+        [Hrebased_all [Hrebased_seen Hrebased_common]]]].
+    assert
+      (Hproposal_monotone :
+        cadence_public_rebased_proposal_cutoff
+          GST conductor_open_lag current_first <=
+        cadence_public_rebased_proposal_cutoff
+          GST conductor_open_lag next_first).
+    {
+      eapply cadence_public_rebased_proposal_cutoff_monotone;
+        eauto;
+        lia.
+    }
+    assert
+      (Hdecision_monotone :
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag current_first <=
+        cadence_public_rebased_decision_cutoff
+          GST conductor_open_lag next_first).
+    {
+      eapply cadence_public_rebased_decision_cutoff_monotone;
+        eauto;
+        lia.
+    }
+    subst next_first.
+    rewrite <- Hrebased_first in Hproposal_monotone, Hdecision_monotone.
+    rewrite <- Hrebased_first in Hrebased_all, Hrebased_common.
+    destruct
+      (cadence_public_recovery_extend_stage_invariants
+         (tr:=tr) (current_window:=current_window)
+         (proposal_cutoff:=
+            cadence_public_rebased_proposal_cutoff
+              GST conductor_open_lag current_first)
+         (decision_cutoff:=
+            cadence_public_rebased_decision_cutoff
+              GST conductor_open_lag current_first)
+         (stages:=stages)
+         (next_proposal_cutoff:=
+            cadence_public_rebased_proposal_cutoff
+              GST conductor_open_lag
+              (acs_conductor_decision_first_slot
+                 conductor_config rebased_pairs))
+         (next_decision_cutoff:=
+            cadence_public_rebased_decision_cutoff
+              GST conductor_open_lag
+              (acs_conductor_decision_first_slot
+                 conductor_config rebased_pairs))
+         (next_pairs:=rebased_pairs)
+         ltac:(lia) Hcovers Hseen Hlive Hbounded Hstages_windows
+         Hproposal_monotone Hdecision_monotone
+         Hrebased_all Hrebased_seen Hrebased_common)
+      as [Hcovers_next [Hseen_next [Hlive_next
+        [Hbounded_next Hwindows_next]]]].
+    eapply IH with
+      (current_window:=S current_window)
+      (current_pairs:=rebased_pairs)
+      (stages:=
+        {| cprs_window := S current_window;
+           cprs_proposal_cutoff :=
+             cadence_public_rebased_proposal_cutoff
+               GST conductor_open_lag
+               (acs_conductor_decision_first_slot
+                  conductor_config rebased_pairs);
+           cprs_decision_cutoff :=
+             cadence_public_rebased_decision_cutoff
+               GST conductor_open_lag
+               (acs_conductor_decision_first_slot
+                  conductor_config rebased_pairs);
+           cprs_pairs := rebased_pairs |} :: stages);
+      eauto;
+      try lia.
+  Qed.
+
 End CadencePublicLiveness.
