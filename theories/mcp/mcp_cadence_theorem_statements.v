@@ -1401,8 +1401,18 @@ Section McpCadenceTheoremStatements.
       (acs_conductor_window_size conductor_config - 1) * slot_period;
     cadence_public_acs_slower_than_network :
       network_delta < acs_decision_delay;
+    (**
+      A proposal made by one honest Conductor may reach another honest
+      Conductor after one network delay, and an overdue opening timer may then
+      consume [conductor_open_lag].  The source's local clock may also be
+      [clock_epsilon] behind global time.  The readiness prefix must absorb
+      those three effects plus the ACS decision latency; otherwise a decided
+      window can arrive after its readiness point even though every primitive
+      meets its own bound.
+    *)
     cadence_public_readiness_absorbs_totality_and_acs :
-      network_delta + acs_decision_delay <=
+      clock_epsilon + conductor_open_lag + network_delta +
+        acs_decision_delay <=
       (acs_conductor_readiness_threshold conductor_config - 1) *
         slot_period
   }.
