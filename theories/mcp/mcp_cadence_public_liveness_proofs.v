@@ -18438,6 +18438,48 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** A witnessed ACS decision entails witnessed decisions for every earlier
+      noninitial window.  Each predecessor is recovered from the executable
+      proposal/decision history rather than assumed as an ACS progress fact. *)
+  Lemma cadence_public_acs_decision_seen_has_earlier
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window target_window : nat)
+      (current_pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    2 <= target_window <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    exists target_pairs,
+      cadence_public_acs_decision_seen
+        tr target_window target_pairs.
+  Proof using Type EqDecision1.
+    intros Hexec Henv.
+    revert target_window current_pairs.
+    induction current_window as [current_window IH] using lt_wf_ind.
+    intros target_window current_pairs Htarget Hcurrent_seen.
+    destruct (decide (target_window = current_window)) as [Heq | Hneq].
+    {
+      subst target_window.
+      exists current_pairs.
+      exact Hcurrent_seen.
+    }
+    assert (Htarget_before : target_window < current_window) by lia.
+    assert (Hcurrent_three : 3 <= current_window) by lia.
+    destruct
+      (cadence_public_acs_decision_seen_has_previous
+         (tr:=tr) (net:=net)
+         (window:=current_window) (pairs:=current_pairs)
+         Hexec Henv Hcurrent_seen Hcurrent_three)
+      as [previous_pairs [Hprevious_seen _Hprevious_bound]].
+    eapply IH with (m:=Nat.pred current_window)
+      (target_window:=target_window) (current_pairs:=previous_pairs).
+    - lia.
+    - lia.
+    - exact Hprevious_seen.
+  Qed.
+
   Lemma cadence_public_acs_decision_first_slots_ordered_seen
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT)
@@ -20171,6 +20213,75 @@ Section CadencePublicLiveness.
            (acs_conductor_decision_first_slot
               conductor_config source_pairs)).
 
+  Lemma cadence_public_seen_prefix_has_recovery_stages
+      (tr : list CadencePublicEventT)
+      (current_window : nat) :
+    (forall window,
+      2 <= window <= current_window ->
+      exists pairs,
+        cadence_public_acs_decision_seen tr window pairs) ->
+    exists stages,
+      cadence_public_recovery_stages_cover_through
+        current_window stages /\
+      cadence_public_recovery_stages_seen tr stages /\
+      cadence_public_recovery_stages_no_later_than
+        current_window stages.
+  Proof using Type.
+    induction current_window as [|current_window IH]; intros Hseen.
+    {
+      exists [].
+      split.
+      - intros window Hwindow. lia.
+      - split.
+        + intros stage Hstage. contradiction.
+        + intros stage Hstage. contradiction.
+    }
+    destruct (decide (2 <= S current_window)) as [Hcurrent | Hbefore_two].
+    2: {
+      exists [].
+      split.
+      - intros window Hwindow. lia.
+      - split.
+        + intros stage Hstage. contradiction.
+        + intros stage Hstage. contradiction.
+    }
+    destruct
+      (IH
+         (fun window Hwindow =>
+           Hseen window ltac:(lia)))
+      as [stages [Hcovers [Hstages_seen Hstages_bounded]]].
+    destruct (Hseen (S current_window) ltac:(lia))
+      as [pairs Hpairs_seen].
+    set
+      (stage :=
+        {| cprs_window := S current_window;
+           cprs_proposal_cutoff := 0;
+           cprs_decision_cutoff := 0;
+           cprs_pairs := pairs |}).
+    exists (stage :: stages).
+    split.
+    - intros window Hwindow.
+      destruct (decide (window = S current_window)) as [Heq | Hneq].
+      + subst window.
+        exists stage.
+        split; simpl; auto.
+      + destruct (Hcovers window ltac:(lia)) as [old [Hin Hold]].
+        exists old.
+        split; simpl; auto.
+    - split.
+      + intros candidate Hcandidate.
+        simpl in Hcandidate.
+        destruct Hcandidate as [Heq | Hin].
+        * subst candidate.
+          exact Hpairs_seen.
+        * exact (Hstages_seen candidate Hin).
+      + intros candidate Hcandidate.
+        simpl in Hcandidate.
+        destruct Hcandidate as [Heq | Hin].
+        * subst candidate. subst stage. simpl. lia.
+        * pose proof (Hstages_bounded candidate Hin). lia.
+  Qed.
+
   (** The executable Conductor history supplies one witnessed ACS decision for
       every window that the local state has entered.  The cutoffs are irrelevant
       for this structural use of recovery stages, so they are set to zero. *)
@@ -20504,6 +20615,58 @@ Section CadencePublicLiveness.
       split;
         lia.
     }
+  Qed.
+
+  Lemma cadence_public_recovery_completion_slot_bounds
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage)
+      (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceConductorSafetyEnvironment tr ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    In slot_no
+      (cadence_public_recovery_completion_slots
+         current_window stages) ->
+    0 < slot_no /\
+    slot_no <=
+      acs_conductor_decision_first_slot conductor_config current_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hthreshold Hcurrent_seen Hstages_seen
+      Hstages_bounded Hslot.
+    unfold cadence_public_recovery_completion_slots in Hslot.
+    apply in_app_iff in Hslot.
+    destruct Hslot as [Hinitial | Hstage_slot].
+    {
+      unfold
+        acs_conductor_initial_window_slots,
+        acs_conductor_window_slots
+        in Hinitial.
+      pose proof
+        (acs_conductor_range_from_in_bounds
+           1 (acs_conductor_window_size conductor_config)
+           slot_no Hinitial)
+        as [Hlower Hupper].
+      pose proof
+        (cadence_public_acs_decision_after_initial_window
+           (tr:=tr) (net:=net)
+           (window:=current_window) (pairs:=current_pairs)
+           Hexec Henv Hcurrent_seen)
+        as Hcurrent_after_initial.
+      split; lia.
+    }
+    apply in_flat_map in Hstage_slot.
+    destruct Hstage_slot as [stage [Hstage Hslot]].
+    eapply cadence_public_recovery_stage_completion_slot_bounds;
+      eauto.
   Qed.
 
   (**
@@ -26925,6 +27088,318 @@ Section CadencePublicLiveness.
       exact Hev_net_after.
     }
     exact Hdone_output.
+  Qed.
+
+  (***
+    One honest successor proposal is a synchronization point.  The proposal
+    proves that its sender completed the exact finite readiness cover; reliable
+    delivery synchronizes those completions, after which every honest Conductor
+    emits the same successor-window ACS proposal.
+  *)
+  Lemma cadence_public_successor_proposal_rebases_all_honest
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (proposal_ev : CadencePublicEventT)
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v0,
+        node_is_honest v0 = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v0 window0 pairs0) ->
+    node_is_honest source = true ->
+    In proposal_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      proposal_ev ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    reliable_delivery_deadline
+      GST network_delta (te_time proposal_ev) + conductor_open_lag <=
+      tn_time net ->
+    cadence_acs_all_honest_proposed_by_time
+      tr
+      (reliable_delivery_deadline
+         GST network_delta (te_time proposal_ev) + conductor_open_lag)
+      window.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hsource_honest Hin_proposal
+      Hproposal Hprevious Hwindow Hhorizon.
+    set (current_window := Nat.pred window).
+    set
+      (readiness_slot :=
+        acs_conductor_decision_first_slot
+          conductor_config previous_pairs +
+        acs_conductor_readiness_threshold conductor_config - 1).
+    set
+      (completion_cutoff :=
+        reliable_delivery_deadline
+          GST network_delta (te_time proposal_ev) + conductor_open_lag).
+    assert (Hcurrent_window : 2 <= current_window) by
+      (subst current_window; lia).
+    pose proof (cadence_public_readiness_threshold_positive Henv)
+      as Hthreshold_positive.
+    pose proof
+      (cadence_public_slot_schedule_config_wf
+         (cadence_public_liveness_slot_schedule Henv))
+      as [_Hwindow_positive [Hthreshold_below _Hschedule_wf]].
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    assert
+      (Hreadiness_in_window :
+        In readiness_slot
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config previous_pairs))).
+    {
+      subst readiness_slot.
+      unfold acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete; lia.
+    }
+    assert
+      (Hreadiness_selected :
+        cadence_public_slot_selected_through
+          tr current_window readiness_slot).
+    {
+      right.
+      exists current_window, previous_pairs.
+      repeat split.
+      - exact Hcurrent_window.
+      - lia.
+      - subst current_window.
+        exact Hprevious.
+      - exact Hreadiness_in_window.
+    }
+    assert
+      (Hsource_readiness_completed :
+        cadence_slot_completed_by_time
+          tr (te_time proposal_ev) source readiness_slot).
+    {
+      eapply
+        (cadence_public_successor_proposal_completes_readiness_at_event
+           (tr:=tr) (net:=net) (v:=source) proposal_ev
+           (window:=window) first_slot
+           (previous_pairs:=previous_pairs) (candidate:=readiness_slot));
+        eauto.
+    }
+    assert
+      (Hsource_readiness_opened :
+        cadence_slot_number_opened_by_time
+          tr (te_time proposal_ev) source readiness_slot).
+    {
+      eapply cadence_completed_observation_implies_opened_by_time;
+        eauto.
+    }
+    assert
+      (Hcurrent_seen :
+        cadence_public_acs_decision_seen
+          tr current_window previous_pairs).
+    {
+      subst current_window.
+      exact Hprevious.
+    }
+    destruct
+      (cadence_public_selected_window_open_has_local_decision
+         (tr:=tr) (net:=net) (v:=source)
+         (window:=current_window) (pairs:=previous_pairs)
+         (slot_no:=readiness_slot) (open_cutoff:=te_time proposal_ev)
+         Hexec Henv Hsource_honest Hcurrent_seen Hcurrent_window
+         Hreadiness_in_window Hsource_readiness_opened)
+      as [local_pairs [local_decision
+        [Hin_local [Hlocal_output [Hfirst Hlocal_before]]]]].
+    set
+      (decision_cutoff :=
+        reliable_delivery_deadline
+          GST network_delta (te_time local_decision)).
+    assert
+      (Hcommon :
+        cadence_acs_common_decision_by
+          tr (te_time local_decision) decision_cutoff
+          current_window local_pairs).
+    {
+      split.
+      {
+        eapply cadence_public_liveness_acs_decisions_valid;
+          eauto.
+      }
+      split.
+      {
+        intros v Hhonest.
+        destruct
+          (Htotality source local_decision current_window local_pairs
+             decision_cutoff Hsource_honest Hin_local Hlocal_output
+             ltac:(subst decision_cutoff; reflexivity)
+             v Hhonest)
+          as [pairs_v Hdecision_v].
+        exists pairs_v.
+        split.
+        - exact Hdecision_v.
+        - destruct Hdecision_v as
+            [ev_v [Hin_v [_Htime_v Houtput_v]]].
+          apply Permutation.Permutation_sym.
+          eapply cadence_public_liveness_acs_decision_sets_agree;
+            eauto.
+      }
+      {
+        intros v pairs_v Hhonest Hdecision_v.
+        destruct Hdecision_v as
+          [ev_v [Hin_v [_Htime_v Houtput_v]]].
+        apply Permutation.Permutation_sym.
+        eapply cadence_public_liveness_acs_decision_sets_agree;
+          eauto.
+      }
+    }
+    assert (Hdecision_before_completion : decision_cutoff <= completion_cutoff).
+    {
+      subst decision_cutoff completion_cutoff.
+      unfold reliable_delivery_deadline.
+      lia.
+    }
+    assert
+      (Hseen_prefix :
+        forall earlier_window,
+          2 <= earlier_window <= current_window ->
+          exists pairs,
+            cadence_public_acs_decision_seen
+              tr earlier_window pairs).
+    {
+      intros earlier_window Hearlier.
+      eapply cadence_public_acs_decision_seen_has_earlier;
+        eauto.
+    }
+    destruct
+      (cadence_public_seen_prefix_has_recovery_stages
+         (tr:=tr) (current_window:=current_window) Hseen_prefix)
+      as [stages [Hcovers [Hstages_seen Hstages_bounded]]].
+    set
+      (completion_slots :=
+        cadence_public_recovery_completion_slots
+          current_window stages).
+    assert
+      (Hreadiness_in_cover : In readiness_slot completion_slots).
+    {
+      destruct (Hcovers current_window ltac:(lia))
+        as [stage [Hstage Hstage_window]].
+      eapply cadence_public_recovery_stage_slot_in_completion_cover.
+      - exact Hstage.
+      - unfold cadence_public_recovery_stage_completion_slots.
+        apply bool_decide_eq_true_2.
+        rewrite Hstage_window.
+        reflexivity.
+        exact Hreadiness_in_window.
+    }
+    assert
+      (Hsource_completed_cover :
+        forall candidate,
+          In candidate completion_slots ->
+          cadence_slot_completed_by_time
+            tr (te_time proposal_ev) source candidate).
+    {
+      intros candidate Hcandidate.
+      assert
+        (Hcandidate_selected :
+          cadence_public_slot_selected_through
+            tr current_window candidate).
+      {
+        eapply cadence_public_recovery_completion_slot_selected_through;
+          eauto.
+      }
+      pose proof
+        (cadence_public_recovery_completion_slot_bounds
+           (tr:=tr) (net:=net)
+           (current_window:=current_window)
+           (current_pairs:=previous_pairs)
+           (stages:=stages) (slot_no:=candidate)
+           Hexec Hconductor_env Hthreshold_positive Hcurrent_seen
+           Hstages_seen Hstages_bounded Hcandidate)
+        as [_Hcandidate_positive Hcandidate_before].
+      eapply
+        (cadence_public_successor_proposal_completes_readiness_at_event
+           (tr:=tr) (net:=net) (v:=source) proposal_ev
+           (window:=window) first_slot
+           (previous_pairs:=previous_pairs) (candidate:=candidate));
+        eauto.
+    }
+    assert
+      (Hall_completed_cover :
+        forall v candidate,
+          node_is_honest v = true ->
+          In candidate completion_slots ->
+          cadence_slot_completed_by_time
+            tr completion_cutoff v candidate).
+    {
+      intros v candidate Hhonest Hcandidate.
+      eapply
+        (cadence_public_selected_through_completion_totality
+           (tr:=tr) (net:=net)
+           (source:=source) (current_window:=current_window)
+           (candidate:=candidate)
+           (source_completion_cutoff:=te_time proposal_ev));
+        eauto.
+      - eapply cadence_public_recovery_completion_slot_selected_through;
+          eauto.
+      - subst completion_cutoff.
+        exact Hhorizon.
+    }
+    assert
+      (Hcover_history :
+        forall conductor candidate,
+          CadenceConductorPublicHistory tr conductor ->
+          acs_current_window conductor = current_window ->
+          acs_conductor_member
+            candidate (acs_scheduled_slots conductor) = true ->
+          candidate <=
+            acs_conductor_decision_first_slot
+              conductor_config local_pairs +
+            acs_conductor_readiness_threshold conductor_config - 1 ->
+          In candidate completion_slots).
+    {
+      intros conductor candidate Hhistory Hcurrent Hscheduled Hbefore.
+      subst completion_slots.
+      eapply
+        (cadence_public_recovery_completion_slots_cover_history
+           (tr:=tr) (current_window:=current_window)
+           (current_pairs:=local_pairs) (stages:=stages)
+           (conductor:=conductor) (slot_no:=candidate));
+        eauto.
+      - destruct Hin_local as _.
+        exists source, local_decision.
+        repeat split; assumption.
+    }
+    replace window with (S current_window) by
+      (subst current_window; lia).
+    eapply
+      (cadence_public_completed_cover_all_honest_propose_successor_by_time
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=te_time local_decision)
+         (decision_cutoff:=decision_cutoff)
+         (completion_cutoff:=completion_cutoff)
+         (window:=current_window) (pairs:=local_pairs)
+         (completion_slots:=completion_slots));
+      eauto.
+    - rewrite Hfirst.
+      exact Hreadiness_in_cover.
   Qed.
 
 End CadencePublicLiveness.
