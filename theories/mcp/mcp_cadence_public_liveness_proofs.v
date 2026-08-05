@@ -17117,6 +17117,55 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    A one-sided form of the preceding median argument.  If every honest ACS
+    estimate is at most [target_slot], the decided median is at most that slot
+    as well.  Byzantine estimates may exceed the target: the ACS quorum and
+    fault bound still place an honest estimate on the upper side of the
+    median.
+  *)
+  Lemma cadence_public_honest_estimates_bound_median
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff : GlobalTime)
+      (window target_slot : nat)
+      (pairs : list (Validator * nat)) :
+    CadenceSafetyEnvironment registered_signer tr net ->
+    cadence_acs_decision_valid_by_time
+      tr proposal_cutoff window pairs ->
+    (forall v proposed_slot,
+      node_is_honest v = true ->
+      cadence_acs_proposed_by_time
+        tr proposal_cutoff v window proposed_slot ->
+      proposed_slot <= target_slot) ->
+    acs_conductor_decision_first_slot conductor_config pairs <=
+      target_slot.
+  Proof.
+    intros Hsafety Hvalid Hbounded.
+    pose proof Hvalid as Hvalid_pairs.
+    pose proof
+      (cadence_acs_valid_decision_median_range
+         (cadence_public_byzantine_bound Hsafety)
+         Hvalid)
+      as Hrange.
+    destruct Hrange as
+      [low_validator [low_slot
+        [high_validator [high_slot
+          [_Hlow_in [_Hlow_honest
+            [Hhigh_in [Hhigh_honest
+              [_Hlow_bound Hhigh_bound]]]]]]]]].
+    destruct Hvalid_pairs as [_Hnodup [_Hquorum Hpair_valid]].
+    destruct
+      (Hpair_valid high_validator high_slot Hhigh_in)
+      as [_Hhigh_positive Hhigh_source].
+    pose proof
+      (Hbounded
+         high_validator high_slot Hhigh_honest
+         (Hhigh_source Hhigh_honest))
+      as Hhigh.
+    lia.
+  Qed.
+
+  (**
     A slot in an ACS-selected window cannot be opened before the local ACS
     decision that selected that window.  The schedule output is traced back
     to either startup or an ACS decision.  Startup is excluded because every
