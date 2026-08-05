@@ -19136,6 +19136,55 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    A valid common successor decision inherits the target bound of its honest
+    estimates.  The prior decision supplies the executable lower boundary for
+    successor estimates; ACS quorum validity and the Byzantine bound then put
+    an honest bounded estimate on the upper side of the median.
+  *)
+  Lemma cadence_public_successor_decision_at_most_target
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window target_slot : nat)
+      (previous_pairs pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    acs_conductor_decision_first_slot conductor_config previous_pairs +
+      acs_conductor_window_size conductor_config <= target_slot ->
+    proposal_cutoff + clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    acs_conductor_decision_first_slot conductor_config pairs <=
+      target_slot.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hprevious Hwindow Htarget_after
+      Htarget_time Hcommon.
+    destruct Hcommon as [Hvalid [_Hdecisions _Hagreement]].
+    eapply cadence_public_honest_estimates_bound_median.
+    {
+      exact Hsafety.
+    }
+    {
+      exact Hvalid.
+    }
+    {
+      intros v proposed_slot Hhonest Hproposal.
+      eapply cadence_public_honest_successor_proposal_at_most;
+        eauto.
+    }
+  Qed.
+
+  (**
     A slot in an ACS-selected window cannot be opened before the local ACS
     decision that selected that window.  The schedule output is traced back
     to either startup or an ACS decision.  Startup is excluded because every
