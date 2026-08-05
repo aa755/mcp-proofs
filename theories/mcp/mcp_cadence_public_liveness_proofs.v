@@ -23396,4 +23396,147 @@ Section CadencePublicLiveness.
       eauto.
   Qed.
 
+  (**
+    Any honest successor-window estimate emitted by [cutoff] is contiguous if
+    that cutoff, including the possible fast-clock error, precedes the current
+    window's final slot.  This form applies to every proposal considered by
+    ACS validity, not only to the particular proposal constructed by a forward
+    completion proof.
+  *)
+  Lemma cadence_public_honest_successor_proposal_contiguous_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (cutoff : GlobalTime)
+      (v : Validator) (window proposed_first_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    cadence_public_acs_decision_seen tr window previous_pairs ->
+    2 <= window ->
+    cadence_acs_proposed_by_time
+      tr cutoff v (S window) proposed_first_slot ->
+    cutoff + clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config
+           (acs_conductor_decision_first_slot
+              conductor_config previous_pairs +
+            acs_conductor_window_size conductor_config - 1)) ->
+    proposed_first_slot =
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_window_size conductor_config.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hhonest Hprevious Hwindow Hproposal Hcutoff.
+    destruct Hproposal as
+      [proposal_ev
+        [Hin_proposal [Hproposal_time Hproposal_output]]].
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) proposal_ev v
+         Hexec Hin_proposal Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htrace [Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    assert (Hnetwork_history : cadence_network_public_history tr net_before).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Hconductor_env.
+      }
+      {
+        intros ev0 Hin0.
+        rewrite Htrace.
+        apply in_app_iff.
+        left.
+        exact Hin0.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      eapply cadence_timed_step_acs_proposal_output_started_before;
+        eauto.
+    }
+    pose proof
+      (Hnetwork_history v st_before Hhonest Hstarted_before Hstate_before)
+      as Hhistory.
+    pose proof
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time proposal_ev) Hhonest)
+      as [Hclock_fast _Hclock_slow].
+    assert
+      (Hlocal_before_last :
+        local_clock v (te_time proposal_ev) <=
+        acs_conductor_slot_start conductor_config
+          (acs_conductor_decision_first_slot
+             conductor_config previous_pairs +
+           acs_conductor_window_size conductor_config - 1)).
+    {
+      unfold acs_conductor_slot_start.
+      rewrite
+        (cadence_public_slot_schedule_network_delta_matches
+           (cadence_public_liveness_slot_schedule Henv)).
+      change
+        (local_clock v (te_time proposal_ev) <=
+         te_time proposal_ev + clock_epsilon)
+        in Hclock_fast.
+      lia.
+    }
+    eapply cadence_public_timed_step_target_proposal_contiguous.
+    {
+      apply periodic_conductor_config_first_slot_oracle_correct.
+      exact
+        (cadence_public_slot_period_positive
+           (cadence_public_liveness_recovery_timing Henv)).
+    }
+    {
+      exact Hconductor_env.
+    }
+    {
+      exact (cadence_public_liveness_mvba_callback_clock Henv).
+    }
+    {
+      exact Hhonest.
+    }
+    {
+      exact Hin_proposal.
+    }
+    {
+      replace (Nat.pred (S window)) with window by lia.
+      exact Hprevious.
+    }
+    {
+      lia.
+    }
+    {
+      exact Hlocal_before_last.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hstate_before.
+    }
+    {
+      exact Hhistory.
+    }
+    {
+      exact Hproposal_output.
+    }
+  Qed.
+
 End CadencePublicLiveness.
