@@ -30738,4 +30738,124 @@ Section CadencePublicLiveness.
       try lia.
   Qed.
 
+  (** Recovery selects and completes each eligible watched slot by its public
+      observation deadline.  The cutoff bounds retained by the finite recovery
+      search let the one-shot Chorus deadline theorem use the target slot's
+      public start as its timing base. *)
+  Lemma cadence_public_recovery_completes_eligible_watched_slot
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (s : SlotT) (v : Validator) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    In s watched_slots ->
+    cadence_liveness_slot_eligible network_delta GST ell s ->
+    node_is_honest v = true ->
+    cadence_slot_completed_by_time
+      tr
+      (cadence_liveness_observation_deadline
+         network_delta phase_gap conductor_open_lag mvba_latency s)
+      v (slot_number s).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwatched Heligible Hhonest.
+    pose proof
+      (cadence_public_liveness_watched_slots_scheduled Henv s Hwatched)
+      as [Hpositive Hcanonical].
+    destruct
+      (cadence_public_recovery_reaches_eligible_watched_slot
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         Hexec Hsafety Henv Hwatched Heligible)
+      as (window & proposal_cutoff & decision_cutoff & pairs
+        & Hwindow & Hall & Hseen & Hcommon
+        & Hproposal_before & Hdecision_before & Hin_selected).
+    set
+      (open_cutoff :=
+        Nat.max
+          (Nat.max proposal_cutoff decision_cutoff)
+          (slot_start network_delta
+             (acs_slot_at conductor_config (slot_number s))) +
+        conductor_open_lag).
+    set
+      (completion_cutoff :=
+        cadence_public_one_shot_completion_deadline
+          GST timer_lag mvba_latency open_cutoff
+          (acs_slot_at conductor_config (slot_number s))).
+    assert
+      (Hslot_start :
+        slot_start network_delta
+          (acs_slot_at conductor_config (slot_number s)) =
+        slot_start network_delta s).
+    {
+      rewrite Hcanonical.
+      reflexivity.
+    }
+    assert
+      (Hcompletion_deadline :
+        completion_cutoff <=
+        cadence_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    {
+      subst completion_cutoff open_cutoff.
+      eapply Nat.le_trans.
+      {
+        eapply cadence_public_one_shot_completion_deadline_from_base
+          with (base:=slot_start network_delta s);
+          eauto.
+        {
+          eapply cadence_public_positive_slot_deadline_covers_network_delta.
+          {
+            exact (cadence_public_liveness_slot_schedule Henv).
+          }
+          exact Hpositive.
+        }
+        {
+          unfold cadence_liveness_slot_eligible in Heligible.
+          lia.
+        }
+        {
+          rewrite Hslot_start.
+          lia.
+        }
+        {
+          rewrite Hslot_start in Hproposal_before, Hdecision_before.
+          lia.
+        }
+      }
+      unfold cadence_liveness_observation_deadline,
+        cadence_open_to_complete_bound.
+      lia.
+    }
+    assert (Hcompletion_horizon : completion_cutoff <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hcompletion_deadline.
+      }
+      exact
+        (cadence_public_liveness_trace_reaches_deadlines
+           (s:=s) Henv Hwatched Heligible).
+    }
+    assert
+      (Hcompleted :
+        cadence_slot_completed_by_time
+          tr completion_cutoff v (slot_number s)).
+    {
+      subst completion_cutoff open_cutoff.
+      eapply cadence_public_selected_window_all_honest_completed;
+        eauto.
+    }
+    destruct Hcompleted as [ev [Hin [Htime Houtput]]].
+    exists ev.
+    repeat split; try assumption.
+    eapply Nat.le_trans; eauto.
+  Qed.
+
 End CadencePublicLiveness.
