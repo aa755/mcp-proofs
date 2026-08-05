@@ -32692,6 +32692,228 @@ Section CadencePublicLiveness.
     exact (Hpreserved slot_no Hcompleted_after).
   Qed.
 
+  (** Select the last event needed to resolve a completed prefix.  Immediately
+      after that event the target is completed and unskipped, every positive
+      lower slot is resolved, and the event itself is either the target
+      completion or one of those lower-slot resolution events. *)
+  Lemma cadence_public_completed_prefix_latest_post_state
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (deadline : GlobalTime) (v : Validator) (target_slot : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    0 < target_slot ->
+    cadence_slot_completed_by_time tr deadline v target_slot ->
+    (forall lower,
+      0 < lower ->
+      lower < target_slot ->
+      cadence_slot_resolved_by_time tr deadline v lower) ->
+    exists latest pre post net_before net_after
+      (st_before st_after : CadenceLocalStateT),
+      In latest tr /\
+      te_time latest <= deadline /\
+      tr = pre ++ latest :: post /\
+      @timed_step_star CadencePublicTimedParamsT
+        (@timed_init_network CadencePublicTimedParamsT) net_before pre /\
+      @timed_step CadencePublicTimedParamsT
+        net_before net_after latest /\
+      @timed_step_star CadencePublicTimedParamsT
+        net_after net post /\
+      tn_state net_before v = CadenceHonestNodeState st_before /\
+      tn_state net_after v = CadenceHonestNodeState st_after /\
+      (cadence_chorus_event_outputs
+         v (MOutputCompleted target_slot) latest \/
+       exists lower,
+         0 < lower /\
+         lower < target_slot /\
+         cadence_public_slot_resolution_event tr v lower latest) /\
+      slot_number_completed target_slot
+        (mls_completed_slots (cls_chorus st_after)) = true /\
+      slot_number_skipped target_slot
+        (mls_skipped_slots (cls_chorus st_after)) = false /\
+      forall lower,
+        0 < lower ->
+        lower < target_slot ->
+        slot_number_resolved lower
+          (mls_completed_slots (cls_chorus st_after))
+          (mls_skipped_slots (cls_chorus st_after)) = true.
+  Proof using Type.
+    intros Hexec Hhonest Htarget_positive Hcompleted Hresolved.
+    destruct
+      (cadence_public_completed_prefix_latest_split
+         (tr:=tr) (net:=net) (deadline:=deadline)
+         (v:=v) (target_slot:=target_slot)
+         Hexec Hhonest Hcompleted Hresolved)
+      as (latest & all_events & ev_completed & pre & post
+          & net_before & net_after & st_before
+          & Hlatest_events & Hlatest_trace & Hlatest_time
+          & Hcompleted_events & Hcompleted_trace & Hcompleted_output
+          & Hlatest_max & Hresolution_events & Hevent_sources
+          & Htr & Hprefix & Hstep & Hsuffix & Hstate_before).
+    destruct
+      (cadence_timed_step_preserves_honest_state_shape_for_node
+         (net:=net_before) (net':=net_after) (ev:=latest)
+         (st:=st_before) v Hstep Hstate_before)
+      as [st_after Hstate_after].
+    assert
+      (Hcompleted_after :
+        slot_number_completed target_slot
+          (mls_completed_slots (cls_chorus st_after)) = true).
+    {
+      assert
+        (Hbefore_or_same :
+          In ev_completed pre \/ ev_completed = latest).
+      {
+        eapply cadence_event_before_or_same_split_in_prefix.
+        - exact Htr.
+        - exact Hstep.
+        - exact Hsuffix.
+        - exact Hcompleted_trace.
+        - exact (Hlatest_max ev_completed Hcompleted_events).
+      }
+      destruct Hbefore_or_same as [Hin_pre | Heq].
+      {
+        assert (Hstrict : te_time ev_completed < te_time latest).
+        {
+          pose proof
+            (@event_time_in_timed_step_star_bounds
+               CadencePublicTimedParamsT
+               (@timed_init_network CadencePublicTimedParamsT)
+               net_before pre ev_completed Hprefix Hin_pre)
+            as [_ Hcompleted_before].
+          destruct (timed_step_time Hstep) as [Hlatest_after _].
+          lia.
+        }
+        assert
+          (Hcompleted_before :
+            slot_number_completed target_slot
+              (mls_completed_slots (cls_chorus st_before)) = true).
+        {
+          eapply cadence_public_completion_strictly_before_split_reflected.
+          - exact Htr.
+          - exact Hprefix.
+          - exact Hstep.
+          - exact Hsuffix.
+          - exact Hstate_before.
+          - exact Hhonest.
+          - exact Hcompleted_trace.
+          - exact Hcompleted_output.
+          - exact Hstrict.
+        }
+        exact
+          (cadence_timed_step_completed_slots_preserved_for_node
+             v Hstep Hstate_before Hstate_after
+             target_slot Hcompleted_before).
+      }
+      subst ev_completed.
+      change
+        (@event_outputs CadencePublicTimedParamsT v
+           (COutputChorus (MOutputCompleted target_slot)) latest)
+        in Hcompleted_output.
+      destruct
+        (cadence_timed_step_completed_output_matches_post_state
+           (net:=net_before) (net':=net_after) (ev:=latest)
+           v (st:=st_before) target_slot
+           Hstep Hstate_before Hcompleted_output)
+        as [st_after' [Hstate_after' Hcompleted_after']].
+      pose proof
+        (eq_trans (eq_sym Hstate_after') Hstate_after) as Hstates_equal.
+      inversion Hstates_equal; subst st_after'.
+      exact Hcompleted_after'.
+    }
+    assert
+      (Hnot_skipped_after :
+        slot_number_skipped target_slot
+          (mls_skipped_slots (cls_chorus st_after)) = false).
+    {
+      eapply
+        (cadence_public_honest_state_completed_not_skipped
+           (tr:=pre ++ [latest]) (net:=net_after)
+           (v:=v) (st:=st_after) (slot_no:=target_slot));
+        eauto.
+      unfold initialized_timed_execution.
+      exact (cadence_timed_step_star_snoc Hprefix Hstep).
+    }
+    assert
+      (Hall_events_trace :
+        forall ev,
+          In ev all_events ->
+          In ev tr).
+    {
+      intros ev Hin.
+      exact (proj1 (Hevent_sources ev Hin)).
+    }
+    assert
+      (Hreflected :
+        forall lower,
+          0 < lower ->
+          lower < target_slot ->
+          slot_number_resolved lower
+            (mls_completed_slots (cls_chorus st_before))
+            (mls_skipped_slots (cls_chorus st_before)) = true \/
+          cadence_public_slot_resolution_event tr v lower latest).
+    {
+      eapply cadence_public_prefix_resolution_events_before_or_latest_reflected.
+      - exact Hexec.
+      - exact Hlatest_trace.
+      - exact Hlatest_max.
+      - exact Hhonest.
+      - exact Htr.
+      - exact Hprefix.
+      - exact Hstep.
+      - exact Hsuffix.
+      - exact Hstate_before.
+      - exact Hresolution_events.
+      - exact Hall_events_trace.
+    }
+    assert
+      (Hresolved_after :
+        forall lower,
+          0 < lower ->
+          lower < target_slot ->
+          slot_number_resolved lower
+            (mls_completed_slots (cls_chorus st_after))
+            (mls_skipped_slots (cls_chorus st_after)) = true).
+    {
+      intros lower Hlower_positive Hlower_target.
+      destruct (Hreflected lower Hlower_positive Hlower_target)
+        as [Hresolved_before | Hresolution_latest].
+      {
+        eapply cadence_public_timed_step_preserves_resolved_slot;
+          eauto.
+      }
+      eapply
+        (cadence_public_resolution_event_at_step_reflected
+           (tr:=tr) (pre:=pre) (post:=post)
+           (net_before:=net_before) (net_after:=net_after)
+           (net_final:=net) (ev:=latest) (v:=v)
+           (slot_no:=lower) (st_before:=st_before)
+           (st_after:=st_after));
+        eauto.
+    }
+    assert
+      (Hlatest_source :
+        cadence_chorus_event_outputs
+          v (MOutputCompleted target_slot) latest \/
+        exists lower,
+          0 < lower /\
+          lower < target_slot /\
+          cadence_public_slot_resolution_event tr v lower latest).
+    {
+      destruct (Hevent_sources latest Hlatest_events)
+        as [_ [_ [Htarget | Hlower]]].
+      {
+        left.
+        subst latest.
+        exact Hcompleted_output.
+      }
+      right.
+      exact Hlower.
+    }
+    exists latest, pre, post, net_before, net_after, st_before, st_after.
+    repeat split; try assumption.
+  Qed.
+
   Lemma cadence_public_outputs_have_log_witness
       (outputs : list (@McpOutput Validator Payload Root Sig)) :
     mcp_outputs_have_log outputs = true ->
