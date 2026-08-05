@@ -20151,6 +20151,26 @@ Section CadencePublicLiveness.
       In stage stages ->
       2 <= cprs_window stage <= current_window.
 
+  (**
+    Trace-derived provenance for slots scheduled no later than [max_window].
+    The initial window is fixed by configuration; every later source carries
+    the ACS decision that selected its contiguous window.
+  *)
+  Definition cadence_public_slot_selected_through
+      (tr : list CadencePublicEventT)
+      (max_window candidate : nat) : Prop :=
+    In candidate
+      (acs_conductor_initial_window_slots conductor_config) \/
+    exists source_window source_pairs,
+      2 <= source_window /\
+      source_window <= max_window /\
+      cadence_public_acs_decision_seen tr source_window source_pairs /\
+      In candidate
+        (acs_conductor_window_slots
+           conductor_config
+           (acs_conductor_decision_first_slot
+              conductor_config source_pairs)).
+
   (** The executable Conductor history supplies one witnessed ACS decision for
       every window that the local state has entered.  The cutoffs are irrelevant
       for this structural use of recovery stages, so they are set to zero. *)
@@ -23847,6 +23867,206 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** Completion evidence at one honest node synchronizes any legitimately
+      scheduled slot.  Initial slots use their public startup schedule; selected
+      slots recover the same node's selecting ACS callback from the opening that
+      preceded completion. *)
+  Lemma cadence_public_selected_through_completion_totality
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (current_window candidate : nat)
+      (source_completion_cutoff : GlobalTime) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v0,
+        node_is_honest v0 = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v0 window0 pairs0) ->
+    node_is_honest source = true ->
+    cadence_public_slot_selected_through tr current_window candidate ->
+    cadence_slot_completed_by_time
+      tr source_completion_cutoff source candidate ->
+    reliable_delivery_deadline
+      GST network_delta source_completion_cutoff + conductor_open_lag <=
+      tn_time net ->
+    forall v,
+      node_is_honest v = true ->
+      cadence_slot_completed_by_time
+        tr
+        (reliable_delivery_deadline
+           GST network_delta source_completion_cutoff + conductor_open_lag)
+        v candidate.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hsource_honest Hselected
+      Hsource_completed Hhorizon v Hhonest.
+    assert
+      (Hsource_opened_number :
+        cadence_slot_number_opened_by_time
+          tr source_completion_cutoff source candidate).
+    {
+      eapply cadence_completed_observation_implies_opened_by_time; eauto.
+    }
+    destruct Hselected as
+      [Hinitial |
+       [source_window [source_pairs
+         [Hsource_window [Hsource_bound [Hsource_seen Hcandidate]]]]]].
+    {
+      assert (Hcandidate_positive : 0 < candidate).
+      {
+        eapply acs_conductor_window_slots_positive with (first:=1).
+        - lia.
+        - exact Hinitial.
+      }
+      assert
+        (Hscheduled :
+          cadence_slot_in_schedule
+            conductor_config (acs_slot_at conductor_config candidate)).
+      {
+        unfold cadence_slot_in_schedule.
+        split; auto.
+      }
+      assert
+        (Hsource_opened :
+          cadence_slot_opened_by_time
+            tr source_completion_cutoff source
+            (acs_slot_at conductor_config candidate)).
+      {
+        eapply cadence_slot_number_opened_as_canonical_by_time; eauto.
+        exact
+          (cadence_public_liveness_conductor_safety_environment Henv).
+      }
+      assert
+        (Hslot_start :
+          slot_start network_delta
+            (acs_slot_at conductor_config candidate) <=
+          source_completion_cutoff).
+      {
+        destruct Hsource_opened as
+          [open_ev [Hin_open [Hopen_time Hopen_output]]].
+        eapply Nat.le_trans.
+        - eapply
+            (cadence_public_liveness_no_early_open_scheduled
+               (s:=acs_slot_at conductor_config candidate)
+               (v:=source) open_ev Hexec Henv);
+            eauto.
+        - exact Hopen_time.
+      }
+      assert
+        (Hall_opened :
+          forall honest_v,
+            node_is_honest honest_v = true ->
+            cadence_slot_opened_by_time
+              tr
+              (reliable_delivery_deadline
+                 GST network_delta source_completion_cutoff +
+               conductor_open_lag)
+              honest_v (acs_slot_at conductor_config candidate)).
+      {
+        intros honest_v Hhonest_v.
+        eapply
+          (cadence_initial_window_slot_opened_by_time
+             (tr:=tr) (net:=net)
+             (GST:=GST) (clock_skew:=clock_epsilon)
+             (timer_lag:=timer_lag)
+             (observation_time:=
+               reliable_delivery_deadline
+                 GST network_delta source_completion_cutoff +
+               conductor_open_lag)
+             honest_v (slot_no:=candidate)).
+        - exact Hexec.
+        - exact
+            (cadence_public_liveness_conductor_safety_environment Henv).
+        - exact (cadence_public_liveness_bounded_clock_skew Henv).
+        - exact (cadence_public_liveness_timer_fairness Henv).
+        - exact (cadence_public_liveness_honest_startup Henv).
+        - exact Hhonest_v.
+        - exact Hcandidate_positive.
+        - exact Hinitial.
+        - eapply Nat.le_trans.
+          + eapply cadence_public_initial_slot_open_cutoff_from_base.
+            exact Henv.
+          + unfold reliable_delivery_deadline.
+            lia.
+        - exact Hhorizon.
+      }
+      eapply
+        (cadence_public_completion_totality
+           (tr:=tr) (net:=net)
+           (s:=acs_slot_at conductor_config candidate)
+           (sender:=source) (receiver:=v)
+           (completion_cutoff:=source_completion_cutoff)
+           (observation_cutoff:=
+             reliable_delivery_deadline
+               GST network_delta source_completion_cutoff +
+             conductor_open_lag)).
+      - exact Hexec.
+      - exact Henv.
+      - exact Hscheduled.
+      - exact Hsource_honest.
+      - exact Hhonest.
+      - exact Hsource_completed.
+      - exact Hall_opened.
+      - unfold reliable_delivery_deadline.
+        lia.
+      - exact Hhorizon.
+    }
+    destruct Hsource_seen as
+      [decision_source [decision_ev
+        [Hdecision_honest [Hin_decision Hdecision_output]]]].
+    assert
+      (Htarget_seen :
+        cadence_public_acs_decision_seen
+          tr source_window source_pairs).
+    {
+      exists decision_source, decision_ev.
+      repeat split; assumption.
+    }
+    destruct
+      (cadence_public_selected_window_open_has_local_decision
+         (tr:=tr) (net:=net) (v:=source)
+         (window:=source_window) (pairs:=source_pairs)
+         (slot_no:=candidate) (open_cutoff:=source_completion_cutoff)
+         Hexec Henv Hsource_honest Htarget_seen Hsource_window
+         Hcandidate Hsource_opened_number)
+      as [local_pairs [local_decision
+        [Hin_local [Hlocal_output [Hfirst Hlocal_before]]]]].
+    eapply
+      (cadence_public_selected_window_completion_totality_from_completion
+         (tr:=tr) (net:=net)
+         (source:=source) local_decision
+         (window:=source_window) local_pairs
+         (slot_no:=candidate)
+         (source_completion_cutoff:=source_completion_cutoff)).
+    - exact Hexec.
+    - exact Hsafety.
+    - exact Henv.
+    - exact Htotality.
+    - exact Hsource_window.
+    - exact Hsource_honest.
+    - exact Hin_local.
+    - exact Hlocal_output.
+    - rewrite Hfirst.
+      exact Hcandidate.
+    - exact Hsource_completed.
+    - exact Hhorizon.
+    - exact Hhonest.
+  Qed.
+
   (** Every element counted by the completed-prefix function is completed. *)
   Lemma acs_conductor_completed_prefix_firstn_member
       (scheduled completed : list nat) (prefix slot_no : nat) :
@@ -24661,26 +24881,6 @@ Section CadencePublicLiveness.
     subst boundary.
     lia.
   Qed.
-
-  (**
-    Trace-derived provenance for slots scheduled no later than [max_window].
-    The initial window is fixed by configuration; every later source carries
-    the ACS decision that selected its contiguous window.
-  *)
-  Definition cadence_public_slot_selected_through
-      (tr : list CadencePublicEventT)
-      (max_window candidate : nat) : Prop :=
-    In candidate
-      (acs_conductor_initial_window_slots conductor_config) \/
-    exists source_window source_pairs,
-      2 <= source_window /\
-      source_window <= max_window /\
-      cadence_public_acs_decision_seen tr source_window source_pairs /\
-      In candidate
-        (acs_conductor_window_slots
-           conductor_config
-           (acs_conductor_decision_first_slot
-              conductor_config source_pairs)).
 
   (** Every member of the finite readiness cover is sourced by either the
       configured initial window or one of the witnessed ACS decisions. *)
