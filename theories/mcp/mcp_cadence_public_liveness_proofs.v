@@ -27661,10 +27661,11 @@ Section CadencePublicLiveness.
       ACS window whose first slot is [first_slot]. *)
   Definition cadence_public_rebased_proposal_cutoff
       (GST conductor_open_lag first_slot : nat) : GlobalTime :=
-    Nat.max GST
+    reliable_delivery_deadline
+      GST network_delta
       (slot_start network_delta
-         (acs_slot_at conductor_config first_slot)) +
-    clock_epsilon + network_delta + conductor_open_lag.
+         (acs_slot_at conductor_config first_slot) + clock_epsilon) +
+    conductor_open_lag.
 
   (** ACS decision cutoff following the rebased proposal cutoff. *)
   Definition cadence_public_rebased_decision_cutoff
@@ -27890,10 +27891,22 @@ Section CadencePublicLiveness.
       assert (HGST : GST <= rebased_proposal_cutoff).
       {
         subst rebased_proposal_cutoff.
-        unfold cadence_public_rebased_proposal_cutoff.
+        unfold
+          cadence_public_rebased_proposal_cutoff,
+          reliable_delivery_deadline.
+        eapply Nat.le_trans with
+          (m :=
+            Nat.max GST
+              (slot_start network_delta
+                 (acs_slot_at conductor_config first_slot) +
+               clock_epsilon)).
+        {
+          apply Nat.le_max_l.
+        }
         lia.
       }
-      rewrite Nat.max_l by exact HGST.
+      rewrite
+        (Nat.max_l rebased_proposal_cutoff GST HGST).
       lia.
     }
     destruct
