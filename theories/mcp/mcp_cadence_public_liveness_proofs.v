@@ -19987,6 +19987,198 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    The successor proposal recovered from a completed cover cannot skip a
+    target slot whose scheduled start is still in the future.  This is the
+    trace-level form of the executable Conductor's least-unstarted-slot rule;
+    it adds no progress premise to
+    [cadence_public_completed_cover_proposes_successor_by_time].
+  *)
+  Lemma cadence_public_completed_cover_proposes_successor_at_most_target_by_time
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (decision_cutoff completion_cutoff : GlobalTime)
+      (v : Validator) (window : nat)
+      (pairs : list (Validator * nat))
+      (completion_slots : list nat)
+      (target_slot : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= window ->
+    node_is_honest v = true ->
+    cadence_acs_decision_output_by
+      tr decision_cutoff v window pairs ->
+    In
+      (acs_conductor_decision_first_slot conductor_config pairs +
+       acs_conductor_readiness_threshold conductor_config - 1)
+      completion_slots ->
+    (forall slot_no,
+      In slot_no completion_slots ->
+      cadence_slot_completed_by_time
+        tr completion_cutoff v slot_no) ->
+    (forall conductor scheduled_slot,
+      CadenceConductorPublicHistory tr conductor ->
+      acs_current_window conductor = window ->
+      acs_conductor_member
+        scheduled_slot (acs_scheduled_slots conductor) = true ->
+      scheduled_slot <=
+        acs_conductor_decision_first_slot conductor_config pairs +
+        acs_conductor_readiness_threshold conductor_config - 1 ->
+      In scheduled_slot completion_slots) ->
+    acs_conductor_decision_first_slot conductor_config pairs +
+      acs_conductor_window_size conductor_config <= target_slot ->
+    completion_cutoff + clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    exists next_first_slot,
+      next_first_slot <= target_slot /\
+      cadence_acs_proposed_by_time
+        tr completion_cutoff v (S window) next_first_slot.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hwindow Hhonest Hdecision
+      Hreadiness_slot_in Hcompleted Hcompletion_cover
+      Htarget_after Htarget_time.
+    pose proof Hdecision as Hdecision_seen.
+    destruct Hdecision_seen as
+      [decision_ev
+        [Hin_decision [_Hdecision_time Hdecision_output]]].
+    assert
+      (Hseen : cadence_public_acs_decision_seen tr window pairs).
+    {
+      exists v, decision_ev.
+      repeat split; assumption.
+    }
+    destruct
+      (cadence_public_completed_cover_proposes_successor_by_time
+         (tr:=tr) (net:=net)
+         (decision_cutoff:=decision_cutoff)
+         (completion_cutoff:=completion_cutoff)
+         (v:=v) (window:=window) (pairs:=pairs) completion_slots
+         Hexec Henv Hwindow Hhonest Hdecision
+         Hreadiness_slot_in Hcompleted Hcompletion_cover)
+      as [next_first_slot Hproposal].
+    destruct Hproposal as
+      [proposal_ev
+        [Hin_proposal [Hproposal_time Hproposal_output]]].
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) proposal_ev v
+         Hexec Hin_proposal Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htrace [Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    assert
+      (Hnetwork_history : cadence_network_public_history tr net_before).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Hconductor_env.
+      }
+      {
+        intros ev0 Hin0.
+        rewrite Htrace.
+        apply in_app_iff.
+        left.
+        exact Hin0.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      eapply cadence_timed_step_acs_proposal_output_started_before;
+        eauto.
+    }
+    pose proof
+      (Hnetwork_history v st_before Hhonest Hstarted_before Hstate_before)
+      as Hhistory.
+    pose proof
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time proposal_ev) Hhonest)
+      as [Hclock_fast _Hclock_slow].
+    assert
+      (Hlocal_before_target :
+        local_clock v (te_time proposal_ev) <=
+          acs_conductor_slot_start conductor_config target_slot).
+    {
+      unfold acs_conductor_slot_start.
+      rewrite
+        (cadence_public_slot_schedule_network_delta_matches
+           (cadence_public_liveness_slot_schedule Henv)).
+      change
+        (local_clock v (te_time proposal_ev) <=
+         te_time proposal_ev + clock_epsilon)
+        in Hclock_fast.
+      lia.
+    }
+    assert (Hnext_at_most : next_first_slot <= target_slot).
+    {
+      eapply cadence_public_timed_step_successor_proposal_at_most.
+      {
+        apply periodic_conductor_config_first_slot_oracle_correct.
+        exact
+          (cadence_public_slot_period_positive
+             (cadence_public_liveness_recovery_timing Henv)).
+      }
+      {
+        exact Hconductor_env.
+      }
+      {
+        exact (cadence_public_liveness_mvba_callback_clock Henv).
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_proposal.
+      }
+      {
+        replace (Nat.pred (S window)) with window by lia.
+        exact Hseen.
+      }
+      {
+        lia.
+      }
+      {
+        exact Htarget_after.
+      }
+      {
+        exact Hlocal_before_target.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hhistory.
+      }
+      {
+        exact Hproposal_output.
+      }
+    }
+    exists next_first_slot.
+    split.
+    {
+      exact Hnext_at_most.
+    }
+    exists proposal_ev.
+    repeat split; assumption.
+  Qed.
+
+  (**
     If the completion cutoff is still before the current window's last slot,
     the successor proposal obtained above is contiguous.  The additional
     inequality is arithmetic; proposal occurrence still comes entirely from
