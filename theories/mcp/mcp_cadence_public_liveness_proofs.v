@@ -22503,6 +22503,168 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    One honest ACS callback propagates the selected window's openings through
+    the third-party ACS totality contract and the executable Conductor timer
+    path.  Each receiver's own callback is traced to its earlier local ACS
+    proposal; the callback therefore schedules the same median-selected slots,
+    and generic bounded timer fairness opens them after at most
+    [conductor_open_lag].
+  *)
+  Lemma cadence_public_selected_window_opening_totality
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (source_ev : CadencePublicEventT)
+      (window : nat) (pairs : list (Validator * nat))
+      (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v,
+        node_is_honest v = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v window0 pairs0) ->
+    2 <= window ->
+    node_is_honest source = true ->
+    In source_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source (COutputAcs (CAcsOutputDecided window pairs)) source_ev ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    Nat.max
+      (reliable_delivery_deadline
+         GST network_delta (te_time source_ev))
+      (slot_start network_delta
+         (acs_slot_at conductor_config slot_no)) +
+      conductor_open_lag <= tn_time net ->
+    forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        tr
+        (Nat.max
+           (reliable_delivery_deadline
+              GST network_delta (te_time source_ev))
+           (slot_start network_delta
+              (acs_slot_at conductor_config slot_no)) +
+         conductor_open_lag)
+        v (acs_slot_at conductor_config slot_no).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hwindow Hsource_honest
+      Hin_source Hsource_output Hin_slot Hhorizon v Hhonest.
+    set
+      (decision_cutoff :=
+        reliable_delivery_deadline
+          GST network_delta (te_time source_ev)).
+    destruct
+      (Htotality
+         source source_ev window pairs decision_cutoff
+         Hsource_honest Hin_source Hsource_output
+         ltac:(subst decision_cutoff; reflexivity)
+         v Hhonest)
+      as [pairs_v Hdecision_v].
+    destruct Hdecision_v as
+      [decision_ev [Hin_decision [Hdecision_time Hdecision_output]]].
+    pose proof
+      (cadence_public_liveness_acs_decision_sets_agree Henv)
+      as Hagreement.
+    unfold cadence_acs_decision_sets_agree in Hagreement.
+    pose proof
+      (Hagreement
+         source v source_ev decision_ev window pairs pairs_v
+         Hsource_honest Hhonest Hin_source Hin_decision
+         Hsource_output Hdecision_output)
+      as Hpermutation.
+    assert
+      (Hfirst_v :
+        acs_conductor_decision_first_slot conductor_config pairs_v =
+        acs_conductor_decision_first_slot conductor_config pairs).
+    {
+      unfold acs_conductor_decision_first_slot.
+      apply acs_median_slot_number_permutation.
+      apply Permutation.Permutation_map.
+      exact (Permutation.Permutation_sym Hpermutation).
+    }
+    assert
+      (Hin_slot_v :
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config pairs_v))).
+    {
+      rewrite Hfirst_v.
+      exact Hin_slot.
+    }
+    destruct
+      (cadence_public_acs_decision_has_prior_local_proposal
+         (tr:=tr) (net:=net) decision_ev (v:=v) window pairs_v
+         Hexec Hhonest Hin_decision Hdecision_output)
+      as [first_slot [proposal_ev
+        [Hin_proposal [Hproposal_before Hproposal_output]]]].
+    destruct
+      (cadence_public_prior_proposal_then_decision_schedules_window_exact
+         (tr:=tr) (net:=net)
+         Hexec Hsafety Henv
+         (v:=v) (window:=window) pairs_v decision_ev
+         Hwindow Hhonest Hin_decision Hdecision_output
+         (ex_intro _ first_slot
+            (ex_intro _ proposal_ev
+               (conj Hin_proposal
+                  (conj Hproposal_before Hproposal_output))))
+         slot_no Hin_slot_v)
+      as [schedule_ev [deadline
+        [Hin_schedule
+          [Hschedule_time [Hdeadline Hschedule_output]]]]].
+    eapply
+      (cadence_public_exact_scheduled_slot_opened_by_time
+         (tr:=tr) (net:=net)
+         (schedule_cutoff:=decision_cutoff)
+         (v:=v) (slot_no:=slot_no)
+         (deadline:=deadline) schedule_ev);
+      eauto.
+    {
+      pose proof
+        (cadence_public_liveness_acs_decisions_valid Henv
+           (v:=source) source_ev window pairs
+           Hsource_honest Hin_source Hsource_output)
+        as Hvalid.
+      assert
+        (Hfirst_positive :
+          0 < acs_conductor_decision_first_slot
+                conductor_config pairs_v).
+      {
+        rewrite Hfirst_v.
+        exact (cadence_acs_valid_decision_median_positive Hvalid).
+      }
+      exact
+        (@acs_conductor_window_slots_positive
+           Validator conductor_config
+           (acs_conductor_decision_first_slot
+              conductor_config pairs_v)
+           slot_no Hfirst_positive Hin_slot_v).
+    }
+    {
+      eapply Nat.le_trans;
+        eauto.
+    }
+  Qed.
+
+  (**
     Concrete Chorus completion totality inside executable Cadence.  Once every
     honest validator has opened the canonical slot, one honest completion
     carries enough certified evidence for every other honest validator to
