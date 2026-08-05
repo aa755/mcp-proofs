@@ -27258,7 +27258,11 @@ Section CadencePublicLiveness.
         - destruct Hdecision_v as
             [ev_v [Hin_v [_Htime_v Houtput_v]]].
           apply Permutation.Permutation_sym.
-          eapply cadence_public_liveness_acs_decision_sets_agree;
+          eapply
+            (cadence_public_liveness_acs_decision_sets_agree
+               Henv
+               (v1:=source) (v2:=v)
+               local_decision ev_v current_window local_pairs pairs_v);
             eauto.
       }
       {
@@ -27266,7 +27270,11 @@ Section CadencePublicLiveness.
         destruct Hdecision_v as
           [ev_v [Hin_v [_Htime_v Houtput_v]]].
         apply Permutation.Permutation_sym.
-        eapply cadence_public_liveness_acs_decision_sets_agree;
+        eapply
+          (cadence_public_liveness_acs_decision_sets_agree
+             Henv
+             (v1:=source) (v2:=v)
+             local_decision ev_v current_window local_pairs pairs_v);
           eauto.
       }
     }
@@ -27304,10 +27312,17 @@ Section CadencePublicLiveness.
       eapply cadence_public_recovery_stage_slot_in_completion_cover.
       - exact Hstage.
       - unfold cadence_public_recovery_stage_completion_slots.
-        apply bool_decide_eq_true_2.
-        rewrite Hstage_window.
-        reflexivity.
-        exact Hreadiness_in_window.
+        case_bool_decide as Hsame.
+        + pose proof (Hstages_seen stage Hstage) as Hstage_seen.
+          rewrite Hstage_window in Hstage_seen.
+          pose proof
+            (cadence_public_acs_decision_seen_agree
+               Hconductor_env Hstage_seen Hcurrent_seen)
+            as Hstage_first.
+          rewrite Hstage_first.
+          subst readiness_slot.
+          apply acs_conductor_range_from_in_bounds_complete; lia.
+        + contradiction.
     }
     assert
       (Hsource_completed_cover :
