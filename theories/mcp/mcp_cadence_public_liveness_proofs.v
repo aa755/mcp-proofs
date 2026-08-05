@@ -29610,13 +29610,19 @@ Section CadencePublicLiveness.
       witnessed in the executable trace at the stated cutoffs. *)
   Definition cadence_public_target_selected_by_recovery
       (tr : list CadencePublicEventT) (target_slot : nat) : Prop :=
-    exists window proposal_cutoff decision_cutoff pairs,
+    exists window proposal_cutoff decision_cutoff pairs stages,
       2 <= window /\
       cadence_acs_all_honest_proposed_by_time
         tr proposal_cutoff window /\
       cadence_public_acs_decision_seen tr window pairs /\
       cadence_acs_common_decision_by
         tr proposal_cutoff decision_cutoff window pairs /\
+      cadence_public_recovery_stages_cover_through window stages /\
+      cadence_public_recovery_stages_seen tr stages /\
+      cadence_public_recovery_stages_live tr stages /\
+      cadence_public_recovery_stages_bounded_by
+        proposal_cutoff decision_cutoff stages /\
+      cadence_public_recovery_stages_no_later_than window stages /\
       proposal_cutoff <=
         slot_start network_delta
           (acs_slot_at conductor_config target_slot) /\
@@ -29735,7 +29741,7 @@ Section CadencePublicLiveness.
            GST conductor_open_lag current_first),
         (cadence_public_rebased_decision_cutoff
            GST conductor_open_lag current_first),
-        current_pairs.
+        current_pairs, stages.
       subst current_first.
       split.
       {
@@ -29752,6 +29758,26 @@ Section CadencePublicLiveness.
       split.
       {
         exact Hcommon.
+      }
+      split.
+      {
+        exact Hcovers.
+      }
+      split.
+      {
+        exact Hseen.
+      }
+      split.
+      {
+        exact Hlive.
+      }
+      split.
+      {
+        exact Hbounded.
+      }
+      split.
+      {
+        exact Hstages_windows.
       }
       split.
       {
@@ -29847,8 +29873,87 @@ Section CadencePublicLiveness.
           next_first + acs_conductor_window_size conductor_config))
       as [Hin_next | Hafter_next].
     {
+      assert
+        (Hproposal_to_next :
+          cadence_public_rebased_proposal_cutoff
+            GST conductor_open_lag current_first <= completion_cutoff).
+      {
+        subst completion_cutoff.
+        unfold cadence_public_recovery_completion_cutoff,
+          cadence_public_recovery_completion_base.
+        pose proof
+          (Nat.le_max_l
+             (cadence_public_rebased_proposal_cutoff
+                GST conductor_open_lag current_first)
+             (cadence_public_rebased_decision_cutoff
+                GST conductor_open_lag current_first)).
+        pose proof
+          (Nat.le_max_l
+             (Nat.max
+                (cadence_public_rebased_proposal_cutoff
+                   GST conductor_open_lag current_first)
+                (cadence_public_rebased_decision_cutoff
+                   GST conductor_open_lag current_first))
+             (slot_start network_delta
+                (acs_slot_at conductor_config
+                   (current_first +
+                    acs_conductor_readiness_threshold conductor_config - 1)))).
+        lia.
+      }
+      assert
+        (Hdecision_to_next :
+          cadence_public_rebased_decision_cutoff
+            GST conductor_open_lag current_first <=
+          completion_cutoff + acs_decision_delay).
+      {
+        subst completion_cutoff.
+        unfold cadence_public_recovery_completion_cutoff,
+          cadence_public_recovery_completion_base.
+        pose proof
+          (Nat.le_max_r
+             (cadence_public_rebased_proposal_cutoff
+                GST conductor_open_lag current_first)
+             (cadence_public_rebased_decision_cutoff
+                GST conductor_open_lag current_first)).
+        pose proof
+          (Nat.le_max_l
+             (Nat.max
+                (cadence_public_rebased_proposal_cutoff
+                   GST conductor_open_lag current_first)
+                (cadence_public_rebased_decision_cutoff
+                   GST conductor_open_lag current_first))
+             (slot_start network_delta
+                (acs_slot_at conductor_config
+                   (current_first +
+                    acs_conductor_readiness_threshold conductor_config - 1)))).
+        lia.
+      }
+      destruct
+        (cadence_public_recovery_extend_stage_invariants
+           (tr:=tr) (current_window:=current_window)
+           (proposal_cutoff:=
+              cadence_public_rebased_proposal_cutoff
+                GST conductor_open_lag current_first)
+           (decision_cutoff:=
+              cadence_public_rebased_decision_cutoff
+                GST conductor_open_lag current_first)
+           (stages:=stages)
+           (next_proposal_cutoff:=completion_cutoff)
+           (next_decision_cutoff:=completion_cutoff + acs_decision_delay)
+           (next_pairs:=next_pairs)
+           ltac:(lia) Hcovers Hseen Hlive Hbounded Hstages_windows
+           Hproposal_to_next Hdecision_to_next
+           ltac:(subst completion_cutoff; exact Hnext_all)
+           Hnext_seen
+           ltac:(subst completion_cutoff; exact Hnext_common))
+        as [Hcovers_next_raw [Hseen_next_raw [Hlive_next_raw
+          [Hbounded_next_raw Hwindows_next_raw]]]].
       exists (S current_window), completion_cutoff,
-        (completion_cutoff + acs_decision_delay), next_pairs.
+        (completion_cutoff + acs_decision_delay), next_pairs,
+        ({| cprs_window := S current_window;
+            cprs_proposal_cutoff := completion_cutoff;
+            cprs_decision_cutoff := completion_cutoff + acs_decision_delay;
+            cprs_pairs := next_pairs |} :: stages).
       split.
       {
         lia.
@@ -29866,6 +29971,26 @@ Section CadencePublicLiveness.
       {
         subst completion_cutoff.
         exact Hnext_common.
+      }
+      split.
+      {
+        exact Hcovers_next_raw.
+      }
+      split.
+      {
+        exact Hseen_next_raw.
+      }
+      split.
+      {
+        exact Hlive_next_raw.
+      }
+      split.
+      {
+        exact Hbounded_next_raw.
+      }
+      split.
+      {
+        exact Hwindows_next_raw.
       }
       split.
       {
@@ -30271,7 +30396,16 @@ Section CadencePublicLiveness.
       exists 2,
         (GST + acs_conductor_window_size conductor_config * slot_period),
         (GST + acs_conductor_window_size conductor_config * slot_period +
-           acs_decision_delay), pairs2.
+           acs_decision_delay), pairs2,
+        [{| cprs_window := 2;
+            cprs_proposal_cutoff :=
+              GST +
+              acs_conductor_window_size conductor_config * slot_period;
+            cprs_decision_cutoff :=
+              GST +
+              acs_conductor_window_size conductor_config * slot_period +
+              acs_decision_delay;
+            cprs_pairs := pairs2 |}].
       split.
       {
         lia.
@@ -30287,6 +30421,73 @@ Section CadencePublicLiveness.
       split.
       {
         exact Hpairs2_common.
+      }
+      split.
+      {
+        intros source_window Hsource_window.
+        exists
+          {| cprs_window := 2;
+             cprs_proposal_cutoff :=
+               GST +
+               acs_conductor_window_size conductor_config * slot_period;
+             cprs_decision_cutoff :=
+               GST +
+               acs_conductor_window_size conductor_config * slot_period +
+               acs_decision_delay;
+             cprs_pairs := pairs2 |}.
+        split.
+        {
+          simpl.
+          auto.
+        }
+        simpl.
+        lia.
+      }
+      split.
+      {
+        intros stage Hstage.
+        simpl in Hstage.
+        destruct Hstage as [Heq | Hfalse].
+        2: {
+          contradiction.
+        }
+        subst stage.
+        exact Hpairs2_seen.
+      }
+      split.
+      {
+        intros stage Hstage.
+        simpl in Hstage.
+        destruct Hstage as [Heq | Hfalse].
+        2: {
+          contradiction.
+        }
+        subst stage.
+        split; assumption.
+      }
+      split.
+      {
+        intros stage Hstage.
+        simpl in Hstage.
+        destruct Hstage as [Heq | Hfalse].
+        2: {
+          contradiction.
+        }
+        subst stage.
+        simpl.
+        lia.
+      }
+      split.
+      {
+        intros stage Hstage.
+        simpl in Hstage.
+        destruct Hstage as [Heq | Hfalse].
+        2: {
+          contradiction.
+        }
+        subst stage.
+        simpl.
+        lia.
       }
       split.
       {
@@ -30444,7 +30645,60 @@ Section CadencePublicLiveness.
           first3 + acs_conductor_window_size conductor_config))
       as [Hin3 | Hafter3].
     {
-      exists 3, completion2, (completion2 + acs_decision_delay), pairs3.
+      assert (Hproposal2_to_completion : proposal2 <= completion2).
+      {
+        subst completion2.
+        unfold cadence_public_recovery_completion_cutoff,
+          cadence_public_recovery_completion_base.
+        pose proof (Nat.le_max_l proposal2 decision2).
+        pose proof
+          (Nat.le_max_l
+             (Nat.max proposal2 decision2)
+             (slot_start network_delta
+                (acs_slot_at conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs2 +
+                    acs_conductor_readiness_threshold conductor_config - 1)))).
+        lia.
+      }
+      assert
+        (Hdecision2_to_next :
+          decision2 <= completion2 + acs_decision_delay).
+      {
+        subst completion2.
+        unfold cadence_public_recovery_completion_cutoff,
+          cadence_public_recovery_completion_base.
+        pose proof (Nat.le_max_r proposal2 decision2).
+        pose proof
+          (Nat.le_max_l
+             (Nat.max proposal2 decision2)
+             (slot_start network_delta
+                (acs_slot_at conductor_config
+                   (acs_conductor_decision_first_slot
+                      conductor_config pairs2 +
+                    acs_conductor_readiness_threshold conductor_config - 1)))).
+        lia.
+      }
+      destruct
+        (cadence_public_recovery_extend_stage_invariants
+           (tr:=tr) (current_window:=2)
+           (proposal_cutoff:=proposal2) (decision_cutoff:=decision2)
+           (stages:=[stage2])
+           (next_proposal_cutoff:=completion2)
+           (next_decision_cutoff:=completion2 + acs_decision_delay)
+           (next_pairs:=pairs3)
+           ltac:(lia) Hcovers2 Hseen2 Hlive2 Hbounded2 Hwindows2
+           Hproposal2_to_completion Hdecision2_to_next
+           ltac:(subst completion2; exact Hall3)
+           Hpairs3_seen
+           ltac:(subst completion2; exact Hpairs3_common))
+        as [Hcovers3_raw [Hseen3_raw [Hlive3_raw
+          [Hbounded3_raw Hwindows3_raw]]]].
+      exists 3, completion2, (completion2 + acs_decision_delay), pairs3,
+        ({| cprs_window := 3;
+            cprs_proposal_cutoff := completion2;
+            cprs_decision_cutoff := completion2 + acs_decision_delay;
+            cprs_pairs := pairs3 |} :: [stage2]).
       split.
       {
         lia.
@@ -30462,6 +30716,26 @@ Section CadencePublicLiveness.
       {
         subst completion2.
         exact Hpairs3_common.
+      }
+      split.
+      {
+        exact Hcovers3_raw.
+      }
+      split.
+      {
+        exact Hseen3_raw.
+      }
+      split.
+      {
+        exact Hlive3_raw.
+      }
+      split.
+      {
+        exact Hbounded3_raw.
+      }
+      split.
+      {
+        exact Hwindows3_raw.
       }
       split.
       {
@@ -30773,8 +31047,10 @@ Section CadencePublicLiveness.
          (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
          (watched_slots:=watched_slots) (tr:=tr) (net:=net)
          Hexec Hsafety Henv Hwatched Heligible)
-      as (window & proposal_cutoff & decision_cutoff & pairs
+      as (window & proposal_cutoff & decision_cutoff & pairs & stages
         & Hwindow & Hall & Hseen & Hcommon
+        & Hcovers & Hstages_seen & Hstages_live
+        & Hstages_bounded & Hstages_windows
         & Hproposal_before & Hdecision_before & Hin_selected).
     set
       (open_cutoff :=
