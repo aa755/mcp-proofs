@@ -23539,4 +23539,157 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    Smooth recovery step.  The forward completion proof makes every honest
+    Conductor propose to the successor ACS instance.  If that proposal cutoff
+    still precedes the current window's last slot, every honest estimate is the
+    same contiguous first slot; ACS validity and the Byzantine bound then fix
+    the decided median to that slot despite arbitrary Byzantine estimates.
+  *)
+  Lemma cadence_public_recovery_smooth_successor_stage
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff current_pairs ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs +
+      clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config
+           (acs_conductor_decision_first_slot
+              conductor_config current_pairs +
+            acs_conductor_window_size conductor_config - 1)) ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs +
+      acs_decision_delay <= tn_time net ->
+    exists next_pairs,
+      cadence_acs_all_honest_proposed_by_time
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (S current_window) /\
+      cadence_public_acs_decision_seen
+        tr (S current_window) next_pairs /\
+      cadence_acs_common_decision_by
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs +
+         acs_decision_delay)
+        (S current_window) next_pairs /\
+      acs_conductor_decision_first_slot conductor_config next_pairs =
+        acs_conductor_decision_first_slot
+          conductor_config current_pairs +
+        acs_conductor_window_size conductor_config.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen
+      Hlive Hbounded Hstages_windows HGST_base Hbefore_last Hhorizon.
+    set
+      (completion_cutoff :=
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          proposal_cutoff decision_cutoff current_pairs).
+    destruct
+      (cadence_public_recovery_successor_stage
+         (tr:=tr) (net:=net)
+         (current_window:=current_window)
+         (proposal_cutoff:=proposal_cutoff)
+         (decision_cutoff:=decision_cutoff)
+         (current_pairs:=current_pairs) (stages:=stages)
+         Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen
+         Hlive Hbounded Hstages_windows HGST_base)
+      as [next_pairs [Hall [Hnext_seen Hnext_common]]].
+    {
+      subst completion_cutoff.
+      exact Hhorizon.
+    }
+    assert
+      (Hnext_first :
+        acs_conductor_decision_first_slot conductor_config next_pairs =
+          acs_conductor_decision_first_slot
+            conductor_config current_pairs +
+          acs_conductor_window_size conductor_config).
+    {
+      eapply cadence_public_unanimous_honest_estimate_fixes_median.
+      {
+        exact Hsafety.
+      }
+      {
+        exact (proj1 Hnext_common).
+      }
+      {
+        intros v proposed_slot Hhonest Hproposal.
+        eapply cadence_public_honest_successor_proposal_contiguous_by_time.
+        {
+          exact Hexec.
+        }
+        {
+          exact Henv.
+        }
+        {
+          exact Hhonest.
+        }
+        {
+          exact Hcurrent_seen.
+        }
+        {
+          exact Hwindow.
+        }
+        {
+          exact Hproposal.
+        }
+        {
+          subst completion_cutoff.
+          exact Hbefore_last.
+        }
+      }
+    }
+    subst completion_cutoff.
+    exists next_pairs.
+    split.
+    {
+      exact Hall.
+    }
+    split.
+    {
+      exact Hnext_seen.
+    }
+    split.
+    {
+      exact Hnext_common.
+    }
+    exact Hnext_first.
+  Qed.
+
 End CadencePublicLiveness.
