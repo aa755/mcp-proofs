@@ -70,6 +70,12 @@ Section CadencePublicLiveness.
   Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
   Let FastCommitCertT : Type := list CommitVoteRecordT.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
+  Let McpLocalStateT : Type :=
+    @McpLocalState
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT.
+  Let CadenceLocalStateT : Type :=
+    @CadenceLocalState
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCertT.
   Let CadenceMessageT : Type :=
     @CadenceMessage Validator Root Chunk MerkleProof Share Sig
       FastCommitCertT MvbaCert.
@@ -24658,6 +24664,103 @@ Section CadencePublicLiveness.
       right.
       exact Hrest_source.
     }
+  Qed.
+
+  Lemma cadence_public_finish_chorus_completed_member_source
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (slot_no : nat) :
+    @cadence_finish_chorus_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _
+      validators conductor_config acs_decision_delay me now
+      mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timers) ->
+    acs_conductor_member slot_no
+      (acs_completed_slots (cls_conductor st')) = true ->
+    acs_conductor_member slot_no (acs_completed_slots conductor) = true \/
+    In (COutputChorus (MOutputCompleted slot_no)) outputs.
+  Proof using Type.
+    intros Hfinish Hmember.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timers; clear Hfinish.
+    simpl in Hmember.
+    assert
+      (Hmember_routed :
+        acs_conductor_member slot_no
+          (acs_completed_slots
+             (cr_conductor
+                (@cadence_feed_chorus_completions
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCertT MvbaCert _
+                   validators conductor_config acs_decision_delay me now
+                   mcp_outputs conductor acs))) = true).
+    {
+      rewrite <- Hrouted.
+      exact Hmember.
+    }
+    destruct
+      (cadence_public_feed_chorus_completed_member_source
+         me now mcp_outputs conductor acs slot_no Hmember_routed)
+      as [Hbefore | Hsource].
+    {
+      left.
+      exact Hbefore.
+    }
+    {
+      right.
+      simpl.
+      apply in_or_app.
+      left.
+      apply in_map.
+      exact Hsource.
+    }
+  Qed.
+
+  Lemma cadence_public_finish_acs_completed_slots_eq
+      (now : LocalTime)
+      (acs_outputs : list (@CadenceAcsOutput Validator))
+      (chorus : McpLocalStateT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (timers : list (timer_command (@CadenceTimer Validator))) :
+    @cadence_finish_acs_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT
+      conductor_config now acs_outputs chorus conductor acs =
+      (outputs, st', timers) ->
+    acs_completed_slots (cls_conductor st') =
+      acs_completed_slots conductor.
+  Proof using Type.
+    intros Hfinish.
+    unfold cadence_finish_acs_step in Hfinish.
+    destruct
+      (@cadence_feed_acs_decisions
+         Validator Payload Root Sig conductor_config now
+         acs_outputs conductor)
+      as [[decision_outputs conductor'] decision_timers] eqn:Hfeed.
+    inversion Hfinish; subst outputs st' timers; clear Hfinish.
+    simpl.
+    eapply cadence_public_feed_acs_decisions_completed_slots_eq.
+    exact Hfeed.
   Qed.
 
 End CadencePublicLiveness.
