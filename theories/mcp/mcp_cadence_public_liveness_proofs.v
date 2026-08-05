@@ -21511,6 +21511,136 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Target-bounded form of one recovery step.  The only timing premise is the
+    arithmetic fact later supplied by the recovery induction: the derived
+    completion cutoff still precedes the target slot's public start.
+  *)
+  Lemma cadence_public_recovery_successor_stage_at_most_target
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window target_slot : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff current_pairs ->
+    acs_conductor_decision_first_slot conductor_config current_pairs +
+      acs_conductor_window_size conductor_config <= target_slot ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs +
+      clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs +
+      acs_decision_delay <= tn_time net ->
+    exists next_pairs,
+      cadence_acs_all_honest_proposed_by_time
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (S current_window) /\
+      cadence_public_acs_decision_seen
+        tr (S current_window) next_pairs /\
+      cadence_acs_common_decision_by
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs +
+         acs_decision_delay)
+        (S current_window) next_pairs /\
+      acs_conductor_decision_first_slot conductor_config next_pairs <=
+        target_slot.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen
+      Hlive Hbounded Hstages_windows HGST_base Htarget_after Htarget_time
+      Hhorizon.
+    destruct
+      (cadence_public_recovery_successor_stage
+         (tr:=tr) (net:=net)
+         (current_window:=current_window)
+         (proposal_cutoff:=proposal_cutoff)
+         (decision_cutoff:=decision_cutoff)
+         (current_pairs:=current_pairs) (stages:=stages)
+         Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen
+         Hlive Hbounded Hstages_windows HGST_base Hhorizon)
+      as [next_pairs [Hall [Hnext_seen Hnext_common]]].
+    assert
+      (Hnext_bound :
+        acs_conductor_decision_first_slot conductor_config next_pairs <=
+          target_slot).
+    {
+      eapply cadence_public_successor_decision_at_most_target.
+      {
+        exact Hexec.
+      }
+      {
+        exact Hsafety.
+      }
+      {
+        exact Henv.
+      }
+      {
+        replace (Nat.pred (S current_window)) with current_window by lia.
+        exact Hcurrent_seen.
+      }
+      {
+        lia.
+      }
+      {
+        exact Htarget_after.
+      }
+      {
+        exact Htarget_time.
+      }
+      {
+        exact Hnext_common.
+      }
+    }
+    exists next_pairs.
+    split.
+    {
+      exact Hall.
+    }
+    split.
+    {
+      exact Hnext_seen.
+    }
+    split.
+    {
+      exact Hnext_common.
+    }
+    exact Hnext_bound.
+  Qed.
+
+  (**
     The successor proposal recovered from a completed cover cannot skip a
     target slot whose scheduled start is still in the future.  This is the
     trace-level form of the executable Conductor's least-unstarted-slot rule;
