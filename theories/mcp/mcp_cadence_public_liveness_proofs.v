@@ -15605,6 +15605,218 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Bounded successor form of the completion-routing theorem.  The current
+    selected window ends before [target_slot], and the proposal event's local
+    time is no later than that target's start.  The executable estimate may
+    skip a stale tail, but the least-not-yet-started-slot rule cannot skip the
+    target itself.
+  *)
+  Lemma cadence_public_feed_chorus_completions_successor_at_most
+      (tr : list CadencePublicEventT)
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs :
+        list (@McpOutput Validator Payload Root Sig))
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (window first_slot target_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    CadenceConductorSafetyEnvironment tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    acs_conductor_decision_first_slot conductor_config previous_pairs +
+      acs_conductor_window_size conductor_config <= target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    (forall decision_window pairs,
+      In
+        (COutputAcs (CAcsOutputDecided decision_window pairs))
+        (cr_outputs
+           (@cadence_feed_chorus_completions
+              Validator Payload Root Chunk MerkleProof Share Sig
+              FastCommitCertT MvbaCert _
+              validators conductor_config acs_decision_delay me now
+              mcp_outputs conductor acs)) ->
+      cadence_public_acs_decision_seen
+        tr decision_window pairs) ->
+    In
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      (cr_outputs
+         (@cadence_feed_chorus_completions
+            Validator Payload Root Chunk MerkleProof Share Sig
+            FastCommitCertT MvbaCert _
+            validators conductor_config acs_decision_delay me now
+            mcp_outputs conductor acs)) ->
+    first_slot <= target_slot.
+  Proof.
+    revert conductor acs.
+    induction mcp_outputs as [|mcp_output rest IH];
+      intros conductor acs Horacle Henv Hhistory Hprevious Hwindow
+        Htarget_after Htarget_time Hseen Hproposal.
+    {
+      contradiction.
+    }
+    destruct mcp_output as
+      [finalized_vector
+      | current_log
+      | speculative_vector
+      | opened_slot
+      | completed_slot
+      | mvba_slot mvba_block];
+      cbn [cadence_feed_chorus_completions] in Hproposal |- *;
+      try (eapply IH; eauto; fail).
+    destruct
+      (acs_conductor_after_completion
+         conductor_config completed_slot now conductor)
+      as [conductor_outputs conductor_after] eqn:Hcompletion.
+    cbn [acs_conductor_handle_input] in Hproposal |- *.
+    rewrite Hcompletion in Hproposal.
+    remember
+      (@cadence_route_conductor_outputs
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         conductor_outputs conductor_after acs)
+      as routed_conductor eqn:Hrouted.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         rest
+         (cr_conductor routed_conductor)
+         (cr_acs routed_conductor))
+      as routed_rest eqn:Hrest.
+    change
+      (In
+         (COutputConductor
+            (AcsCOutputAcsPropose window first_slot))
+         (cr_outputs routed_conductor ++ cr_outputs routed_rest))
+      in Hproposal.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hproposal | Hproposal].
+    {
+      assert
+        (Hconductor_proposal :
+          In
+            (AcsCOutputAcsPropose window first_slot)
+            conductor_outputs).
+      {
+        rewrite Hrouted in Hproposal.
+        eapply cadence_route_conductor_outputs_acs_propose_source.
+        exact Hproposal.
+      }
+      pose proof
+        (acs_conductor_after_completion_output_next_window
+           conductor_config completed_slot now conductor
+           (conductor':=conductor_after)
+           (outputs:=conductor_outputs)
+           window first_slot Hcompletion Hconductor_proposal)
+        as Hnext_window.
+      destruct
+        (cadence_public_history_current_last Hhistory)
+        as [[Hinitial_window Hinitial_last] |
+            [current_pairs
+              [Hcurrent_window [Hcurrent_seen Hcurrent_last]]]].
+      {
+        lia.
+      }
+      assert
+        (Hprevious_window :
+          Nat.pred window = acs_current_window conductor)
+        by lia.
+      rewrite Hprevious_window in Hprevious.
+      pose proof
+        (cadence_public_acs_decision_seen_agree
+           Henv Hcurrent_seen Hprevious)
+        as Hfirst_slots_agree.
+      pose proof
+        (cadence_conductor_safety_schedule_config_wf Henv)
+        as Hconfig_wf.
+      destruct Hconfig_wf as [Hwindow_size_positive _Hconfig_rest].
+      eapply
+        (cadence_public_after_completion_proposal_at_most_target
+           completed_slot conductor window first_slot).
+      {
+        exact Horacle.
+      }
+      {
+        lia.
+      }
+      {
+        rewrite Hcurrent_last.
+        rewrite Hfirst_slots_agree.
+        lia.
+      }
+      {
+        exact Htarget_time.
+      }
+      {
+        exact Hcompletion.
+      }
+      {
+        exact Hconductor_proposal.
+      }
+    }
+    {
+      eapply
+        (IH
+           (cr_conductor routed_conductor)
+           (cr_acs routed_conductor));
+        try eassumption.
+      {
+        rewrite Hrouted.
+        eapply cadence_route_conductor_outputs_public_history.
+        {
+          exact Henv.
+        }
+        {
+          eapply acs_conductor_public_history_after_completion.
+          {
+            exact Henv.
+          }
+          {
+            exact Hhistory.
+          }
+          {
+            exact Hcompletion.
+          }
+        }
+        {
+          intros decision_window pairs Hin.
+          apply Hseen.
+          cbn
+            [cadence_feed_chorus_completions
+             acs_conductor_handle_input].
+          rewrite Hcompletion.
+          apply in_or_app.
+          left.
+          exact Hin.
+        }
+      }
+      {
+        intros decision_window pairs Hin.
+        apply Hseen.
+        cbn
+          [cadence_feed_chorus_completions
+           acs_conductor_handle_input].
+        rewrite Hcompletion.
+        apply in_or_app.
+        right.
+        rewrite <- Hrouted.
+        exact Hin.
+      }
+      {
+        rewrite Hrest in Hproposal.
+        exact Hproposal.
+      }
+    }
+  Qed.
+
+  (**
     Before the last slot of the preceding window starts, the executable
     Conductor cannot jump over a slot when proposing the successor window.
     The recursion follows the concrete list of Chorus completion outputs:
