@@ -29191,4 +29191,88 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** Later selected slots have no earlier absolute ACS synchronization
+      cutoff.  This is a direct consequence of the periodic public slot
+      schedule; it is used only to carry the finite recovery-stage bounds
+      through the induction. *)
+  Lemma cadence_public_rebased_proposal_cutoff_monotone
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (first_slot next_first_slot : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    0 < first_slot ->
+    first_slot <= next_first_slot ->
+    cadence_public_rebased_proposal_cutoff
+      GST conductor_open_lag first_slot <=
+    cadence_public_rebased_proposal_cutoff
+      GST conductor_open_lag next_first_slot.
+  Proof.
+    intros Henv Hfirst Hle.
+    pose proof (cadence_public_liveness_recovery_timing Henv) as Htiming.
+    pose proof
+      (cadence_public_periodic_slot_start_offset
+         (ell:=ell) (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (first:=first_slot) (next_first_slot - first_slot)
+         Htiming Hfirst)
+      as Hoffset.
+    replace (first_slot + (next_first_slot - first_slot))
+      with next_first_slot in Hoffset by lia.
+    unfold cadence_public_rebased_proposal_cutoff,
+      reliable_delivery_deadline.
+    repeat apply Nat.add_le_mono_r.
+    apply Nat.max_le_compat_l.
+    rewrite Hoffset.
+    nia.
+  Qed.
+
+  Lemma cadence_public_rebased_decision_cutoff_monotone
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (first_slot next_first_slot : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    0 < first_slot ->
+    first_slot <= next_first_slot ->
+    cadence_public_rebased_decision_cutoff
+      GST conductor_open_lag first_slot <=
+    cadence_public_rebased_decision_cutoff
+      GST conductor_open_lag next_first_slot.
+  Proof.
+    intros Henv Hfirst Hle.
+    unfold cadence_public_rebased_decision_cutoff.
+    pose proof
+      (cadence_public_rebased_proposal_cutoff_monotone
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         Henv Hfirst Hle).
+    lia.
+  Qed.
+
+  (** Internal result of the recovery search: [target_slot] lies in a window
+      selected by an ACS instance whose proposals and common decision are
+      witnessed in the executable trace at the stated cutoffs. *)
+  Definition cadence_public_target_selected_by_recovery
+      (tr : list CadencePublicEventT) (target_slot : nat) : Prop :=
+    exists window proposal_cutoff decision_cutoff pairs,
+      2 <= window /\
+      cadence_acs_all_honest_proposed_by_time
+        tr proposal_cutoff window /\
+      cadence_public_acs_decision_seen tr window pairs /\
+      cadence_acs_common_decision_by
+        tr proposal_cutoff decision_cutoff window pairs /\
+      In target_slot
+        (acs_conductor_window_slots
+           conductor_config
+           (acs_conductor_decision_first_slot conductor_config pairs)).
+
 End CadencePublicLiveness.
