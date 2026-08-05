@@ -32721,6 +32721,17 @@ Section CadencePublicLiveness.
         net_after net post /\
       tn_state net_before v = CadenceHonestNodeState st_before /\
       tn_state net_after v = CadenceHonestNodeState st_after /\
+      (slot_number_completed target_slot
+         (mls_completed_slots (cls_chorus st_before)) = true \/
+       cadence_chorus_event_outputs
+         v (MOutputCompleted target_slot) latest) /\
+      (forall lower,
+        0 < lower ->
+        lower < target_slot ->
+        slot_number_resolved lower
+          (mls_completed_slots (cls_chorus st_before))
+          (mls_skipped_slots (cls_chorus st_before)) = true \/
+        cadence_public_slot_resolution_event tr v lower latest) /\
       (cadence_chorus_event_outputs
          v (MOutputCompleted target_slot) latest \/
        exists lower,
@@ -32756,9 +32767,11 @@ Section CadencePublicLiveness.
          (st:=st_before) v Hstep Hstate_before)
       as [st_after Hstate_after].
     assert
-      (Hcompleted_after :
+      (Htarget_reflected :
         slot_number_completed target_slot
-          (mls_completed_slots (cls_chorus st_after)) = true).
+          (mls_completed_slots (cls_chorus st_before)) = true \/
+        cadence_chorus_event_outputs
+          v (MOutputCompleted target_slot) latest).
     {
       assert
         (Hbefore_or_same :
@@ -32800,21 +32813,36 @@ Section CadencePublicLiveness.
           - exact Hcompleted_output.
           - exact Hstrict.
         }
+        left.
+        exact Hcompleted_before.
+      }
+      subst ev_completed.
+      right.
+      exact Hcompleted_output.
+    }
+    assert
+      (Hcompleted_after :
+        slot_number_completed target_slot
+          (mls_completed_slots (cls_chorus st_after)) = true).
+    {
+      pose proof Htarget_reflected as Htarget_reflected_copy.
+      destruct Htarget_reflected_copy as
+        [Hcompleted_before | Hcompleted_output'].
+      {
         exact
           (cadence_timed_step_completed_slots_preserved_for_node
              v Hstep Hstate_before Hstate_after
              target_slot Hcompleted_before).
       }
-      subst ev_completed.
       change
         (@event_outputs CadencePublicTimedParamsT v
            (COutputChorus (MOutputCompleted target_slot)) latest)
-        in Hcompleted_output.
+        in Hcompleted_output'.
       destruct
         (cadence_timed_step_completed_output_matches_post_state
            (net:=net_before) (net':=net_after) (ev:=latest)
            v (st:=st_before) target_slot
-           Hstep Hstate_before Hcompleted_output)
+           Hstep Hstate_before Hcompleted_output')
         as [st_after' [Hstate_after' Hcompleted_after']].
       pose proof
         (eq_trans (eq_sym Hstate_after') Hstate_after) as Hstates_equal.
