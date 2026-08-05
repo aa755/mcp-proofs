@@ -23692,4 +23692,55 @@ Section CadencePublicLiveness.
     exact Hnext_first.
   Qed.
 
+  (**
+    Reverse the executable readiness test at an explicitly decomposed schedule
+    boundary.  When the suffix after [boundary] is exactly Conductor's allowed
+    unready tail, readiness says that the entire prefix through [boundary] is
+    completed.
+  *)
+  Lemma acs_conductor_ready_completed_before_exact_tail
+      (conductor : @AcsConductorState Validator)
+      (before after : list nat) (boundary candidate : nat) :
+    acs_scheduled_slots conductor = before ++ boundary :: after ->
+    length after =
+      acs_conductor_window_size conductor_config -
+      acs_conductor_readiness_threshold conductor_config ->
+    acs_conductor_ready conductor_config conductor = true ->
+    In candidate (before ++ [boundary]) ->
+    acs_conductor_member
+      candidate (acs_completed_slots conductor) = true.
+  Proof using Type.
+    intros Hscheduled Htail Hready Hin.
+    unfold acs_conductor_ready in Hready.
+    apply Nat.leb_le in Hready.
+    assert
+      (Hprefix :
+        S (length before) <=
+        acs_conductor_completed_prefix_length
+          (acs_scheduled_slots conductor)
+          (acs_completed_slots conductor)).
+    {
+      change (length after = window_size - readiness_threshold) in Htail.
+      rewrite Hscheduled in Hready |- *.
+      rewrite app_length in Hready.
+      simpl in Hready.
+      lia.
+    }
+    eapply
+      (acs_conductor_completed_prefix_firstn_member
+         (acs_scheduled_slots conductor)
+         (acs_completed_slots conductor)
+         (prefix:=S (length before))
+         candidate).
+    {
+      exact Hprefix.
+    }
+    rewrite Hscheduled.
+    rewrite firstn_app.
+    rewrite firstn_all2 by lia.
+    replace (S (length before) - length before) with 1 by lia.
+    simpl.
+    exact Hin.
+  Qed.
+
 End CadencePublicLiveness.
