@@ -33859,4 +33859,111 @@ Section CadencePublicLiveness.
       eassumption.
   Qed.
 
+  Lemma cadence_public_net_handler_completed_resolved_log_contains
+      (now : LocalTime) (me src : Validator) (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    cadence_honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    In (COutputChorus (MOutputCompleted slot_no)) outputs ->
+    S (last_log_slot_number (mls_log (cls_chorus st))) <= slot_no ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (cls_chorus st)) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+      lower < slot_no ->
+      slot_number_resolved lower
+        (slot_no :: mls_completed_slots (cls_chorus st))
+        (mls_skipped_slots (cls_chorus st)) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (COutputChorus (MOutputFinalized pv)) outputs /\
+      In (COutputChorus (MOutputLog log)) outputs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover Hhandler Hcompleted Hnext Hnot_skipped Hresolved.
+    destruct msg as [chorus_msg | acs_msg];
+      unfold cadence_honest_net_handler, cadence_honest_net_handler_full
+        in Hhandler.
+    {
+      destruct
+        (honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           now me src chorus_msg (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+      destruct
+        (cadence_finish_chorus_step
+           (FastCommitCert:=FastCommitCertT) (MvbaCert:=MvbaCert)
+           validators conductor_config acs_decision_delay me now
+           mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+        as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+        eqn:Hfinish.
+      inversion Hhandler; subst; clear Hhandler.
+      assert
+        (Hmcp_completed : In (MOutputCompleted slot_no) mcp_outputs).
+      {
+        eapply cadence_finish_chorus_step_chorus_output_inv.
+        - exact Hfinish.
+        - exact Hcompleted.
+      }
+      destruct
+        (cadence_public_mcp_net_handler_completed_resolved_log_contains
+           now me src chorus_msg (cls_chorus st)
+           (st':=chorus') (outputs:=mcp_outputs) (sent:=mcp_sent)
+           (slot_no:=slot_no)
+           Hrecover Hchorus Hmcp_completed Hnext Hnot_skipped Hresolved)
+        as [pv [log [Hpv [Hfinalized [Hlog Hcontains]]]]].
+      exists pv, log.
+      split; [exact Hpv |].
+      split.
+      {
+        eapply cadence_finish_chorus_step_preserves_mcp_output;
+          eassumption.
+      }
+      split.
+      {
+        eapply cadence_finish_chorus_step_preserves_mcp_output;
+          eassumption.
+      }
+      exact Hcontains.
+    }
+    destruct
+      (cadence_acs_handle_message validators me src acs_msg (cls_acs st))
+      as [[acs_outputs acs'] acs_sent].
+    destruct
+      (cadence_finish_acs_step
+         conductor_config now acs_outputs
+         (cls_chorus st) (cls_conductor st) acs')
+      as [[cadence_outputs cadence_state] timer_commands] eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    exfalso.
+    eapply cadence_finish_acs_step_no_chorus;
+      eassumption.
+  Qed.
+
 End CadencePublicLiveness.
