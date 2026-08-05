@@ -23308,4 +23308,92 @@ Section CadencePublicLiveness.
     exact Hin.
   Qed.
 
+  (** An emitted ACS proposal witnesses that the proposal guard saw readiness. *)
+  Lemma acs_conductor_maybe_propose_output_ready
+      (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot : nat) :
+    acs_conductor_maybe_propose conductor_config now conductor =
+      (outputs, conductor') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    acs_conductor_ready conductor_config conductor = true.
+  Proof using Type.
+    intros Hpropose Houtput.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    destruct
+      (acs_conductor_ready conductor_config conductor &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window conductor))
+            (acs_proposed_windows conductor)))
+      eqn:Hguard.
+    {
+      apply Bool.andb_true_iff in Hguard.
+      exact (proj1 Hguard).
+    }
+    inversion Hpropose; subst outputs conductor'; clear Hpropose.
+    contradiction.
+  Qed.
+
+  (**
+    A proposal emitted while recording a Chorus completion witnesses readiness
+    of the intermediate Conductor state that contains that completion.
+  *)
+  Lemma acs_conductor_after_completion_output_ready
+      (completed_slot : nat) (now : LocalTime)
+      (conductor conductor' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot : nat) :
+    acs_conductor_after_completion
+      conductor_config completed_slot now conductor =
+      (outputs, conductor') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    acs_conductor_ready
+      conductor_config
+      {|
+        acs_current_window := acs_current_window conductor;
+        acs_scheduled_slots := acs_scheduled_slots conductor;
+        acs_completed_slots :=
+          acs_conductor_add_slot
+            completed_slot (acs_completed_slots conductor);
+        acs_last_slots := acs_last_slots conductor;
+        acs_proposed_windows := acs_proposed_windows conductor;
+        acs_pending_decisions := acs_pending_decisions conductor;
+      |} = true.
+  Proof using Type.
+    intros Hcompletion Houtput.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window conductor;
+          acs_scheduled_slots := acs_scheduled_slots conductor;
+          acs_completed_slots :=
+            acs_conductor_add_slot
+              completed_slot (acs_completed_slots conductor);
+          acs_last_slots := acs_last_slots conductor;
+          acs_proposed_windows := acs_proposed_windows conductor;
+          acs_pending_decisions := acs_pending_decisions conductor;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs conductor'; clear Hcompletion.
+    apply in_app_or in Houtput.
+    destruct Houtput as [Houtput | Houtput].
+    {
+      change (acs_conductor_ready conductor_config marked = true).
+      eapply acs_conductor_maybe_propose_output_ready;
+        eauto.
+    }
+    exfalso.
+    eapply acs_conductor_maybe_enter_pending_no_propose;
+      eauto.
+  Qed.
+
 End CadencePublicLiveness.
