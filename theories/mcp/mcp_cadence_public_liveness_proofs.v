@@ -22502,4 +22502,272 @@ Section CadencePublicLiveness.
     exact Hproposal.
   Qed.
 
+  (**
+    Concrete Chorus completion totality inside executable Cadence.  Once every
+    honest validator has opened the canonical slot, one honest completion
+    carries enough certified evidence for every other honest validator to
+    complete after one reliable-delivery bound.  The proof uses the existing
+    one-slot projection and the reactive Chorus handler theorem; no completion
+    of the receiver is assumed.
+  *)
+  Lemma cadence_public_completion_totality
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (s : SlotT) (sender receiver : Validator)
+      (completion_cutoff : GlobalTime) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_slot_in_schedule conductor_config s ->
+    node_is_honest sender = true ->
+    node_is_honest receiver = true ->
+    cadence_slot_completed_by_time
+      tr completion_cutoff sender (slot_number s) ->
+    (forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        tr
+        (reliable_delivery_deadline
+           GST network_delta completion_cutoff)
+        v s) ->
+    reliable_delivery_deadline
+      GST network_delta completion_cutoff <= tn_time net ->
+    cadence_slot_completed_by_time
+      tr
+      (reliable_delivery_deadline
+         GST network_delta completion_cutoff)
+      receiver (slot_number s).
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hscheduled Hsender_honest Hreceiver_honest
+      Hsender_completed Hopened Hhorizon.
+    destruct Hscheduled as [Hslot_positive Hslot_canonical].
+    destruct
+      (cadence_initialized_execution_projects_from_final_schedule
+         (source_trace:=tr) (watched_slot:=s)
+         (final_source:=net)
+         (watched_slot_no:=slot_number s)
+         Hexec
+         (cadence_public_liveness_conductor_safety_environment Henv)
+         (eq_sym Hslot_canonical) eq_refl)
+      as [target_net [target_trace
+        [Htarget_exec [Hfinal_projects
+          [Hobservations [Hsteps Hdeliveries]]]]]].
+    {
+      intros honest_v final_local Hhonest_v Hstarted Hstate.
+      eapply cadence_public_liveness_opened_slot_in_final_schedule.
+      {
+        exact Hexec.
+      }
+      {
+        exact Henv.
+      }
+      {
+        exact Hhonest_v.
+      }
+      {
+        exact (Hopened honest_v Hhonest_v).
+      }
+      {
+        exact Hstate.
+      }
+    }
+    set
+      (delivery_cutoff :=
+        reliable_delivery_deadline
+          GST network_delta completion_cutoff).
+    assert (Htarget_horizon : delivery_cutoff <= tn_time target_net).
+    {
+      subst delivery_cutoff.
+      eapply Nat.le_trans.
+      {
+        exact Hhorizon.
+      }
+      {
+        exact
+          (Nat.eq_le_incl
+             _ _ (cadence_projected_time Hfinal_projects)).
+      }
+    }
+    assert
+      (Htarget_reliable :
+        @same_contents_reliable_delivery_across_gst
+          (CadencePublicProjectedMcpTimedParams tr s)
+          GST network_delta
+          (fun packet =>
+            mcp_reliable_packet packet /\
+            In (mcp_message_slot (tp_body packet)) [s])
+          target_trace (tn_time target_net)).
+    {
+      eapply cadence_reliable_delivery_projects_to_chorus; eauto.
+      pose proof
+        (cadence_public_liveness_network_delivery Henv)
+        as Hsource_reliable.
+      replace (tn_time target_net) with (tn_time net).
+      {
+        exact Hsource_reliable.
+      }
+      {
+        exact (cadence_projected_time Hfinal_projects).
+      }
+    }
+    assert
+      (Htarget_openings_scheduled :
+        forall v opened,
+          node_is_honest v = true ->
+          mcp_slot_opened_by_time
+            target_trace (tn_time target_net) v opened ->
+          mcp_slot_in_schedule
+            (acs_slot_at conductor_config) opened).
+    {
+      intros v opened Hhonest Hopened_target.
+      unfold mcp_slot_in_schedule.
+      exact
+        (cadence_public_projected_openings_scheduled_from_schedule
+           (source_trace:=tr) (watched_slot:=s)
+           (target_trace:=target_trace)
+           (conj Hslot_positive Hslot_canonical) Hobservations
+           (v:=v) (t:=tn_time target_net) (s:=opened)
+           Hhonest Hopened_target).
+    }
+    assert
+      (Htarget_sender_completed :
+        mcp_slot_completed_by_time
+          target_trace completion_cutoff sender (slot_number s)).
+    {
+      eapply cadence_public_projected_completion_by_time_from_source;
+        eauto.
+    }
+    assert
+      (Htarget_receiver_opened :
+        exists ev_open,
+          In ev_open target_trace /\
+          mcp_open_slot_input_event receiver s ev_open /\
+          mcp_event_outputs receiver (MOutputOpened s) ev_open /\
+          te_time ev_open <= delivery_cutoff).
+    {
+      eapply cadence_public_projected_opens_watched_slot; eauto.
+    }
+    destruct
+      (classic
+         (mcp_slot_completed_by_time
+            target_trace delivery_cutoff receiver (slot_number s)))
+      as [Hreceiver_completed | Hreceiver_not_completed].
+    {
+      exact
+        (cadence_completed_by_time_from_projected_trace
+           Hsteps Hreceiver_honest Hreceiver_completed).
+    }
+    assert
+      (Hreceiver_not_skipped :
+        ~ mcp_slot_skipped_by_time
+            target_trace delivery_cutoff receiver (slot_number s)).
+    {
+      intros Hskipped.
+      eapply
+        (cadence_public_projected_no_honest_open_skip_conflict
+           (source_trace:=tr) (watched_slot:=s)
+           (target_trace:=target_trace)
+           Hobservations
+           (v_open:=receiver) (v_skip:=receiver)
+           (t_open:=delivery_cutoff) (t_skip:=delivery_cutoff)
+           (slot_no:=slot_number s)
+           Hreceiver_honest Hreceiver_honest).
+      {
+        exists s.
+        split.
+        {
+          reflexivity.
+        }
+        destruct Htarget_receiver_opened as
+          [ev_open [Hin_open [_Hinput [Houtput Htime]]]].
+        exists ev_open.
+        repeat split; assumption.
+      }
+      {
+        exact Hskipped.
+      }
+    }
+    destruct Htarget_sender_completed as
+      [sender_ev
+        [Hin_sender [Hsender_time Hsender_output]]].
+    assert
+      (Htarget_completed :
+        mcp_slot_completed_by_time
+          target_trace delivery_cutoff receiver (slot_number s)).
+    {
+      eapply
+        (mcp_reactive_completion_event_propagates_to_honest_receiver
+           (GST:=GST)
+           (slot_at:=acs_slot_at conductor_config)
+           (open_cutoff:=delivery_cutoff)
+           (delivery_cutoff:=delivery_cutoff)
+           [s]
+           (tr:=target_trace) (net:=target_net)
+           (sender:=sender) (receiver:=receiver)
+           sender_ev (target_slot:=s)).
+      {
+        exact Htarget_exec.
+      }
+      {
+        exact Htarget_reliable.
+      }
+      {
+        change
+          (mcp_slot_in_schedule
+             (acs_slot_at conductor_config) s).
+        split; assumption.
+      }
+      {
+        simpl.
+        auto.
+      }
+      {
+        exact Hsender_honest.
+      }
+      {
+        exact Hreceiver_honest.
+      }
+      {
+        exact Hin_sender.
+      }
+      {
+        exact Hsender_output.
+      }
+      {
+        exact (validators_all receiver).
+      }
+      {
+        subst delivery_cutoff.
+        unfold reliable_delivery_deadline in *.
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        exact Hsender_time.
+      }
+      {
+        exact Htarget_horizon.
+      }
+      {
+        exact Htarget_receiver_opened.
+      }
+      {
+        apply Nat.le_refl.
+      }
+      {
+        exact Htarget_openings_scheduled.
+      }
+      {
+        exact Hreceiver_not_completed.
+      }
+      {
+        exact Hreceiver_not_skipped.
+      }
+    }
+    exact
+      (cadence_completed_by_time_from_projected_trace
+         Hsteps Hreceiver_honest Htarget_completed).
+  Qed.
+
 End CadencePublicLiveness.
