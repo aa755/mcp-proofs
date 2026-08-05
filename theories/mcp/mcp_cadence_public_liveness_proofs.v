@@ -17117,6 +17117,50 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    The executable schedule-search rule cannot jump beyond a positive target
+    slot whose start has not yet passed.  If the target is after the current
+    window, either the rule returns the immediate successor of that window or
+    its configured least not-yet-started slot; oracle minimality bounds both
+    cases by [target_slot].
+  *)
+  Lemma cadence_public_next_estimate_at_most_target
+      (st : @AcsConductorState Validator)
+      (now : LocalTime) (target_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    0 < target_slot ->
+    acs_conductor_current_last st < target_slot ->
+    now <= acs_conductor_slot_start conductor_config target_slot ->
+    acs_conductor_next_estimate conductor_config st now <= target_slot.
+  Proof.
+    intros Horacle Htarget_positive Hcurrent_before Htime.
+    pose proof (Horacle now)
+      as [Hcandidate_positive
+        [Hcandidate_start Hcandidate_minimal]].
+    unfold acs_conductor_next_estimate.
+    case_bool_decide as Hcandidate_before.
+    {
+      lia.
+    }
+    {
+      assert
+        (Hcandidate_target :
+          acs_first_slot_starting_at_or_after conductor_config now <=
+            target_slot).
+      {
+        apply Nat.nlt_ge.
+        intros Htarget_before_candidate.
+        pose proof
+          (Hcandidate_minimal
+             target_slot Htarget_positive Htarget_before_candidate)
+          as Htarget_start.
+        lia.
+      }
+      exact Hcandidate_target.
+    }
+  Qed.
+
+  (**
     A one-sided form of the preceding median argument.  If every honest ACS
     estimate is at most [target_slot], the decided median is at most that slot
     as well.  Byzantine estimates may exceed the target: the ACS quorum and
