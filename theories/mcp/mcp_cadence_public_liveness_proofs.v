@@ -27423,4 +27423,127 @@ Section CadencePublicLiveness.
       exact Hreadiness_in_cover.
   Qed.
 
+  (**
+    The executable slot-search rule never proposes a slot whose scheduled
+    start precedes the local time used for the search.  In the branch that
+    advances beyond the current window, this uses monotonicity of the public
+    slot schedule; the other branch is the first-slot oracle directly.
+  *)
+  Lemma cadence_public_next_estimate_starts_after_now
+      (now : LocalTime) (st : @AcsConductorState Validator) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    slot_schedule_deadlines_monotone
+      (acs_slot_at conductor_config) ->
+    now <=
+      acs_conductor_slot_start conductor_config
+        (acs_conductor_next_estimate conductor_config st now).
+  Proof.
+    intros Horacle Hmonotone.
+    pose proof (Horacle now)
+      as [Hcandidate_positive [Hcandidate_start _Hcandidate_minimal]].
+    unfold acs_conductor_next_estimate.
+    case_bool_decide as Hcandidate_before.
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hcandidate_start.
+      }
+      unfold acs_conductor_slot_start, slot_start.
+      apply Nat.sub_le_mono_r.
+      apply Hmonotone.
+      {
+        exact Hcandidate_positive.
+      }
+      {
+        lia.
+      }
+    }
+    {
+      exact Hcandidate_start.
+    }
+  Qed.
+
+  Lemma cadence_public_maybe_propose_starts_after_now
+      (now : LocalTime)
+      (st st' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    slot_schedule_deadlines_monotone
+      (acs_slot_at conductor_config) ->
+    acs_conductor_maybe_propose conductor_config now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    now <= acs_conductor_slot_start conductor_config first_slot.
+  Proof.
+    intros Horacle Hmonotone Hpropose Hout.
+    unfold acs_conductor_maybe_propose in Hpropose.
+    destruct
+      (acs_conductor_ready conductor_config st &&
+       negb
+         (acs_conductor_member
+            (S (acs_current_window st)) (acs_proposed_windows st))).
+    {
+      inversion Hpropose; subst outputs st'; clear Hpropose.
+      simpl in Hout.
+      destruct Hout as [Hout | []].
+      inversion Hout; subst window first_slot.
+      eapply cadence_public_next_estimate_starts_after_now;
+        eassumption.
+    }
+    {
+      inversion Hpropose; subst outputs st'; clear Hpropose.
+      contradiction.
+    }
+  Qed.
+
+  Lemma cadence_public_after_completion_proposal_starts_after_now
+      (completed_slot : nat) (now : LocalTime)
+      (st st' : @AcsConductorState Validator)
+      (outputs : list (@AcsConductorOutput Validator))
+      (window first_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    slot_schedule_deadlines_monotone
+      (acs_slot_at conductor_config) ->
+    acs_conductor_after_completion
+      conductor_config completed_slot now st = (outputs, st') ->
+    In (AcsCOutputAcsPropose window first_slot) outputs ->
+    now <= acs_conductor_slot_start conductor_config first_slot.
+  Proof.
+    intros Horacle Hmonotone Hcompletion Hout.
+    unfold acs_conductor_after_completion in Hcompletion.
+    set
+      (marked :=
+        {|
+          acs_current_window := acs_current_window st;
+          acs_scheduled_slots := acs_scheduled_slots st;
+          acs_completed_slots :=
+            acs_conductor_add_slot completed_slot (acs_completed_slots st);
+          acs_last_slots := acs_last_slots st;
+          acs_proposed_windows := acs_proposed_windows st;
+          acs_pending_decisions := acs_pending_decisions st;
+        |})
+      in *.
+    destruct
+      (acs_conductor_maybe_propose conductor_config now marked)
+      as [proposal_outputs proposed] eqn:Hpropose.
+    destruct
+      (acs_conductor_maybe_enter_pending conductor_config now proposed)
+      as [entry_outputs entered] eqn:Henter.
+    inversion Hcompletion; subst outputs st'; clear Hcompletion.
+    apply in_app_or in Hout.
+    destruct Hout as [Hout | Hout].
+    {
+      eapply cadence_public_maybe_propose_starts_after_now;
+        eassumption.
+    }
+    {
+      exfalso.
+      eapply acs_conductor_maybe_enter_pending_no_propose;
+        eauto.
+    }
+  Qed.
+
 End CadencePublicLiveness.
