@@ -27477,6 +27477,186 @@ Section CadencePublicLiveness.
       exact Hreadiness_in_cover.
   Qed.
 
+  (** A concrete successor proposal identifies the sender's preceding local
+      ACS callback.  ACS totality rebases that callback to a common decision
+      by the same delivery horizon used to synchronize the successor
+      proposals. *)
+  Lemma cadence_public_successor_proposal_previous_common_by_rebase
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (proposal_ev : CadencePublicEventT)
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v0,
+        node_is_honest v0 = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v0 window0 pairs0) ->
+    node_is_honest source = true ->
+    In proposal_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      proposal_ev ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    reliable_delivery_deadline
+      GST network_delta (te_time proposal_ev) + conductor_open_lag <=
+      tn_time net ->
+    exists local_pairs local_decision,
+      In local_decision tr /\
+      @event_outputs CadencePublicTimedParamsT
+        source
+        (COutputAcs
+           (CAcsOutputDecided (Nat.pred window) local_pairs))
+        local_decision /\
+      acs_conductor_decision_first_slot conductor_config local_pairs =
+        acs_conductor_decision_first_slot
+          conductor_config previous_pairs /\
+      cadence_acs_common_decision_by
+        tr (te_time local_decision)
+        (reliable_delivery_deadline
+           GST network_delta (te_time proposal_ev) + conductor_open_lag)
+        (Nat.pred window) local_pairs.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Htotality Hsource_honest Hin_proposal Hproposal
+      Hprevious Hwindow Hhorizon.
+    set (current_window := Nat.pred window).
+    set
+      (readiness_slot :=
+        acs_conductor_decision_first_slot
+          conductor_config previous_pairs +
+        acs_conductor_readiness_threshold conductor_config - 1).
+    set
+      (rebase_cutoff :=
+        reliable_delivery_deadline
+          GST network_delta (te_time proposal_ev) + conductor_open_lag).
+    assert (Hcurrent_window : 2 <= current_window) by
+      (subst current_window; lia).
+    pose proof (cadence_public_readiness_threshold_positive Henv)
+      as Hthreshold_positive.
+    pose proof
+      (cadence_public_slot_schedule_config_wf
+         (cadence_public_liveness_slot_schedule Henv))
+      as [_Hwindow_positive [Hthreshold_below _Hschedule_wf]].
+    assert
+      (Hreadiness_in_window :
+        In readiness_slot
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config previous_pairs))).
+    {
+      subst readiness_slot.
+      unfold acs_conductor_window_slots.
+      apply acs_conductor_range_from_in_bounds_complete; lia.
+    }
+    assert
+      (Hsource_readiness_completed :
+        cadence_slot_completed_by_time
+          tr (te_time proposal_ev) source readiness_slot).
+    {
+      eapply
+        (cadence_public_successor_proposal_completes_readiness_at_event
+           (tr:=tr) (net:=net) (v:=source) proposal_ev
+           (window:=window) first_slot
+           (previous_pairs:=previous_pairs) (candidate:=readiness_slot));
+        eauto.
+      right.
+      exists current_window, previous_pairs.
+      split.
+      {
+        exact Hcurrent_window.
+      }
+      split.
+      {
+        lia.
+      }
+      split.
+      {
+        subst current_window.
+        exact Hprevious.
+      }
+      exact Hreadiness_in_window.
+    }
+    assert
+      (Hsource_readiness_opened :
+        cadence_slot_number_opened_by_time
+          tr (te_time proposal_ev) source readiness_slot).
+    {
+      eapply cadence_completed_observation_implies_opened_by_time;
+        eauto.
+    }
+    assert
+      (Hcurrent_seen :
+        cadence_public_acs_decision_seen
+          tr current_window previous_pairs).
+    {
+      subst current_window.
+      exact Hprevious.
+    }
+    destruct
+      (cadence_public_selected_window_open_has_local_decision
+         (tr:=tr) (net:=net) (v:=source)
+         (window:=current_window) (pairs:=previous_pairs)
+         (slot_no:=readiness_slot) (open_cutoff:=te_time proposal_ev)
+         Hexec Henv Hsource_honest Hcurrent_seen Hcurrent_window
+         Hreadiness_in_window Hsource_readiness_opened)
+      as [local_pairs [local_decision
+        [Hin_local [Hlocal_output [Hfirst Hlocal_before]]]]].
+    assert
+      (Hlocal_deadline :
+        reliable_delivery_deadline
+          GST network_delta (te_time local_decision) <= rebase_cutoff).
+    {
+      subst rebase_cutoff.
+      unfold reliable_delivery_deadline.
+      lia.
+    }
+    assert
+      (Hcommon :
+        cadence_acs_common_decision_by
+          tr (te_time local_decision) rebase_cutoff
+          current_window local_pairs).
+    {
+      eapply cadence_public_acs_common_decision_from_one;
+        eauto.
+    }
+    exists local_pairs, local_decision.
+    split.
+    {
+      exact Hin_local.
+    }
+    split.
+    {
+      subst current_window.
+      exact Hlocal_output.
+    }
+    split.
+    {
+      exact Hfirst.
+    }
+    subst current_window rebase_cutoff.
+    exact Hcommon.
+  Qed.
+
   (**
     The executable slot-search rule never proposes a slot whose scheduled
     start precedes the local time used for the search.  In the branch that
