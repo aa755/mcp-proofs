@@ -1292,6 +1292,33 @@ Section McpCadenceTheoremStatements.
           tr t deadline window pairs.
 
   (**
+    Bounded totality contract for the third-party ACS module.
+
+    If one honest participant receives a decision callback at global time
+    [t], every honest participant receives a callback for that ACS instance by
+    [max GST t + network_delta].  Agreement, stated separately by
+    [cadence_acs_decision_sets_agree], identifies the returned estimate sets up
+    to permutation.  This is the ACS [Delta]-Totality property used by the
+    paper's window-synchronization induction; it does not assert that
+    Conductor invokes ACS or that any first callback occurs.
+  *)
+  Definition cadence_acs_boundary_totality_contract
+      (GST : nat) (tr : list CadenceEventT) : Prop :=
+    forall source source_ev window source_pairs deadline,
+      cadence_honest_node source ->
+      In source_ev tr ->
+      cadence_event_outputs
+        source (COutputAcs (CAcsOutputDecided window source_pairs))
+        source_ev ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev) <= deadline ->
+      forall v,
+        cadence_honest_node v ->
+        exists pairs,
+          cadence_acs_decision_output_by
+            tr deadline v window pairs.
+
+  (**
     Bounded callback liveness contract for the MVBA module used by Cadence.
 
     This is the distributed MVBA assumption: once a slot instance has an
@@ -1629,6 +1656,8 @@ Section McpCadenceTheoremStatements.
       cadence_acs_decisions_once tr;
     cadence_public_liveness_acs_liveness :
       cadence_acs_boundary_liveness_contract GST tr;
+    cadence_public_liveness_acs_totality :
+      cadence_acs_boundary_totality_contract GST tr;
     cadence_public_liveness_trace_reaches_deadlines :
       forall s,
         In s watched_slots ->
