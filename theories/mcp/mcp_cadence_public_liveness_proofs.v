@@ -29004,4 +29004,191 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** The initial ACS decision uses the paper's fixed recovery cutoff
+      [GST + W * tau] rather than a selected-slot rebase.  The recovery grace
+      and the same pipeline inequalities nevertheless place its successor
+      decision before every eligible target at least one window later. *)
+  Lemma cadence_public_initial_recovery_fits_target
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (pairs : list (Validator * nat))
+      (first_slot target_slot : nat) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    acs_conductor_decision_first_slot conductor_config pairs = first_slot ->
+    0 < first_slot ->
+    first_slot + acs_conductor_window_size conductor_config <= target_slot ->
+    GST + ell <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) ->
+    let proposal_cutoff :=
+      GST + acs_conductor_window_size conductor_config * slot_period in
+    let decision_cutoff := proposal_cutoff + acs_decision_delay in
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff pairs /\
+    cadence_public_recovery_completion_cutoff
+        conductor_open_lag mvba_latency
+        proposal_cutoff decision_cutoff pairs + clock_epsilon <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot) /\
+    cadence_public_recovery_completion_cutoff
+        conductor_open_lag mvba_latency
+        proposal_cutoff decision_cutoff pairs + acs_decision_delay <=
+      slot_start network_delta
+        (acs_slot_at conductor_config target_slot).
+  Proof.
+    intros Henv Hfirst Hfirst_positive Htarget_after Heligible.
+    cbn zeta.
+    pose proof (cadence_public_liveness_recovery_timing Henv) as Htiming.
+    pose proof (cadence_public_window_pipeline_fits Htiming) as Hpipeline.
+    pose proof
+      (cadence_public_readiness_before_window_end Htiming)
+      as Hreadiness_end.
+    pose proof
+      (cadence_public_readiness_absorbs_totality_and_acs Htiming)
+      as Habsorbs.
+    pose proof (cadence_public_recovery_grace Htiming) as Hgrace.
+    pose proof (cadence_public_readiness_threshold_positive Henv)
+      as Hreadiness_positive.
+    set
+      (proposal_cutoff :=
+        GST + acs_conductor_window_size conductor_config * slot_period).
+    set (decision_cutoff := proposal_cutoff + acs_decision_delay).
+    set
+      (readiness_start :=
+        slot_start network_delta
+          (acs_slot_at conductor_config
+             (first_slot +
+              acs_conductor_readiness_threshold conductor_config - 1))).
+    set
+      (target_start :=
+        slot_start network_delta
+          (acs_slot_at conductor_config target_slot)).
+    assert
+      (Hreadiness_start :
+        readiness_start =
+          slot_start network_delta
+            (acs_slot_at conductor_config first_slot) +
+          (acs_conductor_readiness_threshold conductor_config - 1) *
+            slot_period).
+    {
+      subst readiness_start.
+      replace
+        (first_slot +
+         acs_conductor_readiness_threshold conductor_config - 1)
+        with
+        (first_slot +
+         (acs_conductor_readiness_threshold conductor_config - 1))
+        by lia.
+      eapply cadence_public_periodic_slot_start_offset;
+        eauto.
+    }
+    assert
+      (Htarget_start :
+        target_start =
+          slot_start network_delta
+            (acs_slot_at conductor_config first_slot) +
+          (target_slot - first_slot) * slot_period).
+    {
+      subst target_start.
+      pose proof
+        (cadence_public_periodic_slot_start_offset
+           (ell:=ell) (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (first:=first_slot) (target_slot - first_slot)
+           Htiming Hfirst_positive)
+        as Hoffset.
+      replace (first_slot + (target_slot - first_slot)) with target_slot
+        in Hoffset by lia.
+      exact Hoffset.
+    }
+    assert
+      (Hreadiness_epsilon :
+        readiness_start +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency +
+          clock_epsilon <= target_start).
+    {
+      rewrite Hreadiness_start, Htarget_start.
+      nia.
+    }
+    assert
+      (Hreadiness_acs :
+        readiness_start +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency +
+          acs_decision_delay <= target_start).
+    {
+      rewrite Hreadiness_start, Htarget_start.
+      nia.
+    }
+    assert (Hproposal_decision : proposal_cutoff <= decision_cutoff) by
+      (subst decision_cutoff; lia).
+    assert (HGST_proposal : GST <= proposal_cutoff) by
+      (subst proposal_cutoff; lia).
+    assert
+      (Hdecision_epsilon :
+        decision_cutoff +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency +
+          clock_epsilon <= target_start).
+    {
+      subst proposal_cutoff decision_cutoff target_start.
+      nia.
+    }
+    assert
+      (Hdecision_acs :
+        decision_cutoff +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency +
+          acs_decision_delay <= target_start).
+    {
+      subst proposal_cutoff decision_cutoff target_start.
+      nia.
+    }
+    split.
+    {
+      unfold cadence_public_recovery_completion_base.
+      rewrite Hfirst.
+      eapply Nat.le_trans.
+      {
+        exact HGST_proposal.
+      }
+      eapply Nat.le_trans.
+      {
+        apply Nat.le_max_l.
+      }
+      apply Nat.le_max_l.
+    }
+    split.
+    {
+      unfold cadence_public_recovery_completion_cutoff,
+        cadence_public_recovery_completion_base.
+      rewrite Hfirst.
+      fold readiness_start.
+      rewrite
+        (Nat.max_r proposal_cutoff decision_cutoff Hproposal_decision).
+      destruct (Nat.max_spec decision_cutoff readiness_start)
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        assumption.
+    }
+    {
+      unfold cadence_public_recovery_completion_cutoff,
+        cadence_public_recovery_completion_base.
+      rewrite Hfirst.
+      fold readiness_start.
+      rewrite
+        (Nat.max_r proposal_cutoff decision_cutoff Hproposal_decision).
+      destruct (Nat.max_spec decision_cutoff readiness_start)
+        as [[_ Hmax] | [_ Hmax]];
+        rewrite Hmax;
+        assumption.
+    }
+  Qed.
+
 End CadencePublicLiveness.
