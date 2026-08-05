@@ -19458,6 +19458,194 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** One ACS window already constructed by the finite recovery induction. *)
+  Record CadencePublicRecoveryStage : Type := {
+    cprs_window : nat;
+    cprs_proposal_cutoff : GlobalTime;
+    cprs_decision_cutoff : GlobalTime;
+    cprs_pairs : list (Validator * nat);
+  }.
+
+  (**
+    Slots whose completion may be needed while advancing [current_window].
+    Earlier selected windows contribute all their slots; the current selected
+    window contributes only its readiness prefix.  This is exactly the finite
+    scheduled cover used by Conductor's [acs_conductor_ready] test.
+  *)
+  Definition cadence_public_recovery_stage_completion_slots
+      (current_window : nat) (stage : CadencePublicRecoveryStage)
+      : list nat :=
+    if bool_decide (cprs_window stage = current_window) then
+      acs_conductor_range_from
+        (acs_conductor_decision_first_slot
+           conductor_config (cprs_pairs stage))
+        (acs_conductor_readiness_threshold conductor_config)
+    else
+      acs_conductor_window_slots
+        conductor_config
+        (acs_conductor_decision_first_slot
+           conductor_config (cprs_pairs stage)).
+
+  Definition cadence_public_recovery_completion_slots
+      (current_window : nat)
+      (stages : list CadencePublicRecoveryStage) : list nat :=
+    acs_conductor_initial_window_slots conductor_config ++
+    List.flat_map
+      (cadence_public_recovery_stage_completion_slots current_window)
+      stages.
+
+  Definition cadence_public_recovery_stages_cover_through
+      (current_window : nat)
+      (stages : list CadencePublicRecoveryStage) : Prop :=
+    forall window,
+      2 <= window <= current_window ->
+      exists stage,
+        In stage stages /\ cprs_window stage = window.
+
+  Definition cadence_public_recovery_stages_seen
+      (tr : list CadencePublicEventT)
+      (stages : list CadencePublicRecoveryStage) : Prop :=
+    forall stage,
+      In stage stages ->
+      cadence_public_acs_decision_seen
+        tr (cprs_window stage) (cprs_pairs stage).
+
+  Lemma cadence_public_recovery_stage_slot_in_completion_cover
+      (current_window : nat)
+      (stages : list CadencePublicRecoveryStage)
+      (stage : CadencePublicRecoveryStage) (slot_no : nat) :
+    In stage stages ->
+    In slot_no
+      (cadence_public_recovery_stage_completion_slots
+         current_window stage) ->
+    In slot_no
+      (cadence_public_recovery_completion_slots
+         current_window stages).
+  Proof using Type.
+    intros Hstage Hslot.
+    unfold cadence_public_recovery_completion_slots.
+    apply in_app_iff.
+    right.
+    apply in_flat_map.
+    exists stage.
+    split; assumption.
+  Qed.
+
+  (**
+    The stage list covers every scheduled slot that can contribute to the
+    current readiness test.  A scheduled slot is sourced either from the
+    initial window or from an ACS decision no later than the current window.
+    Decision agreement identifies that source with the corresponding stage.
+  *)
+  Lemma cadence_public_recovery_completion_slots_cover_history
+      (tr : list CadencePublicEventT)
+      (current_window : nat)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage)
+      (conductor : AcsConductorState) (slot_no : nat) :
+    CadenceConductorSafetyEnvironment tr ->
+    2 <= current_window ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    CadenceConductorPublicHistory tr conductor ->
+    acs_current_window conductor = current_window ->
+    acs_conductor_member
+      slot_no (acs_scheduled_slots conductor) = true ->
+    slot_no <=
+      acs_conductor_decision_first_slot conductor_config current_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1 ->
+    In slot_no
+      (cadence_public_recovery_completion_slots
+         current_window stages).
+  Proof using Type.
+    intros Henv Hwindow Hthreshold_positive Hcurrent_seen Hcovers Hseen
+      Hhistory Hcurrent Hscheduled Hbefore_readiness.
+    destruct
+      (cadence_public_history_scheduled_slots_sourced
+         Hhistory slot_no Hscheduled)
+      as [Hinitial | [source_window [source_pairs
+        [Hsource_two [Hsource_current [Hsource_seen Hsource_slot]]]]]].
+    {
+      unfold cadence_public_recovery_completion_slots.
+      apply in_app_iff.
+      left.
+      exact Hinitial.
+    }
+    rewrite Hcurrent in Hsource_current.
+    destruct (Hcovers source_window)
+      as [stage [Hstage Hstage_window]].
+    {
+      lia.
+    }
+    pose proof (Hseen stage Hstage) as Hstage_seen.
+    rewrite Hstage_window in Hstage_seen.
+    assert
+      (Hsource_first :
+        acs_conductor_decision_first_slot conductor_config source_pairs =
+        acs_conductor_decision_first_slot
+          conductor_config (cprs_pairs stage)).
+    {
+      eapply cadence_public_acs_decision_seen_agree;
+        eauto.
+    }
+    eapply cadence_public_recovery_stage_slot_in_completion_cover.
+    {
+      exact Hstage.
+    }
+    unfold cadence_public_recovery_stage_completion_slots.
+    destruct (bool_decide (cprs_window stage = current_window)) eqn:Heq.
+    {
+      apply bool_decide_eq_true in Heq.
+      rewrite Hstage_window in Heq.
+      subst source_window.
+      assert
+        (Hcurrent_first :
+          acs_conductor_decision_first_slot conductor_config current_pairs =
+          acs_conductor_decision_first_slot
+            conductor_config (cprs_pairs stage)).
+      {
+        eapply cadence_public_acs_decision_seen_agree.
+        {
+          exact Henv.
+        }
+        {
+          exact Hcurrent_seen.
+        }
+        {
+          rewrite <- Heq.
+          exact Hstage_seen.
+        }
+      }
+      apply acs_conductor_range_from_in_bounds_complete.
+      {
+        unfold acs_conductor_window_slots in Hsource_slot.
+        pose proof
+          (acs_conductor_range_from_in_bounds
+             (acs_conductor_decision_first_slot
+                conductor_config source_pairs)
+             (acs_conductor_window_size conductor_config)
+             slot_no Hsource_slot)
+          as [Hlower _Hupper].
+        rewrite Hsource_first in Hlower.
+        exact Hlower.
+      }
+      {
+        rewrite <- Hcurrent_first.
+        lia.
+      }
+    }
+    {
+      apply bool_decide_eq_false in Heq.
+      unfold acs_conductor_window_slots.
+      rewrite <- Hsource_first.
+      exact Hsource_slot.
+    }
+  Qed.
+
   (**
     Executable successor-window progress for one honest validator.  Once the
     validator has received the current ACS decision and every scheduled slot
