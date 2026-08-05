@@ -22668,9 +22668,10 @@ Section CadencePublicLiveness.
     Concrete Chorus completion totality inside executable Cadence.  Once every
     honest validator has opened the canonical slot, one honest completion
     carries enough certified evidence for every other honest validator to
-    complete after one reliable-delivery bound.  The proof uses the existing
-    one-slot projection and the reactive Chorus handler theorem; no completion
-    of the receiver is assumed.
+    complete by any later observation cutoff that covers both the opening and
+    the reliable-delivery deadline.  The proof uses the existing one-slot
+    projection and the reactive Chorus handler theorem; no completion of the
+    receiver is assumed.
   *)
   Lemma cadence_public_completion_totality
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
@@ -22678,7 +22679,7 @@ Section CadencePublicLiveness.
       (tr : list CadencePublicEventT)
       (net : CadencePublicNetworkT)
       (s : SlotT) (sender receiver : Validator)
-      (completion_cutoff : GlobalTime) :
+      (completion_cutoff observation_cutoff : GlobalTime) :
     @initialized_timed_execution CadencePublicTimedParamsT tr net ->
     CadenceLivenessPublicEnvironment
       GST ell conductor_open_lag timer_lag mvba_latency
@@ -22691,20 +22692,15 @@ Section CadencePublicLiveness.
     (forall v,
       node_is_honest v = true ->
       cadence_slot_opened_by_time
-        tr
-        (reliable_delivery_deadline
-           GST network_delta completion_cutoff)
-        v s) ->
+        tr observation_cutoff v s) ->
     reliable_delivery_deadline
-      GST network_delta completion_cutoff <= tn_time net ->
+      GST network_delta completion_cutoff <= observation_cutoff ->
+    observation_cutoff <= tn_time net ->
     cadence_slot_completed_by_time
-      tr
-      (reliable_delivery_deadline
-         GST network_delta completion_cutoff)
-      receiver (slot_number s).
+      tr observation_cutoff receiver (slot_number s).
   Proof using Type EqDecision1.
     intros Hexec Henv Hscheduled Hsender_honest Hreceiver_honest
-      Hsender_completed Hopened Hhorizon.
+      Hsender_completed Hopened Hdelivery Hhorizon.
     destruct Hscheduled as [Hslot_positive Hslot_canonical].
     destruct
       (cadence_initialized_execution_projects_from_final_schedule
@@ -22736,13 +22732,8 @@ Section CadencePublicLiveness.
         exact Hstate.
       }
     }
-    set
-      (delivery_cutoff :=
-        reliable_delivery_deadline
-          GST network_delta completion_cutoff).
-    assert (Htarget_horizon : delivery_cutoff <= tn_time target_net).
+    assert (Htarget_horizon : observation_cutoff <= tn_time target_net).
     {
-      subst delivery_cutoff.
       eapply Nat.le_trans.
       {
         exact Hhorizon.
@@ -22808,14 +22799,14 @@ Section CadencePublicLiveness.
           In ev_open target_trace /\
           mcp_open_slot_input_event receiver s ev_open /\
           mcp_event_outputs receiver (MOutputOpened s) ev_open /\
-          te_time ev_open <= delivery_cutoff).
+          te_time ev_open <= observation_cutoff).
     {
       eapply cadence_public_projected_opens_watched_slot; eauto.
     }
     destruct
       (classic
          (mcp_slot_completed_by_time
-            target_trace delivery_cutoff receiver (slot_number s)))
+            target_trace observation_cutoff receiver (slot_number s)))
       as [Hreceiver_completed | Hreceiver_not_completed].
     {
       exact
@@ -22825,7 +22816,7 @@ Section CadencePublicLiveness.
     assert
       (Hreceiver_not_skipped :
         ~ mcp_slot_skipped_by_time
-            target_trace delivery_cutoff receiver (slot_number s)).
+            target_trace observation_cutoff receiver (slot_number s)).
     {
       intros Hskipped.
       eapply
@@ -22834,7 +22825,7 @@ Section CadencePublicLiveness.
            (target_trace:=target_trace)
            Hobservations
            (v_open:=receiver) (v_skip:=receiver)
-           (t_open:=delivery_cutoff) (t_skip:=delivery_cutoff)
+           (t_open:=observation_cutoff) (t_skip:=observation_cutoff)
            (slot_no:=slot_number s)
            Hreceiver_honest Hreceiver_honest).
       {
@@ -22858,14 +22849,14 @@ Section CadencePublicLiveness.
     assert
       (Htarget_completed :
         mcp_slot_completed_by_time
-          target_trace delivery_cutoff receiver (slot_number s)).
+          target_trace observation_cutoff receiver (slot_number s)).
     {
       eapply
         (mcp_reactive_completion_event_propagates_to_honest_receiver
            (GST:=GST)
            (slot_at:=acs_slot_at conductor_config)
-           (open_cutoff:=delivery_cutoff)
-           (delivery_cutoff:=delivery_cutoff)
+           (open_cutoff:=observation_cutoff)
+           (delivery_cutoff:=observation_cutoff)
            [s]
            (tr:=target_trace) (net:=target_net)
            (sender:=sender) (receiver:=receiver)
@@ -22902,11 +22893,14 @@ Section CadencePublicLiveness.
         exact (validators_all receiver).
       }
       {
-        subst delivery_cutoff.
         unfold reliable_delivery_deadline in *.
-        apply Nat.add_le_mono_r.
-        apply Nat.max_le_compat_l.
-        exact Hsender_time.
+        eapply Nat.le_trans.
+        {
+          apply Nat.add_le_mono_r.
+          apply Nat.max_le_compat_l.
+          exact Hsender_time.
+        }
+        exact Hdelivery.
       }
       {
         exact Htarget_horizon.
