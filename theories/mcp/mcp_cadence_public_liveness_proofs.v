@@ -12031,6 +12031,94 @@ Section CadencePublicLiveness.
       eauto.
   Qed.
 
+  (**
+    ACS totality upgrades one honest callback to a common callback bound.
+    Validity and agreement are the separate ACS safety contracts; this lemma
+    merely packages the three third-party guarantees in the form consumed by
+    the executable Conductor proofs.
+  *)
+  Lemma cadence_public_acs_common_decision_from_one
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (source_ev : CadencePublicEventT)
+      (window : nat) (pairs : list (Validator * nat))
+      (deadline : GlobalTime) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v,
+        node_is_honest v = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v window0 pairs0) ->
+    node_is_honest source = true ->
+    In source_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source (COutputAcs (CAcsOutputDecided window pairs)) source_ev ->
+    reliable_delivery_deadline
+      GST network_delta (te_time source_ev) <= deadline ->
+    cadence_acs_common_decision_by
+      tr (te_time source_ev) deadline window pairs.
+  Proof.
+    intros Henv Htotality Hsource_honest Hin_source Hsource_output Hdeadline.
+    pose proof
+      (cadence_public_liveness_acs_decision_sets_agree Henv)
+      as Hagree.
+    unfold cadence_acs_decision_sets_agree in Hagree.
+    split.
+    {
+      eapply cadence_public_liveness_acs_decisions_valid;
+        eauto.
+    }
+    split.
+    {
+      intros v Hhonest.
+      destruct
+        (Htotality
+           source source_ev window pairs deadline
+           Hsource_honest Hin_source Hsource_output Hdeadline
+           v Hhonest)
+        as [pairs_v Hdecision_v].
+      exists pairs_v.
+      split.
+      {
+        exact Hdecision_v.
+      }
+      destruct Hdecision_v as
+        [ev_v [Hin_v [_Htime_v Houtput_v]]].
+      pose proof
+        (Hagree
+           source v source_ev ev_v window pairs pairs_v
+           Hsource_honest Hhonest Hin_source Hin_v
+           Hsource_output Houtput_v)
+        as Hpermutation.
+      exact (Permutation.Permutation_sym Hpermutation).
+    }
+    {
+      intros v pairs' Hhonest Hdecision.
+      destruct Hdecision as
+        [ev_v [Hin_v [_Htime_v Houtput_v]]].
+      pose proof
+        (Hagree
+           source v source_ev ev_v window pairs pairs'
+           Hsource_honest Hhonest Hin_source Hin_v
+           Hsource_output Houtput_v)
+        as Hpermutation.
+      exact (Permutation.Permutation_sym Hpermutation).
+    }
+  Qed.
+
   Lemma cadence_public_initial_acs_common_decision
       (GST ell conductor_open_lag timer_lag mvba_latency : nat)
       (watched_slots : list SlotT)
