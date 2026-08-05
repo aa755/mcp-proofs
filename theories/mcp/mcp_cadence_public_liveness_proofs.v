@@ -24366,6 +24366,113 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_finish_chorus_proposal_completed_readiness_prefix
+      (tr : list CadencePublicEventT)
+      (me : Validator) (now : LocalTime)
+      (mcp_outputs : list (@McpOutput Validator Payload Root Sig))
+      (chorus :
+        @McpLocalState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT)
+      (conductor : @AcsConductorState Validator)
+      (acs : @CadenceAcsState Validator)
+      (outputs : list CadenceOutputT)
+      (st' : CadenceLocalStateT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat))
+      (candidate : nat) :
+    CadenceConductorSafetyEnvironment tr ->
+    cadence_acs_decisions_nonoverlap tr ->
+    CadenceConductorPublicHistory tr conductor ->
+    acs_conductor_proposal_frontier_invariant
+      conductor_config conductor ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    acs_conductor_readiness_threshold conductor_config <
+      acs_conductor_window_size conductor_config ->
+    acs_conductor_member
+      candidate (acs_scheduled_slots conductor) = true ->
+    candidate <=
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1 ->
+    @cadence_finish_chorus_step
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _
+      validators conductor_config acs_decision_delay
+      me now mcp_outputs chorus conductor acs =
+      (outputs, st', sent, timers) ->
+    (forall decision_window pairs,
+      In
+        (COutputAcs (CAcsOutputDecided decision_window pairs))
+        outputs ->
+      cadence_public_acs_decision_seen tr decision_window pairs) ->
+    In
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      outputs ->
+    acs_conductor_member candidate
+      (acs_completed_slots (cls_conductor st')) = true.
+  Proof using Type.
+    intros Henv Hnonoverlap Hhistory Hfrontier Hprevious Hwindow
+      Hthreshold_positive Hthreshold_below Hcandidate_scheduled
+      Hcandidate_before Hfinish Hseen Hproposal.
+    unfold cadence_finish_chorus_step in Hfinish.
+    remember
+      (@cadence_feed_chorus_completions
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs conductor acs)
+      as routed eqn:Hrouted.
+    destruct routed as
+      [routed_outputs routed_conductor routed_acs
+       routed_sent routed_timers].
+    inversion Hfinish; subst outputs st' sent timers; clear Hfinish.
+    apply in_app_or in Hproposal.
+    destruct Hproposal as [Hchorus | Hconductor].
+    {
+      apply in_map_iff in Hchorus.
+      destruct Hchorus as [chorus_output [Heq _Hin]].
+      discriminate Heq.
+    }
+    assert
+      (Hresult :
+        acs_conductor_member candidate
+          (acs_completed_slots
+             (cr_conductor
+                (@cadence_feed_chorus_completions
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCertT MvbaCert _
+                   validators conductor_config acs_decision_delay me now
+                   mcp_outputs conductor acs))) = true).
+    {
+      eapply
+        cadence_public_feed_chorus_proposal_completed_readiness_prefix;
+        try eassumption.
+      {
+        intros decision_window pairs Hin.
+        apply Hseen.
+        apply in_or_app.
+        right.
+        rewrite <- Hrouted in Hin.
+        simpl in Hin.
+        exact Hin.
+      }
+      {
+        rewrite <- Hrouted.
+        simpl.
+        exact Hconductor.
+      }
+    }
+    rewrite <- Hrouted in Hresult.
+    exact Hresult.
+  Qed.
+
   Lemma cadence_public_maybe_propose_completed_slots_eq
       (now : LocalTime)
       (conductor conductor' : @AcsConductorState Validator)
