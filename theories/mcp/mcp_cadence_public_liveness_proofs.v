@@ -17665,7 +17665,7 @@ Section CadencePublicLiveness.
   Qed.
 
   Lemma cadence_public_timed_step_output_matches_post_state
-      (P : CadenceLocalStateT -> Prop)
+      (P : CadenceLocalStateT -> CadenceLocalStateT -> Prop)
       (out : CadenceOutputT)
       (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
       (v : Validator) (st : CadenceLocalStateT) :
@@ -17691,7 +17691,7 @@ Section CadencePublicLiveness.
       (forall candidate,
         In candidate outputs ->
         @event_outputs CadencePublicTimedParamsT me candidate ev) ->
-      P st1) ->
+      P st0 st1) ->
     (forall me inp st0 st1 outputs sent,
       @cadence_honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
@@ -17708,7 +17708,7 @@ Section CadencePublicLiveness.
       (forall candidate,
         In candidate outputs ->
         @event_outputs CadencePublicTimedParamsT me candidate ev) ->
-      P st1) ->
+      P st0 st1) ->
     (forall me st0 st1 outputs sent timers,
       @cadence_honest_startup_handler
         Validator Payload Root Chunk MerkleProof Share Sig
@@ -17719,7 +17719,7 @@ Section CadencePublicLiveness.
       (forall candidate,
         In candidate outputs ->
         @event_outputs CadencePublicTimedParamsT me candidate ev) ->
-      P st1) ->
+      P st0 st1) ->
     (forall me tm st0 st1 outputs sent timers,
       @cadence_honest_timer_handler
         Validator Payload Root Chunk MerkleProof Share Sig
@@ -17741,13 +17741,13 @@ Section CadencePublicLiveness.
       (forall candidate,
         In candidate outputs ->
         @event_outputs CadencePublicTimedParamsT me candidate ev) ->
-      P st1) ->
+      P st0 st1) ->
     @timed_step CadencePublicTimedParamsT net net' ev ->
     tn_state net v = CadenceHonestNodeState st ->
     @event_outputs CadencePublicTimedParamsT v out ev ->
     exists st',
       tn_state net' v = CadenceHonestNodeState st' /\
-      P st'.
+      P st st'.
   Proof.
     intros Hnet Hinput Hstartup Htimer Hstep Hstate Hout.
     destruct Hstep as
@@ -25109,6 +25109,126 @@ Section CadencePublicLiveness.
       eapply cadence_finish_acs_step_no_acs_proposal;
         eauto.
     }
+  Qed.
+
+  Lemma cadence_public_timed_step_proposal_completed_readiness_prefix
+      (tr : list CadencePublicEventT)
+      (net net' : CadencePublicNetworkT)
+      (ev : CadencePublicEventT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat))
+      (candidate : nat) :
+    CadenceConductorSafetyEnvironment tr ->
+    cadence_acs_decisions_nonoverlap tr ->
+    node_is_honest v = true ->
+    In ev tr ->
+    CadenceConductorPublicHistory tr (cls_conductor st) ->
+    acs_conductor_proposal_frontier_invariant
+      conductor_config (cls_conductor st) ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    0 < acs_conductor_readiness_threshold conductor_config ->
+    acs_conductor_readiness_threshold conductor_config <
+      acs_conductor_window_size conductor_config ->
+    acs_conductor_member
+      candidate (acs_scheduled_slots (cls_conductor st)) = true ->
+    candidate <=
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1 ->
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    exists st',
+      tn_state net' v = CadenceHonestNodeState st' /\
+      acs_conductor_member candidate
+        (acs_completed_slots (cls_conductor st')) = true.
+  Proof.
+    intros Henv Hnonoverlap Hhonest Hin_ev Hhistory Hfrontier Hprevious
+      Hwindow Hthreshold_positive Hthreshold_below Hcandidate_scheduled
+      Hcandidate_before Hstep Hstate Hproposal.
+    destruct
+      (cadence_public_timed_step_output_matches_post_state
+         (fun st0 st' =>
+           CadenceConductorPublicHistory tr (cls_conductor st0) ->
+           acs_conductor_proposal_frontier_invariant
+             conductor_config (cls_conductor st0) ->
+           acs_conductor_member candidate
+             (acs_scheduled_slots (cls_conductor st0)) = true ->
+           acs_conductor_member candidate
+             (acs_completed_slots (cls_conductor st')) = true)
+         (COutputConductor
+            (AcsCOutputAcsPropose window first_slot))
+         (net:=net) (net':=net') (ev:=ev) v (st:=st)
+         ltac:(
+           intros me src msg st0 st1 outputs sent
+             Hhandler Hout Hembed Hhistory0 Hfrontier0 Hscheduled0;
+           assert (Hme : me = v) by
+             (pose proof (Hembed _ Hout) as Hout_me;
+              exact
+                (cadence_public_event_output_owner_unique
+                   ev v me _ _ Hproposal Hout_me));
+           subst me;
+           eapply
+             cadence_public_honest_net_handler_proposal_completed_readiness_prefix;
+             try eassumption;
+           intros decision_window pairs Hdecision;
+           exists v, ev;
+           repeat split; try assumption;
+           exact (Hembed _ Hdecision))
+         ltac:(
+           intros me inp st0 st1 outputs sent
+             Hhandler Hout _Hevent_input Hembed
+             Hhistory0 Hfrontier0 Hscheduled0;
+           assert (Hme : me = v) by
+             (pose proof (Hembed _ Hout) as Hout_me;
+              exact
+                (cadence_public_event_output_owner_unique
+                   ev v me _ _ Hproposal Hout_me));
+           subst me;
+           eapply
+             cadence_public_honest_input_handler_proposal_completed_readiness_prefix;
+             try eassumption;
+           intros decision_window pairs Hdecision;
+           exists v, ev;
+           repeat split; try assumption;
+           exact (Hembed _ Hdecision))
+         ltac:(
+           intros me st0 st1 outputs sent timers
+             Hhandler Hout _Hembed _Hhistory0 _Hfrontier0 _Hscheduled0;
+           exfalso;
+           eapply cadence_honest_startup_handler_no_acs_proposal;
+             eauto)
+         ltac:(
+           intros me tm st0 st1 outputs sent timers
+             Hhandler Hout Hembed Hhistory0 Hfrontier0 Hscheduled0;
+           assert (Hme : me = v) by
+             (pose proof (Hembed _ Hout) as Hout_me;
+              exact
+                (cadence_public_event_output_owner_unique
+                   ev v me _ _ Hproposal Hout_me));
+           subst me;
+           eapply
+             cadence_public_honest_timer_handler_proposal_completed_readiness_prefix;
+             try eassumption;
+           intros decision_window pairs Hdecision;
+           exists v, ev;
+           repeat split; try assumption;
+           exact (Hembed _ Hdecision))
+         Hstep Hstate Hproposal)
+      as [st' [Hstate' Hcompleted]].
+    exists st'.
+    split.
+    {
+      exact Hstate'.
+    }
+    eapply Hcompleted; eassumption.
   Qed.
 
   Lemma cadence_public_maybe_propose_completed_slots_eq
