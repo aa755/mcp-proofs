@@ -32281,6 +32281,115 @@ Section CadencePublicLiveness.
     lia.
   Qed.
 
+  (** A completed positive slot in an honest executable state cannot also be
+      marked skipped.  Both marks have trace witnesses; the existing
+      same-node observation theorem rules out their coexistence. *)
+  Lemma cadence_public_honest_state_completed_not_skipped
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (v : Validator) (st : CadenceLocalStateT) (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    0 < slot_no ->
+    slot_number_completed
+      slot_no (mls_completed_slots (cls_chorus st)) = true ->
+    slot_number_skipped
+      slot_no (mls_skipped_slots (cls_chorus st)) = false.
+  Proof using Type.
+    intros Hexec Hhonest Hstate Hpositive Hcompleted.
+    destruct
+      (slot_number_skipped
+         slot_no (mls_skipped_slots (cls_chorus st)))
+      eqn:Hskipped; [|reflexivity].
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (cadence_timed_step_star_completed_slots_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net) (tr:=tr)
+         (st:=cadence_initial_local_state) (st':=st) v
+         Hexec Hinit_state Hstate slot_no Hcompleted)
+      as [Hcompleted_initial
+         | [ev_completed [Hin_completed Hout_completed]]].
+    {
+      cbn in Hcompleted_initial.
+      discriminate.
+    }
+    destruct
+      (cadence_timed_step_star_skipped_slots_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net) (tr:=tr)
+         (st:=cadence_initial_local_state) (st':=st) v
+         Hexec Hinit_state Hstate slot_no Hskipped)
+      as [Hskipped_initial | Hskipped_source].
+    {
+      cbn in Hskipped_initial.
+      discriminate.
+    }
+    destruct Hskipped_source as
+      (pre_open & post_open & ev_opened & net_before_open
+       & net_after_open & st_before_open & opened
+       & Htr & Hprefix & Hstep & Hsuffix & Hstate_before
+       & Hnot_skipped_before & st_after_open & Hstate_after
+       & Hskipped_after & Hlower & Hnot_opened & Hnot_completed
+       & Hout_opened).
+    assert
+      (Hcompleted_by_time :
+        cadence_slot_completed_by_time
+          tr (tn_time net) v slot_no).
+    {
+      exists ev_completed.
+      repeat split; try assumption.
+      exact
+        (proj2
+           (@event_time_in_timed_step_star_bounds
+              CadencePublicTimedParamsT
+              (@timed_init_network CadencePublicTimedParamsT)
+              net tr ev_completed Hexec Hin_completed)).
+    }
+    assert
+      (Hskipped_by_time :
+        cadence_slot_skipped_by_time
+          tr (tn_time net) v slot_no).
+    {
+      eapply
+        (cadence_skipped_observation_by_time
+           (tr:=tr) (pre_open:=pre_open) (post_open:=post_open)
+           (net:=net) (ev_opened:=ev_opened) opened
+           (net_before_open:=net_before_open)
+           (net_after_open:=net_after_open)
+           (st_before_open:=st_before_open)
+           (st_after_open:=st_after_open)
+           v (slot_no:=slot_no) (t:=tn_time net));
+        eauto.
+      destruct (timed_step_time Hstep) as [_ Hevent_time].
+      rewrite Hevent_time.
+      exact (timed_step_star_time_monotone Hsuffix).
+    }
+    exfalso.
+    eapply
+      (cadence_same_node_positive_completed_skipped_conflict
+         (tr:=tr) (net:=net) (v:=v)
+         (t_completed:=tn_time net) (t_skipped:=tn_time net)
+         (slot_no:=slot_no));
+      eauto.
+  Qed.
+
   Lemma cadence_public_outputs_have_log_witness
       (outputs : list (@McpOutput Validator Payload Root Sig)) :
     mcp_outputs_have_log outputs = true ->
