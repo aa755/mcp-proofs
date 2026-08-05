@@ -23087,4 +23087,149 @@ Section CadencePublicLiveness.
          Hsteps Hreceiver_honest Htarget_completed).
   Qed.
 
+  (**
+    Relative completion synchronization for an ACS-selected slot.  A source
+    completion implies that the source opened the canonical slot.  Opening
+    totality first gives every honest receiver the slot, and the source's
+    completion packet then propagates the certified evidence within the same
+    relative deadline.
+  *)
+  Lemma cadence_public_selected_window_completion_totality_from_completion
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (source_ev : CadencePublicEventT)
+      (window : nat) (pairs : list (Validator * nat))
+      (slot_no : nat) (source_completion_cutoff : GlobalTime) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v,
+        node_is_honest v = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v window0 pairs0) ->
+    2 <= window ->
+    node_is_honest source = true ->
+    In source_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source (COutputAcs (CAcsOutputDecided window pairs)) source_ev ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    cadence_slot_completed_by_time
+      tr source_completion_cutoff source slot_no ->
+    reliable_delivery_deadline
+      GST network_delta source_completion_cutoff + conductor_open_lag <=
+      tn_time net ->
+    forall v,
+      node_is_honest v = true ->
+      cadence_slot_completed_by_time
+        tr
+        (reliable_delivery_deadline
+           GST network_delta source_completion_cutoff + conductor_open_lag)
+        v slot_no.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hwindow Hsource_honest
+      Hin_source Hsource_output Hin_slot Hsource_completed Hhorizon
+      v Hhonest.
+    pose proof
+      (cadence_public_liveness_acs_decisions_valid Henv
+         (v:=source) source_ev window pairs
+         Hsource_honest Hin_source Hsource_output)
+      as Hvalid.
+    assert (Hslot_positive : 0 < slot_no).
+    {
+      exact
+        (@acs_conductor_window_slots_positive
+           Validator conductor_config
+           (acs_conductor_decision_first_slot conductor_config pairs)
+           slot_no
+           (cadence_acs_valid_decision_median_positive Hvalid)
+           Hin_slot).
+    }
+    assert
+      (Hscheduled :
+        cadence_slot_in_schedule
+          conductor_config (acs_slot_at conductor_config slot_no)).
+    {
+      unfold cadence_slot_in_schedule.
+      split.
+      {
+        exact Hslot_positive.
+      }
+      reflexivity.
+    }
+    assert
+      (Hsource_opened_number :
+        cadence_slot_number_opened_by_time
+          tr source_completion_cutoff source slot_no).
+    {
+      eapply cadence_completed_observation_implies_opened_by_time;
+        eauto.
+    }
+    assert
+      (Hsource_opened :
+        cadence_slot_opened_by_time
+          tr source_completion_cutoff source
+          (acs_slot_at conductor_config slot_no)).
+    {
+      eapply cadence_slot_number_opened_as_canonical_by_time;
+        eauto.
+      exact
+        (cadence_public_liveness_conductor_safety_environment Henv).
+    }
+    assert
+      (Hopened :
+        forall honest_v,
+          node_is_honest honest_v = true ->
+          cadence_slot_opened_by_time
+            tr
+            (reliable_delivery_deadline
+               GST network_delta source_completion_cutoff +
+             conductor_open_lag)
+            honest_v (acs_slot_at conductor_config slot_no)).
+    {
+      intros honest_v Hhonest_v.
+      eapply
+        (cadence_public_selected_window_opening_totality_from_open
+           (tr:=tr) (net:=net)
+           (source:=source) source_ev
+           (window:=window) pairs
+           (slot_no:=slot_no)
+           (source_open_cutoff:=source_completion_cutoff)
+           Hexec Hsafety Henv Htotality Hwindow Hsource_honest
+           Hin_source Hsource_output Hin_slot Hsource_opened Hhorizon
+           (v:=honest_v) Hhonest_v).
+    }
+    eapply
+      (cadence_public_completion_totality
+         (tr:=tr) (net:=net)
+         (s:=acs_slot_at conductor_config slot_no)
+         (sender:=source) (receiver:=v)
+         (completion_cutoff:=source_completion_cutoff)
+         (observation_cutoff:=
+            reliable_delivery_deadline
+              GST network_delta source_completion_cutoff +
+            conductor_open_lag));
+      eauto.
+    {
+      unfold reliable_delivery_deadline.
+      lia.
+    }
+  Qed.
+
 End CadencePublicLiveness.
