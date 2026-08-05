@@ -23232,4 +23232,80 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (** Every element counted by the completed-prefix function is completed. *)
+  Lemma acs_conductor_completed_prefix_firstn_member
+      (scheduled completed : list nat) (prefix slot_no : nat) :
+    prefix <=
+      acs_conductor_completed_prefix_length scheduled completed ->
+    In slot_no (firstn prefix scheduled) ->
+    acs_conductor_member slot_no completed = true.
+  Proof using Type.
+    revert scheduled slot_no.
+    induction prefix as [|prefix IH];
+      intros scheduled slot_no Hprefix Hin.
+    {
+      simpl in Hin.
+      contradiction.
+    }
+    destruct scheduled as [|scheduled_slot rest].
+    {
+      simpl in Hprefix.
+      lia.
+    }
+    cbn [acs_conductor_completed_prefix_length] in Hprefix.
+    destruct
+      (acs_conductor_member scheduled_slot completed)
+      eqn:Hscheduled_completed.
+    2: {
+      lia.
+    }
+    simpl in Hin.
+    destruct Hin as [Heq | Hin].
+    {
+      subst slot_no.
+      exact Hscheduled_completed.
+    }
+    eapply (IH rest slot_no).
+    {
+      lia.
+    }
+    exact Hin.
+  Qed.
+
+  (**
+    The Boolean readiness test means that the schedule prefix obtained by
+    removing the configured unready tail consists only of completed slots.
+    This is the reverse direction needed when an observed ACS proposal is
+    traced back to Conductor's readiness guard.
+  *)
+  Lemma acs_conductor_ready_firstn_completed
+      (conductor : @AcsConductorState Validator) (slot_no : nat) :
+    acs_conductor_ready conductor_config conductor = true ->
+    In slot_no
+      (firstn
+         (length (acs_scheduled_slots conductor) -
+          (acs_conductor_window_size conductor_config -
+           acs_conductor_readiness_threshold conductor_config))
+         (acs_scheduled_slots conductor)) ->
+    acs_conductor_member
+      slot_no (acs_completed_slots conductor) = true.
+  Proof using Type.
+    intros Hready Hin.
+    unfold acs_conductor_ready in Hready.
+    apply Nat.leb_le in Hready.
+    eapply
+      (acs_conductor_completed_prefix_firstn_member
+         (acs_scheduled_slots conductor)
+         (acs_completed_slots conductor)
+         (prefix:=
+            length (acs_scheduled_slots conductor) -
+            (acs_conductor_window_size conductor_config -
+             acs_conductor_readiness_threshold conductor_config))
+         slot_no).
+    {
+      lia.
+    }
+    exact Hin.
+  Qed.
+
 End CadencePublicLiveness.
