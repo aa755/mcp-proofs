@@ -34105,4 +34105,121 @@ Section CadencePublicLiveness.
       eassumption.
   Qed.
 
+  Lemma cadence_public_open_timer_resolved_target_log_contains
+      (now : LocalTime) (me : Validator) (tm : @CadenceTimer Validator)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (timers : list (timer_command (@CadenceTimer Validator)))
+      (opened : SlotT) (target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    cadence_honest_timer_handler
+      validators network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_proposal_root cadence_validator_sign_entry
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+      cadence_valid_mvba_input cadence_try_fallback_metablock
+      conductor_config acs_decision_delay
+      now me tm st = (outputs, st', sent, timers) ->
+    In (COutputChorus (MOutputOpened opened)) outputs ->
+    0 < target_slot ->
+    S (last_log_slot_number (mls_log (cls_chorus st))) <= target_slot ->
+    mcp_local_state_wf (cls_chorus st) ->
+    mcp_local_state_log_resolution_wf (cls_chorus st) ->
+    slot_number_completed
+      target_slot (mls_completed_slots (cls_chorus st')) = true ->
+    slot_number_skipped
+      target_slot (mls_skipped_slots (cls_chorus st')) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+      lower < target_slot ->
+      slot_number_resolved lower
+        (mls_completed_slots (cls_chorus st'))
+        (mls_skipped_slots (cls_chorus st')) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv /\
+      In (COutputChorus (MOutputLog log)) outputs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hrecover_wf Hhandler Hopened Hpositive Hnext
+      Hwf Hresolution Hcompleted Hnot_skipped Hresolved.
+    assert (Hopen_timer : exists fired, tm = CTimerOpenSlot fired).
+    {
+      eapply
+        (cadence_honest_timer_handler_opened_output_inv
+           (CadenceByzantineData:=CadenceByzantineDataT));
+        eassumption.
+    }
+    destruct Hopen_timer as [fired Htm].
+    subst tm.
+    cbn [cadence_honest_timer_handler] in Hhandler.
+    destruct
+      (cadence_open_scheduled_prefix
+         validators network_delta phase_gap clock_epsilon
+         recover_proposals cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate conductor_config
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor st)) (cls_chorus st))
+      as [[[mcp_outputs chorus'] mcp_sent] mcp_timers] eqn:Hopen.
+    destruct
+      (cadence_finish_chorus_step
+         (FastCommitCert:=FastCommitCertT) (MvbaCert:=MvbaCert)
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    assert (Hmcp_opened : In (MOutputOpened opened) mcp_outputs).
+    {
+      eapply cadence_finish_chorus_step_chorus_output_inv;
+        eassumption.
+    }
+    assert (Hhas_log : mcp_outputs_have_log mcp_outputs = true).
+    {
+      eapply cadence_public_open_scheduled_prefix_opened_has_log;
+        eassumption.
+    }
+    pose proof Hfinish as Hfinish_copy.
+    inversion Hfinish; subst; clear Hfinish.
+    simpl in Hcompleted, Hnot_skipped, Hresolved.
+    destruct
+      (cadence_public_open_scheduled_prefix_resolved_target_in_log
+         me (slot_number fired)
+         (acs_scheduled_slots (cls_conductor st))
+         (chorus:=cls_chorus st) (chorus':=chorus')
+         (outputs:=mcp_outputs) (sent:=mcp_sent) (timers:=mcp_timers)
+         (target_slot:=target_slot)
+         Hrecover_slot Hrecover_wf Hopen Hhas_log Hpositive
+         Hnext Hwf Hresolution Hcompleted Hnot_skipped Hresolved)
+      as [pv [Hpv_slot [Hpv_wf Hcontains_state]]].
+    destruct
+      (cadence_public_outputs_have_log_witness mcp_outputs Hhas_log)
+      as [log Hlog].
+    assert (Hlog_state : log = mls_log chorus').
+    {
+      eapply cadence_open_scheduled_prefix_log_output_extends_state;
+        eassumption.
+    }
+    exists pv, log.
+    split; [exact Hpv_slot |].
+    split; [exact Hpv_wf |].
+    split.
+    {
+      eapply cadence_finish_chorus_step_preserves_mcp_output;
+        eassumption.
+    }
+    rewrite Hlog_state.
+    exact Hcontains_state.
+  Qed.
+
 End CadencePublicLiveness.
