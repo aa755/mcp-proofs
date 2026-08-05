@@ -19784,6 +19784,348 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Every slot in the exact recovery cover completes by one common cutoff.
+    The proof invokes one-shot Chorus liveness separately for each slot.  Its
+    opening and completion deadlines are bounded by the current ACS cutoffs
+    and the current readiness slot; prior stages contribute no later cutoffs
+    and no numerically later slots.
+  *)
+  Lemma cadence_public_recovery_completion_slots_completed_by_cutoff
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff current_pairs ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs <= tn_time net ->
+    forall v slot_no,
+      node_is_honest v = true ->
+      In slot_no
+        (cadence_public_recovery_completion_slots
+           current_window stages) ->
+      cadence_slot_completed_by_time
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        v slot_no.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hcurrent_seen Hstages_seen
+      Hstages_live Hstages_bounded Hstages_windows HGST_base
+      Hhorizon v slot_no Hhonest Hin_cover.
+    pose proof
+      (cadence_public_readiness_threshold_positive Henv)
+      as Hthreshold_positive.
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    set
+      (readiness_slot :=
+        acs_conductor_decision_first_slot
+          conductor_config current_pairs +
+        acs_conductor_readiness_threshold conductor_config - 1).
+    set
+      (base :=
+        cadence_public_recovery_completion_base
+          proposal_cutoff decision_cutoff current_pairs).
+    change (GST <= base) in HGST_base.
+    set
+      (completion_cutoff :=
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          proposal_cutoff decision_cutoff current_pairs).
+    change (completion_cutoff <= tn_time net) in Hhorizon.
+    assert (Hreadiness_positive : 0 < readiness_slot).
+    {
+      pose proof
+        (cadence_public_acs_decision_after_initial_window
+           (tr:=tr) (net:=net) (window:=current_window)
+           (pairs:=current_pairs) Hexec Hconductor_env Hcurrent_seen)
+        as Hcurrent_after_initial.
+      subst readiness_slot.
+      lia.
+    }
+    assert
+      (Hslot_start_before_base :
+        forall candidate,
+          0 < candidate ->
+          candidate <= readiness_slot ->
+          slot_start network_delta
+            (acs_slot_at conductor_config candidate) <= base).
+    {
+      intros candidate Hcandidate_positive Hcandidate_before.
+      pose proof
+        (cadence_public_liveness_recovery_timing Henv)
+        as Htiming.
+      subst base.
+      unfold cadence_public_recovery_completion_base.
+      fold readiness_slot.
+      rewrite
+        (cadence_public_periodic_slot_starts
+           Htiming Hcandidate_positive).
+      rewrite
+        (cadence_public_periodic_slot_starts
+           Htiming Hreadiness_positive).
+      eapply Nat.le_trans with
+        (m := (readiness_slot - 1) * slot_period).
+      {
+        nia.
+      }
+      apply Nat.le_max_r.
+    }
+    apply in_app_iff in Hin_cover.
+    destruct Hin_cover as [Hinitial | Hselected].
+    {
+      assert (Hslot_positive : 0 < slot_no).
+      {
+        eapply acs_conductor_window_slots_positive
+          with (first:=1).
+        {
+          lia.
+        }
+        {
+          exact Hinitial.
+        }
+      }
+      assert (Hslot_before_readiness : slot_no <= readiness_slot).
+      {
+        unfold acs_conductor_initial_window_slots,
+          acs_conductor_window_slots in Hinitial.
+        pose proof
+          (acs_conductor_range_from_in_bounds
+             1 (acs_conductor_window_size conductor_config)
+             slot_no Hinitial)
+          as [_Hlower Hupper].
+        pose proof
+          (cadence_public_acs_decision_after_initial_window
+             (tr:=tr) (net:=net) (window:=current_window)
+             (pairs:=current_pairs) Hexec Hconductor_env Hcurrent_seen)
+          as Hcurrent_after_initial.
+        subst readiness_slot.
+        lia.
+      }
+      set
+        (deadline :=
+          cadence_public_one_shot_completion_deadline
+            GST timer_lag mvba_latency
+            (cadence_public_initial_slot_open_cutoff
+               GST timer_lag slot_no)
+            (acs_slot_at conductor_config slot_no)).
+      assert (Hdeadline : deadline <= completion_cutoff).
+      {
+        subst deadline completion_cutoff.
+        unfold cadence_public_recovery_completion_cutoff.
+        eapply Nat.le_trans.
+        {
+          eapply cadence_public_one_shot_completion_deadline_from_base.
+          {
+            exact Henv.
+          }
+          {
+            eapply cadence_public_positive_slot_deadline_covers_network_delta.
+            {
+              exact (cadence_public_liveness_slot_schedule Henv).
+            }
+            {
+              exact Hslot_positive.
+            }
+          }
+          {
+            subst base.
+            exact HGST_base.
+          }
+          {
+            eapply Hslot_start_before_base;
+              eauto.
+          }
+          {
+            eapply Nat.le_trans.
+            {
+              eapply cadence_public_initial_slot_open_cutoff_from_base.
+              exact Henv.
+            }
+            apply Nat.add_le_mono_r.
+            apply Nat.max_lub.
+            {
+              exact HGST_base.
+            }
+            {
+              eapply Hslot_start_before_base;
+                eauto.
+            }
+          }
+        }
+        unfold cadence_public_recovery_completion_base.
+        reflexivity.
+      }
+      assert (Hdeadline_horizon : deadline <= tn_time net) by lia.
+      pose proof
+        (cadence_public_initial_window_slot_completed
+           (source_trace:=tr) (source_net:=net)
+           slot_no (receiver:=v)
+           Hexec Hsafety Henv Hinitial Hdeadline_horizon Hhonest)
+        as Hcompleted.
+      destruct Hcompleted as [ev [Hin_ev [Htime Hout]]].
+      exists ev.
+      repeat split; try assumption.
+      lia.
+    }
+    apply in_flat_map in Hselected.
+    destruct Hselected as [stage [Hstage Hslot]].
+    pose proof (Hstages_seen stage Hstage) as Hstage_seen.
+    pose proof (Hstages_live stage Hstage) as Hstage_live.
+    destruct Hstage_live as [Hstage_proposals Hstage_common].
+    pose proof (Hstages_bounded stage Hstage)
+      as [Hstage_proposal_bound Hstage_decision_bound].
+    pose proof (Hstages_windows stage Hstage) as Hstage_window.
+    pose proof
+      (cadence_public_recovery_stage_completion_slot_bounds
+         (tr:=tr) (net:=net)
+         (current_window:=current_window)
+         (current_pairs:=current_pairs)
+         stage slot_no
+         Hexec Hconductor_env Hthreshold_positive Hcurrent_seen
+         Hstage_seen Hstage_window Hslot)
+      as [Hslot_positive Hslot_before_readiness].
+    assert
+      (Hin_stage_window :
+        In slot_no
+          (acs_conductor_window_slots
+             conductor_config
+             (acs_conductor_decision_first_slot
+                conductor_config (cprs_pairs stage)))).
+    {
+      unfold cadence_public_recovery_stage_completion_slots in Hslot.
+      destruct
+        (bool_decide (cprs_window stage = current_window)) eqn:Heq.
+      {
+        apply bool_decide_eq_true in Heq.
+        unfold acs_conductor_window_slots.
+        pose proof
+          (cadence_public_slot_schedule_config_wf
+             (cadence_public_liveness_slot_schedule Henv))
+          as [_Hwindow_positive [Hthreshold_below _Hschedule_wf]].
+        pose proof
+          (acs_conductor_range_from_in_bounds
+             (acs_conductor_decision_first_slot
+                conductor_config (cprs_pairs stage))
+             (acs_conductor_readiness_threshold conductor_config)
+             slot_no Hslot)
+          as [Hlower Hupper].
+        apply acs_conductor_range_from_in_bounds_complete;
+          lia.
+      }
+      {
+        exact Hslot.
+      }
+    }
+    set
+      (stage_open_cutoff :=
+        Nat.max
+          (Nat.max
+             (cprs_proposal_cutoff stage)
+             (cprs_decision_cutoff stage))
+          (slot_start network_delta
+             (acs_slot_at conductor_config slot_no)) +
+        conductor_open_lag).
+    set
+      (stage_deadline :=
+        cadence_public_one_shot_completion_deadline
+          GST timer_lag mvba_latency stage_open_cutoff
+          (acs_slot_at conductor_config slot_no)).
+    assert (Hstage_deadline : stage_deadline <= completion_cutoff).
+    {
+      subst stage_deadline completion_cutoff.
+      unfold cadence_public_recovery_completion_cutoff.
+      eapply Nat.le_trans.
+      {
+        eapply cadence_public_one_shot_completion_deadline_from_base.
+        {
+          exact Henv.
+        }
+        {
+          eapply cadence_public_positive_slot_deadline_covers_network_delta.
+          {
+            exact (cadence_public_liveness_slot_schedule Henv).
+          }
+          {
+            exact Hslot_positive.
+          }
+        }
+        {
+          subst base.
+          exact HGST_base.
+        }
+        {
+          eapply Hslot_start_before_base;
+            eauto.
+        }
+        {
+          subst stage_open_cutoff.
+          apply Nat.add_le_mono_r.
+          apply Nat.max_lub.
+          {
+            eapply Nat.le_trans.
+            {
+              apply Nat.max_le_compat;
+                eassumption.
+            }
+            unfold base, cadence_public_recovery_completion_base.
+            apply Nat.le_max_l.
+          }
+          {
+            eapply Hslot_start_before_base;
+              eauto.
+          }
+        }
+      }
+      reflexivity.
+    }
+    assert (Hstage_deadline_horizon : stage_deadline <= tn_time net)
+      by lia.
+    pose proof
+      (cadence_public_selected_window_all_honest_completed
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=cprs_proposal_cutoff stage)
+         (decision_cutoff:=cprs_decision_cutoff stage)
+         (window:=cprs_window stage) (pairs:=cprs_pairs stage)
+         slot_no
+         Hexec Hsafety Henv (proj1 Hstage_window)
+         Hstage_proposals Hstage_common Hin_stage_window
+         Hstage_deadline_horizon (v:=v) Hhonest)
+      as Hcompleted.
+    change
+      (cadence_slot_completed_by_time
+         tr stage_deadline v slot_no)
+      in Hcompleted.
+    destruct Hcompleted as [ev [Hin_ev [Htime Hout]]].
+    exists ev.
+    repeat split; try assumption.
+    lia.
+  Qed.
+
+  (**
     Executable successor-window progress for one honest validator.  Once the
     validator has received the current ACS decision and every scheduled slot
     through the next readiness point has completed, the completion handler
