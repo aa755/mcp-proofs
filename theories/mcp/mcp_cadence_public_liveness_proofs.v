@@ -25065,4 +25065,192 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_timed_step_conductor_completed_member_source_for_node
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    forall slot_no,
+      acs_conductor_member slot_no
+        (acs_completed_slots (cls_conductor st')) = true ->
+      acs_conductor_member slot_no
+        (acs_completed_slots (cls_conductor st)) = true \/
+      @event_outputs CadencePublicTimedParamsT v
+        (COutputChorus (MOutputCompleted slot_no)) ev.
+  Proof using Type.
+    intros Hstep Hstate Hstate_after slot_no Hmember.
+    pose proof Hstep as Hsource.
+    eapply cadence_timed_step_slot_source_for_node
+      with
+        (marked := fun st0 slot0 =>
+          acs_conductor_member slot0
+            (acs_completed_slots (cls_conductor st0)))
+        (source_output := fun _ slot0 out =>
+          out = COutputChorus (MOutputCompleted slot0))
+      in Hsource.
+    {
+      destruct Hsource as [Hbefore | [out [Hout Houtput]]].
+      {
+        left.
+        exact Hbefore.
+      }
+      {
+        subst out.
+        right.
+        exact Houtput.
+      }
+    }
+    {
+      intros now me src msg st0 st1 outputs sent Hhandler slot0 Hmark.
+      destruct
+        (cadence_public_honest_net_handler_conductor_completed_member_source
+           now me src msg st0 Hhandler slot0 Hmark)
+        as [Hbefore | Houtput].
+      {
+        left.
+        exact Hbefore.
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputCompleted slot0)).
+        split; [reflexivity|exact Houtput].
+      }
+    }
+    {
+      intros me inp st0 st1 outputs sent Hhandler slot0 Hmark.
+      destruct
+        (cadence_public_honest_input_handler_conductor_completed_member_source
+           me inp st0 Hhandler slot0 Hmark)
+        as [Hbefore | Houtput].
+      {
+        left.
+        exact Hbefore.
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputCompleted slot0)).
+        split; [reflexivity|exact Houtput].
+      }
+    }
+    {
+      intros me st0 st1 outputs sent timers Hhandler slot0 Hmark.
+      destruct
+        (cadence_public_honest_startup_handler_conductor_completed_member_source
+           Hhandler slot0 Hmark)
+        as [Hbefore | Houtput].
+      {
+        left.
+        exact Hbefore.
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputCompleted slot0)).
+        split; [reflexivity|exact Houtput].
+      }
+    }
+    {
+      intros now me tm st0 st1 outputs sent timers Hhandler slot0 Hmark.
+      destruct
+        (cadence_public_honest_timer_handler_conductor_completed_member_source
+           now me tm st0 Hhandler slot0 Hmark)
+        as [Hbefore | Houtput].
+      {
+        left.
+        exact Hbefore.
+      }
+      {
+        right.
+        exists (COutputChorus (MOutputCompleted slot0)).
+        split; [reflexivity|exact Houtput].
+      }
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hstate_after.
+    }
+    {
+      exact Hmember.
+    }
+  Qed.
+
+  Lemma cadence_public_timed_step_star_conductor_completed_member_source_for_node
+      (net net' : CadencePublicNetworkT) (tr : list CadencePublicEventT)
+      (v : Validator) (st st' : CadenceLocalStateT) :
+    @timed_step_star CadencePublicTimedParamsT net net' tr ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    forall slot_no,
+      acs_conductor_member slot_no
+        (acs_completed_slots (cls_conductor st')) = true ->
+      acs_conductor_member slot_no
+        (acs_completed_slots (cls_conductor st)) = true \/
+      exists ev_done,
+        In ev_done tr /\
+        @event_outputs CadencePublicTimedParamsT v
+          (COutputChorus (MOutputCompleted slot_no)) ev_done.
+  Proof using Type.
+    intros Hstar.
+    revert st st'.
+    induction Hstar as
+      [net0
+      | net1 net2 net3 ev tr' Hstep Hstar IH ];
+      intros st0 st3 Hstate0 Hstate3 slot_no Hmember.
+    {
+      rewrite Hstate0 in Hstate3.
+      inversion Hstate3; subst st3.
+      left.
+      exact Hmember.
+    }
+    {
+      destruct
+        (cadence_timed_step_preserves_honest_state_shape_for_node
+           (net:=net1) (net':=net2) (ev:=ev) (st:=st0)
+           v Hstep Hstate0)
+        as [st2 Hstate2].
+      destruct (IH st2 st3 Hstate2 Hstate3 slot_no Hmember)
+        as [Hmember_mid | [ev_done [Hin_done Hout_done]]].
+      {
+        destruct
+          (cadence_public_timed_step_conductor_completed_member_source_for_node
+             (net:=net1) (net':=net2) (ev:=ev)
+             (st:=st0) (st':=st2)
+             v Hstep Hstate0 Hstate2 slot_no Hmember_mid)
+          as [Hmember_initial | Hout_step].
+        {
+          left.
+          exact Hmember_initial.
+        }
+        {
+          right.
+          exists ev.
+          split.
+          {
+            simpl.
+            left.
+            reflexivity.
+          }
+          {
+            exact Hout_step.
+          }
+        }
+      }
+      {
+        right.
+        exists ev_done.
+        split.
+        {
+          simpl.
+          right.
+          exact Hin_done.
+        }
+        {
+          exact Hout_done.
+        }
+      }
+    }
+  Qed.
+
 End CadencePublicLiveness.
