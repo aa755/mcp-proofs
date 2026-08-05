@@ -25253,4 +25253,51 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  Lemma cadence_public_conductor_completed_member_by_trace_end
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (v : Validator) (st : CadenceLocalStateT)
+      (slot_no : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    tn_state net v = CadenceHonestNodeState st ->
+    acs_conductor_member slot_no
+      (acs_completed_slots (cls_conductor st)) = true ->
+    cadence_slot_completed_by_time tr (tn_time net) v slot_no.
+  Proof.
+    intros Hexec Hhonest Hstate Hmember.
+    assert
+      (Hinitial_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    destruct
+      (cadence_public_timed_step_star_conductor_completed_member_source_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net) (tr:=tr) v
+         (st:=cadence_initial_local_state) (st':=st)
+         Hexec Hinitial_state Hstate slot_no Hmember)
+      as [Hinitial_member | [ev_done [Hin_done Hout_done]]].
+    {
+      cbn in Hinitial_member.
+      discriminate.
+    }
+    exists ev_done.
+    repeat split; try assumption.
+    exact
+      (@event_time_in_initialized_execution_le
+         CadencePublicTimedParamsT tr net ev_done
+         Hexec Hin_done).
+  Qed.
+
 End CadencePublicLiveness.
