@@ -20955,6 +20955,260 @@ Section CadencePublicLiveness.
     exact Hproposal.
   Qed.
 
+  (** ACS validity is insensitive to the order of the decided set. *)
+  Lemma cadence_public_acs_decision_valid_permutation
+      (tr : list CadencePublicEventT)
+      (proposal_cutoff : GlobalTime) (window : nat)
+      (pairs pairs' : list (Validator * nat)) :
+    Permutation.Permutation pairs' pairs ->
+    cadence_acs_decision_valid_by_time
+      tr proposal_cutoff window pairs ->
+    cadence_acs_decision_valid_by_time
+      tr proposal_cutoff window pairs'.
+  Proof.
+    intros Hpermutation [Hnodup [Hquorum Hsource]].
+    split.
+    {
+      eapply Permutation.Permutation_NoDup.
+      {
+        apply Permutation.Permutation_map.
+        apply Permutation.Permutation_sym.
+        exact Hpermutation.
+      }
+      exact Hnodup.
+    }
+    split.
+    {
+      rewrite (Permutation.Permutation_length Hpermutation).
+      exact Hquorum.
+    }
+    intros origin first_slot Hin.
+    apply Hsource.
+    eapply Permutation.Permutation_in.
+    {
+      exact Hpermutation.
+    }
+    exact Hin.
+  Qed.
+
+  (** The representative of a common decision may be reordered. *)
+  Lemma cadence_public_acs_common_decision_permutation
+      (tr : list CadencePublicEventT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) (pairs pairs' : list (Validator * nat)) :
+    Permutation.Permutation pairs' pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs'.
+  Proof.
+    intros Hpermutation [Hvalid [Hdecisions Hagreement]].
+    split.
+    {
+      eapply cadence_public_acs_decision_valid_permutation;
+        eauto.
+    }
+    split.
+    {
+      intros v Hhonest.
+      destruct (Hdecisions v Hhonest)
+        as [pairs_v [Hdecision Hpermutation_v]].
+      exists pairs_v.
+      split.
+      {
+        exact Hdecision.
+      }
+      eapply Permutation.Permutation_trans.
+      {
+        exact Hpermutation_v.
+      }
+      apply Permutation.Permutation_sym.
+      exact Hpermutation.
+    }
+    intros v pairs_v Hhonest Hdecision.
+    eapply Permutation.Permutation_trans.
+    {
+      eapply Hagreement;
+        eauto.
+    }
+    apply Permutation.Permutation_sym.
+    exact Hpermutation.
+  Qed.
+
+  (**
+    One finite recovery stage produces all honest proposals for its successor.
+    The exact completion cover is discharged by one-shot Chorus liveness; the
+    remaining readiness premise is derived from Conductor schedule provenance.
+  *)
+  Lemma cadence_public_recovery_all_honest_propose_successor
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff current_pairs ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs <= tn_time net ->
+    cadence_acs_all_honest_proposed_by_time
+      tr
+      (cadence_public_recovery_completion_cutoff
+         conductor_open_lag mvba_latency
+         proposal_cutoff decision_cutoff current_pairs)
+      (S current_window).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen Hlive
+      Hbounded Hstages_windows HGST_base Hhorizon.
+    set
+      (completion_slots :=
+        cadence_public_recovery_completion_slots
+          current_window stages).
+    set
+      (completion_cutoff :=
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          proposal_cutoff decision_cutoff current_pairs).
+    assert
+      (Hreadiness_in :
+        In
+          (acs_conductor_decision_first_slot
+             conductor_config current_pairs +
+           acs_conductor_readiness_threshold conductor_config - 1)
+          completion_slots).
+    {
+      destruct (Hcovers current_window) as [stage [Hstage Hstage_window]].
+      {
+        lia.
+      }
+      pose proof (Hseen stage Hstage) as Hstage_seen.
+      assert
+        (Hfirst :
+          acs_conductor_decision_first_slot
+            conductor_config (cprs_pairs stage) =
+          acs_conductor_decision_first_slot
+            conductor_config current_pairs).
+      {
+        rewrite Hstage_window in Hstage_seen.
+        eapply cadence_public_acs_decision_seen_agree.
+        {
+          exact
+            (cadence_public_liveness_conductor_safety_environment Henv).
+        }
+        {
+          exact Hstage_seen.
+        }
+        {
+          exact Hcurrent_seen.
+        }
+      }
+      subst completion_slots.
+      eapply cadence_public_recovery_stage_slot_in_completion_cover.
+      {
+        exact Hstage.
+      }
+      unfold cadence_public_recovery_stage_completion_slots.
+      rewrite bool_decide_eq_true_2 by exact Hstage_window.
+      rewrite Hfirst.
+      pose proof
+        (cadence_public_readiness_threshold_positive Henv)
+        as Hthreshold_positive.
+      apply acs_conductor_range_from_in_bounds_complete.
+      {
+        lia.
+      }
+      {
+        lia.
+      }
+    }
+    assert
+      (Hcompleted :
+        forall v slot_no,
+          node_is_honest v = true ->
+          In slot_no completion_slots ->
+          cadence_slot_completed_by_time
+            tr completion_cutoff v slot_no).
+    {
+      intros v slot_no Hhonest Hin_slot.
+      subst completion_slots completion_cutoff.
+      eapply cadence_public_recovery_completion_slots_completed_by_cutoff;
+        eauto.
+    }
+    assert
+      (Hcompletion_cover :
+        forall conductor scheduled_slot,
+          CadenceConductorPublicHistory tr conductor ->
+          acs_current_window conductor = current_window ->
+          acs_conductor_member
+            scheduled_slot (acs_scheduled_slots conductor) = true ->
+          scheduled_slot <=
+            acs_conductor_decision_first_slot
+              conductor_config current_pairs +
+            acs_conductor_readiness_threshold conductor_config - 1 ->
+          In scheduled_slot completion_slots).
+    {
+      intros conductor scheduled_slot Hhistory Hcurrent Hmember Hbefore.
+      subst completion_slots.
+      eapply cadence_public_recovery_completion_slots_cover_history.
+      {
+        exact
+          (cadence_public_liveness_conductor_safety_environment Henv).
+      }
+      {
+        exact Hwindow.
+      }
+      {
+        exact (cadence_public_readiness_threshold_positive Henv).
+      }
+      {
+        exact Hcurrent_seen.
+      }
+      {
+        exact Hcovers.
+      }
+      {
+        exact Hseen.
+      }
+      {
+        exact Hhistory.
+      }
+      {
+        exact Hcurrent.
+      }
+      {
+        exact Hmember.
+      }
+      {
+        exact Hbefore.
+      }
+    }
+    subst completion_cutoff.
+    eapply cadence_public_completed_cover_all_honest_propose_successor_by_time;
+      eauto.
+  Qed.
+
   (**
     The successor proposal recovered from a completed cover cannot skip a
     target slot whose scheduled start is still in the future.  This is the
