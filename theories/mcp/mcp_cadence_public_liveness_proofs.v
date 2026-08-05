@@ -27955,7 +27955,118 @@ Section CadencePublicLiveness.
       inversion Hhandler; subst outputs st' sent timers; clear Hhandler.
       exfalso.
       eapply cadence_finish_acs_step_no_acs_proposal;
+      eauto.
+    }
+  Qed.
+
+  Lemma cadence_public_timed_step_proposal_starts_after_local_clock
+      (tr : list CadencePublicEventT)
+      (net net' : CadencePublicNetworkT)
+      (ev : CadencePublicEventT)
+      (v : Validator)
+      (st :
+        @CadenceLocalState
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT)
+      (window first_slot : nat) :
+    @acs_conductor_first_slot_oracle_correct
+      Validator conductor_config ->
+    slot_schedule_deadlines_monotone
+      (acs_slot_at conductor_config) ->
+    cadence_mvba_callbacks_use_local_clock tr ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    local_clock v (te_time ev) <=
+      acs_conductor_slot_start conductor_config first_slot.
+  Proof.
+    intros Horacle Hmonotone Hcallback_clock Hhonest Hin_ev
+      Hstep Hstate Hproposal.
+    eapply
+      (cadence_public_timed_step_output_matches_pre_state
+         (fun _ =>
+           local_clock v (te_time ev) <=
+             acs_conductor_slot_start conductor_config first_slot)
+         (COutputConductor
+            (AcsCOutputAcsPropose window first_slot))
+         (net:=net) (net':=net') (ev:=ev) v (st:=st)).
+    {
+      intros me src msg st0 st1 outputs sent
+        Hhandler Hout Hembed.
+      assert (Hme : me = v).
+      {
+        pose proof (Hembed _ Hout) as Hout_me.
+        exact
+          (cadence_public_event_output_owner_unique
+             ev v me _ _ Hproposal Hout_me).
+      }
+      subst me.
+      eapply cadence_public_honest_net_proposal_starts_after_now;
         eauto.
+    }
+    {
+      intros me inp st0 st1 outputs sent
+        Hhandler Hout Hevent_input Hembed.
+      assert (Hme : me = v).
+      {
+        pose proof (Hembed _ Hout) as Hout_me.
+        exact
+          (cadence_public_event_output_owner_unique
+             ev v me _ _ Hproposal Hout_me).
+      }
+      subst me.
+      pose proof
+        (cadence_public_honest_input_proposal_starts_after_now
+           v inp st0 st1 outputs sent window first_slot
+           Horacle Hmonotone Hhandler Hout)
+        as Hstarts.
+      destruct inp as [proposal | input_now s mb cert].
+      {
+        contradiction.
+      }
+      pose proof
+        (Hcallback_clock
+           v ev input_now s mb cert
+           Hhonest Hin_ev Hevent_input)
+        as Hcallback_now.
+      rewrite Hcallback_now in Hstarts.
+      exact Hstarts.
+    }
+    {
+      intros me st0 st1 outputs sent timers
+        Hhandler Hout _Hembed.
+      exfalso.
+      eapply cadence_honest_startup_handler_no_acs_proposal;
+        eauto.
+    }
+    {
+      intros me tm st0 st1 outputs sent timers
+        Hhandler Hout Hembed.
+      assert (Hme : me = v).
+      {
+        pose proof (Hembed _ Hout) as Hout_me.
+        exact
+          (cadence_public_event_output_owner_unique
+             ev v me _ _ Hproposal Hout_me).
+      }
+      subst me.
+      eapply cadence_public_honest_timer_proposal_starts_after_now;
+        eauto.
+    }
+    {
+      exact Hstep.
+    }
+    {
+      exact Hstate.
+    }
+    {
+      exact Hproposal.
     }
   Qed.
 
