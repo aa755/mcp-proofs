@@ -26201,4 +26201,164 @@ Section CadencePublicLiveness.
          Hexec Hin_done).
   Qed.
 
+  (**
+    A noninitial ACS proposal is emitted only after the preceding window's
+    readiness prefix has completed locally.  Unlike the state-level handler
+    lemma, this theorem exposes those completions as actual Chorus output
+    events no later than the proposal event.
+  *)
+  Lemma cadence_public_successor_proposal_completes_readiness_at_event
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (v : Validator) (ev : CadencePublicEventT)
+      (window first_slot : nat)
+      (previous_pairs : list (Validator * nat))
+      (candidate : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    cadence_public_acs_decision_seen
+      tr (Nat.pred window) previous_pairs ->
+    3 <= window ->
+    In candidate
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot
+            conductor_config previous_pairs)) ->
+    candidate <=
+      acs_conductor_decision_first_slot
+        conductor_config previous_pairs +
+      acs_conductor_readiness_threshold conductor_config - 1 ->
+    cadence_slot_completed_by_time tr (te_time ev) v candidate.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hhonest Hin_ev Hproposal Hprevious Hwindow
+      Hcandidate_in_window Hcandidate_before.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev v Hexec Hin_ev Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htrace [Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    pose proof
+      (cadence_public_liveness_conductor_safety_environment Henv)
+      as Hconductor_env.
+    assert (Hnetwork_history : cadence_network_public_history tr net_before).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Hconductor_env.
+      }
+      {
+        intros ev0 Hin0.
+        rewrite Htrace.
+        apply in_app_iff.
+        left.
+        exact Hin0.
+      }
+      {
+        exact Hprefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    assert (Hstarted_before : In v (tn_started net_before)).
+    {
+      eapply cadence_timed_step_acs_proposal_output_started_before;
+        eauto.
+    }
+    pose proof
+      (Hnetwork_history v st_before Hhonest Hstarted_before Hstate_before)
+      as Hhistory.
+    pose proof
+      (cadence_initialized_network_proposal_frontier Hprefix)
+      as Hnetwork_frontier.
+    pose proof
+      (Hnetwork_frontier v st_before Hhonest Hstarted_before Hstate_before)
+      as Hfrontier.
+    pose proof
+      (cadence_public_acs_decisions_nonoverlap_holds
+         Hexec Hconductor_env)
+      as Hnonoverlap.
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    destruct
+      (cadence_public_slot_schedule_config_wf Hschedule)
+      as [_Hwindow_positive [Hthreshold_below _Hschedule_wf]].
+    destruct
+      (cadence_public_timed_step_proposal_completed_readiness_prefix
+         (tr:=tr) (net:=net_before) (net':=net_after) (ev:=ev)
+         (v:=v) (st:=st_before) (window:=window)
+         (previous_pairs:=previous_pairs)
+         (candidate:=candidate)
+         first_slot
+         Hconductor_env Hnonoverlap Hhonest Hin_ev Hhistory Hfrontier
+         Hprevious Hwindow
+         (cadence_public_readiness_threshold_positive Henv)
+         Hthreshold_below Hcandidate_in_window Hcandidate_before
+         Hstep Hstate_before Hproposal)
+      as [st_after [Hstate_after Hcandidate_completed]].
+    assert
+      (Hprefix_execution :
+        @initialized_timed_execution
+          CadencePublicTimedParamsT (pre ++ [ev]) net_after).
+    {
+      unfold initialized_timed_execution.
+      eapply cadence_timed_step_star_snoc;
+        eauto.
+    }
+    destruct
+      (cadence_public_conductor_completed_member_by_trace_end
+         (tr:=pre ++ [ev]) (net:=net_after) (v:=v) (st:=st_after)
+         candidate
+         Hprefix_execution Hhonest Hstate_after Hcandidate_completed)
+      as [ev_done [Hin_done [Hdone_time Hdone_output]]].
+    exists ev_done.
+    split.
+    {
+      rewrite Htrace.
+      apply in_app_iff in Hin_done.
+      apply in_app_iff.
+      destruct Hin_done as [Hin_pre | Hin_last].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl in Hin_last |- *.
+        destruct Hin_last as [Heq | Hin_empty].
+        {
+          left.
+          exact Heq.
+        }
+        contradiction.
+      }
+    }
+    split.
+    {
+      pose proof (proj2 (timed_step_time Hstep)) as Hev_net_after.
+      eapply Nat.le_trans.
+      {
+        exact Hdone_time.
+      }
+      apply Nat.eq_le_incl.
+      symmetry.
+      exact Hev_net_after.
+    }
+    exact Hdone_output.
+  Qed.
+
 End CadencePublicLiveness.
