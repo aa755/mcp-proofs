@@ -22665,6 +22665,167 @@ Section CadencePublicLiveness.
   Qed.
 
   (**
+    Relative form of selected-window opening totality.  If one honest node has
+    opened a selected slot by [source_open_cutoff], its selecting ACS callback
+    occurred earlier and the slot's public start is no later than that opening.
+    ACS totality and bounded timer fairness therefore make every honest node
+    open by one network delay plus [conductor_open_lag] after the later of GST
+    and [source_open_cutoff].
+  *)
+  Lemma cadence_public_selected_window_opening_totality_from_open
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (source : Validator) (source_ev : CadencePublicEventT)
+      (window : nat) (pairs : list (Validator * nat))
+      (slot_no : nat) (source_open_cutoff : GlobalTime) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    (forall source0 source_ev0 window0 source_pairs0 deadline0,
+      node_is_honest source0 = true ->
+      In source_ev0 tr ->
+      @event_outputs CadencePublicTimedParamsT
+        source0
+        (COutputAcs (CAcsOutputDecided window0 source_pairs0))
+        source_ev0 ->
+      reliable_delivery_deadline
+        GST network_delta (te_time source_ev0) <= deadline0 ->
+      forall v,
+        node_is_honest v = true ->
+        exists pairs0,
+          cadence_acs_decision_output_by
+            tr deadline0 v window0 pairs0) ->
+    2 <= window ->
+    node_is_honest source = true ->
+    In source_ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      source (COutputAcs (CAcsOutputDecided window pairs)) source_ev ->
+    In slot_no
+      (acs_conductor_window_slots
+         conductor_config
+         (acs_conductor_decision_first_slot conductor_config pairs)) ->
+    cadence_slot_opened_by_time
+      tr source_open_cutoff source
+      (acs_slot_at conductor_config slot_no) ->
+    reliable_delivery_deadline
+      GST network_delta source_open_cutoff + conductor_open_lag <=
+      tn_time net ->
+    forall v,
+      node_is_honest v = true ->
+      cadence_slot_opened_by_time
+        tr
+        (reliable_delivery_deadline
+           GST network_delta source_open_cutoff + conductor_open_lag)
+        v (acs_slot_at conductor_config slot_no).
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Htotality Hwindow Hsource_honest
+      Hin_source Hsource_output Hin_slot Hsource_opened Hhorizon
+      v Hhonest.
+    pose proof
+      (cadence_public_liveness_acs_decisions_valid Henv
+         (v:=source) source_ev window pairs
+         Hsource_honest Hin_source Hsource_output)
+      as Hvalid.
+    assert (Hslot_positive : 0 < slot_no).
+    {
+      exact
+        (@acs_conductor_window_slots_positive
+           Validator conductor_config
+           (acs_conductor_decision_first_slot conductor_config pairs)
+           slot_no
+           (cadence_acs_valid_decision_median_positive Hvalid)
+           Hin_slot).
+    }
+    pose proof
+      (cadence_public_slot_schedule_wf
+         (cadence_public_liveness_slot_schedule Henv))
+      as Hschedule_wf.
+    destruct Hschedule_wf as
+      [Hslot_numbers [_Hproposers_nodup _Hdeadlines_monotone]].
+    assert
+      (Hsource_opened_number :
+        cadence_slot_number_opened_by_time
+          tr source_open_cutoff source slot_no).
+    {
+      exists (acs_slot_at conductor_config slot_no).
+      split.
+      {
+        exact (Hslot_numbers slot_no Hslot_positive).
+      }
+      exact Hsource_opened.
+    }
+    pose proof
+      (cadence_public_selected_window_decision_precedes_open
+         (tr:=tr) (net:=net)
+         (v:=source) (window:=window) pairs source_ev
+         (slot_no:=slot_no) (open_cutoff:=source_open_cutoff)
+         Hexec Henv Hsource_honest Hin_source Hsource_output
+         Hwindow Hin_slot Hsource_opened_number)
+      as Hdecision_before.
+    assert
+      (Hslot_start :
+        slot_start network_delta
+          (acs_slot_at conductor_config slot_no) <= source_open_cutoff).
+    {
+      destruct Hsource_opened as
+        [open_ev [Hin_open [Hopen_time Hopen_output]]].
+      eapply Nat.le_trans.
+      {
+        eapply
+          (cadence_public_liveness_no_early_open_scheduled
+             (s:=acs_slot_at conductor_config slot_no)
+             (v:=source) open_ev Hexec Henv).
+        - unfold cadence_slot_in_schedule.
+          split.
+          + exact Hslot_positive.
+          + reflexivity.
+        - exact Hsource_honest.
+        - exact Hin_open.
+        - exact Hopen_output.
+      }
+      exact Hopen_time.
+    }
+    assert
+      (Hopen_bound :
+        Nat.max
+          (reliable_delivery_deadline
+             GST network_delta (te_time source_ev))
+          (slot_start network_delta
+             (acs_slot_at conductor_config slot_no)) +
+        conductor_open_lag <=
+        reliable_delivery_deadline
+          GST network_delta source_open_cutoff + conductor_open_lag).
+    {
+      unfold reliable_delivery_deadline in *.
+      apply Nat.add_le_mono_r.
+      apply Nat.max_lub.
+      {
+        apply Nat.add_le_mono_r.
+        apply Nat.max_le_compat_l.
+        lia.
+      }
+      lia.
+    }
+    pose proof
+      (cadence_public_selected_window_opening_totality
+         (tr:=tr) (net:=net)
+         (source:=source) source_ev
+         (window:=window) pairs slot_no
+         Hexec Hsafety Henv Htotality Hwindow Hsource_honest
+         Hin_source Hsource_output Hin_slot ltac:(lia)
+         (v:=v) Hhonest)
+      as Hopened.
+    destruct Hopened as [ev [Hin [Htime Houtput]]].
+    exists ev.
+    repeat split; try assumption.
+    lia.
+  Qed.
+
+  (**
     Concrete Chorus completion totality inside executable Cadence.  Once every
     honest validator has opened the canonical slot, one honest completion
     carries enough certified evidence for every other honest validator to
