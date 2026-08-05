@@ -21209,6 +21209,182 @@ Section CadencePublicLiveness.
       eauto.
   Qed.
 
+  (** A common ACS decision has an exact list representation seen by a node. *)
+  Lemma cadence_public_common_decision_seen_representative
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (window : nat) (pairs : list (Validator * nat)) :
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff window pairs ->
+    exists pairs_seen,
+      cadence_public_acs_decision_seen tr window pairs_seen /\
+      Permutation.Permutation pairs_seen pairs /\
+      cadence_acs_common_decision_by
+        tr proposal_cutoff decision_cutoff window pairs_seen.
+  Proof.
+    intros Henv Hcommon.
+    destruct Hcommon as [Hvalid [Hdecisions Hagreement]].
+    pose proof
+      (cadence_public_liveness_chorus_honest_quorum Henv)
+      as Hquorum.
+    destruct
+      (List.filter node_is_honest validators)
+      as [| v honest_validators] eqn:Hhonest_validators.
+    {
+      simpl in Hquorum.
+      unfold mcp_quorum_size in Hquorum.
+      lia.
+    }
+    assert (Hhonest : node_is_honest v = true).
+    {
+      assert
+        (Hin_filter :
+          In v (List.filter node_is_honest validators)).
+      {
+        rewrite Hhonest_validators.
+        simpl.
+        auto.
+      }
+      apply List.filter_In in Hin_filter.
+      exact (proj2 Hin_filter).
+    }
+    destruct (Hdecisions v Hhonest)
+      as [pairs_seen [Hdecision Hpermutation]].
+    destruct Hdecision as [ev [Hin_ev [Htime Houtput]]].
+    exists pairs_seen.
+    split.
+    {
+      exists v, ev.
+      repeat split; assumption.
+    }
+    split.
+    {
+      exact Hpermutation.
+    }
+    eapply cadence_public_acs_common_decision_permutation.
+    {
+      exact Hpermutation.
+    }
+    exact (conj Hvalid (conj Hdecisions Hagreement)).
+  Qed.
+
+  (**
+    The executable completion/Conductor step followed by the third-party ACS
+    callback contract constructs the next recovery stage.  No callback is
+    assumed until all honest Conductor proposals have been derived.
+  *)
+  Lemma cadence_public_recovery_successor_stage
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (current_window : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (current_pairs : list (Validator * nat))
+      (stages : list CadencePublicRecoveryStage) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    2 <= current_window ->
+    cadence_public_acs_decision_seen
+      tr current_window current_pairs ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff current_window current_pairs ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    GST <=
+      cadence_public_recovery_completion_base
+        proposal_cutoff decision_cutoff current_pairs ->
+    cadence_public_recovery_completion_cutoff
+      conductor_open_lag mvba_latency
+      proposal_cutoff decision_cutoff current_pairs +
+      acs_decision_delay <= tn_time net ->
+    exists next_pairs,
+      cadence_acs_all_honest_proposed_by_time
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (S current_window) /\
+      cadence_public_acs_decision_seen
+        tr (S current_window) next_pairs /\
+      cadence_acs_common_decision_by
+        tr
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs)
+        (cadence_public_recovery_completion_cutoff
+           conductor_open_lag mvba_latency
+           proposal_cutoff decision_cutoff current_pairs +
+         acs_decision_delay)
+        (S current_window) next_pairs.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hwindow Hcurrent_seen Hcommon Hcovers Hseen
+      Hlive Hbounded Hstages_windows HGST_base Hhorizon.
+    set
+      (completion_cutoff :=
+        cadence_public_recovery_completion_cutoff
+          conductor_open_lag mvba_latency
+          proposal_cutoff decision_cutoff current_pairs).
+    assert (Hcompletion_horizon : completion_cutoff <= tn_time net)
+      by lia.
+    assert
+      (Hall :
+        cadence_acs_all_honest_proposed_by_time
+          tr completion_cutoff (S current_window)).
+    {
+      subst completion_cutoff.
+      eapply cadence_public_recovery_all_honest_propose_successor;
+        eauto.
+    }
+    assert (HGST_completion : GST <= completion_cutoff).
+    {
+      subst completion_cutoff.
+      unfold cadence_public_recovery_completion_cutoff.
+      lia.
+    }
+    destruct
+      (cadence_public_acs_common_decision_from_all_honest_proposals
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=completion_cutoff)
+         (decision_cutoff:=completion_cutoff + acs_decision_delay)
+         (window:=S current_window)
+         Henv ltac:(lia) Hall ltac:(rewrite Nat.max_l by lia; lia))
+      as [pairs Hcommon_next].
+    destruct
+      (cadence_public_common_decision_seen_representative
+         (tr:=tr) (net:=net)
+         (proposal_cutoff:=completion_cutoff)
+         (decision_cutoff:=completion_cutoff + acs_decision_delay)
+         (window:=S current_window) (pairs:=pairs)
+         Henv Hcommon_next)
+      as [next_pairs [Hseen_next [_Hpermutation Hcommon_seen]]].
+    exists next_pairs.
+    split.
+    {
+      exact Hall.
+    }
+    split.
+    {
+      exact Hseen_next.
+    }
+    exact Hcommon_seen.
+  Qed.
+
   (**
     The successor proposal recovered from a completed cover cannot skip a
     target slot whose scheduled start is still in the future.  This is the
