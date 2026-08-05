@@ -21385,6 +21385,131 @@ Section CadencePublicLiveness.
     exact Hcommon_seen.
   Qed.
 
+  (** Extending the ghost stage list preserves its structural invariants. *)
+  Lemma cadence_public_recovery_extend_stage_invariants
+      (tr : list CadencePublicEventT)
+      (current_window : nat)
+      (proposal_cutoff decision_cutoff : GlobalTime)
+      (stages : list CadencePublicRecoveryStage)
+      (next_proposal_cutoff next_decision_cutoff : GlobalTime)
+      (next_pairs : list (Validator * nat)) :
+    2 <= current_window ->
+    cadence_public_recovery_stages_cover_through
+      current_window stages ->
+    cadence_public_recovery_stages_seen tr stages ->
+    cadence_public_recovery_stages_live tr stages ->
+    cadence_public_recovery_stages_bounded_by
+      proposal_cutoff decision_cutoff stages ->
+    cadence_public_recovery_stages_no_later_than
+      current_window stages ->
+    proposal_cutoff <= next_proposal_cutoff ->
+    decision_cutoff <= next_decision_cutoff ->
+    cadence_acs_all_honest_proposed_by_time
+      tr next_proposal_cutoff (S current_window) ->
+    cadence_public_acs_decision_seen
+      tr (S current_window) next_pairs ->
+    cadence_acs_common_decision_by
+      tr next_proposal_cutoff next_decision_cutoff
+      (S current_window) next_pairs ->
+    let next_stage :=
+      {| cprs_window := S current_window;
+         cprs_proposal_cutoff := next_proposal_cutoff;
+         cprs_decision_cutoff := next_decision_cutoff;
+         cprs_pairs := next_pairs |} in
+    cadence_public_recovery_stages_cover_through
+      (S current_window) (next_stage :: stages) /\
+    cadence_public_recovery_stages_seen
+      tr (next_stage :: stages) /\
+    cadence_public_recovery_stages_live
+      tr (next_stage :: stages) /\
+    cadence_public_recovery_stages_bounded_by
+      next_proposal_cutoff next_decision_cutoff (next_stage :: stages) /\
+    cadence_public_recovery_stages_no_later_than
+      (S current_window) (next_stage :: stages).
+  Proof using Type.
+    intros Hwindow Hcovers Hseen Hlive Hbounded Hwindows
+      Hproposal_bound Hdecision_bound Hall Hnext_seen Hnext_common.
+    cbn.
+    split.
+    {
+      intros window Hwindow_range.
+      destruct (Nat.eq_dec window (S current_window)) as [Heq | Hneq].
+      {
+        exists
+          {| cprs_window := S current_window;
+             cprs_proposal_cutoff := next_proposal_cutoff;
+             cprs_decision_cutoff := next_decision_cutoff;
+             cprs_pairs := next_pairs |}.
+        split.
+        {
+          simpl.
+          left.
+          reflexivity.
+        }
+        exact (eq_sym Heq).
+      }
+      destruct (Hcovers window) as [stage [Hstage Hstage_window]].
+      {
+        lia.
+      }
+      exists stage.
+      split.
+      {
+        simpl.
+        right.
+        exact Hstage.
+      }
+      exact Hstage_window.
+    }
+    split.
+    {
+      intros stage Hstage.
+      simpl in Hstage.
+      destruct Hstage as [Heq | Hstage].
+      {
+        subst stage.
+        exact Hnext_seen.
+      }
+      apply Hseen.
+      exact Hstage.
+    }
+    split.
+    {
+      intros stage Hstage.
+      simpl in Hstage.
+      destruct Hstage as [Heq | Hstage].
+      {
+        subst stage.
+        split; assumption.
+      }
+      apply Hlive.
+      exact Hstage.
+    }
+    split.
+    {
+      intros stage Hstage.
+      simpl in Hstage.
+      destruct Hstage as [Heq | Hstage].
+      {
+        subst stage.
+        simpl.
+        split; lia.
+      }
+      destruct (Hbounded stage Hstage) as [Hproposal Hdecision].
+      split; lia.
+    }
+    intros stage Hstage.
+    simpl in Hstage.
+    destruct Hstage as [Heq | Hstage].
+    {
+      subst stage.
+      simpl.
+      lia.
+    }
+    pose proof (Hwindows stage Hstage).
+    lia.
+  Qed.
+
   (**
     The successor proposal recovered from a completed cover cannot skip a
     target slot whose scheduled start is still in the future.  This is the
