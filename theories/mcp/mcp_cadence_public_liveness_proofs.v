@@ -27345,7 +27345,7 @@ Section CadencePublicLiveness.
            (tr:=tr) (net:=net)
            (current_window:=current_window)
            (current_pairs:=previous_pairs)
-           (stages:=stages) (slot_no:=candidate)
+           (stages:=stages) candidate
            Hexec Hconductor_env Hthreshold_positive Hcurrent_seen
            Hstages_seen Hstages_bounded Hcandidate)
         as [_Hcandidate_positive Hcandidate_before].
@@ -27365,17 +27365,24 @@ Section CadencePublicLiveness.
             tr completion_cutoff v candidate).
     {
       intros v candidate Hhonest Hcandidate.
-      eapply
+      assert
+        (Hcandidate_selected :
+          cadence_public_slot_selected_through
+            tr current_window candidate).
+      {
+        eapply cadence_public_recovery_completion_slot_selected_through;
+          eauto.
+      }
+      exact
         (cadence_public_selected_through_completion_totality
            (tr:=tr) (net:=net)
            (source:=source) (current_window:=current_window)
            (candidate:=candidate)
-           (source_completion_cutoff:=te_time proposal_ev));
-        eauto.
-      - eapply cadence_public_recovery_completion_slot_selected_through;
-          eauto.
-      - subst completion_cutoff.
-        exact Hhorizon.
+           (source_completion_cutoff:=te_time proposal_ev)
+           Hexec Hsafety Henv Htotality Hsource_honest
+           Hcandidate_selected
+           (Hsource_completed_cover candidate Hcandidate)
+           Hhorizon (v:=v) Hhonest).
     }
     assert
       (Hcover_history :
@@ -27398,8 +27405,7 @@ Section CadencePublicLiveness.
            (current_pairs:=local_pairs) (stages:=stages)
            (conductor:=conductor) (slot_no:=candidate));
         eauto.
-      - destruct Hin_local as _.
-        exists source, local_decision.
+      - exists source, local_decision.
         repeat split; assumption.
     }
     replace window with (S current_window) by
@@ -27411,7 +27417,7 @@ Section CadencePublicLiveness.
          (decision_cutoff:=decision_cutoff)
          (completion_cutoff:=completion_cutoff)
          (window:=current_window) (pairs:=local_pairs)
-         (completion_slots:=completion_slots));
+         completion_slots);
       eauto.
     - rewrite Hfirst.
       exact Hreadiness_in_cover.
