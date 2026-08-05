@@ -18245,4 +18245,254 @@ Section CadencePublicLiveness.
     }
   Qed.
 
+  (**
+    Composition form of the preceding handler theorem.  The two deadline
+    premises are pure arithmetic obligations: they bound the already-proved
+    one-shot Chorus completion deadlines for the initial window and for the
+    readiness prefix selected by ACS window two.  No vote, certificate,
+    completion, or Conductor proposal is assumed.
+  *)
+  Lemma cadence_public_window_two_all_honest_propose_window_three
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (proposal_cutoff decision_cutoff completion_cutoff : GlobalTime)
+      (pairs : list (Validator * nat)) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceSafetyEnvironment registered_signer tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    cadence_acs_all_honest_proposed_by_time
+      tr proposal_cutoff 2 ->
+    cadence_acs_common_decision_by
+      tr proposal_cutoff decision_cutoff 2 pairs ->
+    (forall slot_no,
+      In slot_no (acs_conductor_initial_window_slots conductor_config) ->
+      cadence_public_one_shot_completion_deadline
+        GST timer_lag mvba_latency
+        (cadence_public_initial_slot_open_cutoff GST timer_lag slot_no)
+        (acs_slot_at conductor_config slot_no) <= completion_cutoff) ->
+    (forall slot_no,
+      In slot_no
+        (acs_conductor_range_from
+           (acs_conductor_decision_first_slot conductor_config pairs)
+           (acs_conductor_readiness_threshold conductor_config)) ->
+      cadence_public_one_shot_completion_deadline
+        GST timer_lag mvba_latency
+        (Nat.max
+           (Nat.max proposal_cutoff decision_cutoff)
+           (slot_start network_delta
+              (acs_slot_at conductor_config slot_no)) +
+         conductor_open_lag)
+        (acs_slot_at conductor_config slot_no) <= completion_cutoff) ->
+    completion_cutoff <= tn_time net ->
+    cadence_acs_all_honest_proposed_by_time
+      tr completion_cutoff 3.
+  Proof using Type EqDecision1.
+    intros Hexec Hsafety Henv Hall_two Hcommon_two
+      Hinitial_deadline Hselected_deadline Hhorizon v Hhonest.
+    destruct Hcommon_two as [Hvalid [Hdecisions Hagree]].
+    destruct (Hdecisions v Hhonest)
+      as [pairs_v [Hdecision_v Hperm_v]].
+    assert
+      (Hfirst_v :
+        acs_conductor_decision_first_slot conductor_config pairs_v =
+        acs_conductor_decision_first_slot conductor_config pairs).
+    {
+      unfold acs_conductor_decision_first_slot.
+      apply acs_median_slot_number_permutation.
+      apply Permutation.Permutation_map.
+      exact Hperm_v.
+    }
+    assert
+      (Hinitial_completed :
+        forall slot_no,
+          In slot_no
+            (acs_conductor_initial_window_slots conductor_config) ->
+          cadence_slot_completed_by_time
+            tr completion_cutoff v slot_no).
+    {
+      intros slot_no Hin_initial.
+      pose proof
+        (Hinitial_deadline slot_no Hin_initial)
+        as Hdeadline.
+      assert
+        (Hcompleted :
+          cadence_slot_completed_by_time
+            tr
+            (cadence_public_one_shot_completion_deadline
+               GST timer_lag mvba_latency
+               (cadence_public_initial_slot_open_cutoff
+                  GST timer_lag slot_no)
+               (acs_slot_at conductor_config slot_no))
+            v slot_no).
+      {
+        eapply cadence_public_initial_window_slot_completed;
+          eauto.
+        lia.
+      }
+      destruct Hcompleted as [ev [Hin_ev [Htime Hout]]].
+      exists ev.
+      repeat split; try assumption.
+      lia.
+    }
+    assert
+      (Hselected_completed :
+        forall slot_no,
+          In slot_no
+            (acs_conductor_range_from
+               (acs_conductor_decision_first_slot conductor_config pairs_v)
+               (acs_conductor_readiness_threshold conductor_config)) ->
+          cadence_slot_completed_by_time
+            tr completion_cutoff v slot_no).
+    {
+      intros slot_no Hin_selected_v.
+      assert
+        (Hin_selected :
+          In slot_no
+            (acs_conductor_range_from
+               (acs_conductor_decision_first_slot conductor_config pairs)
+               (acs_conductor_readiness_threshold conductor_config))).
+      {
+        rewrite <- Hfirst_v.
+        exact Hin_selected_v.
+      }
+      pose proof
+        (Hselected_deadline slot_no Hin_selected)
+        as Hdeadline.
+      assert
+        (Hin_window_v :
+          In slot_no
+            (acs_conductor_window_slots
+               conductor_config
+               (acs_conductor_decision_first_slot
+                  conductor_config pairs_v))).
+      {
+        unfold acs_conductor_window_slots.
+        apply acs_conductor_range_from_in_bounds_complete.
+        {
+          unfold acs_conductor_window_slots in Hin_selected_v.
+          pose proof
+            (acs_conductor_range_from_in_bounds
+               (acs_conductor_decision_first_slot
+                  conductor_config pairs_v)
+               (acs_conductor_readiness_threshold conductor_config)
+               slot_no Hin_selected_v)
+            as [Hlower _Hupper].
+          exact Hlower.
+        }
+        {
+          unfold acs_conductor_window_slots in Hin_selected_v.
+          pose proof
+            (acs_conductor_range_from_in_bounds
+               (acs_conductor_decision_first_slot
+                  conductor_config pairs_v)
+               (acs_conductor_readiness_threshold conductor_config)
+               slot_no Hin_selected_v)
+            as [_Hlower Hupper].
+          pose proof
+            (cadence_public_slot_schedule_config_wf
+               (cadence_public_liveness_slot_schedule Henv))
+            as [_Hwindow_positive [Hthreshold_below _Hschedule_wf]].
+          lia.
+        }
+      }
+      assert
+        (Hcompleted :
+          cadence_slot_completed_by_time
+            tr
+            (cadence_public_one_shot_completion_deadline
+               GST timer_lag mvba_latency
+               (Nat.max
+                  (Nat.max proposal_cutoff decision_cutoff)
+                  (slot_start network_delta
+                     (acs_slot_at conductor_config slot_no)) +
+                conductor_open_lag)
+               (acs_slot_at conductor_config slot_no))
+            v slot_no).
+      {
+        eapply
+          (cadence_public_selected_window_all_honest_completed
+             (tr:=tr) (net:=net)
+             (proposal_cutoff:=proposal_cutoff)
+             (decision_cutoff:=decision_cutoff)
+             (window:=2) (pairs:=pairs) slot_no).
+        {
+          exact Hexec.
+        }
+        {
+          exact Hsafety.
+        }
+        {
+          exact Henv.
+        }
+        {
+          lia.
+        }
+        {
+          exact Hall_two.
+        }
+        {
+          exact (conj Hvalid (conj Hdecisions Hagree)).
+        }
+        {
+          rewrite <- Hfirst_v.
+          exact Hin_window_v.
+        }
+        {
+          lia.
+        }
+        {
+          exact Hhonest.
+        }
+      }
+      destruct Hcompleted as [ev [Hin_ev [Htime Hout]]].
+      exists ev.
+      repeat split; try assumption.
+      lia.
+    }
+    destruct
+      (cadence_public_window_two_completed_prefix_proposes_window_three
+         (tr:=tr) (net:=net)
+         (decision_cutoff:=decision_cutoff)
+         (completion_cutoff:=completion_cutoff)
+         (v:=v) (pairs:=pairs_v)
+         Hexec Henv Hhonest Hdecision_v
+         Hinitial_completed Hselected_completed)
+      as [first_slot Hproposal].
+    unfold cadence_acs_valid_proposal_by_time.
+    exists first_slot.
+    split.
+    {
+      pose proof
+        (cadence_public_liveness_conductor_safety_environment Henv)
+        as Hconductor_env.
+      destruct Hproposal as
+        [ev_proposal [Hin_proposal [Hproposal_time Hproposal_output]]].
+      destruct
+        (cadence_public_honest_acs_proposal_follows_previous_window
+           (tr:=tr) (net:=net) (v:=v) ev_proposal
+           (window:=3) first_slot
+           Hexec Hconductor_env Hhonest Hin_proposal Hproposal_output
+           (ltac:(lia)))
+        as [previous_pairs [Hprevious_seen Hprevious_bound]].
+      destruct Hprevious_seen as
+        [decision_v [decision_ev
+          [Hdecision_honest [Hin_decision Hdecision_output]]]].
+      pose proof
+        ((cadence_conductor_safety_acs_decisions_positive Hconductor_env)
+           decision_v decision_ev 2 previous_pairs
+           Hdecision_honest Hin_decision Hdecision_output)
+        as Hprevious_positive.
+      pose proof
+        (cadence_public_slot_schedule_config_wf
+           (cadence_public_liveness_slot_schedule Henv))
+        as [Hwindow_positive _Hconfig].
+      lia.
+    }
+    exact Hproposal.
+  Qed.
+
 End CadencePublicLiveness.
