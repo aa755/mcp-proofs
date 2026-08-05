@@ -28021,11 +28021,18 @@ Section CadencePublicLiveness.
              ev v me _ _ Hproposal Hout_me).
       }
       subst me.
-      pose proof
-        (cadence_public_honest_input_proposal_starts_after_now
-           v inp st0 st1 outputs sent window first_slot
-           Horacle Hmonotone Hhandler Hout)
-        as Hstarts.
+      assert
+        (Hstarts :
+          match inp with
+          | CInputProposal _ => False
+          | CInputMvbaDecision input_now _ _ _ =>
+              input_now <=
+                acs_conductor_slot_start conductor_config first_slot
+          end).
+      {
+        eapply cadence_public_honest_input_proposal_starts_after_now;
+          eauto.
+      }
       destruct inp as [proposal | input_now s mb cert].
       {
         contradiction.
@@ -28068,6 +28075,95 @@ Section CadencePublicLiveness.
     {
       exact Hproposal.
     }
+  Qed.
+
+  (**
+    Global-time form of the executable estimate bound.  A lagging honest
+    clock can trail global physical time by at most [clock_epsilon], hence an
+    honest proposal event occurs no later than that allowance after the start
+    of the slot it proposes.
+  *)
+  Lemma cadence_public_honest_proposal_time_le_slot_start
+      (GST ell conductor_open_lag timer_lag mvba_latency : nat)
+      (watched_slots : list SlotT)
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (ev : CadencePublicEventT)
+      (v : Validator) (window first_slot : nat) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    CadenceLivenessPublicEnvironment
+      GST ell conductor_open_lag timer_lag mvba_latency
+      slot_period watched_slots tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    @event_outputs CadencePublicTimedParamsT
+      v
+      (COutputConductor
+         (AcsCOutputAcsPropose window first_slot))
+      ev ->
+    te_time ev <=
+      slot_start network_delta
+        (acs_slot_at conductor_config first_slot) +
+      clock_epsilon.
+  Proof using Type EqDecision1.
+    intros Hexec Henv Hhonest Hin_ev Hproposal.
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev v Hexec Hin_ev Hhonest)
+      as [pre [post [net_before [net_after [st_before
+        [Htrace [Hprefix [Hstep [_Hsuffix Hstate_before]]]]]]]]].
+    pose proof
+      (cadence_public_liveness_slot_schedule Henv)
+      as Hschedule.
+    pose proof
+      (cadence_public_slot_schedule_wf Hschedule)
+      as [_Hnumbers [_Hproposers Hmonotone]].
+    assert
+      (Hlocal :
+        local_clock v (te_time ev) <=
+          acs_conductor_slot_start conductor_config first_slot).
+    {
+      eapply cadence_public_timed_step_proposal_starts_after_local_clock.
+      {
+        apply periodic_conductor_config_first_slot_oracle_correct.
+        exact
+          (cadence_public_slot_period_positive
+             (cadence_public_liveness_recovery_timing Henv)).
+      }
+      {
+        exact Hmonotone.
+      }
+      {
+        exact (cadence_public_liveness_mvba_callback_clock Henv).
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_ev.
+      }
+      {
+        exact Hstep.
+      }
+      {
+        exact Hstate_before.
+      }
+      {
+        exact Hproposal.
+      }
+    }
+    pose proof
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time ev) Hhonest)
+      as [_Hclock_fast Hclock_slow].
+    unfold acs_conductor_slot_start in Hlocal.
+    rewrite
+      (cadence_public_slot_schedule_network_delta_matches Hschedule)
+      in Hlocal.
+    change
+      (te_time ev <= local_clock v (te_time ev) + clock_epsilon)
+      in Hclock_slow.
+    lia.
   Qed.
 
 End CadencePublicLiveness.
