@@ -16662,5 +16662,469 @@ Section CadencePublicLiveness.
          Hstep Hstarted_before
          Hstate_before Hstate_after)
       as Hcurrent_step.
+    assert
+      (Hsuccessor_proposed_prefix :
+        exists proposed_first_slot,
+          cadence_acs_proposed_by_time
+            (pre ++ [latest]) (te_time latest)
+            v (S window) proposed_first_slot).
+    {
+      destruct
+        (Nat.eq_dec
+           (acs_current_window (cls_conductor st_after)) window)
+        as [Hcurrent_after | Hlater_after].
+      {
+        assert
+          (Hcurrent_before_eq :
+            acs_current_window (cls_conductor st_before) = window)
+          by lia.
+        assert
+          (Hreadiness_member :
+            acs_conductor_member
+              readiness_slot
+              (acs_scheduled_slots (cls_conductor st_after)) = true).
+        {
+          destruct
+            (cadence_public_history_entered_windows_scheduled
+               Hhistory_after (window:=window) Hwindow ltac:(lia))
+            as [entered_pairs [Hentered_seen Hentered_scheduled]].
+          pose proof
+            (cadence_public_acs_decision_seen_agree
+               Hconductor_env Hentered_seen Hseen)
+            as Hentered_first.
+          apply Hentered_scheduled.
+          unfold acs_conductor_window_slots.
+          apply acs_conductor_range_from_in_bounds_complete.
+          {
+            subst readiness_slot first_slot.
+            lia.
+          }
+          {
+            subst readiness_slot first_slot.
+            rewrite Hentered_first.
+            lia.
+          }
+        }
+        pose proof
+          (cadence_initialized_network_proposal_frontier
+             Hprefix_execution)
+          as Hnetwork_frontier.
+        pose proof
+          (Hnetwork_frontier
+             v st_after Hhonest Hstarted_after Hstate_after)
+          as [_Hfrontier [_Hnext_ready Hscheduled_nodup]].
+        assert
+          (Hreadiness_reached :
+            scheduled_prefix_reaches_slot
+              readiness_slot
+              (acs_scheduled_slots (cls_conductor st_after))).
+        {
+          eapply cadence_public_history_scheduled_slots_reached;
+            eauto.
+        }
+        assert
+          (Hall_scheduled_reached :
+            forall scheduled_slot,
+              acs_conductor_member
+                scheduled_slot
+                (acs_scheduled_slots (cls_conductor st_after)) = true ->
+              scheduled_prefix_reaches_slot
+                scheduled_slot
+                (acs_scheduled_slots (cls_conductor st_after))).
+        {
+          intros scheduled_slot Hscheduled.
+          eapply cadence_public_history_scheduled_slots_reached;
+            eauto.
+        }
+        assert
+          (Hscheduled_upper :
+            forall scheduled_slot,
+              acs_conductor_member
+                scheduled_slot
+                (acs_scheduled_slots (cls_conductor st_after)) = true ->
+              scheduled_slot <
+                S readiness_slot +
+                (acs_conductor_window_size conductor_config -
+                 acs_conductor_readiness_threshold conductor_config)).
+        {
+          destruct
+            (cadence_public_history_current_window_bounds
+               Hhistory_after Hnonoverlap)
+            as [[Hinitial _Hinitial_bounds] |
+                [current_pairs
+                  [Hcurrent_positive
+                    [Hcurrent_seen Hcurrent_bounds]]]].
+          {
+            lia.
+          }
+          rewrite Hcurrent_after in Hcurrent_seen.
+          pose proof
+            (cadence_public_acs_decision_seen_agree
+               Hconductor_env Hcurrent_seen Hseen)
+            as Hcurrent_first.
+          intros scheduled_slot Hscheduled.
+          pose proof (Hcurrent_bounds scheduled_slot Hscheduled)
+            as Hupper.
+          subst readiness_slot first_slot.
+          rewrite Hcurrent_first in Hupper.
+          lia.
+        }
+        assert
+          (Hscheduled_completed :
+            forall scheduled_slot,
+              acs_conductor_member
+                scheduled_slot
+                (acs_scheduled_slots (cls_conductor st_after)) = true ->
+              scheduled_slot <= readiness_slot ->
+              acs_conductor_member
+                scheduled_slot
+                (acs_completed_slots (cls_conductor st_after)) = true).
+        {
+          intros scheduled_slot Hscheduled Hle.
+          assert (Hpositive : 0 < scheduled_slot).
+          {
+            destruct
+              (cadence_public_history_scheduled_slots_sourced
+                 Hhistory_after scheduled_slot Hscheduled)
+              as [Hinitial | [source_window [source_pairs
+                [Hsource_window [Hsource_current
+                  [Hsource_seen Hsource_in]]]]]].
+            {
+              unfold
+                acs_conductor_initial_window_slots,
+                acs_conductor_window_slots
+                in Hinitial.
+              pose proof
+                (acs_conductor_range_from_in_bounds
+                   1
+                   (acs_conductor_window_size conductor_config)
+                   scheduled_slot Hinitial)
+                as [Hlower _Hupper].
+              lia.
+            }
+            {
+              unfold acs_conductor_window_slots in Hsource_in.
+              pose proof
+                (acs_conductor_range_from_in_bounds
+                   (acs_conductor_decision_first_slot
+                      conductor_config source_pairs)
+                   (acs_conductor_window_size conductor_config)
+                   scheduled_slot Hsource_in)
+                as [Hlower _Hupper].
+              destruct Hsource_seen as
+                [source_v [source_ev
+                  [Hsource_honest [Hsource_trace Hsource_output]]]].
+              assert
+                (Hsource_positive :
+                  0 < acs_conductor_decision_first_slot
+                    conductor_config source_pairs).
+              {
+                eapply
+                  (cadence_conductor_safety_acs_decisions_positive
+                     Hconductor_env);
+                  eauto.
+              }
+              lia.
+            }
+          }
+          assert (Hin_completion_slots :
+            In scheduled_slot completion_slots).
+          {
+            subst completion_slots.
+            apply acs_conductor_range_from_in_bounds_complete;
+              lia.
+          }
+          destruct
+            (cadence_completed_by_time_final_conductor_member
+               (tr:=pre ++ [latest]) (net:=net_after)
+               (v:=v) (t:=te_time latest) (slot_no:=scheduled_slot)
+               Hprefix_execution Hhonest
+               (Hprefix_completions scheduled_slot Hin_completion_slots))
+            as [st_final [_Hstarted_final
+              [Hstate_final Hcompleted_final]]].
+          rewrite Hstate_after in Hstate_final.
+          inversion Hstate_final; subst st_final.
+          exact Hcompleted_final.
+        }
+        assert
+          (Hready_after :
+            acs_conductor_ready
+              conductor_config (cls_conductor st_after) = true).
+        {
+          eapply acs_conductor_ready_from_completed_through_slot
+            with
+              (slot_no:=readiness_slot)
+              (tail_budget:=
+                acs_conductor_window_size conductor_config -
+                acs_conductor_readiness_threshold conductor_config);
+            eauto.
+        }
+        assert
+          (Hsuccessor_member :
+            acs_conductor_member
+              (S window)
+              (acs_proposed_windows (cls_conductor st_after)) = true).
+        {
+          rewrite <- Hcurrent_before_eq.
+          eapply Hnext_member_if_ready.
+          {
+            congruence.
+          }
+          {
+            exact Hready_after.
+          }
+        }
+        assert
+          (Hinitial_state :
+            tn_state
+              (@timed_init_network CadencePublicTimedParamsT) v =
+            CadenceHonestNodeState cadence_initial_local_state).
+        {
+          change
+            (@cadence_initial_node_state
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCertT CadenceByzantineDataT
+               node_is_honest cadence_public_byzantine_init v =
+             CadenceHonestNodeState cadence_initial_local_state).
+          unfold cadence_initial_node_state.
+          rewrite Hhonest.
+          reflexivity.
+        }
+        destruct
+          (cadence_timed_step_star_proposed_member_source_for_node
+             (net:=@timed_init_network CadencePublicTimedParamsT)
+             (net':=net_after) (tr:=pre ++ [latest])
+             v Hprefix_execution Hinitial_state Hstate_after
+             (S window) Hsuccessor_member)
+          as [Hinitial_member |
+              [ev_proposed [proposed_first_slot
+                [Hproposed_positive
+                  [Hin_proposed Hproposed_output]]]]].
+        {
+          cbn
+            [cadence_initial_local_state
+             acs_conductor_init
+             acs_conductor_member]
+            in Hinitial_member.
+          discriminate.
+        }
+        exists proposed_first_slot, ev_proposed.
+        repeat split.
+        {
+          exact Hin_proposed.
+        }
+        {
+          pose proof (proj2 (timed_step_time Hstep)) as Hlatest_net_after.
+          eapply Nat.le_trans with (m:=tn_time net_after).
+          {
+            exact
+              (proj2
+                 (@event_time_in_timed_step_star_bounds
+                    CadencePublicTimedParamsT
+                    (@timed_init_network CadencePublicTimedParamsT)
+                    net_after (pre ++ [latest]) ev_proposed
+                    Hprefix_execution Hin_proposed)).
+          }
+          {
+            apply Nat.eq_le_incl.
+            symmetry.
+            exact Hlatest_net_after.
+          }
+        }
+        {
+          exact Hproposed_output.
+        }
+      }
+      {
+        assert
+          (Hsuccessor_entered :
+            S window <=
+              acs_current_window (cls_conductor st_after))
+          by lia.
+        pose proof (proj2 (timed_step_time Hstep)) as Hlatest_net_after.
+        replace (te_time latest) with (tn_time net_after)
+          by (symmetry; exact Hlatest_net_after).
+        eapply cadence_public_entered_window_has_prior_local_proposal;
+          eauto;
+          lia.
+      }
+    }
+    destruct Hsuccessor_proposed_prefix as
+      [proposed_first_slot [ev_proposed
+        [Hin_proposed_prefix
+          [Hproposed_time Hproposed_output]]]].
+    assert (Hin_proposed : In ev_proposed tr).
+    {
+      rewrite Htr.
+      apply in_app_iff in Hin_proposed_prefix.
+      apply in_app_iff.
+      destruct Hin_proposed_prefix as [Hin_pre | Hin_latest].
+      {
+        left.
+        exact Hin_pre.
+      }
+      {
+        right.
+        simpl in Hin_latest.
+        destruct Hin_latest as [Heq | Hfalse].
+        {
+          subst ev_proposed.
+          simpl.
+          left.
+          reflexivity.
+        }
+        {
+          contradiction.
+        }
+      }
+    }
+    destruct
+      (cadence_initialized_honest_event_pre_state
+         (tr:=tr) (net:=net) ev_proposed v
+         Hexec Hin_proposed Hhonest)
+      as [proposal_pre [proposal_post
+        [proposal_net_before [proposal_net_after
+          [proposal_st_before
+            [Hproposal_trace [Hproposal_prefix
+              [Hproposal_step [Hproposal_suffix
+                Hproposal_state_before]]]]]]]]].
+    assert
+      (Hproposal_started_before :
+        In v (tn_started proposal_net_before)).
+    {
+      eapply cadence_timed_step_acs_proposal_output_started_before;
+        eauto.
+    }
+    assert
+      (Hproposal_network_history :
+        cadence_network_public_history tr proposal_net_before).
+    {
+      eapply cadence_timed_step_star_network_public_history.
+      {
+        exact Hconductor_env.
+      }
+      {
+        intros ev Hin.
+        rewrite Hproposal_trace.
+        apply in_app_iff.
+        left.
+        exact Hin.
+      }
+      {
+        exact Hproposal_prefix.
+      }
+      {
+        intros v0 st0 _Hhonest0 Hstarted0 _Hstate0.
+        simpl in Hstarted0.
+        contradiction.
+      }
+    }
+    pose proof
+      (Hproposal_network_history
+         v proposal_st_before Hhonest
+         Hproposal_started_before Hproposal_state_before)
+      as Hproposal_history.
+    pose proof
+      (cadence_public_liveness_bounded_clock_skew Henv
+         (h:=v) (te_time ev_proposed) Hhonest)
+      as [Hproposal_clock_fast _Hproposal_clock_slow].
+    assert
+      (Hproposal_before_last :
+        local_clock v (te_time ev_proposed) <=
+          acs_conductor_slot_start
+            conductor_config
+            (acs_conductor_decision_first_slot conductor_config pairs +
+             acs_conductor_window_size conductor_config - 1)).
+    {
+      unfold acs_conductor_slot_start.
+      rewrite
+        (cadence_public_slot_schedule_network_delta_matches Hschedule).
+      eapply Nat.le_trans.
+      {
+        exact Hproposal_clock_fast.
+      }
+      {
+        subst last_slot first_slot.
+        lia.
+      }
+    }
+    assert
+      (Hproposal_contiguous :
+        proposed_first_slot =
+          first_slot + acs_conductor_window_size conductor_config).
+    {
+      eapply
+        (cadence_public_timed_step_target_proposal_contiguous
+           (tr:=tr)
+           (net:=proposal_net_before) (net':=proposal_net_after)
+           (ev:=ev_proposed) (v:=v) (st:=proposal_st_before)
+           (window:=S window) proposed_first_slot
+           (previous_pairs:=pairs)).
+      {
+        apply periodic_conductor_config_first_slot_oracle_correct.
+        exact
+          (cadence_public_slot_period_positive
+             (cadence_public_liveness_recovery_timing Henv)).
+      }
+      {
+        exact Hconductor_env.
+      }
+      {
+        exact (cadence_public_liveness_mvba_callback_clock Henv).
+      }
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin_proposed.
+      }
+      {
+        simpl.
+        exact Hseen.
+      }
+      {
+        lia.
+      }
+      {
+        exact Hproposal_before_last.
+      }
+      {
+        exact Hproposal_step.
+      }
+      {
+        exact Hproposal_state_before.
+      }
+      {
+        exact Hproposal_history.
+      }
+      {
+        exact Hproposed_output.
+      }
+    }
+    exists
+      (first_slot + acs_conductor_window_size conductor_config).
+    split.
+    {
+      reflexivity.
+    }
+    unfold cadence_acs_proposed_by_time.
+    exists ev_proposed.
+    split.
+    {
+      exact Hin_proposed.
+    }
+    split.
+    {
+      eapply Nat.le_trans.
+      {
+        exact Hproposed_time.
+      }
+      {
+        exact Hlatest_time.
+      }
+    }
+    rewrite <- Hproposal_contiguous.
+    exact Hproposed_output.
+  Qed.
 
 End CadencePublicLiveness.
