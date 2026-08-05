@@ -17664,6 +17664,313 @@ Section CadencePublicLiveness.
       contradiction.
   Qed.
 
+  Lemma cadence_public_timed_step_output_matches_post_state
+      (P : CadenceLocalStateT -> Prop)
+      (out : CadenceOutputT)
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st : CadenceLocalStateT) :
+    (forall me src msg st0 st1 outputs sent,
+      @cadence_honest_net_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert _ _ _ _ _
+        validators phase_gap
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_validator_sign_commit_entries
+        valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+        cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+        cadence_valid_fallback_vote cadence_valid_mvba_input
+        cadence_try_fast_metablock cadence_try_fast_commit_certificate
+        cadence_try_fallback_metablock
+        conductor_config acs_decision_delay
+        (local_clock me (te_time ev)) me src msg st0 =
+        (outputs, st1, sent) ->
+      In out outputs ->
+      (forall candidate,
+        In candidate outputs ->
+        @event_outputs CadencePublicTimedParamsT me candidate ev) ->
+      P st1) ->
+    (forall me inp st0 st1 outputs sent,
+      @cadence_honest_input_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert _ _ _
+        validators recover_proposals
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries
+        cadence_valid_fast_commit_certificate
+        cadence_valid_mvba_input valid_mvba_certificate
+        conductor_config acs_decision_delay me inp st0 =
+        (outputs, st1, sent) ->
+      In out outputs ->
+      @event_input CadencePublicTimedParamsT me inp ev ->
+      (forall candidate,
+        In candidate outputs ->
+        @event_outputs CadencePublicTimedParamsT me candidate ev) ->
+      P st1) ->
+    (forall me st0 st1 outputs sent timers,
+      @cadence_honest_startup_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert _
+        validators conductor_config acs_decision_delay me st0 =
+        (outputs, st1, sent, timers) ->
+      In out outputs ->
+      (forall candidate,
+        In candidate outputs ->
+        @event_outputs CadencePublicTimedParamsT me candidate ev) ->
+      P st1) ->
+    (forall me tm st0 st1 outputs sent timers,
+      @cadence_honest_timer_handler
+        Validator Payload Root Chunk MerkleProof Share Sig
+        FastCommitCertT MvbaCert _ _ _
+        validators network_delta phase_gap clock_epsilon
+        proposal_root proposal_chunk proposal_merkle_proof
+        fallback_reencoded_chunk fallback_reencoded_merkle_proof
+        decrypt_share recover_proposals fallback_decoded_root
+        cadence_validator_sign_proposal_root cadence_validator_sign_entry
+        cadence_validator_sign_fallback_entry
+        cadence_validator_sign_fallback_slot
+        cadence_validator_sign_commit_entries
+        cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+        cadence_valid_mvba_input cadence_try_fallback_metablock
+        conductor_config acs_decision_delay
+        (local_clock me (te_time ev)) me tm st0 =
+        (outputs, st1, sent, timers) ->
+      In out outputs ->
+      (forall candidate,
+        In candidate outputs ->
+        @event_outputs CadencePublicTimedParamsT me candidate ev) ->
+      P st1) ->
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    @event_outputs CadencePublicTimedParamsT v out ev ->
+    exists st',
+      tn_state net' v = CadenceHonestNodeState st' /\
+      P st'.
+  Proof.
+    intros Hnet Hinput Hstartup Htimer Hstep Hstate Hout.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0 as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      simpl in *;
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadencePublicTimedParamsT CadenceTimedProtocolParams
+         CadenceTimedEnvironmentParams]
+        in *;
+      autorewrite with timed_network_state in *;
+      simpl in Hout.
+    {
+      match type of Hout with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands
+      end.
+      all: simpl in Hout.
+      all: destruct Hout as [Hdst Hin].
+      all: subst v.
+      all: cbn [cadence_net_handler] in Hhandler.
+      all: rewrite Hstate in Hhandler.
+      all: cbn in Hhandler.
+      all: destruct
+        (cadence_honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: exists st_h.
+      all: split.
+      all: try (rewrite update_node_state_eq; reflexivity).
+      all: eapply Hnet.
+      all: try exact Hhonest.
+      all: try exact Hin.
+      all: intros candidate Hcandidate.
+      all: simpl.
+      all: split; [reflexivity | exact Hcandidate].
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      cbn [cadence_input_handler] in Hhandler.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate
+           cadence_valid_mvba_input valid_mvba_certificate
+           conductor_config acs_decision_delay h inp st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_h.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      eapply Hinput.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        simpl.
+        split; reflexivity.
+      }
+      {
+        intros candidate Hcandidate.
+        simpl.
+        split; [reflexivity | exact Hcandidate].
+      }
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      cbn [cadence_input_handler] in Hhandler.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate
+           cadence_valid_mvba_input valid_mvba_certificate
+           conductor_config acs_decision_delay h inp st)
+        as [[outs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_h.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      eapply Hinput.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        simpl.
+        split; reflexivity.
+      }
+      {
+        intros candidate Hcandidate.
+        simpl.
+        split; [reflexivity | exact Hcandidate].
+      }
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      cbn [cadence_startup_handler] in Hhandler.
+      rewrite Hstate in Hhandler.
+      cbn [cadence_startup_handler] in Hhandler.
+      destruct
+        (@cadence_honest_startup_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _
+           validators conductor_config acs_decision_delay h st)
+        as [[[outs_h st_h] sent_h] timers_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_h.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      eapply Hstartup.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        intros candidate Hcandidate.
+        simpl.
+        split; [reflexivity | exact Hcandidate].
+      }
+    }
+    {
+      destruct Hout as [Heq Hin].
+      subst v.
+      cbn [cadence_timer_handler] in Hhandler.
+      rewrite Hstate in Hhandler.
+      cbn in Hhandler.
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_proposal_root cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+           cadence_valid_mvba_input cadence_try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st)
+        as [[[outs_h st_h] sent_h] timers_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exists st_h.
+      split.
+      {
+        rewrite update_node_state_eq.
+        reflexivity.
+      }
+      eapply Htimer.
+      {
+        exact Hhonest.
+      }
+      {
+        exact Hin.
+      }
+      {
+        intros candidate Hcandidate.
+        simpl.
+        split; [reflexivity | exact Hcandidate].
+      }
+    }
+    all:
+      contradiction.
+  Qed.
+
   (**
     Minimal executable window-entry lemma used on a trace prefix.  A proposal
     to [window] is already recorded when the corresponding ACS decision fires.
