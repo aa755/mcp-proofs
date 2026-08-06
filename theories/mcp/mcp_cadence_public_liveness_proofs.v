@@ -34942,4 +34942,83 @@ Section CadencePublicLiveness.
       eassumption.
   Qed.
 
+  Lemma cadence_public_input_handler_no_completed_output
+      (me : Validator)
+      (inp : @CadenceInput Validator Payload Root Sig MvbaCert)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (completed_slot : nat) :
+    cadence_honest_input_handler
+      validators recover_proposals
+      cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate
+      cadence_valid_mvba_input valid_mvba_certificate
+      conductor_config acs_decision_delay me inp st =
+      (outputs, st', sent) ->
+    ~ In (COutputChorus (MOutputCompleted completed_slot)) outputs.
+  Proof.
+    intros Hhandler Hcompleted.
+    destruct inp as [proposal | now s mb cert];
+      cbn [cadence_honest_input_handler] in Hhandler.
+    {
+      destruct
+        (@honest_input_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _ _ _
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           valid_mvba_certificate
+           me (MInputProposal proposal) (cls_chorus st))
+        as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+      inversion Hhandler; subst; clear Hhandler.
+      apply cadence_mapped_chorus_output_inv in Hcompleted.
+      cbn [honest_input_handler] in Hchorus.
+      destruct
+        (own_slot_proposal me proposal &&
+         negb (slot_resolved (proposal_slot proposal) (cls_chorus st)));
+        inversion Hchorus; subst; simpl in Hcompleted; contradiction.
+    }
+    destruct
+      (@honest_input_handler
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _ _ _
+         validators recover_proposals
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+         valid_mvba_certificate
+         me (MInputMvbaDecision s mb cert) (cls_chorus st))
+      as [[mcp_outputs chorus'] mcp_sent] eqn:Hchorus.
+    destruct
+      (@cadence_finish_chorus_step
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT MvbaCert _
+         validators conductor_config acs_decision_delay me now
+         mcp_outputs chorus' (cls_conductor st) (cls_acs st))
+      as [[[cadence_outputs cadence_state] routed_sent] routed_timers]
+      eqn:Hfinish.
+    inversion Hhandler; subst; clear Hhandler.
+    pose proof
+      (cadence_finish_chorus_step_chorus_output_inv
+         (me:=me) (now:=now) (mcp_outputs:=mcp_outputs)
+         (chorus:=chorus') (conductor:=cls_conductor st)
+         (acs:=cls_acs st) (MOutputCompleted completed_slot)
+         Hfinish Hcompleted)
+      as Hmcp_completed.
+    cbn [honest_input_handler] in Hchorus.
+    destruct
+      (bool_decide
+         (cadence_valid_mvba_input mb = true /\
+          valid_mvba_certificate mb cert = true /\
+          metablock_slot mb = s /\
+          active_participating s (cls_chorus st) = true /\
+          mss_mvba_invoked (get_slot_state s (cls_chorus st)) = true /\
+          slot_finalized s (cls_chorus st) = false));
+      inversion Hchorus; subst; simpl in Hmcp_completed; contradiction.
+  Qed.
+
 End CadencePublicLiveness.
