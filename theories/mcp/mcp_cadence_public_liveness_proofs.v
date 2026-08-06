@@ -34594,6 +34594,195 @@ Section CadencePublicLiveness.
     eapply IH; eauto; lia.
   Qed.
 
+  Lemma cadence_public_net_handler_completed_resolved_target_log_contains
+      (now : LocalTime) (me src : Validator) (msg : CadenceMessageT)
+      (st st' : CadenceLocalStateT)
+      (outputs : list CadenceOutputT)
+      (sent : list (Validator * CadenceMessageT))
+      (completed_slot target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    cadence_honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock conductor_config acs_decision_delay
+      now me src msg st = (outputs, st', sent) ->
+    In (COutputChorus (MOutputCompleted completed_slot)) outputs ->
+    (forall other,
+      In (COutputChorus (MOutputCompleted other)) outputs ->
+      completed_slot = other) ->
+    0 < target_slot ->
+    S (last_log_slot_number (mls_log (cls_chorus st))) <= target_slot ->
+    mcp_local_state_wf (cls_chorus st) ->
+    mcp_local_state_log_resolution_wf (cls_chorus st) ->
+    slot_number_completed
+      target_slot (mls_completed_slots (cls_chorus st')) = true ->
+    slot_number_skipped
+      target_slot (mls_skipped_slots (cls_chorus st')) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+      lower < target_slot ->
+      slot_number_resolved lower
+        (mls_completed_slots (cls_chorus st'))
+        (mls_skipped_slots (cls_chorus st')) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv /\
+      In (COutputChorus (MOutputLog log)) outputs /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hrecover_wf Hhandler Hcompleted Hunique
+      Hpositive Hnext Hwf Hresolution Htarget_completed
+      Htarget_not_skipped Hresolved.
+    assert
+      (Hnot_skipped_before :
+        slot_number_skipped
+          target_slot (mls_skipped_slots (cls_chorus st)) = false).
+    {
+      destruct
+        (slot_number_skipped
+           target_slot (mls_skipped_slots (cls_chorus st)))
+        eqn:Hbefore; [| reflexivity].
+      pose proof Hhandler as Hpreserved.
+      eapply cadence_honest_net_handler_skipped_slots_preserved
+        in Hpreserved.
+      specialize (Hpreserved target_slot Hbefore).
+      rewrite Htarget_not_skipped in Hpreserved.
+      discriminate.
+    }
+    assert
+      (Htarget_source :
+        slot_number_completed
+          target_slot (mls_completed_slots (cls_chorus st)) = true \/
+        In (COutputChorus (MOutputCompleted target_slot)) outputs).
+    {
+      pose proof Hhandler as Hsource.
+      eapply cadence_honest_net_handler_completed_slots_source in Hsource.
+      exact (Hsource target_slot Htarget_completed).
+    }
+    assert
+      (Hresolved_with_completed :
+        forall lower,
+          S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+          lower < target_slot ->
+          slot_number_resolved lower
+            (completed_slot :: mls_completed_slots (cls_chorus st))
+            (mls_skipped_slots (cls_chorus st)) = true).
+    {
+      intros lower Hlower_start Hlower_target.
+      specialize (Hresolved lower Hlower_start Hlower_target).
+      unfold slot_number_resolved in Hresolved |- *.
+      apply Bool.orb_true_iff in Hresolved.
+      apply Bool.orb_true_iff.
+      destruct Hresolved as [Hlower_completed | Hlower_skipped].
+      {
+        pose proof Hhandler as Hsource.
+        eapply cadence_honest_net_handler_completed_slots_source in Hsource.
+        destruct (Hsource lower Hlower_completed)
+          as [Hbefore | Houtput].
+        {
+          left.
+          eapply mcp_liveness_slot_number_completed_cons_preserved.
+          exact Hbefore.
+        }
+        assert (Heq : completed_slot = lower) by exact (Hunique lower Houtput).
+        subst lower.
+        left.
+        apply slot_number_completed_cons_true.
+      }
+      pose proof Hhandler as Hsource.
+      eapply cadence_honest_net_handler_skipped_slots_source in Hsource.
+      destruct (Hsource lower Hlower_skipped)
+        as [Hbefore | [opened [_ [_ [_ Hopened]]]]].
+      {
+        right.
+        exact Hbefore.
+      }
+      exfalso.
+      eapply cadence_honest_net_handler_no_opened_output;
+        eassumption.
+    }
+    destruct (Nat.eq_dec completed_slot target_slot) as [Heq | Hneq].
+    {
+      subst completed_slot.
+      destruct
+        (cadence_public_net_handler_completed_resolved_log_contains
+           now me src msg st
+           (st':=st') (outputs:=outputs) (sent:=sent)
+           (slot_no:=target_slot)
+           Hrecover_slot Hhandler Hcompleted Hnext Hnot_skipped_before
+           Hresolved_with_completed)
+        as [pv [log [Hpv_slot [Hfinalized [Hlog Hcontains]]]]].
+      assert (Hpost_wf : mcp_local_state_wf (cls_chorus st')).
+      {
+        eapply cadence_honest_net_handler_chorus_local_state_wf;
+          eassumption.
+      }
+      assert
+        (Hpv_in : In pv (mls_finalized_vectors (cls_chorus st'))).
+      {
+        eapply cadence_honest_net_handler_chorus_finalized_output_matches_state;
+          eassumption.
+      }
+      exists pv, log.
+      split; [exact Hpv_slot |].
+      split.
+      {
+        exact (proj2 Hpost_wf pv Hpv_in).
+      }
+      split; [exact Hlog | exact Hcontains].
+    }
+    destruct Htarget_source as [Hcompleted_before | Htarget_output].
+    2: {
+      exfalso.
+      apply Hneq.
+      exact (Hunique target_slot Htarget_output).
+    }
+    destruct (proj2 Hresolution target_slot Hcompleted_before
+      Hnot_skipped_before) as [pv Hfound].
+    assert (Hpv_slot : slot_number (pv_slot pv) = target_slot).
+    {
+      exact (proj2 (finalized_vector_for_slot_some _ _ Hfound)).
+    }
+    assert (Hpv_wf : proposal_vector_wf pv).
+    {
+      eapply finalized_vector_for_slot_satisfy.
+      - exact (proj2 Hwf).
+      - exact Hfound.
+    }
+    assert
+      (Htarget_completed_with_completed :
+        slot_number_completed target_slot
+          (completed_slot :: mls_completed_slots (cls_chorus st)) = true).
+    {
+      eapply mcp_liveness_slot_number_completed_cons_preserved.
+      exact Hcompleted_before.
+    }
+    destruct
+      (cadence_public_net_handler_completed_resolved_retained_log_contains
+         now me src msg st
+         (st':=st') (outputs:=outputs) (sent:=sent)
+         (completed_slot:=completed_slot) (target_slot:=target_slot) (pv:=pv)
+         Hrecover_slot Hhandler Hcompleted (not_eq_sym Hneq) Hpv_slot Hfound Hnext
+         Htarget_completed_with_completed Hnot_skipped_before
+         Hresolved_with_completed)
+      as [log [Hlog Hcontains]].
+    exists pv, log.
+    split; [exact Hpv_slot |].
+    split; [exact Hpv_wf |].
+    split; [exact Hlog | exact Hcontains].
+  Qed.
+
   Lemma cadence_public_mcp_net_handler_completed_output_count_le_one
       (now : LocalTime) (me src : Validator)
       (msg : @McpMessage
