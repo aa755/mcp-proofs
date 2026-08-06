@@ -34222,4 +34222,133 @@ Section CadencePublicLiveness.
     exact Hcontains_state.
   Qed.
 
+  Lemma cadence_public_completed_output_count_positive
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (slot_no : nat) :
+    In (MOutputCompleted slot_no) outputs ->
+    0 < mcp_completed_output_count outputs.
+  Proof.
+    induction outputs as [|out rest IH]; cbn; intros Hin.
+    {
+      contradiction.
+    }
+    destruct out; cbn in *;
+      destruct Hin as [Hin | Hin]; try discriminate; try lia.
+    all: pose proof (IH Hin); lia.
+  Qed.
+
+  Lemma cadence_public_completed_output_count_unique
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (left right : nat) :
+    mcp_completed_output_count outputs <= 1 ->
+    In (MOutputCompleted left) outputs ->
+    In (MOutputCompleted right) outputs ->
+    left = right.
+  Proof.
+    induction outputs as [|out rest IH]; cbn; intros Hcount Hleft Hright.
+    {
+      contradiction.
+    }
+    destruct out as [pv | log | pv | opened | completed | s mb]; cbn in *.
+    all: try (
+      destruct Hleft as [Hleft | Hleft]; [discriminate |];
+      destruct Hright as [Hright | Hright]; [discriminate |];
+      eapply IH; eauto).
+    destruct Hleft as [Hleft | Hleft];
+      destruct Hright as [Hright | Hright].
+    {
+      congruence.
+    }
+    {
+      inversion Hleft; subst completed.
+      pose proof
+        (cadence_public_completed_output_count_positive rest right Hright).
+      lia.
+    }
+    {
+      inversion Hright; subst completed.
+      pose proof
+        (cadence_public_completed_output_count_positive rest left Hleft).
+      lia.
+    }
+    eapply IH; eauto; lia.
+  Qed.
+
+  Lemma cadence_public_mcp_net_handler_completed_output_count_le_one
+      (now : LocalTime) (me src : Validator)
+      (msg : @McpMessage
+        Validator Root Chunk MerkleProof Share Sig FastCommitCertT MvbaCert)
+      (st st' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert)) :
+    @honest_net_handler
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert _ _ _ _ _
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      cadence_valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    mcp_completed_output_count outputs <= 1.
+  Proof.
+    intros Hhandler_source.
+    pose proof Hhandler_source as Hhandler.
+    unfold honest_net_handler in Hhandler.
+    pose proof (effective_received_message_ordinary src msg) as Hordinary.
+    set
+      (effective_src :=
+         erm_src (effective_received_message src msg)) in Hhandler.
+    remember
+      (erm_message (effective_received_message src msg))
+      as effective_msg eqn:Heffective_msg in Hhandler.
+    rewrite <- Heffective_msg in Hordinary.
+    destruct effective_msg as
+      [chunk
+      | vote
+      | fast_slot fast_mb
+      | commit_vote
+      | qc_slot entries cert
+      | fallback_vote
+      | fallback_commit_vote
+      | fallback_qc_slot fallback_entries fallback_cert
+      | commit_slot commit_mb commit_cert
+      | replay_src replay_msg];
+      simpl in Hordinary; try contradiction;
+      cbn [honest_protocol_message_handler] in Hhandler.
+    all:
+      repeat match goal with
+      | H : context [if ?guard then _ else _] |- _ =>
+          destruct guard eqn:?; cbn in H
+      | H : context [match ?value with _ => _ end] |- _ =>
+          destruct value eqn:?; cbn in H
+      end;
+      try (inversion Hhandler; subst; cbn [mcp_completed_output_count]; lia).
+    all:
+      enough (mcp_completed_output_count outputs = 0) by lia;
+      apply mcp_completed_output_count_zero_from_no_completed;
+      intros slot_no Hin;
+      pose proof Hin as Hsource;
+      eapply mcp_honest_net_handler_completed_output_message_source
+        in Hsource; [| exact Hhandler_source];
+      destruct Hsource as
+        [[s [mb [cert Hsource]]]
+        | [[source_commit_vote Hsource]
+          | [[s [source_entries [source_cert Hsource]]]
+            | [[source_fallback_commit_vote Hsource]
+              | [s [source_entries [source_cert Hsource]]]]]]];
+      rewrite <- Heffective_msg in Hsource;
+      discriminate.
+  Qed.
+
 End CadencePublicLiveness.
