@@ -36107,4 +36107,149 @@ Section CadencePublicLiveness.
     exact Hin.
   Qed.
 
+  Lemma cadence_public_completed_prefix_vector_in_log_by_time
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (deadline : GlobalTime) (v : Validator) (target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    0 < target_slot ->
+    cadence_slot_completed_by_time tr deadline v target_slot ->
+    (forall lower,
+      0 < lower ->
+      lower < target_slot ->
+      cadence_slot_resolved_by_time tr deadline v lower) ->
+    exists pv,
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv /\
+      cadence_vector_in_log_by_time tr deadline v pv.
+  Proof using Type.
+    intros Hrecover_slot Hrecover_wf Hexec Hhonest Hpositive
+      Hcompleted Hresolved.
+    destruct
+      (cadence_public_completed_prefix_latest_post_state
+         (tr:=tr) (net:=net) (deadline:=deadline)
+         (v:=v) (target_slot:=target_slot)
+         Hexec Hhonest Hpositive Hcompleted Hresolved)
+      as (latest & pre & post & net_before & net_after
+          & st_before & st_after
+          & Hlatest_in & Hlatest_time & Htr
+          & Hprefix & Hstep & Hsuffix
+          & Hstate_before & Hstate_after
+          & Htarget_reflected & Hlower_reflected & Hsource
+          & Hcompleted_after & Hnot_skipped_after & Hresolved_after).
+    assert
+      (Hinit_state :
+        tn_state (@timed_init_network CadencePublicTimedParamsT) v =
+        CadenceHonestNodeState cadence_initial_local_state).
+    {
+      change
+        (@cadence_initial_node_state
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT
+           node_is_honest cadence_public_byzantine_init v =
+         CadenceHonestNodeState cadence_initial_local_state).
+      unfold cadence_initial_node_state.
+      rewrite Hhonest.
+      reflexivity.
+    }
+    assert
+      (Hinit_wf :
+        mcp_local_state_wf
+          (cls_chorus (cadence_initial_local_state : CadenceLocalStateT))).
+    {
+      unfold cadence_initial_local_state.
+      simpl.
+      apply initial_mcp_local_state_wf.
+    }
+    destruct
+      (cadence_timed_step_star_honest_chorus_local_state_wf_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hrecover_wf Hprefix Hinit_state Hinit_wf)
+      as [st_wf [Hstate_wf Hwf]].
+    assert (Hst_wf : st_wf = st_before).
+    {
+      pose proof (eq_trans (eq_sym Hstate_wf) Hstate_before) as Heq.
+      inversion Heq.
+      reflexivity.
+    }
+    subst st_wf.
+    assert
+      (Hinit_resolution :
+        mcp_local_state_log_resolution_wf
+          (cls_chorus (cadence_initial_local_state : CadenceLocalStateT))).
+    {
+      unfold cadence_initial_local_state.
+      simpl.
+      apply initial_mcp_local_state_log_resolution_wf.
+    }
+    destruct
+      (cadence_timed_step_star_honest_chorus_log_resolution_wf_for_node
+         (net:=@timed_init_network CadencePublicTimedParamsT)
+         (net':=net_before) (tr:=pre)
+         (st:=cadence_initial_local_state) v
+         Hrecover_slot Hprefix Hinit_state Hinit_resolution)
+      as [st_resolution [Hstate_resolution Hresolution]].
+    assert (Hst_resolution : st_resolution = st_before).
+    {
+      pose proof
+        (eq_trans (eq_sym Hstate_resolution) Hstate_before) as Heq.
+      inversion Heq.
+      reflexivity.
+    }
+    subst st_resolution.
+    assert
+      (Hresolved_from_frontier :
+        forall lower,
+          S (last_log_slot_number (mls_log (cls_chorus st_before))) <= lower ->
+          lower < target_slot ->
+          slot_number_resolved lower
+            (mls_completed_slots (cls_chorus st_after))
+            (mls_skipped_slots (cls_chorus st_after)) = true).
+    {
+      intros lower Hfrontier Hlower.
+      eapply Hresolved_after; [lia | exact Hlower].
+    }
+    destruct
+      (cadence_public_latest_resolution_step_log_contains_general
+         (tr:=tr) (net:=net_before) (net':=net_after) (ev:=latest)
+         (v:=v) (st:=st_before) (st':=st_after)
+         (target_slot:=target_slot)
+         Hrecover_slot Hrecover_wf Hstep Hstate_before Hstate_after
+         Hsource Hpositive Hwf Hresolution Hcompleted_after
+         Hnot_skipped_after Hresolved_from_frontier)
+      as [pv [log [Hpv_slot [Hpv_wf [Hlog Hcontains]]]]].
+    exists pv.
+    split; [exact Hpv_slot |].
+    split; [exact Hpv_wf |].
+    unfold cadence_vector_in_log_by_time.
+    exists log.
+    split.
+    {
+      unfold cadence_log_output_by_time.
+      exists latest.
+      repeat split; assumption.
+    }
+    split.
+    {
+      change
+        (@event_outputs CadencePublicTimedParamsT
+           v (COutputChorus (MOutputLog log)) latest)
+        in Hlog.
+      eapply cadence_timed_trace_chorus_log_outputs_wf.
+      - exact Hexec.
+      - exact Hhonest.
+      - exact Hrecover_wf.
+      - exact Hlatest_in.
+      - exact Hlog.
+    }
+    exact Hcontains.
+  Qed.
+
 End CadencePublicLiveness.
