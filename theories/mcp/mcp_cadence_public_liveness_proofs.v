@@ -34222,6 +34222,162 @@ Section CadencePublicLiveness.
     exact Hcontains_state.
   Qed.
 
+  Lemma cadence_public_coalesce_prefix_open_outputs_has_log
+      (outputs rest_outputs : list (@McpOutput Validator Payload Root Sig)) :
+    mcp_outputs_have_log outputs = true \/
+    mcp_outputs_have_log rest_outputs = true ->
+    mcp_outputs_have_log
+      (coalesce_prefix_open_outputs outputs rest_outputs) = true.
+  Proof.
+    intros [Houtputs | Hrest].
+    {
+      unfold coalesce_prefix_open_outputs.
+      destruct (mcp_outputs_have_log rest_outputs) eqn:Hrest.
+      {
+        eapply mcp_outputs_have_log_app_right_true.
+        exact Hrest.
+      }
+      destruct
+        (cadence_public_outputs_have_log_witness outputs Houtputs)
+        as [log Hin].
+      eapply cadence_public_outputs_log_sets_have_log.
+      apply in_or_app.
+      left.
+      exact Hin.
+    }
+    unfold coalesce_prefix_open_outputs.
+    rewrite Hrest.
+    eapply mcp_outputs_have_log_app_right_true.
+    exact Hrest.
+  Qed.
+
+  Lemma cadence_public_open_chorus_slot_completed_has_log
+      (me : Validator) (opened : SlotT)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator)))
+      (completed_slot : nat) :
+    cadence_open_chorus_slot
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate
+      me opened chorus = (outputs, chorus', sent, timers) ->
+    In (MOutputCompleted completed_slot) outputs ->
+    mcp_outputs_have_log outputs = true.
+  Proof.
+    intros Hopen Hcompleted.
+    assert
+      (Hhandler :
+        @honest_input_handler
+          Validator Payload Root Chunk MerkleProof Share Sig
+          FastCommitCertT MvbaCert _ _ _
+          validators recover_proposals
+          cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+          valid_mvba_certificate me (MInputOpenSlot opened) chorus =
+        (outputs, chorus', sent)).
+    {
+      exact
+        (cadence_open_chorus_slot_as_input_handler
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           valid_mvba_certificate me opened chorus
+           (chorus':=chorus') (outputs:=outputs)
+           (sent:=sent) (timers:=timers) Hopen).
+    }
+    pose proof Hcompleted as Hlog_source.
+    eapply mcp_honest_input_handler_completed_output_has_log_output
+      in Hlog_source; [| exact Hhandler].
+    destruct Hlog_source as [log Hlog].
+    exact (cadence_public_outputs_log_sets_have_log outputs log Hlog).
+  Qed.
+
+  Lemma cadence_public_open_scheduled_prefix_completed_has_log
+      (me : Validator) (target_slot_no : nat)
+      (scheduled_slots : list nat)
+      (chorus chorus' : McpLocalStateT)
+      (outputs : list (@McpOutput Validator Payload Root Sig))
+      (sent : list
+        (Validator *
+         @McpMessage
+           Validator Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert))
+      (timers : list (timer_command (@McpTimer Validator)))
+      (completed_slot : nat) :
+    cadence_open_scheduled_prefix
+      validators network_delta phase_gap clock_epsilon
+      recover_proposals cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries
+      cadence_valid_fast_commit_certificate conductor_config
+      me target_slot_no scheduled_slots chorus =
+      (outputs, chorus', sent, timers) ->
+    In (MOutputCompleted completed_slot) outputs ->
+    mcp_outputs_have_log outputs = true.
+  Proof.
+    revert chorus outputs chorus' sent timers.
+    induction scheduled_slots as [|slot_no rest IH];
+      intros chorus outputs chorus' sent timers Hprefix Hcompleted.
+    {
+      cbn in Hprefix.
+      inversion Hprefix; subst.
+      contradiction.
+    }
+    cbn [cadence_open_scheduled_prefix] in Hprefix.
+    destruct (bool_decide (slot_no <= target_slot_no)) eqn:Hdue.
+    {
+      destruct
+        (cadence_open_chorus_slot
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate
+           me (acs_slot_at conductor_config slot_no) chorus)
+        as [[[outputs1 chorus1] sent1] timers1] eqn:Hopen.
+      destruct
+        (cadence_open_scheduled_prefix
+           validators network_delta phase_gap clock_epsilon
+           recover_proposals cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate conductor_config
+           me target_slot_no rest chorus1)
+        as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+      inversion Hprefix; subst; clear Hprefix.
+      apply coalesce_prefix_open_outputs_completed_inv in Hcompleted.
+      apply cadence_public_coalesce_prefix_open_outputs_has_log.
+      destruct Hcompleted as [Hcompleted | Hcompleted].
+      {
+        left.
+        eapply cadence_public_open_chorus_slot_completed_has_log;
+          eassumption.
+      }
+      right.
+      eapply IH;
+        eassumption.
+    }
+    destruct
+      (cadence_open_scheduled_prefix
+         validators network_delta phase_gap clock_epsilon
+         recover_proposals cadence_validator_sign_fallback_entry
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_commit_certificate conductor_config
+         me target_slot_no rest chorus)
+      as [[[outputs2 chorus2] sent2] timers2] eqn:Hrest.
+    inversion Hprefix; subst; clear Hprefix.
+    rewrite coalesce_prefix_open_outputs_nil_left in Hcompleted |- *.
+    eapply IH;
+      eassumption.
+
+  Qed.
+
   Lemma cadence_public_completed_output_count_positive
       (outputs : list (@McpOutput Validator Payload Root Sig))
       (slot_no : nat) :
