@@ -35961,4 +35961,150 @@ Section CadencePublicLiveness.
     split; [reflexivity | exact Hlog].
   Qed.
 
+  Lemma cadence_public_latest_resolution_step_log_contains_general
+      (tr : list CadencePublicEventT)
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st st' : CadenceLocalStateT)
+      (target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    (cadence_chorus_event_outputs
+       v (MOutputCompleted target_slot) ev \/
+     exists lower,
+       0 < lower /\
+       lower < target_slot /\
+       cadence_public_slot_resolution_event tr v lower ev) ->
+    0 < target_slot ->
+    mcp_local_state_wf (cls_chorus st) ->
+    mcp_local_state_log_resolution_wf (cls_chorus st) ->
+    slot_number_completed
+      target_slot (mls_completed_slots (cls_chorus st')) = true ->
+    slot_number_skipped
+      target_slot (mls_skipped_slots (cls_chorus st')) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+      lower < target_slot ->
+      slot_number_resolved lower
+        (mls_completed_slots (cls_chorus st'))
+        (mls_skipped_slots (cls_chorus st')) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv /\
+      cadence_chorus_event_outputs v (MOutputLog log) ev /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hrecover_wf Hstep Hstate Hstate' Hsource
+      Hpositive Hwf Hresolution Htarget_completed
+      Htarget_not_skipped Hresolved.
+    destruct
+      (decide
+         (S (last_log_slot_number (mls_log (cls_chorus st))) <=
+          target_slot))
+      as [Hnext | Hlogged].
+    {
+      eapply cadence_public_latest_resolution_step_log_contains;
+        eassumption.
+    }
+    assert
+      (Htarget_le_log :
+        target_slot <= last_log_slot_number (mls_log (cls_chorus st)))
+      by lia.
+    assert
+      (Hnot_skipped_before :
+        slot_number_skipped
+          target_slot (mls_skipped_slots (cls_chorus st)) = false).
+    {
+      destruct
+        (slot_number_skipped
+           target_slot (mls_skipped_slots (cls_chorus st)))
+        eqn:Hskipped; [|reflexivity].
+      pose proof
+        (cadence_timed_step_skipped_slots_preserved_for_node
+           v Hstep Hstate Hstate' target_slot Hskipped)
+        as Hskipped_after.
+      rewrite Htarget_not_skipped in Hskipped_after.
+      discriminate.
+    }
+    destruct Hwf as [Hlog_wf _Hfinalized_wf].
+    destruct Hresolution as [Hlog_resolution _Hcover].
+    assert
+      (Hcompleted_before :
+        slot_number_completed
+          target_slot (mls_completed_slots (cls_chorus st)) = true).
+    {
+      destruct
+        (@mcp_log_slots_resolved_completed_or_skipped
+           Validator Payload target_slot (mls_log (cls_chorus st))
+           (mls_completed_slots (cls_chorus st))
+           (mls_skipped_slots (cls_chorus st))
+           Hpositive Htarget_le_log Hlog_resolution Hlog_wf)
+        as [Hcompleted | Hskipped].
+      - exact Hcompleted.
+      - rewrite Hnot_skipped_before in Hskipped.
+        discriminate.
+    }
+    destruct
+      (@mcp_log_slots_resolved_contains_completed_not_skipped
+         Validator Payload target_slot (mls_log (cls_chorus st))
+         (mls_completed_slots (cls_chorus st))
+         (mls_skipped_slots (cls_chorus st))
+         Hpositive Htarget_le_log Hlog_resolution Hlog_wf
+         Hcompleted_before Hnot_skipped_before)
+      as [pv [Hin [Hpv_slot Hpv_wf]]].
+    assert
+      (Hhas_log :
+        exists log,
+          cadence_chorus_event_outputs v (MOutputLog log) ev).
+    {
+      destruct Hsource as [Hcompleted | [lower [_ [_ Hlower_source]]]].
+      {
+        eapply cadence_public_completion_step_has_log;
+          eassumption.
+      }
+      unfold cadence_public_slot_resolution_event in Hlower_source.
+      destruct Hlower_source as
+        [Hcompleted | [opened [_ [Hopened _]]]].
+      {
+        eapply cadence_public_completion_step_has_log;
+          eassumption.
+      }
+      eapply cadence_public_open_step_has_log;
+        eassumption.
+    }
+    destruct Hhas_log as [log Hlog].
+    change
+      (@event_outputs CadencePublicTimedParamsT
+         v (COutputChorus (MOutputLog log)) ev)
+      in Hlog.
+    destruct
+      (cadence_timed_step_log_output_matches_post_state
+         (net:=net) (net':=net') (ev:=ev)
+         (st:=st) v log Hstep Hstate Hlog)
+      as [st_after [Hstate_after [Hlog_state Hextends]]].
+    pose proof (eq_trans (eq_sym Hstate_after) Hstate') as Hstates_equal.
+    inversion Hstates_equal; subst st_after; clear Hstates_equal.
+    exists pv, log.
+    split; [exact Hpv_slot |].
+    split; [exact Hpv_wf |].
+    split.
+    {
+      change
+        (@event_outputs CadencePublicTimedParamsT
+           v (COutputChorus (MOutputLog log)) ev).
+      exact Hlog.
+    }
+    rewrite Hlog_state.
+    eapply mcp_liveness_log_extends_preserves_contains.
+    {
+      exact Hextends.
+    }
+    apply log_contains_vector_in.
+    exact Hin.
+  Qed.
+
 End CadencePublicLiveness.
