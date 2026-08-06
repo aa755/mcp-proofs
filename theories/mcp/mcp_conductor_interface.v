@@ -1866,8 +1866,7 @@ Section McpConductorInterface.
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)) = true;
     mcp_liveness_module_honest_fallback_packets_verify :
-      mcp_honest_fallback_packets_verify
-        validators node_is_honest local_clock valid_fallback_vote tr;
+      mcp_honest_fallback_packets_verify tr;
     mcp_liveness_module_fast_metablock_mvba_valid :
       forall mb,
         valid_fast_metablock mb = true ->
