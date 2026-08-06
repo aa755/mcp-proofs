@@ -36252,4 +36252,120 @@ Section CadencePublicLiveness.
     exact Hcontains.
   Qed.
 
+  Lemma cadence_public_log_contains_vector_witness
+      (pv : @ProposalVector Validator Payload)
+      (log : @McpLog Validator Payload) :
+    log_contains_vector pv log ->
+    exists logged,
+      In logged log /\
+      proposal_vectors_identical pv logged.
+  Proof.
+    induction log as [|head rest IH]; cbn.
+    {
+      contradiction.
+    }
+    intros [Hhead | Hrest].
+    {
+      exists head.
+      split; [left; reflexivity | exact Hhead].
+    }
+    destruct (IH Hrest) as [logged [Hin Hidentical]].
+    exists logged.
+    split; [right; exact Hin | exact Hidentical].
+  Qed.
+
+  Lemma cadence_public_log_member_finalized_by_time
+      (tr : list CadencePublicEventT)
+      (net : CadencePublicNetworkT)
+      (deadline : GlobalTime) (v : Validator)
+      (ev : CadencePublicEventT)
+      (log : @McpLog Validator Payload)
+      (pv : @ProposalVector Validator Payload) :
+    @initialized_timed_execution CadencePublicTimedParamsT tr net ->
+    node_is_honest v = true ->
+    In ev tr ->
+    te_time ev <= deadline ->
+    cadence_chorus_event_outputs v (MOutputLog log) ev ->
+    In pv log ->
+    cadence_finalized_by_time tr deadline v pv.
+  Proof using Type.
+    intros Hexec Hhonest Hev Htime Hlog Hpv.
+    unfold initialized_timed_execution in Hexec.
+    destruct
+      (@timed_step_star_event_step
+         CadencePublicTimedParamsT
+         (@timed_init_network CadencePublicTimedParamsT)
+         net tr ev Hexec Hev)
+      as [pre [post [net_before [net_after
+        [Htr [Hprefix [Hstep Hsuffix]]]]]]].
+    assert
+      (Hprefix_event :
+        @initialized_timed_execution CadencePublicTimedParamsT
+          (pre ++ [ev]) net_after).
+    {
+      unfold initialized_timed_execution.
+      exact (cadence_timed_step_star_snoc Hprefix Hstep).
+    }
+    assert (Hev_prefix : In ev (pre ++ [ev])).
+    {
+      apply in_or_app.
+      right.
+      simpl.
+      left.
+      reflexivity.
+    }
+    change
+      (@event_outputs CadencePublicTimedParamsT
+         v (COutputChorus (MOutputLog log)) ev)
+      in Hlog.
+    destruct
+      (cadence_initialized_log_vector_finalization_source
+         (tr:=pre ++ [ev]) (net:=net_after)
+         validator_private_key sign byzantine_handlers v ev log pv
+         Hprefix_event Hhonest Hev_prefix Hlog Hpv)
+      as [source [Hsource Hsource_output]].
+    unfold cadence_finalized_by_time.
+    exists source.
+    split.
+    {
+      rewrite Htr.
+      apply in_app_or in Hsource.
+      destruct Hsource as [Hsource | Hsource].
+      {
+        apply in_or_app.
+        left.
+        exact Hsource.
+      }
+      simpl in Hsource.
+      destruct Hsource as [Hsource | Hsource].
+      {
+        subst source.
+        apply in_or_app.
+        right.
+        simpl.
+        left.
+        reflexivity.
+      }
+      contradiction.
+    }
+    split.
+    {
+      pose proof
+        (@event_time_in_timed_step_star_bounds
+           CadencePublicTimedParamsT
+           (@timed_init_network CadencePublicTimedParamsT)
+           net_after (pre ++ [ev]) source
+           Hprefix_event Hsource)
+        as [_ Hsource_time].
+      destruct (timed_step_time Hstep) as [_ Hevent_time].
+      eapply Nat.le_trans.
+      {
+        exact Hsource_time.
+      }
+      rewrite <- Hevent_time.
+      exact Htime.
+    }
+    exact Hsource_output.
+  Qed.
+
 End CadencePublicLiveness.
