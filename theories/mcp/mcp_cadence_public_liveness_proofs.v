@@ -35382,4 +35382,61 @@ Section CadencePublicLiveness.
     exact Hcontains.
   Qed.
 
+  Lemma cadence_public_latest_resolution_step_log_contains
+      (tr : list CadencePublicEventT)
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st st' : CadenceLocalStateT)
+      (target_slot : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    (forall s entries,
+      proposal_vector_wf (recover_proposals s entries)) ->
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    tn_state net' v = CadenceHonestNodeState st' ->
+    (cadence_chorus_event_outputs
+       v (MOutputCompleted target_slot) ev \/
+     exists lower,
+       0 < lower /\
+       lower < target_slot /\
+       cadence_public_slot_resolution_event tr v lower ev) ->
+    0 < target_slot ->
+    S (last_log_slot_number (mls_log (cls_chorus st))) <= target_slot ->
+    mcp_local_state_wf (cls_chorus st) ->
+    mcp_local_state_log_resolution_wf (cls_chorus st) ->
+    slot_number_completed
+      target_slot (mls_completed_slots (cls_chorus st')) = true ->
+    slot_number_skipped
+      target_slot (mls_skipped_slots (cls_chorus st')) = false ->
+    (forall lower,
+      S (last_log_slot_number (mls_log (cls_chorus st))) <= lower ->
+      lower < target_slot ->
+      slot_number_resolved lower
+        (mls_completed_slots (cls_chorus st'))
+        (mls_skipped_slots (cls_chorus st')) = true) ->
+    exists pv log,
+      slot_number (pv_slot pv) = target_slot /\
+      proposal_vector_wf pv /\
+      cadence_chorus_event_outputs v (MOutputLog log) ev /\
+      log_contains_vector pv log.
+  Proof.
+    intros Hrecover_slot Hrecover_wf Hstep Hstate Hstate' Hsource
+      Hpositive Hnext Hwf Hresolution Htarget_completed
+      Htarget_not_skipped Hresolved.
+    destruct Hsource as [Hcompleted | [lower [_ [_ Hlower_source]]]].
+    {
+      eapply cadence_public_completion_step_resolved_target_log_contains;
+        eassumption.
+    }
+    unfold cadence_public_slot_resolution_event in Hlower_source.
+    destruct Hlower_source as
+      [Hcompleted | [opened [_ [Hopened _]]]].
+    {
+      eapply cadence_public_completion_step_resolved_target_log_contains;
+        eassumption.
+    }
+    eapply cadence_public_open_step_resolved_target_log_contains;
+      eassumption.
+  Qed.
+
 End CadencePublicLiveness.
