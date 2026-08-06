@@ -35689,4 +35689,276 @@ Section CadencePublicLiveness.
       eassumption.
   Qed.
 
+  Lemma cadence_public_completion_step_has_log
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st : CadenceLocalStateT) (completed_slot : nat) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    cadence_chorus_event_outputs
+      v (MOutputCompleted completed_slot) ev ->
+    exists log,
+      cadence_chorus_event_outputs v (MOutputLog log) ev.
+  Proof.
+    intros Hstep Hstate Hcompleted.
+    unfold cadence_chorus_event_outputs, cadence_event_outputs in Hcompleted |- *.
+    destruct Hstep as
+      [ net0 event_time pre post p outputs d sent new_packets next_id'
+        Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre post p Htime Hpackets
+      | net0 event_time Htime ];
+      destruct net0 as
+        [net_time net_state net_packets net_timers net_started net_next_id];
+      simpl in *;
+      cbn
+        [net_handlers input_handlers input_timer_commands startup_handler
+         handle_timer local_time environment_local_time
+         timed_protocol_params timed_environment_params
+         CadencePublicTimedParamsT CadenceTimedParams
+         CadenceTimedProtocolParams CadenceTimedEnvironmentParams]
+        in *;
+      autorewrite with timed_network_state in *;
+      simpl in Hcompleted |- *.
+    {
+      match type of Hcompleted with
+      | context[match ?commands with [] => _ | _ :: _ => _ end] =>
+          destruct commands
+      end.
+      all: simpl in Hcompleted |- *.
+      all: destruct Hcompleted as [Hdst Hcompleted].
+      all: subst v.
+      all: replace (net_state (tp_dst p)) with
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT st)
+        in Hhandler by (symmetry; exact Hstate).
+      all: cbn [cadence_net_handler] in Hhandler.
+      all: destruct
+        (cadence_honest_net_handler
+           validators phase_gap
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+           cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+           cadence_valid_fallback_vote cadence_valid_mvba_input
+           cadence_try_fast_metablock cadence_try_fast_commit_certificate
+           cadence_try_fallback_metablock conductor_config acs_decision_delay
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st)
+        as [[outputs_h st_h] sent_h] eqn:Hhonest.
+      all: inversion Hhandler; subst; clear Hhandler.
+      all: destruct
+        (cadence_public_net_handler_completed_has_log
+           (local_clock (tp_dst p) event_time)
+           (tp_dst p) (tp_src p) (tp_body p) st completed_slot
+           (st':=st_h) (outputs:=outputs) (sent:=sent)
+           Hhonest Hcompleted)
+        as [log Hlog].
+      all: exists log; split; [reflexivity | exact Hlog].
+    }
+    {
+      destruct Hcompleted as [Hnode Hcompleted].
+      subst v.
+      replace (net_state h) with
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT st)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn [cadence_input_handler] in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           valid_mvba_certificate conductor_config acs_decision_delay
+           h inp st)
+        as [[outputs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_public_input_handler_no_completed_output;
+        eassumption.
+    }
+    {
+      destruct Hcompleted as [Hnode Hcompleted].
+      subst v.
+      replace (net_state h) with
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT st)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn [cadence_input_handler] in Hhandler.
+      destruct
+        (cadence_honest_input_handler
+           validators recover_proposals
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
+           valid_mvba_certificate conductor_config acs_decision_delay
+           h inp st)
+        as [[outputs_h st_h] sent_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_public_input_handler_no_completed_output;
+        eassumption.
+    }
+    {
+      destruct Hcompleted as [Hnode Hcompleted].
+      subst v.
+      replace (net_state h) with
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT st)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn [cadence_startup_handler] in Hhandler.
+      destruct
+        (@cadence_honest_startup_handler
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT MvbaCert _
+           validators conductor_config acs_decision_delay h st)
+        as [[[outputs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      exfalso.
+      eapply cadence_honest_startup_handler_no_chorus_output;
+        eassumption.
+    }
+    {
+      destruct Hcompleted as [Howner Hcompleted].
+      subst v.
+      replace (net_state (st_owner scheduled)) with
+        (@CadenceHonestNodeState
+           Validator Payload Root Chunk MerkleProof Share Sig
+           FastCommitCertT CadenceByzantineDataT st)
+        in Hhandler by (symmetry; exact Hstate).
+      cbn [cadence_timer_handler] in Hhandler.
+      destruct
+        (cadence_honest_timer_handler
+           validators network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           cadence_validator_sign_proposal_root cadence_validator_sign_entry
+           cadence_validator_sign_fallback_entry
+           cadence_validator_sign_fallback_slot
+           cadence_validator_sign_commit_entries
+           cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+           cadence_valid_mvba_input cadence_try_fallback_metablock
+           conductor_config acs_decision_delay
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st)
+        as [[[outputs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+      inversion Hhandler; subst; clear Hhandler.
+      destruct
+        (cadence_public_timer_handler_resolution_source_has_log
+           (local_clock (st_owner scheduled) event_time)
+           (st_owner scheduled) (st_timer scheduled) st
+           (st':=st_h) (outputs:=outputs) (sent:=sent)
+           (timers:=timer_commands) Hhonest
+           (or_introl (ex_intro _ completed_slot Hcompleted)))
+        as [log Hlog].
+      exists log.
+      split; [reflexivity | exact Hlog].
+    }
+    all: contradiction.
+  Qed.
+
+  Lemma cadence_public_open_step_has_log
+      (net net' : CadencePublicNetworkT) (ev : CadencePublicEventT)
+      (v : Validator) (st : CadenceLocalStateT) (opened : SlotT) :
+    @timed_step CadencePublicTimedParamsT net net' ev ->
+    tn_state net v = CadenceHonestNodeState st ->
+    cadence_chorus_event_outputs v (MOutputOpened opened) ev ->
+    exists log,
+      cadence_chorus_event_outputs v (MOutputLog log) ev.
+  Proof.
+    intros Hstep Hstate Hopened.
+    assert
+      (Hopen_timer :
+        exists fired,
+          cadence_open_slot_timer_event v fired ev).
+    {
+      eapply cadence_timed_step_honest_opened_output_is_open_timer;
+        eassumption.
+    }
+    destruct Hopen_timer as [fired Hopen_timer].
+    unfold cadence_open_slot_timer_event in Hopen_timer.
+    unfold cadence_chorus_event_outputs, cadence_event_outputs in Hopened |- *.
+    destruct Hstep as
+      [ net0 event_time pre_packets post_packets p outputs d sent
+        new_packets next_id' Htime Hpackets Hstarted_dst Hhandler Htag
+      | net0 event_time h inp outputs d sent new_packets next_id'
+        Htime Hstarted_h Hhandler Htimer_commands_empty Htag
+      | net0 event_time h inp outputs d sent timer_commands
+        new_packets next_id' Htime Hstarted_h Hhandler Htimer_commands Htag
+      | net0 event_time h outputs d sent timer_commands
+        new_packets next_id' Htime Hnot_started Hhandler Htag
+      | net0 event_time pre post scheduled outputs d sent timer_commands
+        new_packets next_id' Htime Htimers Hstarted_owner Hdeadline Hhandler Htag
+      | net0 event_time pre_packets post_packets p Htime Hpackets
+      | net0 event_time Htime ].
+    all: simpl in Hopen_timer.
+    all: try contradiction.
+    {
+      destruct timer_commands; contradiction.
+    }
+    destruct Hopen_timer as [Howner Htimer].
+    subst v.
+    destruct net0 as
+      [net_time net_state net_packets net_timers net_started net_next_id].
+    simpl in *.
+    cbn
+      [net_handlers input_handlers input_timer_commands startup_handler
+       handle_timer local_time environment_local_time
+       timed_protocol_params timed_environment_params
+       CadencePublicTimedParamsT CadenceTimedParams
+       CadenceTimedProtocolParams CadenceTimedEnvironmentParams]
+      in *.
+    autorewrite with timed_network_state in *.
+    simpl in Hopened |- *.
+    destruct Hopened as [_ Hopened].
+    replace (net_state (st_owner scheduled)) with
+      (@CadenceHonestNodeState
+         Validator Payload Root Chunk MerkleProof Share Sig
+         FastCommitCertT CadenceByzantineDataT st)
+      in Hhandler by (symmetry; exact Hstate).
+    cbn [cadence_timer_handler] in Hhandler.
+    destruct
+      (cadence_honest_timer_handler
+         validators network_delta phase_gap clock_epsilon
+         proposal_root proposal_chunk proposal_merkle_proof
+         fallback_reencoded_chunk fallback_reencoded_merkle_proof
+         decrypt_share recover_proposals fallback_decoded_root
+         cadence_validator_sign_proposal_root cadence_validator_sign_entry
+         cadence_validator_sign_fallback_entry
+         cadence_validator_sign_fallback_slot
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_metablock cadence_valid_fast_commit_certificate
+         cadence_valid_mvba_input cadence_try_fallback_metablock
+         conductor_config acs_decision_delay
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st)
+      as [[[outputs_h st_h] sent_h] timer_commands_h] eqn:Hhonest.
+    inversion Hhandler; subst; clear Hhandler.
+    destruct
+      (cadence_public_timer_handler_resolution_source_has_log
+         (local_clock (st_owner scheduled) event_time)
+         (st_owner scheduled) (st_timer scheduled) st
+         (st':=st_h) (outputs:=outputs) (sent:=sent)
+         (timers:=timer_commands) Hhonest
+         (or_intror (ex_intro _ opened Hopened)))
+      as [log Hlog].
+    exists log.
+    split; [reflexivity | exact Hlog].
+  Qed.
+
 End CadencePublicLiveness.
