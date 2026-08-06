@@ -36555,4 +36555,40 @@ Section CadencePublicLiveness.
     split; [exact Hfinalized | exact Hlogged_in_log].
   Qed.
 
+  Theorem cadence_public_correctness_target_holds :
+    @cadence_public_correctness_target
+      Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
+      _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key registered_signer sign
+      valid_chunk_message valid_vote_message valid_mvba_certificate
+      window_size readiness_threshold slot_period slot_proposers_at
+      acs_decision_delay
+      byzantine_handlers local_clock.
+  Proof using Type EqDecision1.
+    unfold cadence_public_correctness_target.
+    split.
+    {
+      exact
+        (@cadence_public_safety_target_holds
+           Validator Payload Root Chunk MerkleProof Share Sig
+           MvbaCert PrivateKey
+           _ _ _ _ _ _ _
+           validators validators_all validators_nodup node_is_honest
+           network_delta phase_gap clock_epsilon
+           proposal_root proposal_chunk proposal_merkle_proof
+           fallback_reencoded_chunk fallback_reencoded_merkle_proof
+           decrypt_share recover_proposals fallback_decoded_root
+           validator_private_key registered_signer sign
+           valid_chunk_message valid_vote_message valid_mvba_certificate
+           window_size readiness_threshold slot_period slot_proposers_at
+           acs_decision_delay byzantine_handlers local_clock).
+    }
+    exact cadence_public_liveness_target_holds.
+  Qed.
+
 End CadencePublicLiveness.
