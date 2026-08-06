@@ -36368,4 +36368,191 @@ Section CadencePublicLiveness.
     exact Hsource_output.
   Qed.
 
+  Theorem cadence_public_liveness_target_holds :
+    @cadence_public_liveness_target
+      Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
+      _ _ _ _ _ _ _
+      validators validators_all validators_nodup node_is_honest
+      network_delta phase_gap clock_epsilon
+      proposal_root proposal_chunk proposal_merkle_proof
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      validator_private_key registered_signer sign
+      valid_chunk_message valid_vote_message valid_mvba_certificate
+      window_size readiness_threshold slot_period slot_proposers_at
+      acs_decision_delay
+      byzantine_handlers local_clock.
+  Proof using Type EqDecision1.
+    unfold cadence_public_liveness_target,
+      cadence_public_liveness_property.
+    intros GST ell conductor_open_lag timer_lag mvba_latency
+      watched_slots tr net Hexec Hsafety Henv
+      s v Hwatched Hhonest Heligible.
+    pose proof
+      (cadence_public_liveness_watched_slots_scheduled Henv s Hwatched)
+      as [Htarget_positive Hcanonical].
+    change
+      (acs_slot_at conductor_config (slot_number s) = s)
+      in Hcanonical.
+    destruct
+      (cadence_public_recovery_reaches_eligible_watched_slot
+         (GST:=GST) (ell:=ell)
+         (conductor_open_lag:=conductor_open_lag)
+         (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+         (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+         Hexec Hsafety Henv Hwatched Heligible)
+      as (window & proposal_cutoff & decision_cutoff & pairs & stages
+        & Hwindow & Hall & Hseen & Hcommon
+        & Hcovers & Hstages_seen & Hstages_live
+        & Hstages_bounded & Hstages_windows
+        & Hproposal_before & Hdecision_before & Hin_selected).
+    set
+      (deadline :=
+        cadence_liveness_observation_deadline
+          network_delta phase_gap conductor_open_lag mvba_latency s).
+    assert
+      (Hcompleted :
+        cadence_slot_completed_by_time
+          tr deadline v (slot_number s)).
+    {
+      subst deadline.
+      eapply cadence_public_recovery_completes_eligible_watched_slot;
+        eassumption.
+    }
+    assert
+      (HGST_target :
+        GST <=
+          slot_start network_delta
+            (acs_slot_at conductor_config (slot_number s))).
+    {
+      rewrite Hcanonical.
+      unfold cadence_liveness_slot_eligible in Heligible.
+      lia.
+    }
+    assert
+      (Htarget_horizon :
+        slot_start network_delta
+            (acs_slot_at conductor_config (slot_number s)) +
+          cadence_open_to_complete_bound
+            phase_gap conductor_open_lag mvba_latency <= tn_time net).
+    {
+      eapply Nat.le_trans.
+      2: {
+        exact
+          (cadence_public_liveness_trace_reaches_deadlines
+             (s:=s) Henv Hwatched Heligible).
+      }
+      rewrite Hcanonical.
+      unfold cadence_liveness_observation_deadline,
+        cadence_open_to_complete_bound.
+      lia.
+    }
+    assert
+      (Hlower_resolved :
+        forall lower,
+          0 < lower ->
+          lower < slot_number s ->
+          cadence_slot_resolved_by_time tr deadline v lower).
+    {
+      intros lower Hlower_positive Hlower_target.
+      pose proof
+        (cadence_public_recovery_resolves_lower_slot_by_target
+           (GST:=GST) (ell:=ell)
+           (conductor_open_lag:=conductor_open_lag)
+           (timer_lag:=timer_lag) (mvba_latency:=mvba_latency)
+           (watched_slots:=watched_slots) (tr:=tr) (net:=net)
+           (current_window:=window)
+           (proposal_cutoff:=proposal_cutoff)
+           (decision_cutoff:=decision_cutoff)
+           (target_slot:=slot_number s) (lower:=lower)
+           (current_pairs:=pairs) (stages:=stages) (v:=v)
+           Hexec Hsafety Henv Hwindow Hall Hseen Hcommon
+           Hcovers Hstages_seen Hstages_live Hstages_bounded
+           Hstages_windows Hproposal_before Hdecision_before
+           Hin_selected HGST_target Htarget_horizon
+           Hlower_positive Hlower_target Hhonest)
+        as Hresolved.
+      subst deadline.
+      rewrite Hcanonical in Hresolved.
+      unfold cadence_liveness_observation_deadline,
+        cadence_open_to_complete_bound in Hresolved |- *.
+      replace
+        (slot_start network_delta s + conductor_open_lag +
+          5 * phase_gap + mvba_latency)
+        with
+        (slot_start network_delta s +
+          (conductor_open_lag + 5 * phase_gap + mvba_latency))
+        by lia.
+      exact Hresolved.
+    }
+    destruct
+      (cadence_public_completed_prefix_vector_in_log_by_time
+         (tr:=tr) (net:=net) (deadline:=deadline)
+         (v:=v) (target_slot:=slot_number s)
+         (cadence_safety_recover_proposals_slot Hsafety)
+         (cadence_safety_recover_proposals_wf Hsafety)
+         Hexec Hhonest Htarget_positive Hcompleted Hlower_resolved)
+      as [pv [Hpv_number [Hpv_wf Hvector_log]]].
+    unfold cadence_vector_in_log_by_time in Hvector_log.
+    destruct Hvector_log as [log [Hlog_by_time [Hlog_wf Hcontains]]].
+    unfold cadence_log_output_by_time in Hlog_by_time.
+    destruct Hlog_by_time as
+      [ev_log [Hev_log [Htime_log Hlog_output]]].
+    destruct
+      (cadence_public_log_contains_vector_witness
+         pv log Hcontains)
+      as [logged [Hlogged_in Hidentical]].
+    assert
+      (Hfinalized : cadence_finalized_by_time tr deadline v logged).
+    {
+      eapply cadence_public_log_member_finalized_by_time;
+        eassumption.
+    }
+    assert (Hsafety_property : cadence_public_safety_property tr).
+    {
+      eapply cadence_public_safety_target_holds;
+        eassumption.
+    }
+    destruct Hsafety_property as [_ [Hfinalization_wf _]].
+    pose proof
+      (Hfinalization_wf v deadline logged Hhonest Hfinalized)
+      as [Hlogged_wf Hlogged_scheduled].
+    assert (Hlogged_slot : pv_slot logged = s).
+    {
+      unfold cadence_slot_in_schedule, slot_in_schedule
+        in Hlogged_scheduled.
+      destruct Hlogged_scheduled as [_ Hlogged_canonical].
+      assert
+        (Hlogged_number :
+          slot_number (pv_slot logged) = slot_number s).
+      {
+        rewrite <- (proj1 Hidentical).
+        exact Hpv_number.
+      }
+      rewrite <- Hlogged_canonical, <- Hcanonical.
+      rewrite Hlogged_number.
+      reflexivity.
+    }
+    assert
+      (Hlogged_in_log :
+        cadence_vector_in_log_by_time tr deadline v logged).
+    {
+      unfold cadence_vector_in_log_by_time.
+      exists log.
+      split.
+      {
+        unfold cadence_log_output_by_time.
+        exists ev_log.
+        repeat split; assumption.
+      }
+      split; [exact Hlog_wf |].
+      apply log_contains_vector_in.
+      exact Hlogged_in.
+    }
+    exists logged.
+    split; [exact Hlogged_slot |].
+    split; [exact Hlogged_wf |].
+    split; [exact Hfinalized | exact Hlogged_in_log].
+  Qed.
+
 End CadencePublicLiveness.
