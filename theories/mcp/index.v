@@ -177,14 +177,17 @@
     agreement, log well-formedness, append-only growth, and cross-validator log
     consistency from the handlers.  The public assumptions are limited to the
     static validator/schedule configuration and the stated cryptography, data
-    availability, ACS, and MVBA interfaces.  The executable Cadence liveness
-    target remains separate from this safety result.
+    availability, ACS, and MVBA interfaces.
 
-  - [monad.proofs.consensus.mcp.mcp_cadence_liveness_proofs] develops the
-    corresponding direct liveness path.  It starts by deriving open-slot timer
-    scheduling from actual Conductor outputs and by converting the generic
-    bounded-skew timer contract into bounded global firing times.  Subsequent
-    lemmas connect Conductor recovery to projected Chorus progress.
+  - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
+    [cadence_public_liveness_target_holds] and the combined
+    [cadence_public_correctness_target_holds].  The proof derives open-slot
+    timer scheduling from actual Conductor outputs, converts the generic
+    bounded-skew timer contract into global firing bounds, derives finite ACS
+    recovery from the executable Conductor handlers, and projects each selected
+    slot to the established one-shot Chorus liveness theorem.  It then connects
+    completed slot prefixes to visible logs and their causal finalization
+    outputs.
 
   ** Adversary And Public Key-Parametric Statements
 

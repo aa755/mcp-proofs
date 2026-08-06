@@ -36591,4 +36591,30 @@ Section CadencePublicLiveness.
     exact cadence_public_liveness_target_holds.
   Qed.
 
+  (** The transitive logical assumptions reported by Rocq are shown below.
+      The protocol, network, ACS, MVBA, cryptographic, and erasure-coding
+      premises are universally quantified fields of the public statement, so
+      they do not appear as global axioms in this audit.
+
+<<
+Print Assumptions cadence_public_liveness_target_holds.
+Axioms:
+Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
+  forall (U : Type) (p : U) (Q : U -> Type)
+    (x : Q p) (h : p = p),
+    x = eq_rect p Q x p h
+Stdlib.Logic.Classical_Prop.classic :
+  forall P : Prop, P \/ ~ P
+
+Print Assumptions cadence_public_correctness_target_holds.
+Axioms:
+Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
+  forall (U : Type) (p : U) (Q : U -> Type)
+    (x : Q p) (h : p = p),
+    x = eq_rect p Q x p h
+Stdlib.Logic.Classical_Prop.classic :
+  forall P : Prop, P \/ ~ P
+>>
+  *)
+
 End CadencePublicLiveness.
