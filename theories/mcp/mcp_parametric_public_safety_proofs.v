@@ -52,11 +52,11 @@ Section McpParametricPublicSafetyProofs.
   Let ProposalT : Type := Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
   Let VoteMessageT (Sig0 : Type) : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig0.
+    @VoteMessage Validator Root Chunk MerkleProof Sig0.
   Let ChunkMessageT (Sig0 : Type) : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig0.
   Let CommitVoteRecordT (Sig0 : Type) : Type :=
-    @CommitVoteRecord Validator Root Sig0.
+    @CommitVoteRecord Validator Root Share Sig0.
   Let FallbackVoteMessageT (Sig0 : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig0.
   Let BufferedMcpMessageT (Sig0 : Type) : Type :=
@@ -336,7 +336,7 @@ Section McpParametricPublicSafetyProofs.
       local_clock entries.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
-      Validator Payload Root Sig FastCommitCert MvbaCert
+      Validator Payload Root Share Sig FastCommitCert MvbaCert
       _ _ _ validators network_delta slot_at recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
@@ -367,7 +367,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t : nat)
       (vote : VoteMessageT Sig) : Prop :=
     @VoteMessage_R
-      Validator Root Chunk MerkleProof Share
+      Validator Root Chunk MerkleProof
       Sig Sig
       (mcp_signature_safe_R
          (mcp_signature_vote_provenance_by_time tr t))
@@ -454,8 +454,8 @@ Section McpParametricPublicSafetyProofs.
 
   Definition mcp_fallback_commit_vote_sigs_safe_for_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig) : Prop :=
-    @FallbackCommitVoteRecord_R Validator Root Sig Sig
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig) : Prop :=
+    @FallbackCommitVoteRecord_R Validator Root Share Sig Sig
       (mcp_signature_safe_R (mcp_signature_vote_provenance_by_time tr t))
       vote vote.
 
@@ -559,7 +559,7 @@ Section McpParametricPublicSafetyProofs.
   Definition mcp_retained_certificate_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert) : Prop :=
+        Validator Root Share Sig FastCommitCert) : Prop :=
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (retained_finalization_message cert).
 
@@ -1538,7 +1538,7 @@ Section McpParametricPublicSafetyProofs.
           destruct
             (honest_input_handler
                validators
-               recover_proposals
+               decrypt_share recover_proposals
                (mcp_validator_sign_fallback_entry
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
@@ -1583,7 +1583,7 @@ Section McpParametricPublicSafetyProofs.
           destruct
             (honest_input_handler
                validators
-               recover_proposals
+               decrypt_share recover_proposals
                (mcp_validator_sign_fallback_entry
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
@@ -2407,13 +2407,13 @@ Section McpParametricPublicSafetyProofs.
       (SignatureSafe SignatureSafe' : Sig -> Prop) :
     (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
     forall voteA voteB,
-      @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+      @VoteMessage_R Validator Root Chunk MerkleProof Sig Sig
         (mcp_signature_safe_R SignatureSafe) voteA voteB ->
-      @VoteMessage_R Validator Root Chunk MerkleProof Share Sig Sig
+      @VoteMessage_R Validator Root Chunk MerkleProof Sig Sig
         (mcp_signature_safe_R SignatureSafe') voteA voteB.
   Proof.
     intros Himpl voteA voteB Hvote.
-    destruct Hvote as [Hslot Hvoter Hentries Hchunks Hshare].
+    destruct Hvote as [Hslot Hvoter Hentries Hchunks].
     constructor.
     {
       exact Hslot.
@@ -2438,9 +2438,6 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Hchunks.
       }
-    }
-    {
-      exact Hshare.
     }
   Qed.
 
@@ -2699,13 +2696,13 @@ Section McpParametricPublicSafetyProofs.
       (SignatureSafe SignatureSafe' : Sig -> Prop) :
     (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
     forall voteA voteB,
-      @CommitVoteRecord_R Validator Root Sig Sig
+      @CommitVoteRecord_R Validator Root Share Sig Sig
         (mcp_signature_safe_R SignatureSafe) voteA voteB ->
-      @CommitVoteRecord_R Validator Root Sig Sig
+      @CommitVoteRecord_R Validator Root Share Sig Sig
         (mcp_signature_safe_R SignatureSafe') voteA voteB.
   Proof.
     intros Himpl voteA voteB Hvote.
-    destruct Hvote as [Hslot Hvoter Hentries Hsig].
+    destruct Hvote as [Hslot Hvoter Hentries Hsig Hshare].
     constructor.
     {
       exact Hslot.
@@ -2724,6 +2721,9 @@ Section McpParametricPublicSafetyProofs.
       {
         exact Hsig.
       }
+    }
+    {
+      exact Hshare.
     }
   Qed.
 
@@ -2769,13 +2769,13 @@ Section McpParametricPublicSafetyProofs.
       (SignatureSafe SignatureSafe' : Sig -> Prop) :
     (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
     forall voteA voteB,
-      @FallbackCommitVoteRecord_R Validator Root Sig Sig
+      @FallbackCommitVoteRecord_R Validator Root Share Sig Sig
         (mcp_signature_safe_R SignatureSafe) voteA voteB ->
-      @FallbackCommitVoteRecord_R Validator Root Sig Sig
+      @FallbackCommitVoteRecord_R Validator Root Share Sig Sig
         (mcp_signature_safe_R SignatureSafe') voteA voteB.
   Proof.
     intros Himpl voteA voteB Hvote.
-    destruct Hvote as [Hslot Hvoter Hentries Hdomain Hentries_sig].
+    destruct Hvote as [Hslot Hvoter Hentries Hdomain Hentries_sig Hshare].
     constructor.
     {
       exact Hslot.
@@ -2792,6 +2792,9 @@ Section McpParametricPublicSafetyProofs.
     {
       eapply mcp_signature_safe_R_impl; eauto.
     }
+    {
+      exact Hshare.
+    }
   Qed.
 
   Lemma forall2_fallback_commit_vote_record_signature_safe_R_impl
@@ -2799,11 +2802,11 @@ Section McpParametricPublicSafetyProofs.
     (forall sig, SignatureSafe sig -> SignatureSafe' sig) ->
     forall votesA votesB,
       Forall2
-        (@FallbackCommitVoteRecord_R Validator Root Sig Sig
+        (@FallbackCommitVoteRecord_R Validator Root Share Sig Sig
           (mcp_signature_safe_R SignatureSafe))
         votesA votesB ->
       Forall2
-        (@FallbackCommitVoteRecord_R Validator Root Sig Sig
+        (@FallbackCommitVoteRecord_R Validator Root Share Sig Sig
           (mcp_signature_safe_R SignatureSafe'))
         votesA votesB.
   Proof.
@@ -3768,7 +3771,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_record_fallback_commit_vote_preserves_slot_buffered_messages_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state : McpSlotStateT Sig) :
     mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
     mcp_slot_buffered_messages_sigs_safe
@@ -4057,7 +4060,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st : McpLocalStateT Sig) :
     mcp_local_buffered_messages_sigs_safe tr t st ->
     mcp_local_buffered_messages_sigs_safe
@@ -4072,7 +4075,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -4752,7 +4755,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_finalize_retained_certificate_preserves_local_chunks_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -4781,7 +4784,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_finalize_retained_certificate_preserves_local_evidence_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -4910,7 +4913,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_finalize_retained_certificate_preserves_local_votes_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -5444,7 +5447,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_record_fallback_commit_vote_preserves_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state : McpSlotStateT Sig) :
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (MMsgFallbackCommitVote vote) ->
@@ -5469,7 +5472,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_record_fallback_commit_vote_preserves_slot_votes_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state : McpSlotStateT Sig) :
     mcp_slot_votes_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
     mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
@@ -5487,7 +5490,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_record_fallback_commit_vote_preserves_slot_chunks_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state : McpSlotStateT Sig) :
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
@@ -5505,7 +5508,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_record_fallback_commit_vote_preserves_slot_evidence_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
-      (vote : @FallbackCommitVoteRecord Validator Root Sig)
+      (vote : @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state : McpSlotStateT Sig) :
     mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time tr t slot_state ->
     mcp_slot_evidence_sigs_safe_for_vote_provenance_by_time
@@ -5679,7 +5682,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_try_fallback_commit_certificate_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (s : SlotT) (entries : list EntryT)
-      (votes cert : list (@FallbackCommitVoteRecord Validator Root Sig)) :
+      (votes cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) :
     Forall
       (mcp_fallback_commit_vote_sigs_safe_for_vote_provenance_by_time tr t)
       votes ->
@@ -5898,7 +5901,7 @@ Section McpParametricPublicSafetyProofs.
       mcp_finalize_retained_certificate_preserves_local_votes_vote_provenance_by_time
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -5934,7 +5937,7 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -6047,7 +6050,7 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -6287,7 +6290,7 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -6625,7 +6628,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -6695,7 +6698,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -6883,7 +6886,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -7033,7 +7036,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -7380,7 +7383,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -7530,7 +7533,7 @@ Section McpParametricPublicSafetyProofs.
         destruct
           (honest_input_handler
              validators
-             recover_proposals
+             decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -8586,7 +8589,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_no_fast_block_in_fallback_commit_vote_broadcast
       (dst : Validator) (s_fast : SlotT)
-      (mb : MetaBlockT Sig) (vote : @FallbackCommitVoteRecord Validator Root Sig) :
+      (mb : MetaBlockT Sig) (vote : @FallbackCommitVoteRecord Validator Root Share Sig) :
     ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
         (broadcast validators (MMsgFallbackCommitVote vote : McpMessageT Sig)).
   Proof.
@@ -8639,7 +8642,7 @@ Section McpParametricPublicSafetyProofs.
   Lemma mcp_no_fast_block_in_fallback_commit_qc_broadcast
       (dst : Validator) (s_fast s : SlotT)
       (mb : MetaBlockT Sig) (entries : list EntryT)
-      (cert : list (@FallbackCommitVoteRecord Validator Root Sig)) :
+      (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)) :
     ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
         (broadcast validators
            (MMsgFallbackCommitQC s entries cert : McpMessageT Sig)).
@@ -13643,9 +13646,9 @@ Section McpParametricPublicSafetyProofs.
       (s : SlotT)
       (certificates : list
         (@RetainedFinalizationCertificate
-          Validator Root Sig FastCommitCert))
+          Validator Root Share Sig FastCommitCert))
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert) :
+        Validator Root Share Sig FastCommitCert) :
     Forall (mcp_retained_certificate_sigs_safe tr t) certificates ->
     finalization_certificate_for s certificates = Some cert ->
     mcp_retained_certificate_sigs_safe tr t cert.
@@ -13681,7 +13684,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_finalize_retained_certificate_sent
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -13704,7 +13707,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_no_fast_block_in_retained_certificate_broadcast
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (dst : Validator) (s_fast : SlotT) (mb : MetaBlockT Sig) :
     ~ In (dst, (MMsgFastBlock s_fast mb : McpMessageT Sig))
         (broadcast validators (retained_finalization_message cert)).
@@ -13771,7 +13774,7 @@ Section McpParametricPublicSafetyProofs.
       (s_fast : SlotT) (mb : MetaBlockT Sig) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -13875,7 +13878,7 @@ Section McpParametricPublicSafetyProofs.
     mcp_local_buffered_messages_sigs_safe tr t st ->
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -14748,7 +14751,7 @@ Section McpParametricPublicSafetyProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators
-           recover_proposals
+           decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -14787,7 +14790,7 @@ Section McpParametricPublicSafetyProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators
-           recover_proposals
+           decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -14868,7 +14871,7 @@ Section McpParametricPublicSafetyProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators
-           recover_proposals
+           decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -14921,7 +14924,7 @@ Section McpParametricPublicSafetyProofs.
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
            validators
-           recover_proposals
+           decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -17317,7 +17320,7 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -17426,7 +17429,7 @@ Section McpParametricPublicSafetyProofs.
       mcp_finalize_retained_certificate_preserves_local_fallback_commit_sigs_safe
       (tr : list McpParametricEventT) (t : nat)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -17460,7 +17463,7 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
       validators
-      recover_proposals
+      decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -17783,7 +17786,7 @@ Section McpParametricPublicSafetyProofs.
       destruct
         (honest_input_handler
            validators
-           recover_proposals
+           decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -18604,7 +18607,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFastCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fast_commit_s fast_commit_entries fast_commit_cert).
         set
           (retained_state :=
@@ -18855,7 +18858,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFallbackCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fallback_commit_s fallback_commit_entries
                fallback_commit_cert).
         set
@@ -19466,7 +19469,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFastCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fast_commit_s fast_commit_entries fast_commit_cert).
         set
           (retained_state :=
@@ -19680,7 +19683,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFallbackCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fallback_commit_s fallback_commit_entries
                fallback_commit_cert).
         set
@@ -20118,7 +20121,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFastCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fast_commit_s fast_commit_entries fast_commit_cert).
         set
           (retained_state :=
@@ -20339,7 +20342,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFallbackCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fallback_commit_s fallback_commit_entries
                fallback_commit_cert).
         set
@@ -20874,7 +20877,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFastCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fast_commit_s fast_commit_entries fast_commit_cert).
         set
           (retained_state :=
@@ -21136,7 +21139,7 @@ Section McpParametricPublicSafetyProofs.
         set
           (retained :=
              @RetainedFallbackCommitCertificate
-               Validator Root Sig FastCommitCert
+               Validator Root Share Sig FastCommitCert
                fallback_commit_s fallback_commit_entries
                fallback_commit_cert).
         set
@@ -21201,7 +21204,7 @@ Section McpParametricPublicSafetyProofs.
 
   Lemma mcp_finalize_retained_certificate_preserves_retained_certificates
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT Sig)
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
@@ -21279,7 +21282,7 @@ Section McpParametricPublicSafetyProofs.
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -21445,7 +21448,7 @@ Section McpParametricPublicSafetyProofs.
       (tr : list McpParametricEventT) (t : nat)
       (me : Validator)
       (cert : @RetainedFinalizationCertificate
-        Validator Root Sig FastCommitCert)
+        Validator Root Share Sig FastCommitCert)
       (sent : list (Validator * McpMessageT Sig)) :
     (forall dst msg,
       In (dst, msg) sent ->
@@ -21645,7 +21648,7 @@ Section McpParametricPublicSafetyProofs.
           {
             remember
               (@RetainedFastCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
@@ -21695,7 +21698,7 @@ Section McpParametricPublicSafetyProofs.
       {
         remember
           (@RetainedFastCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -21802,7 +21805,7 @@ Section McpParametricPublicSafetyProofs.
           {
             remember
               (@RetainedFallbackCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (fallback_commit_vote_slot vote)
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
@@ -21854,7 +21857,7 @@ Section McpParametricPublicSafetyProofs.
       {
         remember
           (@RetainedFallbackCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -22172,7 +22175,7 @@ Section McpParametricPublicSafetyProofs.
           {
             remember
               (@RetainedFastCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
@@ -22219,7 +22222,7 @@ Section McpParametricPublicSafetyProofs.
       {
         remember
           (@RetainedFastCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -22366,7 +22369,7 @@ Section McpParametricPublicSafetyProofs.
           {
             remember
               (@RetainedFallbackCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (fallback_commit_vote_slot vote)
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
@@ -22415,7 +22418,7 @@ Section McpParametricPublicSafetyProofs.
       {
         remember
           (@RetainedFallbackCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -22470,7 +22473,7 @@ Section McpParametricPublicSafetyProofs.
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_fallback_entry
          validator_private_key sign_fallback_entry_with_key)
       (mcp_validator_sign_commit_entries
@@ -25319,7 +25322,7 @@ Section McpParametricPublicSafetyProofs.
           destruct
             (honest_input_handler
                validators
-               recover_proposals
+               decrypt_share recover_proposals
                (mcp_validator_sign_fallback_entry
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
@@ -25348,7 +25351,7 @@ Section McpParametricPublicSafetyProofs.
           destruct
             (honest_input_handler
                validators
-               recover_proposals
+               decrypt_share recover_proposals
                (mcp_validator_sign_fallback_entry
                   validator_private_key sign_fallback_entry_with_key)
                (mcp_validator_sign_commit_entries
@@ -25969,7 +25972,7 @@ Section McpParametricPublicSafetyProofs.
       cbn in Hhandler.
       destruct
         (honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            (mcp_validator_sign_fallback_entry
               validator_private_key sign_fallback_entry_with_key)
            (mcp_validator_sign_commit_entries
@@ -26399,7 +26402,7 @@ Section McpParametricPublicSafetyProofs.
       cbn in Hhandler.
       destruct
         (honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            (mcp_validator_sign_fallback_entry
               validator_private_key sign_fallback_entry_with_key)
            (mcp_validator_sign_commit_entries
