@@ -165,7 +165,7 @@ Section McpTheoremStatements.
     SlotT -> list (@Entry Validator Root) -> ProposalVectorT.
   Variable fallback_decoded_root :
     Validator -> SlotT -> Validator ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
     option (Root * Sig).
 
@@ -185,13 +185,13 @@ Section McpTheoremStatements.
   *)
   Variable valid_vote_message :
     Validator ->
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig -> bool.
+    @VoteMessage Validator Root Chunk MerkleProof Sig -> bool.
   Variable valid_fast_metablock : @MetaBlock Validator Root Sig -> bool.
   (**
     Verify a fast commit vote under [commit_vote_voter].
   *)
   Variable valid_commit_vote :
-    Validator -> @CommitVoteRecord Validator Root Sig -> bool.
+    Validator -> @CommitVoteRecord Validator Root Share Sig -> bool.
   Variable valid_fast_commit_certificate :
     SlotT -> list (@Entry Validator Root) -> FastCommitCert -> bool.
   (**
@@ -219,12 +219,12 @@ Section McpTheoremStatements.
   *)
   Variable try_fast_metablock :
     SlotT ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     option (@MetaBlock Validator Root Sig).
   Variable try_fast_commit_certificate :
     SlotT ->
     list (@Entry Validator Root) ->
-    list (@CommitVoteRecord Validator Root Sig) ->
+    list (@CommitVoteRecord Validator Root Share Sig) ->
     option FastCommitCert.
   Variable try_fallback_metablock :
     SlotT ->
@@ -691,7 +691,8 @@ Section McpTheoremStatements.
       [mcp_fast_commit_certificate_scheduled].
     *)
     mcp_fallback_commit_certificate_scheduled :
-      forall s entries cert,
+      forall s entries
+        (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig)),
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
@@ -765,7 +766,9 @@ Section McpTheoremStatements.
       agreement property required of those primitives.
     *)
     mcp_fallback_commit_certificate_agreement :
-      forall s entries entries' cert cert',
+      forall s entries entries'
+        (cert cert' :
+          list (@FallbackCommitVoteRecord Validator Root Share Sig)),
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
@@ -806,7 +809,9 @@ Section McpTheoremStatements.
       finalized by different Chorus commit paths.
     *)
     mcp_fast_fallback_commit_certificate_agreement :
-      forall s entries fast_cert fallback_entries fallback_cert,
+      forall s entries fast_cert fallback_entries
+        (fallback_cert :
+          list (@FallbackCommitVoteRecord Validator Root Share Sig)),
         valid_fast_commit_certificate s entries fast_cert = true ->
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
@@ -818,7 +823,9 @@ Section McpTheoremStatements.
       pairs of finalization paths represented by the executable protocol.
     *)
     mcp_fallback_mvba_certificate_agreement :
-      forall s entries cert mb mvba_cert,
+      forall s entries
+        (cert : list (@FallbackCommitVoteRecord Validator Root Share Sig))
+        mb mvba_cert,
         fallback_commit_certificate_valid
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
@@ -1005,7 +1012,7 @@ Section McpTheoremStatements.
   *)
   Definition mcp_valid_vote_for_slot
       (s : SlotT)
-      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Sig)
       : Prop :=
     vote_message_slot vote = s /\
     In (vote_message_voter vote) validators /\
@@ -1072,7 +1079,7 @@ Section McpTheoremStatements.
   Definition mcp_vote_message_carries_signed_entry
       (s : SlotT)
       (signed : @SignedEntry Validator Root Sig)
-      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Sig)
       : Prop :=
     vote_message_slot vote = s /\
     In signed (vote_message_entries vote) /\
@@ -1086,7 +1093,7 @@ Section McpTheoremStatements.
   *)
   Definition mcp_vote_message_sent_by_time
       (tr : list McpEventT) (t : nat) (sender : Validator)
-      (vote : @VoteMessage Validator Root Chunk MerkleProof Share Sig)
+      (vote : @VoteMessage Validator Root Chunk MerkleProof Sig)
       : Prop :=
     vote_message_voter vote = sender /\
     exists ev p,
@@ -1427,7 +1434,7 @@ Section McpTheoremStatements.
   *)
   Definition mcp_valid_commit_vote_for_entries
       (s : SlotT) (entries : list (@Entry Validator Root))
-      (vote : @CommitVoteRecord Validator Root Sig) : Prop :=
+      (vote : @CommitVoteRecord Validator Root Share Sig) : Prop :=
     commit_vote_slot vote = s /\
     commit_vote_entries vote = entries /\
     In (commit_vote_voter vote) validators /\
@@ -1473,7 +1480,7 @@ Section McpTheoremStatements.
   *)
   Definition mcp_contains_commit_quorum_for_entries
       (s : SlotT) (entries : list (@Entry Validator Root))
-      (votes : list (@CommitVoteRecord Validator Root Sig)) : Prop :=
+      (votes : list (@CommitVoteRecord Validator Root Share Sig)) : Prop :=
     exists quorum_votes,
       mcp_quorum_size validators <= length quorum_votes /\
       List.NoDup (List.map commit_vote_voter quorum_votes) /\
@@ -1732,7 +1739,8 @@ Section McpTheoremStatements.
         honest_node v ->
         valid_commit_vote v
           (mkCommitVoteRecord
-             s v entries (sign_commit_entries v s entries)) = true;
+             s v entries (sign_commit_entries v s entries)
+             (decrypt_share v s)) = true;
     (**
       Fallback votes actually emitted by honest handlers pass the abstract
       fallback verifier.  Unlike the former arbitrary-state premise, this does
