@@ -2795,9 +2795,6 @@ Section McpProtocol.
         if bool_decide
              (validator_member (commit_vote_voter vote) = true /\
               valid_commit_vote (commit_vote_voter vote) vote = true /\
-              commit_vote_share vote =
-                decrypt_share
-                  (commit_vote_voter vote) (commit_vote_slot vote) /\
               active_participating s st = true /\
               commit_vote_seen
                 vote (mss_commit_votes slot_state0) = false)
@@ -2833,9 +2830,6 @@ Section McpProtocol.
               (bool_decide
                  (validator_member (commit_vote_voter vote) = true /\
                   valid_commit_vote (commit_vote_voter vote) vote = true /\
-                  commit_vote_share vote =
-                    decrypt_share
-                      (commit_vote_voter vote) (commit_vote_slot vote) /\
                   active_participating s st = false))
               s src (BufferedCommitVote vote) st in
           ([], st', [])
@@ -2890,10 +2884,6 @@ Section McpProtocol.
              (validator_member (fallback_commit_vote_voter vote) = true /\
               valid_fallback_commit_vote
                 (fallback_commit_vote_voter vote) vote = true /\
-              fallback_commit_vote_share vote =
-                decrypt_share
-                  (fallback_commit_vote_voter vote)
-                  (fallback_commit_vote_slot vote) /\
               active_participating s st = true)
         then
           (* Recording is idempotent, but aggregation is deliberately
@@ -2927,10 +2917,6 @@ Section McpProtocol.
                     (fallback_commit_vote_voter vote) = true /\
                   valid_fallback_commit_vote
                     (fallback_commit_vote_voter vote) vote = true /\
-                  fallback_commit_vote_share vote =
-                    decrypt_share
-                      (fallback_commit_vote_voter vote)
-                      (fallback_commit_vote_slot vote) /\
                   active_participating s st = false))
               s src (BufferedFallbackCommitVote vote) st in
           ([], st', [])

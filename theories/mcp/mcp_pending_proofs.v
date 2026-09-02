@@ -1440,8 +1440,6 @@ Section McpPendingProofs.
         (decidable.bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -1576,10 +1574,6 @@ Section McpPendingProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       {

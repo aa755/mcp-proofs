@@ -9202,8 +9202,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -9341,10 +9339,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       {
@@ -10230,8 +10224,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -10309,10 +10301,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true))
         eqn:Hguard;
         simpl.
@@ -10529,8 +10517,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -10669,10 +10655,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       { set (slot_state :=
@@ -10926,8 +10908,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -11093,10 +11073,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       { set (slot_state :=
@@ -11354,8 +11330,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -11511,10 +11485,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       { set (slot_state :=
@@ -11774,8 +11744,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -11784,7 +11752,7 @@ Section McpNetHandlerProofs.
         simpl in Hhandler.
       {
         apply bool_decide_eq_true_1 in Hguard.
-        destruct Hguard as [_ [_ [_ [Hactive _]]]].
+        destruct Hguard as [_ [_ [Hactive _]]].
         set (slot_state :=
           record_commit_vote vote
             (get_slot_state (commit_vote_slot vote) st)).
@@ -11935,14 +11903,10 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true)) eqn:Hguard;
         simpl in Hhandler.
       { apply bool_decide_eq_true_1 in Hguard.
-        destruct Hguard as [_ [_ [_ Hactive]]].
+        destruct Hguard as [_ [_ Hactive]].
         set (slot_state :=
           record_fallback_commit_vote vote
             (get_slot_state (fallback_commit_vote_slot vote) st)).
@@ -12193,8 +12157,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -12338,10 +12300,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl in Hhandler.
       { set (slot_state :=
@@ -12546,8 +12504,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -12688,10 +12644,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -12927,8 +12879,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -13123,10 +13073,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -13397,8 +13343,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -13582,10 +13526,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -13845,8 +13785,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -14025,10 +13963,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -14327,8 +14261,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -14520,10 +14452,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -14769,8 +14697,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -14911,10 +14837,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -15135,8 +15057,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -15253,10 +15173,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -15490,8 +15406,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -15595,10 +15509,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -15820,8 +15730,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -15925,10 +15833,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -16150,8 +16054,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -16255,10 +16157,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
@@ -16482,8 +16380,6 @@ Section McpNetHandlerProofs.
         (bool_decide
            (validator_member validators (commit_vote_voter vote) = true /\
             valid_commit_vote (commit_vote_voter vote) vote = true /\
-            commit_vote_share vote =
-              decrypt_share (commit_vote_voter vote) (commit_vote_slot vote) /\
             active_participating (commit_vote_slot vote) st = true /\
             commit_vote_seen vote
               (mss_commit_votes
@@ -16615,10 +16511,6 @@ Section McpNetHandlerProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries
               (fallback_commit_vote_voter vote) vote = true /\
-            fallback_commit_vote_share vote =
-              decrypt_share
-                (fallback_commit_vote_voter vote)
-                (fallback_commit_vote_slot vote) /\
             active_participating (fallback_commit_vote_slot vote) st = true));
         simpl.
       { set (slot_state :=
