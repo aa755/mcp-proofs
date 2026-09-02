@@ -47,11 +47,11 @@ Section McpReactiveLivenessProofs.
   Let ProposalT : Type := Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let CommitVoteRecordT : Type :=
-    @CommitVoteRecord Validator Root Sig.
+    @CommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
@@ -638,7 +638,7 @@ Section McpReactiveLivenessProofs.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me (MInputOpenSlot s) st = (outputs, st', sent) ->
@@ -1172,7 +1172,7 @@ Section McpReactiveLivenessProofs.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outputs, st', sent) ->
@@ -1186,7 +1186,7 @@ Section McpReactiveLivenessProofs.
     intros Hhandler Hin.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
          me inp st Hhandler target_slot)
@@ -1287,7 +1287,7 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_record_fallback_commit_vote_preserves_buffer
       (vote :
-        @FallbackCommitVoteRecord Validator Root Sig)
+        @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state :
         @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
     mss_buffered_messages
@@ -1317,7 +1317,8 @@ Section McpReactiveLivenessProofs.
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     process_fast_metablock
-      validators recover_proposals sign_commit_entries
+      validators decrypt_share recover_proposals sign_commit_entries
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outputs, sent) ->
     mss_buffered_messages slot_state' =
     mss_buffered_messages slot_state.
@@ -1345,8 +1346,8 @@ Section McpReactiveLivenessProofs.
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals sign_commit_entries
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      validators phase_gap decrypt_share recover_proposals sign_commit_entries
+      valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
     mss_buffered_messages slot_state' =
     mss_buffered_messages slot_state.
@@ -1355,7 +1356,8 @@ Section McpReactiveLivenessProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals sign_commit_entries
+         validators decrypt_share recover_proposals sign_commit_entries
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -1375,7 +1377,7 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_finalize_retained_certificate_preserves_buffer
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT))
@@ -1383,7 +1385,9 @@ Section McpReactiveLivenessProofs.
       (original_src : Validator)
       (buffered :
         @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
-    finalize_retained_certificate
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
       validators recover_proposals cert st = (outputs, st', sent) ->
     In
       (original_src, buffered)
@@ -1410,7 +1414,7 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_remember_finalization_certificate_preserves_buffer
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert)
       (st : McpLocalStateT) (target_slot : SlotT) :
     mss_buffered_messages
       (get_slot_state target_slot
@@ -1431,7 +1435,7 @@ Section McpReactiveLivenessProofs.
         @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
     @honest_protocol_message_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -1531,8 +1535,9 @@ Section McpReactiveLivenessProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals sign_commit_entries
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 validators phase_gap decrypt_share recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_commit_vote valid_mvba_input
+                 try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -1613,8 +1618,9 @@ Section McpReactiveLivenessProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals sign_commit_entries
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             validators phase_gap decrypt_share recover_proposals sign_commit_entries
+             valid_fast_metablock valid_commit_vote valid_mvba_input
+             try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -1683,21 +1689,25 @@ Section McpReactiveLivenessProofs.
           {
             remember
               (@RetainedFastCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (@finalize_retained_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
                        (commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            subst retained.
+            cbn [finalize_retained_certificate] in Hfinalize.
+            inversion Hfinalize; subst final_outputs final_state final_sent.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply mcp_reactive_finalize_retained_certificate_preserves_buffer.
-            {
-              exact Hfinalize.
-            }
+            eapply
+              (mcp_reactive_finalize_retained_certificate_preserves_buffer
+                 target_slot original_src buffered Hfinalize).
             {
               rewrite
                 mcp_reactive_remember_finalization_certificate_preserves_buffer.
@@ -1728,7 +1738,7 @@ Section McpReactiveLivenessProofs.
       {
         remember
           (@RetainedFastCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -1748,7 +1758,9 @@ Section McpReactiveLivenessProofs.
         destruct (active_participating s st).
         {
           destruct
-            (finalize_retained_certificate
+            (@finalize_retained_certificate
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
                validators recover_proposals retained retained_state)
             as [[final_outputs final_state] final_sent] eqn:Hfinalize.
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -1860,22 +1872,26 @@ Section McpReactiveLivenessProofs.
           {
             remember
               (@RetainedFallbackCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (fallback_commit_vote_slot vote)
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (@finalize_retained_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
                        (fallback_commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            subst retained.
+            cbn [finalize_retained_certificate] in Hfinalize.
+            inversion Hfinalize; subst final_outputs final_state final_sent.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply mcp_reactive_finalize_retained_certificate_preserves_buffer.
-            {
-              exact Hfinalize.
-            }
+            eapply
+              (mcp_reactive_finalize_retained_certificate_preserves_buffer
+                 target_slot original_src buffered Hfinalize).
             {
               rewrite
                 mcp_reactive_remember_finalization_certificate_preserves_buffer.
@@ -1906,7 +1922,7 @@ Section McpReactiveLivenessProofs.
       {
         remember
           (@RetainedFallbackCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -1926,7 +1942,9 @@ Section McpReactiveLivenessProofs.
         destruct (active_participating s st).
         {
           destruct
-            (finalize_retained_certificate
+            (@finalize_retained_certificate
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
                validators recover_proposals retained retained_state)
             as [[final_outputs final_state] final_sent] eqn:Hfinalize.
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -1964,7 +1982,7 @@ Section McpReactiveLivenessProofs.
         @BufferedMcpMessage Validator Root Chunk MerkleProof Share Sig) :
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -2039,7 +2057,7 @@ Section McpReactiveLivenessProofs.
         destruct
           (@honest_net_handler
              Validator Payload Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _ _ _ _ _
+             FastCommitCert MvbaCert _ _ _ _ _ _
              validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
@@ -2085,7 +2103,7 @@ Section McpReactiveLivenessProofs.
           (@honest_input_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _ _ _
-             validators recover_proposals
+             validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
@@ -2118,7 +2136,7 @@ Section McpReactiveLivenessProofs.
           (@honest_input_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _ _ _
-             validators recover_proposals
+             validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
@@ -2293,7 +2311,7 @@ Section McpReactiveLivenessProofs.
     active_participating (buffered_mcp_message_slot buffered) st = false ->
     @honest_protocol_message_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -2398,7 +2416,7 @@ Section McpReactiveLivenessProofs.
       (st : McpLocalStateT) :
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -2411,7 +2429,7 @@ Section McpReactiveLivenessProofs.
       now me src (buffered_mcp_message_payload buffered) st =
     @honest_protocol_message_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -2469,7 +2487,7 @@ Section McpReactiveLivenessProofs.
         McpTimedParamsT net_after_delivery net post_delivery /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -2538,7 +2556,7 @@ Section McpReactiveLivenessProofs.
       (Hhandler_payload :
         @honest_net_handler
           Validator Payload Root Chunk MerkleProof Share Sig
-          FastCommitCert MvbaCert _ _ _ _ _
+          FastCommitCert MvbaCert _ _ _ _ _ _
           validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
@@ -2720,7 +2738,7 @@ Section McpReactiveLivenessProofs.
       @honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _ _ _
-        validators recover_proposals
+        validators decrypt_share recover_proposals
         sign_fallback_entry sign_commit_entries
         valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
         v inp st_before = (outputs, st_after, sent) /\
@@ -2752,7 +2770,7 @@ Section McpReactiveLivenessProofs.
         (@mcp_input_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
-          _ _ _ validators recover_proposals
+          _ _ _ validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
           valid_fast_commit_certificate valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
@@ -2768,7 +2786,7 @@ Section McpReactiveLivenessProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate v inp st_before)
@@ -2793,7 +2811,7 @@ Section McpReactiveLivenessProofs.
         (@mcp_input_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCert MvbaCert ByzantineData
-          _ _ _ validators recover_proposals
+          _ _ _ validators decrypt_share recover_proposals
           sign_fallback_entry sign_commit_entries
           valid_fast_commit_certificate valid_mvba_input
           valid_mvba_certificate byzantine_input_handler
@@ -2809,7 +2827,7 @@ Section McpReactiveLivenessProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate v inp st_before)
@@ -2963,7 +2981,7 @@ Section McpReactiveLivenessProofs.
         (buffered_mcp_message_slot buffered) receiver_st_before = true /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -3169,7 +3187,7 @@ Section McpReactiveLivenessProofs.
       tn_state net_after (tp_dst p) = McpHonestState st_after /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -6622,7 +6640,7 @@ Section McpReactiveLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -6706,8 +6724,9 @@ Section McpReactiveLivenessProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals sign_commit_entries
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             validators phase_gap decrypt_share recover_proposals sign_commit_entries
+             valid_fast_metablock valid_commit_vote valid_mvba_input
+             try_fallback_metablock
              me now s mb slot_state)
           as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
         inversion Hhandler; subst; clear Hhandler.
@@ -6715,7 +6734,8 @@ Section McpReactiveLivenessProofs.
         unfold process_fast_metablock_and_due_mvba in Hprocess.
         destruct
           (process_fast_metablock
-             validators recover_proposals sign_commit_entries
+             validators decrypt_share recover_proposals sign_commit_entries
+             valid_fast_metablock valid_commit_vote
              me s mb slot_state)
           as [[slot_state_fast outs_process] sent_process]
           eqn:Hprocess_fast.
@@ -7073,7 +7093,8 @@ Section McpReactiveLivenessProofs.
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     process_fast_metablock
-      validators recover_proposals sign_commit_entries
+      validators decrypt_share recover_proposals sign_commit_entries
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outputs, sent) ->
     mcp_reactive_fast_sent_has_path slot_state ->
     mcp_reactive_fast_sent_has_path slot_state'.
@@ -7120,8 +7141,8 @@ Section McpReactiveLivenessProofs.
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals sign_commit_entries
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      validators phase_gap decrypt_share recover_proposals sign_commit_entries
+      valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
     mcp_reactive_fast_sent_has_path slot_state ->
     mcp_reactive_fast_sent_has_path slot_state'.
@@ -7130,7 +7151,8 @@ Section McpReactiveLivenessProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals sign_commit_entries
+         validators decrypt_share recover_proposals sign_commit_entries
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state_after_fast outputs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -7253,7 +7275,7 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_record_fallback_commit_vote_fast_sent_has_path
       (vote :
-        @FallbackCommitVoteRecord Validator Root Sig)
+        @FallbackCommitVoteRecord Validator Root Share Sig)
       (slot_state :
         @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
     mcp_reactive_fast_sent_has_path slot_state ->
@@ -7338,11 +7360,13 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_finalize_retained_fast_sent_has_path
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
-    finalize_retained_certificate
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig
+      FastCommitCert MvbaCert _
       validators recover_proposals cert st = (outputs, st', sent) ->
     mcp_reactive_state_fast_sent_has_path st ->
     mcp_reactive_state_fast_sent_has_path st'.
@@ -7366,7 +7390,7 @@ Section McpReactiveLivenessProofs.
 
   Lemma mcp_reactive_remember_certificate_fast_sent_has_path
       (cert :
-        @RetainedFinalizationCertificate Validator Root Sig FastCommitCert)
+        @RetainedFinalizationCertificate Validator Root Share Sig FastCommitCert)
       (st : McpLocalStateT) :
     mcp_reactive_state_fast_sent_has_path st ->
     mcp_reactive_state_fast_sent_has_path
@@ -7382,7 +7406,7 @@ Section McpReactiveLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     @honest_protocol_message_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -7471,8 +7495,9 @@ Section McpReactiveLivenessProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals sign_commit_entries
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 validators phase_gap decrypt_share recover_proposals sign_commit_entries
+                 valid_fast_metablock valid_commit_vote valid_mvba_input
+                 try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -7554,8 +7579,9 @@ Section McpReactiveLivenessProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals sign_commit_entries
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             validators phase_gap decrypt_share recover_proposals sign_commit_entries
+             valid_fast_metablock valid_commit_vote valid_mvba_input
+             try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -7620,21 +7646,23 @@ Section McpReactiveLivenessProofs.
           {
             remember
               (@RetainedFastCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (@finalize_retained_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
                        (commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            subst retained.
+            cbn [finalize_retained_certificate] in Hfinalize.
+            inversion Hfinalize; subst final_outputs final_state final_sent.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply mcp_reactive_finalize_retained_fast_sent_has_path.
-            {
-              exact Hfinalize.
-            }
+            eapply (mcp_reactive_finalize_retained_fast_sent_has_path Hfinalize).
             {
               apply mcp_reactive_remember_certificate_fast_sent_has_path.
               exact Hrecorded.
@@ -7664,7 +7692,7 @@ Section McpReactiveLivenessProofs.
       {
         remember
           (@RetainedFastCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -7680,7 +7708,9 @@ Section McpReactiveLivenessProofs.
         destruct (active_participating s st).
         {
           destruct
-            (finalize_retained_certificate
+            (@finalize_retained_certificate
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
                validators recover_proposals retained retained_state)
             as [[final_outputs final_state] final_sent] eqn:Hfinalize.
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -7796,22 +7826,24 @@ Section McpReactiveLivenessProofs.
           {
             remember
               (@RetainedFallbackCommitCertificate
-                 Validator Root Sig FastCommitCert
+                 Validator Root Share Sig FastCommitCert
                  (fallback_commit_vote_slot vote)
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (@finalize_retained_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
                        (fallback_commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
+            subst retained.
+            cbn [finalize_retained_certificate] in Hfinalize.
+            inversion Hfinalize; subst final_outputs final_state final_sent.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply mcp_reactive_finalize_retained_fast_sent_has_path.
-            {
-              exact Hfinalize.
-            }
+            eapply (mcp_reactive_finalize_retained_fast_sent_has_path Hfinalize).
             {
               apply mcp_reactive_remember_certificate_fast_sent_has_path.
               exact Hrecorded.
@@ -7841,7 +7873,7 @@ Section McpReactiveLivenessProofs.
       {
         remember
           (@RetainedFallbackCommitCertificate
-             Validator Root Sig FastCommitCert s entries cert)
+             Validator Root Share Sig FastCommitCert s entries cert)
           as retained.
         remember
           (remember_finalization_certificate retained st)
@@ -7857,7 +7889,9 @@ Section McpReactiveLivenessProofs.
         destruct (active_participating s st).
         {
           destruct
-            (finalize_retained_certificate
+            (@finalize_retained_certificate
+               Validator Payload Root Chunk MerkleProof Share Sig
+               FastCommitCert MvbaCert _
                validators recover_proposals retained retained_state)
             as [[final_outputs final_state] final_sent] eqn:Hfinalize.
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -7886,7 +7920,7 @@ Section McpReactiveLivenessProofs.
       (sent : list (Validator * McpMessageT)) :
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -7968,7 +8002,7 @@ Section McpReactiveLivenessProofs.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate
@@ -8190,7 +8224,7 @@ Section McpReactiveLivenessProofs.
         destruct
           (@honest_net_handler
              Validator Payload Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _ _ _ _ _
+             FastCommitCert MvbaCert _ _ _ _ _ _
              validators phase_gap
              fallback_reencoded_chunk fallback_reencoded_merkle_proof
              decrypt_share recover_proposals fallback_decoded_root
@@ -8231,7 +8265,7 @@ Section McpReactiveLivenessProofs.
           (@honest_input_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _ _ _
-             validators recover_proposals
+             validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
@@ -8264,7 +8298,7 @@ Section McpReactiveLivenessProofs.
           (@honest_input_handler
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCert MvbaCert _ _ _
-             validators recover_proposals
+             validators decrypt_share recover_proposals
              sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate valid_mvba_input
              valid_mvba_certificate h inp st)
@@ -8414,7 +8448,7 @@ Section McpReactiveLivenessProofs.
     tn_state net me = McpHonestState st ->
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -8467,7 +8501,7 @@ Section McpReactiveLivenessProofs.
     tn_state net me = McpHonestState st ->
     @honest_net_handler
       Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _ _ _ _ _
+      FastCommitCert MvbaCert _ _ _ _ _ _
       validators phase_gap
       fallback_reencoded_chunk fallback_reencoded_merkle_proof
       decrypt_share recover_proposals fallback_decoded_root
@@ -12944,7 +12978,7 @@ Section McpReactiveLivenessProofs.
       tp_body p =
         MMsgFallbackCommitVote
           (mcp_liveness_fallback_commit_vote_for
-             sign_fallback_entry sign_commit_entries
+             decrypt_share sign_fallback_entry sign_commit_entries
              s (metablock_entries mb) sender) /\
       callback_start <= tp_sent_at p /\
       tp_sent_at p <= callback_deadline.
@@ -13114,7 +13148,7 @@ Section McpReactiveLivenessProofs.
     set
       (vote :=
          (mcp_liveness_fallback_commit_vote_for
-            sign_fallback_entry sign_commit_entries
+            decrypt_share sign_fallback_entry sign_commit_entries
             s (metablock_entries mb) sender)).
     set (vote_msg := (MMsgFallbackCommitVote vote : McpMessageT)).
     assert
@@ -13239,7 +13273,7 @@ Section McpReactiveLivenessProofs.
       tp_body p =
         MMsgFallbackCommitVote
           (mcp_liveness_fallback_commit_vote_for
-             sign_fallback_entry sign_commit_entries
+             decrypt_share sign_fallback_entry sign_commit_entries
              s (metablock_entries mb) sender) /\
       callback_start <= tp_sent_at p /\
       te_time ev <= delivery_cutoff.
@@ -13404,7 +13438,8 @@ Section McpReactiveLivenessProofs.
       tp_body p =
         MMsgFallbackCommitVote
           (mcp_liveness_fallback_commit_vote_for
-             sign_fallback_entry sign_commit_entries s entries sender) /\
+             decrypt_share sign_fallback_entry sign_commit_entries
+             s entries sender) /\
       callback_start <= tp_sent_at p.
 
   (**
@@ -13818,7 +13853,7 @@ Section McpReactiveLivenessProofs.
     set
       (incoming :=
          mcp_liveness_fallback_commit_vote_for
-           sign_fallback_entry sign_commit_entries
+           decrypt_share sign_fallback_entry sign_commit_entries
            s entries latest_sender).
     assert
       (Havailable :
@@ -13865,7 +13900,7 @@ Section McpReactiveLivenessProofs.
         assert
           (Hvote_eq :
             mcp_liveness_fallback_commit_vote_for
-              sign_fallback_entry sign_commit_entries
+              decrypt_share sign_fallback_entry sign_commit_entries
               s entries latest_sender = incoming).
         {
           subst incoming entries.
@@ -13873,7 +13908,7 @@ Section McpReactiveLivenessProofs.
         }
         exists
           (mcp_liveness_fallback_commit_vote_for
-             sign_fallback_entry sign_commit_entries
+             decrypt_share sign_fallback_entry sign_commit_entries
              s entries latest_sender).
         split.
         {
@@ -13903,7 +13938,7 @@ Section McpReactiveLivenessProofs.
             valid_fallback_commit_vote
               sign_fallback_entry sign_commit_entries v
               (mcp_liveness_fallback_commit_vote_for
-                 sign_fallback_entry sign_commit_entries
+                 decrypt_share sign_fallback_entry sign_commit_entries
                  s entries v) = true).
         {
           apply mcp_liveness_fallback_commit_vote_for_valid.
@@ -13930,7 +13965,7 @@ Section McpReactiveLivenessProofs.
             mcp_liveness_fallback_commit_vote_present
               s
               (mcp_liveness_fallback_commit_vote_for
-                 sign_fallback_entry sign_commit_entries
+                 decrypt_share sign_fallback_entry sign_commit_entries
                  s entries v)
               st_before).
         {
@@ -13941,7 +13976,7 @@ Section McpReactiveLivenessProofs.
                (ev_later:=latest)
                (vote:=
                   mcp_liveness_fallback_commit_vote_for
-                    sign_fallback_entry sign_commit_entries
+                    decrypt_share sign_fallback_entry sign_commit_entries
                     s entries v)
                (bound:=delivery_cutoff) (pre_later:=pre)
                (post_later:=post)
@@ -13984,7 +14019,8 @@ Section McpReactiveLivenessProofs.
         }
         exists
           (mcp_liveness_fallback_commit_vote_for
-             sign_fallback_entry sign_commit_entries s entries v).
+             decrypt_share sign_fallback_entry sign_commit_entries
+             s entries v).
         split.
         {
           apply mcp_liveness_record_fallback_commit_vote_contains_old.
@@ -14040,7 +14076,7 @@ Section McpReactiveLivenessProofs.
            (local_clock (tp_dst p) (te_time latest))
            (tp_dst p) (tp_src p)
            (mcp_liveness_fallback_commit_vote_for
-              sign_fallback_entry sign_commit_entries
+              decrypt_share sign_fallback_entry sign_commit_entries
               s (metablock_entries mb) latest_sender)
            st_before (st':=st_after)
            (outs:=outputs) (sent:=sent)).
@@ -15033,7 +15069,8 @@ Section McpReactiveLivenessProofs.
             [_Hstate_after_open Hopen_handler]]].
         pose proof
           (mcp_liveness_honest_open_input_with_retained_certificate_completes
-             recover_proposals valid_mvba_input valid_mvba_certificate
+             decrypt_share recover_proposals
+             valid_mvba_input valid_mvba_certificate
              receiver
              (s:=target_slot)
              (st:=st_open) (st':=st_after_open)
@@ -15421,7 +15458,7 @@ Section McpReactiveLivenessProofs.
       active_participating (vote_message_slot vote) st_before = true /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -16584,7 +16621,7 @@ Section McpReactiveLivenessProofs.
       tn_state net_after (tp_dst p) = McpHonestState st_after /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -16859,7 +16896,7 @@ Section McpReactiveLivenessProofs.
         (Hhandler_vote :
           @honest_net_handler
             Validator Payload Root Chunk MerkleProof Share Sig
-            FastCommitCert MvbaCert _ _ _ _ _
+            FastCommitCert MvbaCert _ _ _ _ _ _
             validators phase_gap
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share recover_proposals fallback_decoded_root
@@ -16952,7 +16989,7 @@ Section McpReactiveLivenessProofs.
         (Hhandler_vote :
           @honest_net_handler
             Validator Payload Root Chunk MerkleProof Share Sig
-            FastCommitCert MvbaCert _ _ _ _ _
+            FastCommitCert MvbaCert _ _ _ _ _ _
             validators phase_gap
             fallback_reencoded_chunk fallback_reencoded_merkle_proof
             decrypt_share recover_proposals fallback_decoded_root
@@ -17304,7 +17341,7 @@ Section McpReactiveLivenessProofs.
       (exists original_src outputs sent,
         @honest_net_handler
           Validator Payload Root Chunk MerkleProof Share Sig
-          FastCommitCert MvbaCert _ _ _ _ _
+          FastCommitCert MvbaCert _ _ _ _ _ _
           validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
@@ -18339,7 +18376,7 @@ Section McpReactiveLivenessProofs.
         (buffered_mcp_message_slot buffered) st_before = true /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
