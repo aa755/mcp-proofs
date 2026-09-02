@@ -11984,8 +11984,13 @@ Section McpCadenceSafetyProofs.
             destruct Hin as [Hin | Hin].
             {
               destruct
-                (speculative_fast_output_on_new_share_quorum_only_speculative
-                   _ _ _ _ _ Hin) as [spec_pv Heq].
+                (@speculative_fast_output_on_new_share_quorum_only_speculative
+                   Validator Payload Root Chunk MerkleProof Share Sig _ _ _
+                   validators decrypt_share recover_proposals
+                   valid_fast_metablock valid_commit_vote
+                   (commit_vote_slot vote) (commit_vote_entries vote)
+                   (get_slot_state (commit_vote_slot vote) st) slot_state
+                   (MOutputCompleted slot_no) Hin) as [spec_pv Heq].
               subst; discriminate.
             }
             simpl in Hin.
@@ -11997,9 +12002,27 @@ Section McpCadenceSafetyProofs.
               (active_participating_slot_number_opened
                  (commit_vote_slot vote) st Hactive).
           }
-          inversion Hhandler; subst; simpl in Hin; contradiction.
+          inversion Hhandler; subst; clear Hhandler.
+          destruct
+            (@speculative_fast_output_on_new_share_quorum_only_speculative
+               Validator Payload Root Chunk MerkleProof Share Sig _ _ _
+               validators decrypt_share recover_proposals
+               valid_fast_metablock valid_commit_vote
+               (commit_vote_slot vote) (commit_vote_entries vote)
+               (get_slot_state (commit_vote_slot vote) st) slot_state
+               (MOutputCompleted slot_no) Hin) as [spec_pv Heq].
+          subst; discriminate.
         }
-        inversion Hhandler; subst; simpl in Hin; contradiction.
+        inversion Hhandler; subst; clear Hhandler.
+        destruct
+          (@speculative_fast_output_on_new_share_quorum_only_speculative
+             Validator Payload Root Chunk MerkleProof Share Sig _ _ _
+             validators decrypt_share recover_proposals
+             valid_fast_metablock valid_commit_vote
+             (commit_vote_slot vote) (commit_vote_entries vote)
+             (get_slot_state (commit_vote_slot vote) st) slot_state
+             (MOutputCompleted slot_no) Hin) as [spec_pv Heq].
+        subst; discriminate.
       }
       inversion Hhandler; subst; simpl in Hin; contradiction.
     }
