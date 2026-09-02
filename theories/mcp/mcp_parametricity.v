@@ -56,15 +56,15 @@ Section McpParametricity.
   Let ChunkMessageT (Sig : Type) : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT (Sig : Type) : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let MetaBlockT (Sig : Type) : Type :=
     @MetaBlock Validator Root Sig.
   Let CommitVoteRecordT (Sig : Type) : Type :=
-    @CommitVoteRecord Validator Root Sig.
+    @CommitVoteRecord Validator Root Share Sig.
   Let FallbackPathVoteRecordT (Sig : Type) : Type :=
     @FallbackPathVoteRecord Validator Sig.
   Let FallbackCommitVoteRecordT (Sig : Type) : Type :=
-    @FallbackCommitVoteRecord Validator Root Sig.
+    @FallbackCommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT (Sig : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let BufferedMcpMessageT (Sig : Type) : Type :=
@@ -148,8 +148,6 @@ Section McpParametricity.
     vote_message_chunks_R :
       Forall2 (@ChunkMessage_R SigA SigB Sig_R)
         (vote_message_chunks voteA) (vote_message_chunks voteB);
-    vote_message_share_R :
-      vote_message_share voteA = vote_message_share voteB;
   }.
 
   Definition option_sig_R
@@ -256,6 +254,8 @@ Section McpParametricity.
     commit_vote_signature_R :
       Sig_R (commit_vote_signature voteA)
         (commit_vote_signature voteB);
+    commit_vote_share_R :
+      commit_vote_share voteA = commit_vote_share voteB;
   }.
 
   Record FallbackVoteMessage_R
@@ -295,6 +295,9 @@ Section McpParametricity.
       Sig_R
         (fallback_commit_vote_entries_signature voteA)
         (fallback_commit_vote_entries_signature voteB);
+    fallback_commit_vote_share_R :
+      fallback_commit_vote_share voteA =
+      fallback_commit_vote_share voteB;
   }.
 
   Inductive BufferedMcpMessage_R
@@ -1227,9 +1230,9 @@ Section McpParametricity.
           @VoteMessage_R Sig Sig SignatureSafe_R voteA voteB ->
           voteA = voteB.
       Proof.
-        intros [slotA voterA entriesA chunksA shareA]
-          [slotB voterB entriesB chunksB shareB] Hrel.
-        destruct Hrel as [Hslot Hvoter Hentries Hchunks Hshare].
+        intros [slotA voterA entriesA chunksA]
+          [slotB voterB entriesB chunksB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hentries Hchunks].
         simpl in *.
         pose proof
           (@forall2_eq_from_rel_eq
@@ -1346,9 +1349,9 @@ Section McpParametricity.
           @CommitVoteRecord_R Sig Sig SignatureSafe_R voteA voteB ->
           voteA = voteB.
       Proof.
-        intros [slotA voterA entriesA sigA]
-          [slotB voterB entriesB sigB] Hrel.
-        destruct Hrel as [Hslot Hvoter Hentries Hsig].
+        intros [slotA voterA entriesA sigA shareA]
+          [slotB voterB entriesB sigB shareB] Hrel.
+        destruct Hrel as [Hslot Hvoter Hentries Hsig Hshare].
         simpl in *.
         destruct Hsig as [Hsig _].
         subst.
@@ -1380,10 +1383,10 @@ Section McpParametricity.
           @FallbackCommitVoteRecord_R Sig Sig SignatureSafe_R voteA voteB ->
           voteA = voteB.
       Proof.
-        intros [slotA voterA entriesA domain_sigA entries_sigA]
-          [slotB voterB entriesB domain_sigB entries_sigB] Hrel.
+        intros [slotA voterA entriesA domain_sigA entries_sigA shareA]
+          [slotB voterB entriesB domain_sigB entries_sigB shareB] Hrel.
         destruct Hrel as
-          [Hslot Hvoter Hentries Hdomain_sig Hentries_sig].
+          [Hslot Hvoter Hentries Hdomain_sig Hentries_sig Hshare].
         simpl in *.
         destruct Hdomain_sig as [Hdomain_sig _].
         destruct Hentries_sig as [Hentries_sig _].

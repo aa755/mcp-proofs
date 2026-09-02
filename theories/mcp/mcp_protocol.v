@@ -11,11 +11,12 @@
   The model includes the protocol phases from the paper:
 
   - proposer dissemination sends one chunk per validator at the slot start;
-  - deadline voting broadcasts one signed entry per proposer plus chunks and a
-    decryption share;
+  - deadline voting broadcasts one signed entry per proposer plus chunks;
   - the fast path forms fast meta-blocks and fast commit certificates;
   - the fallback path broadcasts fallback votes, redisseminates chunks for
     decoded positive fallback entries, and accepts MVBA commit certificates;
+  - a validator releases its slot-key share only in a commit vote, after a
+    fast meta-block or certified MVBA decision has fixed the slot entries;
   - successful commitment emits an externally visible finalization output and,
     when append-order permits, a log output.
 
@@ -144,8 +145,6 @@ Section McpProtocol.
     vote_message_entries : list SignedEntry;
     (* Chunks backing the positive entries. *)
     vote_message_chunks : list ChunkMessage;
-    (* Slot-key extraction share released at the deadline. *)
-    vote_message_share : Share;
   }.
 
   #[global] Instance vote_message_eq_decision : EqDecision VoteMessage.
@@ -247,6 +246,8 @@ Section McpProtocol.
     commit_vote_entries : list Entry;
     (* Signature over the commit-tagged entries. *)
     commit_vote_signature : Sig;
+    (* Validated slot-key share released only after the entries are fixed. *)
+    commit_vote_share : Share;
   }.
 
   #[global] Instance commit_vote_record_eq_decision :
@@ -267,6 +268,8 @@ Section McpProtocol.
     fallback_commit_vote_domain_signature : Sig;
     (* Existing commit-domain signature binding the exact entry vector. *)
     fallback_commit_vote_entries_signature : Sig;
+    (* Validated slot-key share released after the certified MVBA decision. *)
+    fallback_commit_vote_share : Share;
   }.
 
   #[global] Instance fallback_commit_vote_record_eq_decision :
@@ -356,6 +359,34 @@ Section McpProtocol.
   *)
   Variable valid_mvba_input : MetaBlock -> bool.
   Variable valid_mvba_certificate : MetaBlock -> MvbaCert -> bool.
+
+  (**
+    A valid commit vote carries the canonical slot-key share of its signer.
+    The model abstracts away malformed share encodings: a commit vote that
+    fails its verifier releases no usable share, while a valid vote releases
+    the unique share identified by its signer and slot.  This keeps the
+    cryptographic representation abstract without treating first-round votes
+    as key-share releases.
+  *)
+  Definition usable_fast_commit_vote_share
+      (claimed_voter : Validator) (vote : CommitVoteRecord) : option Share :=
+    if valid_commit_vote claimed_voter vote &&
+       bool_decide
+         (commit_vote_share vote =
+          decrypt_share claimed_voter (commit_vote_slot vote))
+    then Some (commit_vote_share vote)
+    else None.
+
+  (** Fallback commit votes use the same canonical slot-key share. *)
+  Definition usable_fallback_commit_vote_share
+      (claimed_voter : Validator) (vote : FallbackCommitVoteRecord)
+      : option Share :=
+    if valid_fallback_commit_vote claimed_voter vote &&
+       bool_decide
+         (fallback_commit_vote_share vote =
+          decrypt_share claimed_voter (fallback_commit_vote_slot vote))
+    then Some (fallback_commit_vote_share vote)
+    else None.
 
   Variable try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock.
   Variable try_fast_commit_certificate :
@@ -1599,7 +1630,8 @@ Section McpProtocol.
             mkFallbackCommitVoteRecord
               s me entries
               (sign_fallback_entry me (fallback_commit_marker me s))
-              (sign_commit_entries me s entries) in
+              (sign_commit_entries me s entries)
+              (decrypt_share me s) in
           (* The vote is deliberately not inserted here.  It is broadcast to
              every validator, including [me], and the ordinary message handler
              records and aggregates it on delivery.  Inserting it here without
@@ -1665,11 +1697,11 @@ Section McpProtocol.
   Definition vote_message_for
       (me : Validator) (s : SlotT) (slot_state : McpSlotState)
       : VoteMessage :=
+    let _share_is_withheld := decrypt_share me s in
     mkVoteMessage
       s me
       (signed_entries_for_vote me s (mss_vote_chunks slot_state))
-      (chunks_for_vote me s (mss_vote_chunks slot_state))
-      (decrypt_share me s).
+      (chunks_for_vote me s (mss_vote_chunks slot_state)).
 
   Fixpoint lookup_evidence
       (proposer : Validator) (evidence : list (Validator * Evidence))
@@ -2206,6 +2238,69 @@ Section McpProtocol.
             commit_vote_voter old = commit_vote_voter vote))
       votes.
 
+  (**
+    Whether the locally accepted fast commit votes contain [f+1] distinct
+    registered signers for one fixed entry vector.  Each matching valid vote
+    represents one usable slot-key share through
+    [usable_fast_commit_vote_share].
+    The ordinary commit certificate still requires [2f+1] votes.
+  *)
+  Definition fast_commit_share_quorum_reached
+      (s : SlotT) (entries : list Entry)
+      (votes : list CommitVoteRecord) : bool :=
+    bool_decide
+      (mcp_fallback_qc_size <=
+       length
+         (List.filter
+            (fun vote =>
+               validator_member (commit_vote_voter vote) &&
+               bool_decide (commit_vote_slot vote = s) &&
+               bool_decide (commit_vote_entries vote = entries) &&
+               valid_commit_vote (commit_vote_voter vote) vote &&
+               bool_decide
+                 (commit_vote_share vote =
+                  decrypt_share
+                    (commit_vote_voter vote) (commit_vote_slot vote)))
+            votes)).
+
+  (**
+    Produce the paper's speculative result only after both prerequisites are
+    present locally: a valid fast meta-block fixes every entry, and [f+1]
+    valid fast commit votes release enough distinct slot-key shares to recover
+    the encrypted proposals.
+  *)
+  Definition speculative_fast_output_if_ready
+      (s : SlotT) (mb : MetaBlock) (slot_state : McpSlotState)
+      : list McpOutput :=
+    let entries := metablock_entries mb in
+    if bool_decide
+         (metablock_slot mb = s /\ valid_fast_metablock mb = true) &&
+       fast_commit_share_quorum_reached
+         s entries (mss_commit_votes slot_state)
+    then [MOutputSpeculative (recover_proposals s entries)]
+    else [].
+
+  (**
+    A commit-vote delivery triggers speculative recovery exactly when it is
+    the delivery that first raises a matching share count to [f+1].  If the
+    shares arrived before the fast meta-block, the first fast-meta-block
+    transition performs the symmetric check in [process_fast_metablock].
+  *)
+  Definition speculative_fast_output_on_new_share_quorum
+      (s : SlotT) (entries : list Entry)
+      (before after : McpSlotState) : list McpOutput :=
+    if fast_commit_share_quorum_reached
+         s entries (mss_commit_votes before)
+    then []
+    else
+      match fast_metablock_from_evidence s (mss_evidence after) with
+      | Some mb =>
+          if bool_decide (metablock_entries mb = entries)
+          then speculative_fast_output_if_ready s mb after
+          else []
+      | None => []
+      end.
+
   Definition fallback_commit_vote_seen
       (vote : FallbackCommitVoteRecord)
       (votes : list FallbackCommitVoteRecord) : bool :=
@@ -2583,18 +2678,22 @@ Section McpProtocol.
           mss_finalized := mss_finalized slot_state;
         |} in
       let sent_fast_block := broadcast (MMsgFastBlock s mb) in
-      let speculative :=
-        [MOutputSpeculative (recover_proposals s (metablock_entries mb))] in
       if bool_decide (mss_path_vote slot_state = PathVoteNone)
       then
         let entries := metablock_entries mb in
         let vote :=
           mkCommitVoteRecord
-            s me entries (sign_commit_entries me s entries) in
-        (set_path_vote_fast (record_commit_vote vote slot_state),
-         speculative,
+            s me entries (sign_commit_entries me s entries)
+            (decrypt_share me s) in
+        let slot_state' :=
+          set_path_vote_fast (record_commit_vote vote slot_state) in
+        (slot_state',
+         speculative_fast_output_if_ready s mb slot_state',
          sent_fast_block ++ broadcast (MMsgCommitVote vote))
-      else (slot_state, speculative, sent_fast_block)
+      else
+        (slot_state,
+         speculative_fast_output_if_ready s mb slot_state,
+         sent_fast_block)
     else (slot_state, [], []).
 
   Definition process_fast_metablock_and_due_mvba
@@ -2696,11 +2795,17 @@ Section McpProtocol.
         if bool_decide
              (validator_member (commit_vote_voter vote) = true /\
               valid_commit_vote (commit_vote_voter vote) vote = true /\
+              commit_vote_share vote =
+                decrypt_share
+                  (commit_vote_voter vote) (commit_vote_slot vote) /\
               active_participating s st = true /\
               commit_vote_seen
                 vote (mss_commit_votes slot_state0) = false)
         then
           let slot_state := record_commit_vote vote slot_state0 in
+          let speculative :=
+            speculative_fast_output_on_new_share_quorum
+              s (commit_vote_entries vote) slot_state0 slot_state in
           match
             try_fast_commit_certificate
               s (commit_vote_entries vote) (mss_commit_votes slot_state)
@@ -2714,11 +2819,13 @@ Section McpProtocol.
               let retained :=
                 RetainedFastCommitCertificate
                   s entries cert in
-              finalize_retained_certificate
-                retained (remember_finalization_certificate retained st')
-            else ([], st', [])
+              let '(outputs, st'', sent) :=
+                finalize_retained_certificate
+                  retained (remember_finalization_certificate retained st') in
+              (speculative ++ outputs, st'', sent)
+            else (speculative, st', [])
           | None =>
-              ([], put_slot_state s slot_state st, [])
+              (speculative, put_slot_state s slot_state st, [])
           end
         else
           let st' :=
@@ -2726,6 +2833,9 @@ Section McpProtocol.
               (bool_decide
                  (validator_member (commit_vote_voter vote) = true /\
                   valid_commit_vote (commit_vote_voter vote) vote = true /\
+                  commit_vote_share vote =
+                    decrypt_share
+                      (commit_vote_voter vote) (commit_vote_slot vote) /\
                   active_participating s st = false))
               s src (BufferedCommitVote vote) st in
           ([], st', [])
@@ -2780,6 +2890,10 @@ Section McpProtocol.
              (validator_member (fallback_commit_vote_voter vote) = true /\
               valid_fallback_commit_vote
                 (fallback_commit_vote_voter vote) vote = true /\
+              fallback_commit_vote_share vote =
+                decrypt_share
+                  (fallback_commit_vote_voter vote)
+                  (fallback_commit_vote_slot vote) /\
               active_participating s st = true)
         then
           (* Recording is idempotent, but aggregation is deliberately
@@ -2813,6 +2927,10 @@ Section McpProtocol.
                     (fallback_commit_vote_voter vote) = true /\
                   valid_fallback_commit_vote
                     (fallback_commit_vote_voter vote) vote = true /\
+                  fallback_commit_vote_share vote =
+                    decrypt_share
+                      (fallback_commit_vote_voter vote)
+                      (fallback_commit_vote_slot vote) /\
                   active_participating s st = false))
               s src (BufferedFallbackCommitVote vote) st in
           ([], st', [])
