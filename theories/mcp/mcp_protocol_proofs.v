@@ -8831,7 +8831,6 @@ Section McpNetHandlerProofs.
     SlotT -> list EntryT -> FastCommitCert -> bool.
   Variable valid_fallback_vote : Validator -> FallbackVoteMessageT -> bool.
   Variable valid_mvba_input : MetaBlockT -> bool.
-  Variable valid_mvba_certificate : MetaBlockT -> MvbaCert -> bool.
   Variable try_fast_metablock :
     SlotT -> list VoteMessageT -> option MetaBlockT.
   Variable try_fast_commit_certificate :
