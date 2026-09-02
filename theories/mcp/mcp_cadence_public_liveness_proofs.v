@@ -65,10 +65,10 @@ Section CadencePublicLiveness.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let FastCommitCertT : Type := list CommitVoteRecordT.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpLocalStateT : Type :=
@@ -1234,8 +1234,9 @@ Section CadencePublicLiveness.
     cadence_valid_fast_metablock mb = true ->
     metablock_slot mb = s ->
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       cadence_validator_sign_commit_entries
+      cadence_valid_fast_metablock cadence_valid_commit_vote
       me s mb slot_state = (slot_state', outputs, sent) ->
     cadence_slot_harvested_evidence_valid s slot_state ->
     cadence_slot_harvested_evidence_valid s slot_state'.
@@ -1306,9 +1307,10 @@ Section CadencePublicLiveness.
     cadence_valid_fast_metablock mb = true ->
     metablock_slot mb = s ->
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       cadence_validator_sign_commit_entries
-      cadence_valid_fast_metablock cadence_valid_mvba_input
+      cadence_valid_fast_metablock cadence_valid_commit_vote
+      cadence_valid_mvba_input
       cadence_try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
     cadence_slot_harvested_evidence_valid s slot_state ->
@@ -1318,7 +1320,9 @@ Section CadencePublicLiveness.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals cadence_validator_sign_commit_entries
+         validators decrypt_share recover_proposals
+         cadence_validator_sign_commit_entries
+         cadence_valid_fast_metablock cadence_valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -1706,7 +1710,7 @@ Section CadencePublicLiveness.
 
   Lemma cadence_record_fallback_commit_vote_preserves_harvested_evidence
       (vote :
-        @FallbackCommitVoteRecord Validator Root Sig)
+        @FallbackCommitVoteRecord Validator Root Share Sig)
       (s : SlotT)
       (slot_state :
         @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
@@ -1819,7 +1823,7 @@ Section CadencePublicLiveness.
   Lemma cadence_remember_finalization_preserves_harvested_evidence
       (cert :
         @RetainedFinalizationCertificate
-          Validator Root Sig FastCommitCertT)
+          Validator Root Share Sig FastCommitCertT)
       (st :
         @McpLocalState Validator Payload Root Chunk MerkleProof
           Share Sig FastCommitCertT) :
@@ -1835,7 +1839,7 @@ Section CadencePublicLiveness.
   Lemma cadence_finalize_retained_preserves_harvested_evidence
       (cert :
         @RetainedFinalizationCertificate
-          Validator Root Sig FastCommitCertT)
+          Validator Root Share Sig FastCommitCertT)
       (st st' :
         @McpLocalState Validator Payload Root Chunk MerkleProof
           Share Sig FastCommitCertT)
@@ -2314,9 +2318,10 @@ Section CadencePublicLiveness.
       apply bool_decide_eq_true_1 in Hmb_slot.
       destruct
         (process_fast_metablock_and_due_mvba
-           validators phase_gap recover_proposals
+           validators phase_gap decrypt_share recover_proposals
            cadence_validator_sign_commit_entries
-           cadence_valid_fast_metablock cadence_valid_mvba_input
+           cadence_valid_fast_metablock cadence_valid_commit_vote
+           cadence_valid_mvba_input
            cadence_try_fallback_metablock
            me now s mb slot_state)
         as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
@@ -2348,9 +2353,10 @@ Section CadencePublicLiveness.
       destruct Hguard as [Hvalid [Hslot _Hactive]].
       destruct
         (process_fast_metablock_and_due_mvba
-           validators phase_gap recover_proposals
+           validators phase_gap decrypt_share recover_proposals
            cadence_validator_sign_commit_entries
-           cadence_valid_fast_metablock cadence_valid_mvba_input
+           cadence_valid_fast_metablock cadence_valid_commit_vote
+           cadence_valid_mvba_input
            cadence_try_fallback_metablock
            me now fast_s fast_mb (get_slot_state fast_s st))
         as [[fast_state fast_outputs] fast_sent] eqn:Hprocess.
@@ -2422,7 +2428,7 @@ Section CadencePublicLiveness.
       }
       remember
         (@RetainedFastCommitCertificate
-           Validator Root Sig FastCommitCertT
+           Validator Root Share Sig FastCommitCertT
            s (commit_vote_entries commit_vote) cert)
         as retained.
       remember
@@ -2459,7 +2465,7 @@ Section CadencePublicLiveness.
       }
       remember
         (@RetainedFastCommitCertificate
-           Validator Root Sig FastCommitCertT
+           Validator Root Share Sig FastCommitCertT
            fast_commit_s fast_commit_entries fast_commit_cert)
         as retained.
       remember (remember_finalization_certificate retained st) as retained_state.
@@ -2608,7 +2614,7 @@ Section CadencePublicLiveness.
       }
       remember
         (@RetainedFallbackCommitCertificate
-           Validator Root Sig FastCommitCertT
+           Validator Root Share Sig FastCommitCertT
            s (fallback_commit_vote_entries fallback_commit_vote) cert)
         as retained.
       remember
@@ -2648,7 +2654,7 @@ Section CadencePublicLiveness.
       }
       remember
         (@RetainedFallbackCommitCertificate
-           Validator Root Sig FastCommitCertT
+           Validator Root Share Sig FastCommitCertT
            fallback_commit_s fallback_commit_entries fallback_commit_cert)
         as retained.
       remember (remember_finalization_certificate retained st) as retained_state.
@@ -2849,9 +2855,10 @@ Section CadencePublicLiveness.
         {
           destruct
             (process_fast_metablock_and_due_mvba
-               validators phase_gap recover_proposals
+               validators phase_gap decrypt_share recover_proposals
                cadence_validator_sign_commit_entries
-               cadence_valid_fast_metablock cadence_valid_mvba_input
+               cadence_valid_fast_metablock cadence_valid_commit_vote
+               cadence_valid_mvba_input
                cadence_try_fallback_metablock
                me now msg_slot mb slot_state)
             as [[slot_state_after fast_outputs] fast_sent]
@@ -2918,9 +2925,10 @@ Section CadencePublicLiveness.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              cadence_validator_sign_commit_entries
-             cadence_valid_fast_metablock cadence_valid_mvba_input
+             cadence_valid_fast_metablock cadence_valid_commit_vote
+             cadence_valid_mvba_input
              cadence_try_fallback_metablock
              me now fast_slot mb (get_slot_state fast_slot st))
           as [[slot_state_after fast_outputs] fast_sent] eqn:Hprocess.
@@ -3001,7 +3009,7 @@ Section CadencePublicLiveness.
         set
           (retained :=
              @RetainedFastCommitCertificate
-               Validator Root Sig FastCommitCertT
+               Validator Root Share Sig FastCommitCertT
                qc_slot entries cert) in *.
         destruct (active_participating qc_slot st).
         {
@@ -3160,7 +3168,7 @@ Section CadencePublicLiveness.
         set
           (retained :=
              @RetainedFallbackCommitCertificate
-               Validator Root Sig FastCommitCertT
+               Validator Root Share Sig FastCommitCertT
                fallback_qc_slot fallback_entries fallback_cert) in *.
         destruct (active_participating fallback_qc_slot st).
         {

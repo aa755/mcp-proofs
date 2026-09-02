@@ -163,7 +163,7 @@ Section PrefixAgreementCounterexample.
 
   Definition audit_fallback_decoded_root
       (_me : bool) (_slot : @Slot bool) (_proposer : bool)
-      (_votes : list (@VoteMessage bool bool bool bool bool bool))
+      (_votes : list (@VoteMessage bool bool bool bool bool))
       (_chunks : list (@ChunkMessage bool bool bool bool bool))
       : option (bool * bool) :=
     None.
@@ -189,14 +189,14 @@ Section PrefixAgreementCounterexample.
 
   Definition audit_valid_vote_message
       (_validator : bool)
-      (_vote : @VoteMessage bool bool bool bool bool bool) : bool := false.
+      (_vote : @VoteMessage bool bool bool bool bool) : bool := false.
 
   Definition audit_valid_fast_metablock
       (_mb : @MetaBlock bool bool bool) : bool := false.
 
   Definition audit_valid_commit_vote
       (_validator : bool)
-      (_vote : @CommitVoteRecord bool bool bool) : bool := false.
+      (_vote : @CommitVoteRecord bool bool bool bool) : bool := false.
 
   Definition audit_valid_fast_commit_certificate
       (_slot : @Slot bool) (_entries : list (@Entry bool bool))
@@ -214,12 +214,12 @@ Section PrefixAgreementCounterexample.
 
   Definition audit_try_fast_metablock
       (_slot : @Slot bool)
-      (_votes : list (@VoteMessage bool bool bool bool bool bool))
+      (_votes : list (@VoteMessage bool bool bool bool bool))
       : option (@MetaBlock bool bool bool) := None.
 
   Definition audit_try_fast_commit_certificate
       (_slot : @Slot bool) (_entries : list (@Entry bool bool))
-      (_votes : list (@CommitVoteRecord bool bool bool))
+      (_votes : list (@CommitVoteRecord bool bool bool bool))
       : option bool := None.
 
   Definition audit_try_fallback_metablock
@@ -1177,18 +1177,18 @@ Section PrefixAgreementCounterexample.
   Definition audit_commit_entry : @Entry bool bool :=
     mkEntry audit_slot1 true None.
 
-  Definition audit_commit_vote_true : @CommitVoteRecord bool bool bool :=
+  Definition audit_commit_vote_true : @CommitVoteRecord bool bool bool bool :=
     mkCommitVoteRecord audit_slot1 true [audit_commit_entry] true.
 
   Definition audit_duplicate_commit_votes :
-      list (@CommitVoteRecord bool bool bool) :=
+      list (@CommitVoteRecord bool bool bool bool) :=
     [audit_commit_vote_true; audit_commit_vote_true].
 
   Definition audit_raw_length_quorum {A : Type} (xs : list A) : Prop :=
     (2 * length audit_validators) / 3 + 1 <= length xs.
 
   Definition audit_distinct_commit_voters
-      (votes : list (@CommitVoteRecord bool bool bool)) : Prop :=
+      (votes : list (@CommitVoteRecord bool bool bool bool)) : Prop :=
     List.NoDup (List.map commit_vote_voter votes).
 
   Lemma audit_duplicate_cells_are_not_distinct_voter_quorum :
