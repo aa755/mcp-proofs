@@ -17438,7 +17438,7 @@ Section CadencePublicLiveness.
       @cadence_honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCertT MvbaCert _ _ _
-        validators recover_proposals
+        validators decrypt_share recover_proposals
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
         cadence_valid_fast_commit_certificate
@@ -17560,7 +17560,7 @@ Section CadencePublicLiveness.
       cbn in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -17594,7 +17594,7 @@ Section CadencePublicLiveness.
       cbn in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -17718,7 +17718,7 @@ Section CadencePublicLiveness.
       @cadence_honest_input_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCertT MvbaCert _ _ _
-        validators recover_proposals
+        validators decrypt_share recover_proposals
         cadence_validator_sign_fallback_entry
         cadence_validator_sign_commit_entries
         cadence_valid_fast_commit_certificate
@@ -17845,7 +17845,7 @@ Section CadencePublicLiveness.
       cbn in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -17884,7 +17884,7 @@ Section CadencePublicLiveness.
       cbn in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -25762,7 +25762,7 @@ Section CadencePublicLiveness.
         conductor_config previous_pairs +
       acs_conductor_readiness_threshold conductor_config - 1 ->
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -25791,7 +25791,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -25808,7 +25808,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -26558,7 +26558,7 @@ Section CadencePublicLiveness.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -26579,7 +26579,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -26595,7 +26595,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -28362,7 +28362,7 @@ Section CadencePublicLiveness.
     slot_schedule_deadlines_monotone
       (acs_slot_at conductor_config) ->
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -28386,7 +28386,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -28403,7 +28403,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -33038,7 +33038,7 @@ Section CadencePublicLiveness.
         @honest_input_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCertT MvbaCert _ _ _
-          validators recover_proposals
+          validators decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -33048,7 +33048,7 @@ Section CadencePublicLiveness.
       exact
         (cadence_open_chorus_slot_as_input_handler
            validators network_delta phase_gap clock_epsilon
-           recover_proposals cadence_validator_sign_fallback_entry
+           decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me opened chorus
@@ -33059,7 +33059,7 @@ Section CadencePublicLiveness.
       (@mcp_honest_input_handler_open_log_output
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCertT MvbaCert _ _ _
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -33492,7 +33492,8 @@ Section CadencePublicLiveness.
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCertT MvbaCert _ _ _
                  validators network_delta phase_gap clock_epsilon
-                 recover_proposals cadence_validator_sign_fallback_entry
+                 decrypt_share recover_proposals
+                 cadence_validator_sign_fallback_entry
                  cadence_validator_sign_commit_entries
                  cadence_valid_fast_commit_certificate cadence_valid_mvba_input
                  valid_mvba_certificate conductor_config me target_slot_no rest
@@ -33528,7 +33529,8 @@ Section CadencePublicLiveness.
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCertT MvbaCert _ _ _
                  validators network_delta phase_gap clock_epsilon
-                 recover_proposals cadence_validator_sign_fallback_entry
+                 decrypt_share recover_proposals
+                 cadence_validator_sign_fallback_entry
                  cadence_validator_sign_commit_entries
                  cadence_valid_fast_commit_certificate cadence_valid_mvba_input
                  valid_mvba_certificate conductor_config me target_slot_no rest
@@ -33598,7 +33600,7 @@ Section CadencePublicLiveness.
           @honest_input_handler
             Validator Payload Root Chunk MerkleProof Share Sig
             FastCommitCertT MvbaCert _ _ _
-            validators recover_proposals
+            validators decrypt_share recover_proposals
             cadence_validator_sign_fallback_entry
             cadence_validator_sign_commit_entries
             cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -33609,7 +33611,8 @@ Section CadencePublicLiveness.
         exact
           (cadence_open_chorus_slot_as_input_handler
              validators network_delta phase_gap clock_epsilon
-             recover_proposals cadence_validator_sign_fallback_entry
+             decrypt_share recover_proposals
+             cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate cadence_valid_mvba_input
              valid_mvba_certificate
@@ -33640,7 +33643,7 @@ Section CadencePublicLiveness.
           (@mcp_honest_input_handler_open_resolved_log_contains
              Validator Payload Root Chunk MerkleProof Share Sig
              FastCommitCertT MvbaCert _ _ _
-             validators recover_proposals
+             validators decrypt_share recover_proposals
              cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -33652,7 +33655,7 @@ Section CadencePublicLiveness.
       pose proof
         (cadence_open_chorus_slot_log_output_extends_state
            validators network_delta phase_gap clock_epsilon
-           recover_proposals cadence_validator_sign_fallback_entry
+           decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate
@@ -34298,7 +34301,7 @@ Section CadencePublicLiveness.
         @honest_input_handler
           Validator Payload Root Chunk MerkleProof Share Sig
           FastCommitCertT MvbaCert _ _ _
-          validators recover_proposals
+          validators decrypt_share recover_proposals
           cadence_validator_sign_fallback_entry
           cadence_validator_sign_commit_entries
           cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -34308,7 +34311,7 @@ Section CadencePublicLiveness.
       exact
         (cadence_open_chorus_slot_as_input_handler
            validators network_delta phase_gap clock_epsilon
-           recover_proposals cadence_validator_sign_fallback_entry
+           decrypt_share recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
            valid_mvba_certificate me opened chorus
@@ -34804,6 +34807,24 @@ Section CadencePublicLiveness.
     split; [exact Hlog | exact Hcontains].
   Qed.
 
+  Lemma cadence_public_speculative_output_completed_count
+      (s : SlotT) (entries : list EntryT)
+      (before after :
+        @McpSlotState Validator Root Chunk MerkleProof Share Sig) :
+    mcp_completed_output_count
+      (speculative_fast_output_on_new_share_quorum
+         validators decrypt_share recover_proposals
+         cadence_valid_fast_metablock cadence_valid_commit_vote
+         s entries before after) = 0.
+  Proof.
+    apply mcp_completed_output_count_zero_from_no_completed.
+    intros slot_no Hin.
+    apply speculative_fast_output_on_new_share_quorum_only_speculative
+      in Hin.
+    destruct Hin as [pv Heq].
+    discriminate Heq.
+  Qed.
+
   Lemma cadence_public_mcp_net_handler_completed_output_count_le_one
       (now : LocalTime) (me src : Validator)
       (msg : @McpMessage
@@ -34862,8 +34883,11 @@ Section CadencePublicLiveness.
           destruct guard eqn:?; cbn in H
       | H : context [match ?value with _ => _ end] |- _ =>
           destruct value eqn:?; cbn in H
-      end;
-      try (inversion Hhandler; subst; cbn [mcp_completed_output_count]; lia).
+      end.
+    all: try (inversion Hhandler).
+    all: try rewrite mcp_completed_output_count_app.
+    all: try rewrite cadence_public_speculative_output_completed_count.
+    all: try (cbn [mcp_completed_output_count]; lia).
     all:
       enough (mcp_completed_output_count outputs = 0) by lia;
       apply mcp_completed_output_count_zero_from_no_completed;
@@ -34872,11 +34896,13 @@ Section CadencePublicLiveness.
       eapply mcp_honest_net_handler_completed_output_message_source
         in Hsource; [| exact Hhandler_source];
       destruct Hsource as
-        [[s [mb [cert Hsource]]]
+        [[source_s [source_mb [source_mvba_cert Hsource]]]
         | [[source_commit_vote Hsource]
-          | [[s [source_entries [source_cert Hsource]]]
+          | [[source_qc_s [source_entries [source_cert Hsource]]]
             | [[source_fallback_commit_vote Hsource]
-              | [s [source_entries [source_cert Hsource]]]]]]];
+              | [source_fallback_s
+                   [source_fallback_entries
+                     [source_fallback_cert Hsource]]]]]]];
       rewrite <- Heffective_msg in Hsource;
       discriminate.
   Qed.
@@ -34971,7 +34997,7 @@ Section CadencePublicLiveness.
       (sent : list (Validator * CadenceMessageT))
       (completed_slot : nat) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -34988,7 +35014,7 @@ Section CadencePublicLiveness.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCertT MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -35007,7 +35033,7 @@ Section CadencePublicLiveness.
       (@honest_input_handler
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCertT MvbaCert _ _ _
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -35169,7 +35195,7 @@ Section CadencePublicLiveness.
       cbn [cadence_input_handler] in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -35192,7 +35218,7 @@ Section CadencePublicLiveness.
       cbn [cadence_input_handler] in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -35798,7 +35824,7 @@ Section CadencePublicLiveness.
       cbn [cadence_input_handler] in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
@@ -35821,7 +35847,7 @@ Section CadencePublicLiveness.
       cbn [cadence_input_handler] in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate cadence_valid_mvba_input
