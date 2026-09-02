@@ -177,7 +177,12 @@
     agreement, log well-formedness, append-only growth, and cross-validator log
     consistency from the handlers.  The public assumptions are limited to the
     static validator/schedule configuration and the stated cryptography, data
-    availability, ACS, and MVBA interfaces.
+    availability, ACS, and MVBA interfaces.  It also proves
+    [cadence_initialized_honest_fast_share_release_causal] and
+    [cadence_initialized_honest_fallback_share_release_causal]: honest
+    decryption shares are emitted only after a complete fast meta-block or a
+    certified MVBA decision, respectively, has fixed the slot's entry vector.
+    These causal results use no clock or network assumptions.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
     [cadence_public_liveness_target_holds] and the combined
