@@ -1178,7 +1178,7 @@ Section PrefixAgreementCounterexample.
     mkEntry audit_slot1 true None.
 
   Definition audit_commit_vote_true : @CommitVoteRecord bool bool bool bool :=
-    mkCommitVoteRecord audit_slot1 true [audit_commit_entry] true.
+    mkCommitVoteRecord audit_slot1 true [audit_commit_entry] true true.
 
   Definition audit_duplicate_commit_votes :
       list (@CommitVoteRecord bool bool bool bool) :=
