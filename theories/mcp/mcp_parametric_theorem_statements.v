@@ -58,11 +58,11 @@ Section McpParametricTheoremStatements.
   Let ProposalT : Type := Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
   Let VoteMessageT (Sig0 : Type) : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig0.
+    @VoteMessage Validator Root Chunk MerkleProof Sig0.
   Let ChunkMessageT (Sig0 : Type) : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig0.
   Let CommitVoteRecordT (Sig0 : Type) : Type :=
-    @CommitVoteRecord Validator Root Sig0.
+    @CommitVoteRecord Validator Root Share Sig0.
   Let FallbackVoteMessageT (Sig0 : Type) : Type :=
     @FallbackVoteMessage Validator Root Sig0.
   Let MetaBlockT (Sig0 : Type) : Type :=
@@ -308,7 +308,7 @@ Section McpParametricTheoremStatements.
       Forall
         (fun vote =>
           @VoteMessage_R
-            Validator Root Chunk MerkleProof Share
+            Validator Root Chunk MerkleProof
             Sig Sig (mcp_signature_safe_R SignatureSafe) vote vote)
         votes ->
       try_fast_metablock s votes = Some mb ->
