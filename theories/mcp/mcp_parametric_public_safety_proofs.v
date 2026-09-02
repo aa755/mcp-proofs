@@ -3972,9 +3972,10 @@ Section McpParametricPublicSafetyProofs.
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outputs, sent) ->
     mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
     mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
@@ -3998,6 +3999,7 @@ Section McpParametricPublicSafetyProofs.
                  mcp_validator_sign_commit_entries
                    validator_private_key sign_commit_entries_with_key
                    me s (metablock_entries mb);
+               commit_vote_share := decrypt_share me s;
              |}
              (mss_commit_votes slot_state)) eqn:Hseen;
           simpl;
@@ -4023,10 +4025,11 @@ Section McpParametricPublicSafetyProofs.
       (outputs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
     mcp_slot_buffered_messages_sigs_safe tr t slot_state ->
     mcp_slot_buffered_messages_sigs_safe tr t slot_state'.
@@ -4035,9 +4038,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -5458,16 +5462,13 @@ Section McpParametricPublicSafetyProofs.
     intros Hvote Hsafe.
     unfold mcp_message_sigs_safe_for_vote_provenance_by_time in Hvote.
     inversion Hvote; subst.
-    match goal with
-    | Hrel : @FallbackCommitVoteRecord_R _ _ _ _ _ _ _ |- _ =>
-        unfold mcp_slot_fallback_commit_votes_sigs_safe;
-        unfold record_fallback_commit_vote;
-        destruct
-          (fallback_commit_vote_seen
-             vote (mss_fallback_commit_votes slot_state));
-        simpl;
-        [exact Hsafe | constructor; assumption]
-    end.
+    unfold mcp_slot_fallback_commit_votes_sigs_safe.
+    unfold record_fallback_commit_vote.
+    destruct
+      (fallback_commit_vote_seen
+         vote (mss_fallback_commit_votes slot_state));
+      simpl;
+      [exact Hsafe | constructor; assumption].
   Qed.
 
   Lemma mcp_record_fallback_commit_vote_preserves_slot_votes_sigs_safe
@@ -8290,9 +8291,10 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
       tr t slot_state ->
@@ -8329,9 +8331,10 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
       tr t slot_state ->
@@ -8368,9 +8371,10 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (MMsgFastBlock s mb) ->
@@ -8427,9 +8431,10 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
     mcp_slot_votes_vote_provenance_by_time tr t slot_state'.
@@ -8501,7 +8506,8 @@ Section McpParametricPublicSafetyProofs.
          (mkCommitVoteRecord
             s me entries
             (sign_commit_entries_with_key
-               (validator_private_key me) s entries))).
+               (validator_private_key me) s entries)
+            (decrypt_share me s))).
   Proof.
     intros Henv Hhonest.
     unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
@@ -8531,6 +8537,9 @@ Section McpParametricPublicSafetyProofs.
         }
       }
     }
+    {
+      reflexivity.
+    }
   Qed.
 
   Lemma mcp_honest_fallback_commit_vote_message_sigs_safe
@@ -8546,7 +8555,8 @@ Section McpParametricPublicSafetyProofs.
             (sign_fallback_entry_with_key
                (validator_private_key me) (fallback_commit_marker me s))
             (sign_commit_entries_with_key
-               (validator_private_key me) s entries))).
+               (validator_private_key me) s entries)
+            (decrypt_share me s))).
   Proof.
     intros Henv Hhonest.
     unfold mcp_message_sigs_safe_for_vote_provenance_by_time.
@@ -10494,9 +10504,10 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig))
       (dst : Validator) :
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb ->
     In (dst, (MMsgFastBlock s_sent mb_sent : McpMessageT Sig)) sent ->
@@ -10576,9 +10587,10 @@ Section McpParametricPublicSafetyProofs.
     McpParametricAdversaryEnvironmentT ->
     @honest_node Validator node_is_honest me ->
     process_fast_metablock
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
+      valid_fast_metablock valid_commit_vote
       me s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (MMsgFastBlock s mb) ->
@@ -11049,10 +11061,11 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (MMsgFastBlock s mb) ->
@@ -11065,9 +11078,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state_fast outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11181,10 +11195,11 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_sigs_safe_for_vote_provenance_by_time
       tr t slot_state ->
@@ -11195,9 +11210,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11228,10 +11244,11 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_chunks_sigs_safe_for_vote_provenance_by_time
       tr t slot_state ->
@@ -11242,9 +11259,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11276,10 +11294,11 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_votes_vote_provenance_by_time tr t slot_state ->
     mcp_slot_votes_vote_provenance_by_time tr t slot_state'.
@@ -11288,9 +11307,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11323,10 +11343,11 @@ Section McpParametricPublicSafetyProofs.
       (sent : list (Validator * McpMessageT Sig))
       (dst : Validator) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_fast_block_sigs_safe_for_vote_provenance_by_time tr t s mb ->
     In (dst, (MMsgFastBlock s_sent mb_sent : McpMessageT Sig)) sent ->
@@ -11337,9 +11358,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11373,10 +11395,11 @@ Section McpParametricPublicSafetyProofs.
     McpParametricAdversaryEnvironmentT ->
     @honest_node Validator node_is_honest me ->
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote
+      valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_message_sigs_safe_for_vote_provenance_by_time
       tr t (MMsgFastBlock s mb) ->
@@ -11387,9 +11410,10 @@ Section McpParametricPublicSafetyProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -11572,10 +11596,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb_fast slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -11671,10 +11695,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -12205,10 +12229,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb_fast slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -12402,10 +12426,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -12921,7 +12945,7 @@ Section McpParametricPublicSafetyProofs.
     destruct
       (@honest_net_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _ _ _ _ _
+         FastCommitCert MvbaCert _ _ _ _ _ _
          validators phase_gap
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share recover_proposals fallback_decoded_root
@@ -13567,7 +13591,7 @@ Section McpParametricPublicSafetyProofs.
       (@mcp_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert (McpByzantineData PrivateKey Sig)
-        _ _ _ _ _
+        _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -13603,7 +13627,7 @@ Section McpParametricPublicSafetyProofs.
     destruct
       (@honest_net_handler
          Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _ _ _ _ _
+         FastCommitCert MvbaCert _ _ _ _ _ _
          validators phase_gap
          fallback_reencoded_chunk fallback_reencoded_merkle_proof
          decrypt_share recover_proposals fallback_decoded_root
@@ -18340,10 +18364,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -18461,10 +18485,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -18929,10 +18953,10 @@ Section McpParametricPublicSafetyProofs.
       (outs : list (McpOutputT Sig))
       (sent : list (Validator * McpMessageT Sig)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals
+      validators phase_gap decrypt_share recover_proposals
       (mcp_validator_sign_commit_entries
          validator_private_key sign_commit_entries_with_key)
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outs, sent) ->
     mcp_slot_fallback_commit_votes_sigs_safe tr t slot_state ->
     mcp_slot_fallback_commit_votes_sigs_safe tr t slot_state'.
@@ -18941,10 +18965,10 @@ Section McpParametricPublicSafetyProofs.
     unfold mcp_slot_fallback_commit_votes_sigs_safe in *.
     rewrite
       (mcp_liveness_process_fast_metablock_due_preserves_fallback_commit_votes
-         validators phase_gap recover_proposals
+         validators phase_gap decrypt_share recover_proposals
          (mcp_validator_sign_commit_entries
             validator_private_key sign_commit_entries_with_key)
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
          me now s mb slot_state Hprocess).
     exact Hsafe.
   Qed.
@@ -19222,10 +19246,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -19323,10 +19347,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -19871,10 +19895,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -19973,10 +19997,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -20585,10 +20609,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now s mb slot_state)
               as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -20728,10 +20752,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s_fast mb_fast (get_slot_state s_fast st))
           as [[slot_state_after outs_after] sent_after] eqn:Hprocess.
         inversion Hhandler; subst outs st' sent; clear Hhandler.
@@ -21546,10 +21570,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input
+                 valid_fast_metablock valid_commit_vote valid_mvba_input
                  try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' phase_outputs] phase_sent].
@@ -21618,10 +21642,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent].
         inversion Hhandler; subst outputs st' sent.
@@ -21652,26 +21676,32 @@ Section McpParametricPublicSafetyProofs.
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state (commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
             inversion Hhandler; subst outputs st' sent.
-            rewrite
-              (mcp_finalize_retained_certificate_preserves_retained_certificates
-                 Hfinalize).
+            change
+              (Forall
+                 (mcp_retained_certificate_sigs_safe tr t)
+                 (retained :: mls_finalization_certificates st)).
             constructor.
             {
               eapply
                 (@mcp_retained_certificate_sigs_safe_from_broadcast
-                   tr t me retained final_sent).
+                   tr t me retained
+                   (broadcast validators
+                      (MMsgFastCommitQC
+                         (commit_vote_slot vote)
+                         (commit_vote_entries vote)
+                         fast_cert))).
               {
                 exact Hsent.
               }
               {
-                eapply mcp_finalize_retained_certificate_sent.
-                exact Hfinalize.
+                subst retained.
+                reflexivity.
               }
             }
             {
@@ -21810,7 +21840,7 @@ Section McpParametricPublicSafetyProofs.
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
@@ -22010,10 +22040,10 @@ Section McpParametricPublicSafetyProofs.
           {
             destruct
               (process_fast_metablock_and_due_mvba
-                 validators phase_gap recover_proposals
+                 validators phase_gap decrypt_share recover_proposals
                  (mcp_validator_sign_commit_entries
                     validator_private_key sign_commit_entries_with_key)
-                 valid_fast_metablock valid_mvba_input try_fallback_metablock
+                 valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now (vote_message_slot vote) fast_mb slot_state)
               as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -22106,10 +22136,10 @@ Section McpParametricPublicSafetyProofs.
       {
         destruct
           (process_fast_metablock_and_due_mvba
-             validators phase_gap recover_proposals
+             validators phase_gap decrypt_share recover_proposals
              (mcp_validator_sign_commit_entries
                 validator_private_key sign_commit_entries_with_key)
-             valid_fast_metablock valid_mvba_input try_fallback_metablock
+             valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
              me now s mb (get_slot_state s st))
           as [[slot_state' phase_outputs] phase_sent] eqn:Hprocess.
         inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -22179,20 +22209,32 @@ Section McpParametricPublicSafetyProofs.
                  (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state (commit_vote_slot vote) slot_state st)))
               as [[final_outputs final_state] final_sent] eqn:Hfinalize.
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            eapply
-              mcp_finalize_retained_certificate_preserves_local_buffered_messages_sigs_safe.
-            {
-              exact Hfinalize.
-            }
-            apply
-              mcp_remember_finalization_certificate_preserves_local_buffered_messages_sigs_safe.
-            exact Hlocal_safe.
+            match goal with
+            | |- mcp_local_buffered_messages_sigs_safe
+                   _ _ (update_slot_state ?slot mark_slot_finalized ?base) =>
+                assert
+                  (Hbase_safe :
+                    mcp_local_buffered_messages_sigs_safe tr t base)
+                  by
+                    (unfold mcp_local_buffered_messages_sigs_safe in *;
+                     intro target;
+                     simpl;
+                     exact (Hlocal_safe target));
+                unfold update_slot_state;
+                eapply
+                  mcp_put_slot_state_preserves_local_buffered_messages_sigs_safe;
+                [ exact Hbase_safe
+                | unfold mcp_slot_buffered_messages_sigs_safe,
+                    mark_slot_finalized;
+                  simpl;
+                  exact (Hbase_safe slot) ]
+            end.
           }
           {
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -22374,7 +22416,7 @@ Section McpParametricPublicSafetyProofs.
                  (fallback_commit_vote_entries vote) fallback_cert)
               as retained.
             destruct
-              (finalize_retained_certificate
+              (finalize_retained_certificate (MvbaCert := MvbaCert)
                  validators recover_proposals retained
                  (remember_finalization_certificate retained
                     (put_slot_state
