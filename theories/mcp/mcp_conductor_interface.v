@@ -65,7 +65,7 @@ Section McpConductorInterface.
     ProposalVector Validator Payload.
   Variable fallback_decoded_root :
     Validator -> Slot Validator -> Validator ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
     option (Root * Sig).
 
@@ -79,12 +79,12 @@ Section McpConductorInterface.
   Variable valid_chunk_message :
     @ChunkMessage Validator Root Chunk MerkleProof Sig -> bool.
   Variable valid_vote_message :
-    Validator -> @VoteMessage Validator Root Chunk MerkleProof Share Sig ->
+    Validator -> @VoteMessage Validator Root Chunk MerkleProof Sig ->
     bool.
   Variable valid_fast_metablock :
     @MetaBlock Validator Root Sig -> bool.
   Variable valid_commit_vote :
-    Validator -> @CommitVoteRecord Validator Root Sig -> bool.
+    Validator -> @CommitVoteRecord Validator Root Share Sig -> bool.
   Variable valid_fast_commit_certificate :
     Slot Validator -> list (@Entry Validator Root) ->
     FastCommitCert -> bool.
@@ -96,12 +96,12 @@ Section McpConductorInterface.
 
   Variable try_fast_metablock :
     Slot Validator ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     option (@MetaBlock Validator Root Sig).
   Variable try_fast_commit_certificate :
     Slot Validator ->
     list (@Entry Validator Root) ->
-    list (@CommitVoteRecord Validator Root Sig) ->
+    list (@CommitVoteRecord Validator Root Share Sig) ->
     option FastCommitCert.
   Variable try_fallback_metablock :
     Slot Validator ->
@@ -1687,7 +1687,7 @@ Section McpConductorInterface.
         mcp_slot_in_schedule slot_at s;
     mcp_safety_module_fallback_commit_certificate_scheduled :
       forall s entries cert,
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
@@ -1702,10 +1702,10 @@ Section McpConductorInterface.
         entries = entries';
     mcp_safety_module_fallback_commit_certificate_agreement :
       forall s entries entries' cert cert',
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s entries' cert' = true ->
         entries = entries';
@@ -1724,13 +1724,13 @@ Section McpConductorInterface.
     mcp_safety_module_fast_fallback_commit_certificate_agreement :
       forall s entries fast_cert fallback_entries fallback_cert,
         valid_fast_commit_certificate s entries fast_cert = true ->
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s fallback_entries fallback_cert = true ->
         entries = fallback_entries;
     mcp_safety_module_fallback_mvba_certificate_agreement :
       forall s entries cert mb mvba_cert,
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
         valid_mvba_certificate mb mvba_cert = true ->
@@ -1830,7 +1830,7 @@ Section McpConductorInterface.
         mcp_slot_in_schedule slot_at s;
     mcp_liveness_module_fallback_commit_certificate_scheduled :
       forall s entries cert,
-        fallback_commit_certificate_valid
+        @fallback_commit_certificate_valid Validator Root Share Sig _ _ _
           validators sign_fallback_entry sign_commit_entries
           s entries cert = true ->
         mcp_slot_in_schedule slot_at s;
@@ -1864,7 +1864,8 @@ Section McpConductorInterface.
         honest_node node_is_honest v ->
         valid_commit_vote v
           (mkCommitVoteRecord
-             s v entries (sign_commit_entries v s entries)) = true;
+             s v entries (sign_commit_entries v s entries)
+             (decrypt_share v s)) = true;
     mcp_liveness_module_honest_fallback_packets_verify :
       mcp_honest_fallback_packets_verify tr;
     mcp_liveness_module_fast_metablock_mvba_valid :

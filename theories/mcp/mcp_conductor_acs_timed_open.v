@@ -68,7 +68,7 @@ Section McpConductorAcsTimedOpen.
     ProposalVector Validator Payload.
   Variable fallback_decoded_root :
     Validator -> Slot Validator -> Validator ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     list (@ChunkMessage Validator Root Chunk MerkleProof Sig) ->
     option (Root * Sig).
 
@@ -82,12 +82,12 @@ Section McpConductorAcsTimedOpen.
   Variable valid_chunk_message :
     @ChunkMessage Validator Root Chunk MerkleProof Sig -> bool.
   Variable valid_vote_message :
-    Validator -> @VoteMessage Validator Root Chunk MerkleProof Share Sig ->
+    Validator -> @VoteMessage Validator Root Chunk MerkleProof Sig ->
     bool.
   Variable valid_fast_metablock :
     @MetaBlock Validator Root Sig -> bool.
   Variable valid_commit_vote :
-    Validator -> @CommitVoteRecord Validator Root Sig -> bool.
+    Validator -> @CommitVoteRecord Validator Root Share Sig -> bool.
   Variable valid_fast_commit_certificate :
     Slot Validator -> list (@Entry Validator Root) ->
     FastCommitCert -> bool.
@@ -99,12 +99,12 @@ Section McpConductorAcsTimedOpen.
 
   Variable try_fast_metablock :
     Slot Validator ->
-    list (@VoteMessage Validator Root Chunk MerkleProof Share Sig) ->
+    list (@VoteMessage Validator Root Chunk MerkleProof Sig) ->
     option (@MetaBlock Validator Root Sig).
   Variable try_fast_commit_certificate :
     Slot Validator ->
     list (@Entry Validator Root) ->
-    list (@CommitVoteRecord Validator Root Sig) ->
+    list (@CommitVoteRecord Validator Root Share Sig) ->
     option FastCommitCert.
   Variable try_fallback_metablock :
     Slot Validator ->
@@ -184,7 +184,7 @@ Section McpConductorAcsTimedOpen.
       Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
   Let McpSafetyModuleEnvironmentT : Prop :=
     @McpSafetyModuleEnvironment
-      Validator Payload Root Sig FastCommitCert MvbaCert
+      Validator Payload Root Share Sig FastCommitCert MvbaCert
       _ _ _ validators network_delta slot_at recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_certificate.
@@ -304,7 +304,7 @@ Section McpConductorAcsTimedOpen.
     @honest_input_handler
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _ _ _
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input
       valid_mvba_certificate
@@ -412,7 +412,7 @@ Section McpConductorAcsTimedOpen.
     {
       change
         (mcp_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input
            valid_mvba_certificate byzantine_input_handler

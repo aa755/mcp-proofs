@@ -46,11 +46,11 @@ Section McpStaleLivenessProofs.
   Let ProposalT : Type := Proposal Validator Payload.
   Let EntryT : Type := @Entry Validator Root.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let CommitVoteRecordT : Type :=
-    @CommitVoteRecord Validator Root Sig.
+    @CommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
@@ -257,7 +257,7 @@ Section McpStaleLivenessProofs.
       tn_state net_after (tp_dst p) = McpHonestState st_after /\
       @honest_net_handler
         Validator Payload Root Chunk MerkleProof Share Sig
-        FastCommitCert MvbaCert _ _ _ _ _
+        FastCommitCert MvbaCert _ _ _ _ _ _
         validators phase_gap
         fallback_reencoded_chunk fallback_reencoded_merkle_proof
         decrypt_share recover_proposals fallback_decoded_root
@@ -862,8 +862,8 @@ Section McpStaleLivenessProofs.
       (outputs : list McpOutputT)
       (sent : list (Validator * McpMessageT)) :
     process_fast_metablock_and_due_mvba
-      validators phase_gap recover_proposals sign_commit_entries
-      valid_fast_metablock valid_mvba_input try_fallback_metablock
+      validators phase_gap decrypt_share recover_proposals sign_commit_entries
+      valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
       me now s mb slot_state = (slot_state', outputs, sent) ->
     valid_fast_metablock mb = true ->
     metablock_slot mb = s ->
@@ -874,7 +874,8 @@ Section McpStaleLivenessProofs.
     unfold process_fast_metablock_and_due_mvba in Hprocess.
     destruct
       (process_fast_metablock
-         validators recover_proposals sign_commit_entries
+         validators decrypt_share recover_proposals sign_commit_entries
+         valid_fast_metablock valid_commit_vote
          me s mb slot_state)
       as [[slot_state1 outputs_fast] sent_fast] eqn:Hfast.
     destruct
@@ -890,8 +891,8 @@ Section McpStaleLivenessProofs.
     }
     destruct
       (mcp_liveness_process_fast_metablock_merge_usable
-         validators recover_proposals sign_commit_entries
-         valid_fast_metablock
+         validators decrypt_share recover_proposals sign_commit_entries
+         valid_fast_metablock valid_commit_vote
          fast_metablock_merge_usable
          me (s:=s) mb slot_state
          (slot_state':=slot_state1)
@@ -953,8 +954,9 @@ Section McpStaleLivenessProofs.
       by (repeat split; assumption).
     destruct
       (process_fast_metablock_and_due_mvba
-         validators phase_gap recover_proposals sign_commit_entries
-         valid_fast_metablock valid_mvba_input try_fallback_metablock
+         validators phase_gap decrypt_share recover_proposals sign_commit_entries
+         valid_fast_metablock valid_commit_vote valid_mvba_input
+         try_fallback_metablock
          me now s mb (get_slot_state s st))
       as [[slot_state_after outputs_after] sent_after] eqn:Hprocess.
     inversion Hhandler; subst; clear Hhandler.
@@ -1569,7 +1571,7 @@ Section McpStaleLivenessProofs.
       (exists original_src outputs sent,
         @honest_net_handler
           Validator Payload Root Chunk MerkleProof Share Sig
-          FastCommitCert MvbaCert _ _ _ _ _
+          FastCommitCert MvbaCert _ _ _ _ _ _
           validators phase_gap
           fallback_reencoded_chunk fallback_reencoded_merkle_proof
           decrypt_share recover_proposals fallback_decoded_root
