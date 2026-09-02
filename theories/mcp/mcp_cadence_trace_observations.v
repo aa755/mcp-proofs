@@ -49,10 +49,10 @@ Section McpCadenceTraceObservations.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpOutputT : Type := @McpOutput Validator Payload Root Sig.
   Let McpLocalStateT : Type :=

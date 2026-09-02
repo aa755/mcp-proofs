@@ -75,10 +75,10 @@ Section McpCadenceTheoremStatements.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpLogT : Type := McpLog Validator Payload.
   Let McpTimerT : Type := @McpTimer Validator.
@@ -1573,7 +1573,8 @@ Section McpCadenceTheoremStatements.
         cadence_honest_node v ->
         valid_commit_vote v
           (mkCommitVoteRecord
-             s v entries (sign_commit_entries v s entries)) = true;
+             s v entries (sign_commit_entries v s entries)
+             (decrypt_share v s)) = true;
     cadence_liveness_honest_fallback_votes_verify :
       forall v s slot_state,
         cadence_honest_node v ->
@@ -1770,7 +1771,8 @@ Section McpCadenceTheoremStatements.
         cadence_honest_node v ->
         valid_commit_vote v
           (mkCommitVoteRecord
-             s v entries (sign_commit_entries v s entries)) = true;
+             s v entries (sign_commit_entries v s entries)
+             (decrypt_share v s)) = true;
     (**
       MVBA callbacks are causally sourced from earlier proposals to the same
       distributed instance.  This is a third-party MVBA validity contract, not
@@ -1832,13 +1834,13 @@ Section McpCadencePublicSafetyStatement.
   Let EntryT : Type := @Entry Validator Root.
   Let SignedEntryT : Type := @SignedEntry Validator Root Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let FallbackCommitVoteRecordT : Type :=
-    @FallbackCommitVoteRecord Validator Root Sig.
+    @FallbackCommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT : Type := @FallbackVoteMessage Validator Root Sig.
   Let FastCommitCertT : Type := list CommitVoteRecordT.
   Let CadenceByzantineDataT : Type :=

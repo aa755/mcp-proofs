@@ -53,10 +53,10 @@ Section McpCadenceAcsProofs.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpLocalStateT : Type :=
     @McpLocalState Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert.
@@ -4647,7 +4647,7 @@ Section McpCadenceAcsProofs.
       (window : nat)
       (pairs : list (Validator * nat)) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -4664,7 +4664,7 @@ Section McpCadenceAcsProofs.
       cbn [cadence_honest_input_handler] in Hhandler.
       destruct
         (honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -4678,7 +4678,7 @@ Section McpCadenceAcsProofs.
       cbn [cadence_honest_input_handler] in Hhandler.
       destruct
         (honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision slot mb cert) (cls_chorus st))
@@ -7493,7 +7493,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -7510,7 +7510,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -7523,7 +7523,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -7551,7 +7551,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -7568,7 +7568,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -7581,7 +7581,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -7609,7 +7609,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_honest_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -7626,7 +7626,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputProposal proposal) (cls_chorus st))
@@ -7639,7 +7639,7 @@ Section McpCadenceAcsProofs.
         (@honest_input_handler
            Validator Payload Root Chunk MerkleProof Share Sig
            FastCommitCert MvbaCert _ _ _
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            me (MInputMvbaDecision s mb cert) (cls_chorus st))
@@ -8103,7 +8103,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -8117,7 +8117,7 @@ Section McpCadenceAcsProofs.
     simpl in Hhandler.
     destruct
       (cadence_honest_input_handler
-         validators recover_proposals
+         validators decrypt_share recover_proposals
          sign_fallback_entry sign_commit_entries
          valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
          conductor_config acs_decision_delay
@@ -8318,7 +8318,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -8334,7 +8334,7 @@ Section McpCadenceAcsProofs.
     {
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -8756,7 +8756,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -8772,7 +8772,7 @@ Section McpCadenceAcsProofs.
     {
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -8971,7 +8971,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -8987,7 +8987,7 @@ Section McpCadenceAcsProofs.
     {
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -9186,7 +9186,7 @@ Section McpCadenceAcsProofs.
       (outputs : list CadenceOutputT)
       (sent : list (Validator * CadenceMessageT)) :
     cadence_input_handler
-      validators recover_proposals
+      validators decrypt_share recover_proposals
       sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       conductor_config acs_decision_delay
@@ -9202,7 +9202,7 @@ Section McpCadenceAcsProofs.
     {
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11023,7 +11023,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11047,7 +11047,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11258,7 +11258,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11282,7 +11282,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11741,7 +11741,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
@@ -11765,7 +11765,7 @@ Section McpCadenceAcsProofs.
       simpl in Hhandler.
       destruct
         (cadence_honest_input_handler
-           validators recover_proposals
+           validators decrypt_share recover_proposals
            sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
            conductor_config acs_decision_delay
