@@ -50,7 +50,7 @@ Section CadenceParametricity.
     McpByzantineData PrivateKey Sig.
 
   Let ConcreteFastCommitCert (Sig : Type) : Type :=
-    list (@CommitVoteRecord Validator Root Sig).
+    list (@CommitVoteRecord Validator Root Share Sig).
 
   Let McpMessageT (Sig : Type) : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -98,7 +98,7 @@ Section CadenceParametricity.
       {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)
       (certA : ConcreteFastCommitCert SigA)
       (certB : ConcreteFastCommitCert SigB) : Prop :=
-    Forall2 (@CommitVoteRecord_R Validator Root SigA SigB Sig_R) certA certB.
+    Forall2 (@CommitVoteRecord_R Validator Root Share SigA SigB Sig_R) certA certB.
 
   Inductive ConcreteMcpMessage_R
       {SigA SigB : Type} (Sig_R : SigA -> SigB -> Prop)
@@ -108,7 +108,7 @@ Section CadenceParametricity.
         Sig_R chunkA chunkB ->
       ConcreteMcpMessage_R (MMsgChunk chunkA) (MMsgChunk chunkB)
   | ConcreteMMsgVote_R voteA voteB :
-      @VoteMessage_R Validator Root Chunk MerkleProof Share SigA SigB
+      @VoteMessage_R Validator Root Chunk MerkleProof SigA SigB
         Sig_R voteA voteB ->
       ConcreteMcpMessage_R (MMsgVote voteA) (MMsgVote voteB)
   | ConcreteMMsgFastBlock_R s mbA mbB :
@@ -116,7 +116,7 @@ Section CadenceParametricity.
       ConcreteMcpMessage_R
         (MMsgFastBlock s mbA) (MMsgFastBlock s mbB)
   | ConcreteMMsgCommitVote_R voteA voteB :
-      @CommitVoteRecord_R Validator Root SigA SigB Sig_R voteA voteB ->
+      @CommitVoteRecord_R Validator Root Share SigA SigB Sig_R voteA voteB ->
       ConcreteMcpMessage_R
         (MMsgCommitVote voteA) (MMsgCommitVote voteB)
   | ConcreteMMsgFastCommitQC_R s entries certA certB :
@@ -129,13 +129,13 @@ Section CadenceParametricity.
       ConcreteMcpMessage_R
         (MMsgFallbackVote voteA) (MMsgFallbackVote voteB)
   | ConcreteMMsgFallbackCommitVote_R voteA voteB :
-      @FallbackCommitVoteRecord_R Validator Root SigA SigB Sig_R voteA voteB ->
+      @FallbackCommitVoteRecord_R Validator Root Share SigA SigB Sig_R voteA voteB ->
       ConcreteMcpMessage_R
         (MMsgFallbackCommitVote voteA)
         (MMsgFallbackCommitVote voteB)
   | ConcreteMMsgFallbackCommitQC_R s entries certA certB :
       Forall2
-        (@FallbackCommitVoteRecord_R Validator Root SigA SigB Sig_R)
+        (@FallbackCommitVoteRecord_R Validator Root Share SigA SigB Sig_R)
         certA certB ->
       ConcreteMcpMessage_R
         (MMsgFallbackCommitQC s entries certA)

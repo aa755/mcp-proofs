@@ -60,10 +60,10 @@ Section McpCadenceProtocol.
   Let ChunkMessageT : Type :=
     @ChunkMessage Validator Root Chunk MerkleProof Sig.
   Let VoteMessageT : Type :=
-    @VoteMessage Validator Root Chunk MerkleProof Share Sig.
+    @VoteMessage Validator Root Chunk MerkleProof Sig.
   Let FallbackVoteMessageT : Type :=
     @FallbackVoteMessage Validator Root Sig.
-  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Sig.
+  Let CommitVoteRecordT : Type := @CommitVoteRecord Validator Root Share Sig.
   Let MetaBlockT : Type := @MetaBlock Validator Root Sig.
   Let McpMessageT : Type :=
     @McpMessage Validator Root Chunk MerkleProof Share Sig
@@ -1121,7 +1121,7 @@ Section McpCadenceProtocol.
     | CInputProposal proposal =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
@@ -1137,7 +1137,7 @@ Section McpCadenceProtocol.
     | CInputMvbaDecision now s mb cert =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
@@ -1159,7 +1159,7 @@ Section McpCadenceProtocol.
     | CInputProposal proposal =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
@@ -1174,7 +1174,7 @@ Section McpCadenceProtocol.
     | CInputMvbaDecision now s mb cert =>
         let '(mcp_outputs, chorus', mcp_sent) :=
           honest_input_handler
-            validators recover_proposals
+            validators decrypt_share recover_proposals
             sign_fallback_entry sign_commit_entries
             valid_fast_commit_certificate
             valid_mvba_input valid_mvba_certificate
