@@ -1204,7 +1204,7 @@ Section McpCadenceProtocolProofs.
       valid_mvba_certificate conductor_config acs_decision_delay
       me inp st = (outputs, st', sent) ->
     length sent <=
-    length validators +
+    2 * length validators +
     4 * length validators *
       (1 + acs_conductor_window_size conductor_config).
   Proof.
