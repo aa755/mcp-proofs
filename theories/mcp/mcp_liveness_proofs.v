@@ -83682,7 +83682,7 @@ Section McpLivenessProofs.
              s sender (metablock_entries mb)
              (sign_fallback_entry sender (fallback_commit_marker sender s))
              (sign_commit_entries sender s (metablock_entries mb))
-             None) /\
+             (decrypt_share sender s)) /\
       mcp_liveness_mvba_proposal_cutoff conductor_open_lag timer_lag s <=
         tp_sent_at p /\
       tp_sent_at p <=
@@ -83836,7 +83836,7 @@ Section McpLivenessProofs.
             s sender (metablock_entries mb)
             (sign_fallback_entry sender (fallback_commit_marker sender s))
             (sign_commit_entries sender s (metablock_entries mb))
-             None
+             (decrypt_share sender s)
           : @FallbackCommitVoteRecord Validator Root Share Sig)).
     set (vote_msg := (MMsgFallbackCommitVote vote : McpMessageT)).
     assert
@@ -84313,34 +84313,6 @@ Section McpLivenessProofs.
     exact Hpresent.
   Qed.
 
-  Lemma
-    mcp_liveness_finalize_and_release_preserves_fallback_commit_vote
-      (me : Validator) (target : SlotT)
-      (cert : RetainedFinalizationCertificate)
-      (st st' : McpLocalStateT) (outs : list McpOutputT)
-      (sent : list (Validator * McpMessageT))
-      (vote : FallbackCommitVoteRecordT) :
-    finalize_retained_certificate_and_release
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    mcp_liveness_fallback_commit_vote_present target vote st ->
-    mcp_liveness_fallback_commit_vote_present target vote st'.
-  Proof.
-    unfold finalize_retained_certificate_and_release.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[finalization_outputs finalization_state] finalization_sent]
-      eqn:Hfinalize.
-    intro Hhandler.
-    inversion Hhandler; subst.
-    eapply
-      mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote;
-      eauto.
-  Qed.
-
   Lemma mcp_liveness_honest_input_handler_preserves_fallback_commit_vote
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -84391,15 +84363,10 @@ Section McpLivenessProofs.
              valid_fast_commit_certificate retained) eqn:Hvalid.
         {
           destruct
-            (@finalize_retained_certificate
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert MvbaCert _
+            (finalize_retained_certificate
                validators recover_proposals retained opened_state)
             as [[finalization_outputs finalization_state] finalization_sent]
             eqn:Hfinalize.
-          unfold finalize_retained_certificate_and_release in Hhandler.
-          rewrite Hfinalize in Hhandler.
-          cbn in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           eapply
             mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
@@ -84729,14 +84696,9 @@ Section McpLivenessProofs.
                remember_finalization_certificate retained
                  (put_slot_state msg_slot slot_state st)) in *.
           destruct
-            (@finalize_retained_certificate
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert MvbaCert _
+            (finalize_retained_certificate
                validators recover_proposals retained retained_state)
             as [[commit_outs commit_st] commit_sent] eqn:Hfinalize.
-          unfold finalize_retained_certificate_and_release in Hhandler.
-          rewrite Hfinalize in Hhandler.
-          cbn in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           eapply
             mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
@@ -84779,9 +84741,6 @@ Section McpLivenessProofs.
              FastCommitCert MvbaCert _
              validators recover_proposals retained retained_state)
           as [[commit_outs commit_st] commit_sent] eqn:Hfinalize.
-        unfold finalize_retained_certificate_and_release in Hhandler.
-        rewrite Hfinalize in Hhandler.
-        cbn in Hhandler.
         inversion Hhandler; subst; clear Hhandler.
         eapply
           mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
@@ -84916,14 +84875,9 @@ Section McpLivenessProofs.
             (retained_state :=
                remember_finalization_certificate retained st0) in *.
           destruct
-            (@finalize_retained_certificate
-               Validator Payload Root Chunk MerkleProof Share Sig
-               FastCommitCert MvbaCert _
+            (finalize_retained_certificate
                validators recover_proposals retained retained_state)
             as [[commit_outs commit_st] commit_sent] eqn:Hfinalize.
-          unfold finalize_retained_certificate_and_release in Hhandler.
-          rewrite Hfinalize in Hhandler.
-          cbn in Hhandler.
           inversion Hhandler; subst; clear Hhandler.
           eapply
             mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
@@ -84964,14 +84918,9 @@ Section McpLivenessProofs.
           (retained_state :=
              remember_finalization_certificate retained st) in *.
         destruct
-          (@finalize_retained_certificate
-             Validator Payload Root Chunk MerkleProof Share Sig
-             FastCommitCert MvbaCert _
+          (finalize_retained_certificate
              validators recover_proposals retained retained_state)
           as [[commit_outs commit_st] commit_sent] eqn:Hfinalize.
-        unfold finalize_retained_certificate_and_release in Hhandler.
-        rewrite Hfinalize in Hhandler.
-        cbn in Hhandler.
         inversion Hhandler; subst; clear Hhandler.
         eapply
           mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
@@ -85191,7 +85140,7 @@ Section McpLivenessProofs.
       s v entries
       (sign_fallback_entry v (fallback_commit_marker v s))
       (sign_commit_entries v s entries)
-      None.
+      (decrypt_share v s).
 
   Lemma mcp_liveness_common_decision_vote_delivered
       (GST ell conductor_open_lag timer_lag mvba_latency
@@ -85625,7 +85574,7 @@ Section McpLivenessProofs.
              remember_finalization_certificate retained st0) in *.
         fold retained retained_state in Hhandler.
         eapply
-          mcp_liveness_finalize_and_release_preserves_fallback_commit_vote.
+          mcp_liveness_finalize_retained_certificate_preserves_fallback_commit_vote.
         {
           exact Hhandler.
         }
