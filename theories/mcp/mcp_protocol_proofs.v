@@ -8631,7 +8631,7 @@ Section McpInputHandlerProofs.
         valid_fast_commit_certificate valid_mvba_input
         valid_mvba_certificate me inp st in
     length sent <=
-      2 * length validators +
+      length validators +
       match inp with
       | MInputOpenSlot s =>
           length
@@ -8663,7 +8663,7 @@ Section McpInputHandlerProofs.
           simpl.
         {
           unfold broadcast, buffered_messages_for_replay.
-          rewrite List.length_app, !List.length_map.
+          rewrite List.length_map.
           lia.
         }
         unfold buffered_messages_for_replay.
@@ -9245,7 +9245,7 @@ Section McpNetHandlerProofs.
                        (commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
-            rewrite List.length_app, !mcp_net_broadcast_length.
+            rewrite mcp_net_broadcast_length.
             lia.
           }
           {
@@ -9270,7 +9270,7 @@ Section McpNetHandlerProofs.
       {
         destruct (active_participating s st); simpl.
         {
-          rewrite List.length_app, !mcp_net_broadcast_length.
+          rewrite mcp_net_broadcast_length.
           lia.
         }
         lia.
@@ -9380,7 +9380,7 @@ Section McpNetHandlerProofs.
                        (fallback_commit_vote_slot vote) slot_state st)))
               as [outs st_commit].
             simpl.
-            rewrite List.length_app, !mcp_net_broadcast_length.
+            rewrite mcp_net_broadcast_length.
             lia.
           }
           lia.
@@ -9401,7 +9401,7 @@ Section McpNetHandlerProofs.
       {
         destruct (active_participating s st); simpl.
         {
-          rewrite List.length_app, !mcp_net_broadcast_length.
+          rewrite mcp_net_broadcast_length.
           lia.
         }
         lia.
