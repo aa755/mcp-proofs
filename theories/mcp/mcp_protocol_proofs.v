@@ -15763,22 +15763,28 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_log_resolution_wf
-               me (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)
-               []).
-          { exact Hrecover_slot. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_log_resolution_wf
+                 me (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 []).
+            { exact Hrecover_slot. }
+            apply put_slot_state_log_resolution_wf.
+            exact Hresolution. }
           apply put_slot_state_log_resolution_wf.
           exact Hresolution.
         }
@@ -16306,22 +16312,27 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_completed_slots_source
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (outputs := [])
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_completed_slots_source
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (outputs := [])
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)).
+            apply put_slot_state_completed_slots_source. }
           apply put_slot_state_completed_slots_source.
         }
         intros slot_no Hcompleted; left; exact Hcompleted.
@@ -16896,22 +16907,27 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_opened_slots_source
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (outputs := [])
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_opened_slots_source
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (outputs := [])
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)).
+            apply put_slot_state_opened_slots_source. }
           apply put_slot_state_opened_slots_source.
         }
         intros slot_no Hopened; left; exact Hopened.
@@ -17810,21 +17826,26 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_completed_slots_preserved_from
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st) []).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_completed_slots_preserved_from
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st) []).
+            apply put_slot_state_completed_slots_preserved. }
           apply put_slot_state_completed_slots_preserved.
         }
         apply completed_slots_preserved_refl.
@@ -18259,21 +18280,26 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_opened_slots_preserved_from
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st) []).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_opened_slots_preserved_from
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st) []).
+            apply put_slot_state_opened_slots_preserved. }
           apply put_slot_state_opened_slots_preserved.
         }
         apply opened_slots_preserved_refl.
@@ -18708,21 +18734,26 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_skipped_slots_preserved_from
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st) []).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_skipped_slots_preserved_from
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st) []).
+            apply put_slot_state_skipped_slots_preserved. }
           apply put_slot_state_skipped_slots_preserved.
         }
         apply skipped_slots_preserved_refl.
@@ -19295,22 +19326,27 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_exact_opened_slots_source
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (outputs := [])
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_exact_opened_slots_source
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (outputs := [])
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)).
+            apply put_slot_state_exact_opened_slots_source. }
           apply put_slot_state_exact_opened_slots_source.
         }
         intros opened Hopened; left; exact Hopened.
@@ -19882,22 +19918,27 @@ Section McpNetHandlerProofs.
               false)) eqn:Hguard;
           simpl.
         {
-          apply
-            (continue_after_chunk_progress_skipped_slots_source
-               (initial := st) me
-               (chunk_header_slot (chunk_message_header chunk)) []
-               (outputs := [])
-               (st := put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)).
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st);
+            simpl.
+          { apply
+              (continue_after_chunk_progress_skipped_slots_source
+                 (initial := st) me
+                 (chunk_header_slot (chunk_message_header chunk)) []
+                 (outputs := [])
+                 (st := put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)).
+            apply put_slot_state_skipped_slots_source. }
           apply put_slot_state_skipped_slots_source.
         }
         intros slot_no Hskipped; left; exact Hskipped.
