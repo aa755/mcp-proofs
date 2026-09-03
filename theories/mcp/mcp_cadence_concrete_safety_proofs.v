@@ -21334,12 +21334,14 @@ Section CadenceConcreteSafety.
   Qed.
 
   (**
-    Fast-path authorization for a later share release.
+    Causal release of an honest fast-path decryption share.
 
-    If an honest validator emits a fast commit vote, that handler event also
-    emits the complete valid fast meta-block whose entries the vote signs.  The
-    vote itself carries no share.  A full commit certificate assembled from
-    these votes authorizes the separate share-release message proved below.
+    If an honest validator emits a fast commit vote in an initialized timed
+    execution, that same handler event also emits the complete fast meta-block
+    whose valid certificates fix every proposal entry.  The vote carries
+    exactly the validator's canonical share for that slot.  Consequently no
+    clock-skew or packet-order assumption is needed: eligibility is fixed by
+    protocol evidence before the handler releases the share.
   *)
   Theorem cadence_initialized_honest_fast_share_release_causal
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
@@ -32179,13 +32181,13 @@ Section CadenceConcreteSafety.
   Qed.
 
   (**
-    Fallback-path authorization for a later share release.
+    Causal release of an honest fallback-path decryption share.
 
-    An honest fallback commit vote can only be emitted while processing a
-    certified, externally valid MVBA decision for the same slot and exact entry
-    vector.  The vote itself carries no share.  A full fallback commit
-    certificate assembled from these votes authorizes the separate
-    share-release message proved below.
+    An honest fallback commit vote can only be emitted by the input handler
+    processing a certified, externally valid MVBA decision for the same slot
+    and exact entry vector.  Its share is the validator's canonical share for
+    that slot.  This result is structural in the executable handlers and has
+    no timing, synchrony, or clock-skew premise.
   *)
   Theorem cadence_initialized_honest_fallback_share_release_causal
       (tr : list CadenceConcreteEventT) (net : CadenceConcreteNetworkT)
@@ -40478,80 +40480,4 @@ Section CadenceConcreteSafety.
       exact Hexec.
     }
   Qed.
-
-  Theorem cadence_public_causal_hiding_target_holds :
-    @cadence_public_causal_hiding_target
-      Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
-      _ _ _ _ _ _ _
-      validators validators_all validators_nodup node_is_honest
-      network_delta phase_gap clock_epsilon
-      proposal_root proposal_chunk proposal_merkle_proof
-      fallback_reencoded_chunk fallback_reencoded_merkle_proof
-      decrypt_share recover_proposals fallback_decoded_root
-      validator_private_key registered_signer sign
-      valid_chunk_message valid_vote_message valid_mvba_certificate
-      window_size readiness_threshold slot_period slot_proposers_at
-      acs_decision_delay
-      byzantine_handlers local_clock.
-  Proof.
-    unfold cadence_public_causal_hiding_target.
-    intros tr net Hexec Henv.
-    pose proof
-      (cadence_public_safety_target_holds Hexec Henv)
-      as [Hsafety Hrelease_gated].
-    split.
-    {
-      exact Hrelease_gated.
-    }
-    unfold cadence_share_release_fixes_later_finalizations.
-    intros release_event packet cert share mvba_witness
-      finalization_event validator proposal_vector
-      Hrelease_event Hpacket Hrelease_honest Hbody
-      Hfinalization_event Hvalidator_honest Htime Hfinalization.
-    intros Hsame_slot.
-    destruct Hsafety as [_ [_ Hfinalization_consistency]].
-    destruct
-      (Hrelease_gated
-         release_event packet cert share mvba_witness
-         Hrelease_event Hpacket Hrelease_honest Hbody)
-      as [_ [_ [_ Hrelease_finalization]]].
-    unfold cadence_finalization_consistency_property
-      in Hfinalization_consistency.
-    eapply
-      (Hfinalization_consistency
-         (tp_sender packet) validator
-         (te_time release_event) (te_time finalization_event)
-         (recover_proposals
-           (retained_finalization_slot cert)
-           (retained_finalization_entries cert))
-         proposal_vector).
-    {
-      exact Hrelease_honest.
-    }
-    {
-      exact Hvalidator_honest.
-    }
-    {
-      exists release_event.
-      repeat split; try assumption; lia.
-    }
-    {
-      exists finalization_event.
-      repeat split; try assumption; lia.
-    }
-    {
-      rewrite (cadence_safety_recover_proposals_slot Henv).
-      exact Hsame_slot.
-    }
-  Qed.
-
-  (**
-<<
-Print Assumptions cadence_public_causal_hiding_target_holds.
-Axioms:
-Stdlib.Logic.Eqdep.Eq_rect_eq.eq_rect_eq :
-  forall (U : Type) (p : U) (Q : U -> Type) (x : Q p) (h : p = p),
-    x = eq_rect p Q x p h
->>
-  *)
 End CadenceConcreteSafety.

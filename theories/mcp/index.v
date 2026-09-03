@@ -178,13 +178,11 @@
     consistency from the handlers.  The public assumptions are limited to the
     static validator/schedule configuration and the stated cryptography, data
     availability, ACS, and MVBA interfaces.  It also proves
-    [cadence_public_causal_hiding_target_holds].  Every honest share-release
-    packet carries a valid finalization certificate, emits the corresponding
-    finalization in the same atomic handler event, and fixes the result of every
-    later honest finalization for that slot.  This protocol property uses no
-    clock or network assumptions.  The paper's full real/ideal hiding
-    definition additionally relies on the external threshold IB-KEM and
-    random-oracle simulation theorem, which is not modeled here.
+    [cadence_initialized_honest_fast_share_release_causal] and
+    [cadence_initialized_honest_fallback_share_release_causal]: honest
+    decryption shares are emitted only after a complete fast meta-block or a
+    certified MVBA decision, respectively, has fixed the slot's entry vector.
+    These causal results use no clock or network assumptions.
 
   - [monad.proofs.consensus.mcp.mcp_cadence_public_liveness_proofs] proves
     [cadence_public_liveness_target_holds] and the combined

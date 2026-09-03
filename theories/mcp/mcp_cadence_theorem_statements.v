@@ -2290,64 +2290,12 @@ Section McpCadencePublicSafetyStatement.
             (retained_finalization_slot cert)
             (retained_finalization_entries cert))) ev.
 
-  (**
-    A share-release fixation remains authoritative for the rest of the slot.
-
-    The release event itself exposes the proposal vector selected by its
-    certificate.  Any honest finalization event for the same slot that occurs
-    at or after the release must expose an extensionally identical vector.
-    Together with [cadence_honest_share_release_gated], this is the causal
-    protocol premise in the paper's hiding simulation: the adversary cannot
-    wait for an honest share and then make a different proposal eligible.
-  *)
-  Definition cadence_share_release_fixes_later_finalizations
-      (tr : list CadencePublicEventT) : Prop :=
-    forall release_event packet cert share mvba_witness
-      finalization_event validator proposal_vector,
-      In release_event tr ->
-      In packet
-        (@event_sent_packets CadencePublicTimedParamsT release_event) ->
-      node_is_honest (tp_sender packet) = true ->
-      tp_body packet =
-        CMsgChorus (MMsgShareRelease cert share mvba_witness) ->
-      In finalization_event tr ->
-      node_is_honest validator = true ->
-      te_time release_event <= te_time finalization_event ->
-      cadence_chorus_event_outputs
-        validator (MOutputFinalized proposal_vector) finalization_event ->
-      slot_number (retained_finalization_slot cert) =
-        slot_number (pv_slot proposal_vector) ->
-      proposal_vectors_identical
-        (recover_proposals
-          (retained_finalization_slot cert)
-          (retained_finalization_entries cert))
-        proposal_vector.
-
-  (**
-    The complete protocol-side causal hiding condition.  It says both that
-    honest shares are released only with fixing evidence and that the fixed
-    vector cannot subsequently change.  It deliberately does not assert the
-    paper's computational real/ideal indistinguishability definition: that
-    final step additionally uses the external threshold IB-KEM and
-    random-oracle security theorem.
-  *)
-  Definition cadence_causal_hiding_property
-      (tr : list CadencePublicEventT) : Prop :=
-    cadence_honest_share_release_gated tr /\
-    cadence_share_release_fixes_later_finalizations tr.
-
   Definition cadence_public_safety_target : Prop :=
     forall (tr : list CadencePublicEventT) (net : CadencePublicNetworkT),
       @initialized_timed_execution CadencePublicTimedParamsT tr net ->
       CadenceSafetyEnvironment tr net ->
       cadence_public_safety_property tr /\
       cadence_honest_share_release_gated tr.
-
-  Definition cadence_public_causal_hiding_target : Prop :=
-    forall (tr : list CadencePublicEventT) (net : CadencePublicNetworkT),
-      @initialized_timed_execution CadencePublicTimedParamsT tr net ->
-      CadenceSafetyEnvironment tr net ->
-      cadence_causal_hiding_property tr.
 
   (**
     Public finite-observation liveness theorem for the executable
