@@ -2683,24 +2683,30 @@ Section McpLivenessProofs.
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          eapply
-            (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
-               me (chunk_header_slot (chunk_message_header chunk)) []
-               (put_slot_state
-                  (chunk_header_slot (chunk_message_header chunk))
-                  (record_chunk
-                     (decidable.bool_decide
-                        (now <=
-                         slot_deadline
-                           (chunk_header_slot (chunk_message_header chunk))))
-                     chunk
-                     (get_slot_state
-                        (chunk_header_slot (chunk_message_header chunk)) st))
-                  st)
-               [] slot_no).
-          { unfold continue_after_chunk_progress. exact Hhandler. }
-          { simpl. tauto. }
-          exact Hcompleted.
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+                 me (chunk_header_slot (chunk_message_header chunk)) []
+                 (put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (decidable.bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 [] slot_no).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            { simpl. tauto. }
+            exact Hcompleted. }
+          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -3360,27 +3366,33 @@ Section McpLivenessProofs.
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
-	          simpl in Hhandler.
-	        {
-	          eapply
-	            (mcp_continue_after_chunk_progress_completed_output_matches_slot
-	               me (chunk_header_slot (chunk_message_header chunk)) []
-	               (put_slot_state
-	                  (chunk_header_slot (chunk_message_header chunk))
-	                  (record_chunk
-	                     (decidable.bool_decide
-	                        (now <=
-	                         slot_deadline
-	                           (chunk_header_slot (chunk_message_header chunk))))
-	                     chunk
-	                     (get_slot_state
-	                        (chunk_header_slot (chunk_message_header chunk)) st))
-	                  st)
-	               [] slot_no).
-	          { exact Hrecover_slot. }
-	          { unfold continue_after_chunk_progress. exact Hhandler. }
-	          { simpl. tauto. }
-	          exact Hcompleted.
+            simpl in Hhandler.
+          {
+            destruct
+              (active_participating
+                 (chunk_header_slot (chunk_message_header chunk)) st)
+              eqn:Hactive;
+              simpl in Hhandler.
+            { eapply
+                (mcp_continue_after_chunk_progress_completed_output_matches_slot
+                   me (chunk_header_slot (chunk_message_header chunk)) []
+                   (put_slot_state
+                      (chunk_header_slot (chunk_message_header chunk))
+                      (record_chunk
+                         (decidable.bool_decide
+                            (now <=
+                             slot_deadline
+                               (chunk_header_slot (chunk_message_header chunk))))
+                         chunk
+                         (get_slot_state
+                            (chunk_header_slot (chunk_message_header chunk)) st))
+                      st)
+                   [] slot_no).
+              { exact Hrecover_slot. }
+              { unfold continue_after_chunk_progress. exact Hhandler. }
+              { simpl. tauto. }
+              exact Hcompleted. }
+            inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -29886,18 +29898,26 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            (mcp_liveness_continue_after_chunk_progress_preserves_vote_seen_any_slot
-               me msg_slot target_slot
-               []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] seen_vote).
-          {
-            exact Hhandler.
-          }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_vote_seen_any_slot
+                 me msg_slot target_slot
+                 []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] seen_vote).
+            { exact Hhandler. }
+            eapply mcp_liveness_put_slot_state_preserves_vote_seen.
+            { intros ->. subst slot_state.
+              apply mcp_liveness_record_chunk_preserves_vote_seen.
+              exact Hseen. }
+            exact Hseen. }
+          inversion Hhandler; subst; clear Hhandler.
           eapply mcp_liveness_put_slot_state_preserves_vote_seen.
-          { intros ->. subst slot_state. apply mcp_liveness_record_chunk_preserves_vote_seen. exact Hseen. }
+          { intros ->. subst slot_state.
+            apply mcp_liveness_record_chunk_preserves_vote_seen.
+            exact Hseen. }
           exact Hseen.
         }
         {
@@ -30422,24 +30442,30 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_reflected_any_slot
-               (me:=me) msg_slot target_slot []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               []).
-          { exact Hhandler. }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_reflected_any_slot
+                 (me:=me) msg_slot target_slot []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 []).
+            { exact Hhandler. }
+            eapply mcp_liveness_put_slot_state_preserves_own_vote_reflected.
+            { intro Heq.
+              subst target_slot.
+              subst slot_state.
+              apply mcp_liveness_record_chunk_preserves_own_vote_reflected.
+              exact Hreflected. }
+            exact Hreflected. }
+          inversion Hhandler; subst; clear Hhandler.
           eapply mcp_liveness_put_slot_state_preserves_own_vote_reflected.
-          {
-            intro Heq.
+          { intro Heq.
             subst target_slot.
             subst slot_state.
             apply mcp_liveness_record_chunk_preserves_own_vote_reflected.
-            exact Hreflected.
-          }
-          {
-            exact Hreflected.
-          }
+            exact Hreflected. }
+          exact Hreflected.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -31052,20 +31078,30 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            mcp_liveness_continue_after_chunk_progress_preserves_usable_fast_state_any_slot.
-          { exact Hhandler. }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_usable_fast_state_any_slot
+                 me msg_slot (target:=target_slot) []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            eapply mcp_liveness_put_slot_state_preserves_usable_fast_state.
+            { intro Heq.
+              subst target_slot.
+              subst slot_state.
+              apply mcp_liveness_record_chunk_preserves_usable_fast_state.
+              exact Husable. }
+            exact Husable. }
+          inversion Hhandler; subst; clear Hhandler.
           eapply mcp_liveness_put_slot_state_preserves_usable_fast_state.
-          {
-            intro Heq.
+          { intro Heq.
             subst target_slot.
             subst slot_state.
             apply mcp_liveness_record_chunk_preserves_usable_fast_state.
-            exact Husable.
-          }
-          {
-            exact Husable.
-          }
+            exact Husable. }
+          exact Husable.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -31779,42 +31815,29 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          destruct
-            (decidable.bool_decide (chunk_message_recipient chunk = me)).
-          {
-            eapply
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
               (mcp_liveness_continue_after_chunk_progress_preserves_fallback_path
                  (me:=me) (target_slot:=target_slot) msg_slot []
                  (put_slot_state msg_slot
                     (record_chunk eligible_for_vote chunk slot_state) st) []).
             { exact Hhandler. }
             eapply mcp_liveness_put_slot_state_preserves_fallback_path_has_own_vote.
-            {
-              intro Heq.
+            { intro Heq.
               subst target_slot.
               subst slot_state.
               apply mcp_liveness_record_chunk_preserves_fallback_path_has_own_vote.
-              exact Hreflected.
-            }
-            exact Hreflected.
-          }
-          {
-            eapply
-              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_path
-                 (me:=me) (target_slot:=target_slot) msg_slot []
-                 (put_slot_state msg_slot
-                    (record_chunk eligible_for_vote chunk slot_state) st) []).
-            { exact Hhandler. }
-            eapply mcp_liveness_put_slot_state_preserves_fallback_path_has_own_vote.
-            {
-              intro Heq.
-              subst target_slot.
-              subst slot_state.
-              apply mcp_liveness_record_chunk_preserves_fallback_path_has_own_vote.
-              exact Hreflected.
-            }
-            exact Hreflected.
-          }
+              exact Hreflected. }
+            exact Hreflected. }
+          inversion Hhandler; subst; clear Hhandler.
+          eapply mcp_liveness_put_slot_state_preserves_fallback_path_has_own_vote.
+          { intro Heq.
+            subst target_slot.
+            subst slot_state.
+            apply mcp_liveness_record_chunk_preserves_fallback_path_has_own_vote.
+            exact Hreflected. }
+          exact Hreflected.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -32531,14 +32554,18 @@ Section McpLivenessProofs.
           (decidable.bool_decide
              (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          pose proof
-            (mcp_liveness_continue_after_chunk_progress_fallback_vote_from_initial
-               me msg_slot []
-               (put_slot_state msg_slot
-                  (record_chunk
-                     (decidable.bool_decide (now <= slot_deadline msg_slot))
-                     chunk slot_state) st)
-               [] dst vote Hhandler Hin) as Hin_initial.
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { pose proof
+              (mcp_liveness_continue_after_chunk_progress_fallback_vote_from_initial
+                 me msg_slot []
+                 (put_slot_state msg_slot
+                    (record_chunk
+                       (decidable.bool_decide (now <= slot_deadline msg_slot))
+                       chunk slot_state) st)
+                 [] dst vote Hhandler Hin) as Hin_initial.
+            contradiction. }
+          inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
         {
@@ -33134,12 +33161,6 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          rewrite
-            (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
-               me msg_slot s []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] Hhandler) in Hpath_after.
           assert
             (Hbranch_not :
               mss_path_vote
@@ -33158,6 +33179,17 @@ Section McpLivenessProofs.
             }
             exact Hnot_fallback.
           }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hbranch_not Hpath_after). }
+          inversion Hhandler; subst; clear Hhandler.
           exfalso.
           exact (Hbranch_not Hpath_after).
         }
@@ -33798,12 +33830,6 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          rewrite
-            (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
-               me msg_slot s []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] Hhandler) in Hpath_after.
           assert
             (Hbranch_not :
               mss_path_vote
@@ -33822,6 +33848,17 @@ Section McpLivenessProofs.
             }
             exact Hnot_fast.
           }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hbranch_not Hpath_after). }
+          inversion Hhandler; subst; clear Hhandler.
           exfalso.
           exact (Hbranch_not Hpath_after).
         }
@@ -34434,12 +34471,6 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          rewrite
-            (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
-               me msg_slot s []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] Hhandler) in Hpath_after.
           assert
             (Hbranch_not :
               mss_path_vote
@@ -34458,6 +34489,17 @@ Section McpLivenessProofs.
             }
             exact Hnot_fallback.
           }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_path_vote_any_slot
+                 me msg_slot s []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] Hhandler) in Hpath_after.
+            exfalso.
+            exact (Hbranch_not Hpath_after). }
+          inversion Hhandler; subst; clear Hhandler.
           exfalso.
           exact (Hbranch_not Hpath_after).
         }
@@ -35209,12 +35251,6 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          rewrite
-            (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_sent_any_slot
-               me msg_slot s []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] Hhandler) in Hvoted_after.
           assert
             (Hpres :
               mss_own_vote_sent
@@ -35228,6 +35264,20 @@ Section McpLivenessProofs.
             rewrite mcp_liveness_record_chunk_preserves_own_vote_sent.
             reflexivity.
           }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          {
+            rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_own_vote_sent_any_slot
+                 me msg_slot s []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] Hhandler) in Hvoted_after.
+            rewrite Hpres in Hvoted_after.
+            rewrite Hnot_voted in Hvoted_after.
+            discriminate.
+          }
+          inversion Hhandler; subst; clear Hhandler.
           rewrite Hpres in Hvoted_after.
           rewrite Hnot_voted in Hvoted_after.
           discriminate.
@@ -36049,11 +36099,21 @@ Section McpLivenessProofs.
           (decidable.bool_decide
              (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          assert (Hin_initial : In (dst, (MMsgVote vote : McpMessageT)) []).
-          {
-            eapply mcp_liveness_continue_after_chunk_progress_vote_from_initial;
-              eauto.
-          }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { assert (Hin_initial : In (dst, (MMsgVote vote : McpMessageT)) []).
+            { eapply
+                (mcp_liveness_continue_after_chunk_progress_vote_from_initial
+                   me msg_slot []
+                   (put_slot_state msg_slot
+                      (record_chunk
+                         (decidable.bool_decide (now <= slot_deadline msg_slot))
+                         chunk slot_state) st)
+                   [] dst vote).
+              { unfold continue_after_chunk_progress. exact Hhandler. }
+              exact Hin. }
+            contradiction. }
+          inversion Hhandler; subst; clear Hhandler.
           contradiction.
         }
         {
@@ -38146,17 +38206,29 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            mcp_liveness_continue_after_chunk_progress_preserves_fallback_vote_seen.
-          { exact Hhandler. }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_vote_seen
+                 me msg_slot target_slot []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] seen_vote).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            eapply mcp_liveness_put_slot_state_preserves_fallback_vote_seen.
+            { intro Heq.
+              subst target_slot.
+              subst slot_state.
+              apply mcp_liveness_record_chunk_preserves_fallback_vote_seen.
+              exact Hseen. }
+            exact Hseen. }
+          inversion Hhandler; subst; clear Hhandler.
           eapply mcp_liveness_put_slot_state_preserves_fallback_vote_seen.
-          {
-            intro Heq.
+          { intro Heq.
             subst target_slot.
             subst slot_state.
             apply mcp_liveness_record_chunk_preserves_fallback_vote_seen.
-            exact Hseen.
-          }
+            exact Hseen. }
           exact Hseen.
         }
         {
@@ -38699,20 +38771,30 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          rewrite
-            (mcp_liveness_continue_after_chunk_progress_preserves_fallback_votes
-               me msg_slot target_slot []
-               (put_slot_state msg_slot
-                  (record_chunk eligible_for_vote chunk slot_state) st)
-               [] Hhandler).
-          eapply mcp_liveness_put_slot_state_preserves_fallback_votes_valid.
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
           {
-            intro Heq.
+            rewrite
+              (mcp_liveness_continue_after_chunk_progress_preserves_fallback_votes
+                 me msg_slot target_slot []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 [] Hhandler).
+            eapply mcp_liveness_put_slot_state_preserves_fallback_votes_valid.
+            { intro Heq.
+              subst target_slot.
+              subst slot_state.
+              apply mcp_liveness_record_chunk_preserves_fallback_votes_valid.
+              exact Hvalid. }
+            exact Hvalid.
+          }
+          inversion Hhandler; subst; clear Hhandler.
+          eapply mcp_liveness_put_slot_state_preserves_fallback_votes_valid.
+          { intro Heq.
             subst target_slot.
             subst slot_state.
             apply mcp_liveness_record_chunk_preserves_fallback_votes_valid.
-            exact Hvalid.
-          }
+            exact Hvalid. }
           exact Hvalid.
         }
         {
@@ -46217,16 +46299,24 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            mcp_liveness_continue_after_chunk_progress_finalized_slots_completed_state.
-          {
-            exact Hhandler.
-          }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_finalized_slots_completed_state
+                 me msg_slot []
+                 (st:=put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            apply
+              mcp_liveness_put_slot_state_preserves_finalized_slots_completed_state.
+            { exact Hstate. }
+            subst slot_state.
+            apply mcp_liveness_record_chunk_preserves_finalized. }
+          inversion Hhandler; subst; clear Hhandler.
           apply
             mcp_liveness_put_slot_state_preserves_finalized_slots_completed_state.
-          {
-            exact Hstate.
-          }
+          { exact Hstate. }
           subst slot_state.
           apply mcp_liveness_record_chunk_preserves_finalized.
         }
@@ -57196,9 +57286,30 @@ Section McpLivenessProofs.
                       st)) = false));
           intros Hhandler Hretained.
         {
-          eapply
-            mcp_liveness_continue_after_chunk_progress_retains_finalized_vector.
-          { exact Hhandler. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_retains_finalized_vector
+                 pv me (chunk_header_slot (chunk_message_header chunk)) []
+                 (put_slot_state
+                    (chunk_header_slot (chunk_message_header chunk))
+                    (record_chunk
+                       (decidable.bool_decide
+                          (now <=
+                           slot_deadline
+                             (chunk_header_slot (chunk_message_header chunk))))
+                       chunk
+                       (get_slot_state
+                          (chunk_header_slot (chunk_message_header chunk)) st))
+                    st)
+                 []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            apply mcp_liveness_put_slot_state_retains_finalized_vector.
+            exact Hretained. }
+          inversion Hhandler; subst outs st' sent; clear Hhandler.
           apply mcp_liveness_put_slot_state_retains_finalized_vector.
           exact Hretained.
         }
@@ -64714,16 +64825,21 @@ Section McpLivenessProofs.
           (decidable.bool_decide
              (chunk_seen chunk (mss_chunks slot_state) = false)).
         {
-          pose proof
-            (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
-               me msg_slot []
-               (put_slot_state msg_slot
-                  (record_chunk
-                     (decidable.bool_decide (now <= slot_deadline msg_slot))
-                     chunk slot_state)
-                  st)
-               [] target mb_output Hhandler Hin) as Hin_initial.
-          simpl in Hin_initial.
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { pose proof
+              (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+                 me msg_slot []
+                 (put_slot_state msg_slot
+                    (record_chunk
+                       (decidable.bool_decide (now <= slot_deadline msg_slot))
+                       chunk slot_state)
+                    st)
+                 [] target mb_output Hhandler Hin) as Hin_initial.
+            simpl in Hin_initial.
+            contradiction. }
+          inversion Hhandler; subst; clear Hhandler.
+          simpl in Hin.
           contradiction.
         }
         {
@@ -65203,21 +65319,33 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply
-            mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
-          {
-            exact Hhandler.
-          }
-          {
-            refine
+          assert
+            (Hbase :
+              mss_mvba_invoked
+                (get_slot_state target
+                   (put_slot_state msg_slot
+                      (record_chunk eligible_for_vote chunk slot_state) st)) =
+              true).
+          { refine
               ((mcp_liveness_put_slot_state_preserves_existing_mvba_invoked
                   target msg_slot st
                   (record_chunk eligible_for_vote chunk slot_state) _) Hinvoked).
             intro Hslot_invoked.
             subst slot_state.
             rewrite mcp_liveness_record_chunk_preserves_mvba_invoked.
-            exact Hslot_invoked.
-          }
+            exact Hslot_invoked. }
+          destruct (active_participating msg_slot st) eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked
+                 me msg_slot target []
+                 (put_slot_state msg_slot
+                    (record_chunk eligible_for_vote chunk slot_state) st)
+                 []).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            exact Hbase. }
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hbase.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -65750,10 +65878,11 @@ Section McpLivenessProofs.
           set
             (eligible_for_vote :=
                decidable.bool_decide (now <= slot_deadline msg_slot)) in *.
-          eapply mcp_liveness_continue_after_chunk_progress_invoked_source.
-          {
-            exact Hhandler.
-          }
+          assert
+            (Hbase :
+              mcp_mvba_invoked_local_source target st
+                (put_slot_state msg_slot
+                   (record_chunk eligible_for_vote chunk slot_state) st) []).
           {
             unfold mcp_mvba_invoked_local_source.
             intros Hinvoked.
@@ -65771,6 +65900,14 @@ Section McpLivenessProofs.
               exact Hupdated.
             }
           }
+          destruct (active_participating msg_slot st) eqn:Hactive.
+          {
+            eapply mcp_liveness_continue_after_chunk_progress_invoked_source.
+            { exact Hhandler. }
+            exact Hbase.
+          }
+          inversion Hhandler; subst; clear Hhandler.
+          exact Hbase.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -69389,26 +69526,32 @@ Section McpLivenessProofs.
             false)) eqn:Hnew;
         simpl in Hhandler.
       2: { inversion Hhandler; subst; contradiction. }
-      eapply
-        (mcp_liveness_continue_completed_certificate
-           me dst
-           (chunk_header_slot (chunk_message_header chunk)) []
-           (put_slot_state
-             (chunk_header_slot (chunk_message_header chunk))
-             (record_chunk
-               (decidable.bool_decide
-                 (now <= slot_deadline
-                   (chunk_header_slot (chunk_message_header chunk))))
-               chunk
-               (get_slot_state
-                 (chunk_header_slot (chunk_message_header chunk)) st)) st)
-           (st':=st') []
-           (outputs:=outs) (sent:=sent)
-           slot_no).
-      { exact Hhandler. }
-      { simpl; tauto. }
-      { exact Hcompleted. }
-      { exact Hdst. }
+      destruct
+        (active_participating
+           (chunk_header_slot (chunk_message_header chunk)) st)
+        eqn:Hactive.
+      { simpl in Hhandler.
+        eapply
+          (mcp_liveness_continue_completed_certificate
+             me dst
+             (chunk_header_slot (chunk_message_header chunk)) []
+             (put_slot_state
+               (chunk_header_slot (chunk_message_header chunk))
+               (record_chunk
+                 (decidable.bool_decide
+                   (now <= slot_deadline
+                     (chunk_header_slot (chunk_message_header chunk))))
+                 chunk
+                 (get_slot_state
+                   (chunk_header_slot (chunk_message_header chunk)) st)) st)
+             (st':=st') []
+             (outputs:=outs) (sent:=sent)
+             slot_no).
+        { exact Hhandler. }
+        { simpl; tauto. }
+        { exact Hcompleted. }
+        { exact Hdst. } }
+      inversion Hhandler; subst; contradiction.
     }
     {
       destruct
