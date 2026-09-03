@@ -921,6 +921,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -970,6 +971,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -999,6 +1001,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1028,6 +1031,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1051,6 +1055,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1058,6 +1063,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1093,6 +1099,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1112,6 +1119,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1143,6 +1151,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1164,6 +1173,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1171,6 +1181,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1190,6 +1201,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1209,6 +1221,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1252,6 +1265,7 @@ Section McpCadenceSafetyProofs.
       (log : @McpLog Validator Payload) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1287,6 +1301,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1309,6 +1324,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1316,6 +1332,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1355,6 +1372,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1376,6 +1394,7 @@ Section McpCadenceSafetyProofs.
       (log : @McpLog Validator Payload) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1399,6 +1418,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1406,6 +1426,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1454,6 +1475,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1472,6 +1494,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1506,6 +1529,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1530,6 +1554,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1537,6 +1562,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1566,6 +1592,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1593,6 +1620,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1710,6 +1738,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1743,6 +1772,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1750,6 +1780,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -1791,6 +1822,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -1824,6 +1856,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -1935,6 +1968,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -1966,6 +2000,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -1973,6 +2008,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2008,6 +2044,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2037,6 +2074,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2072,6 +2110,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2097,6 +2136,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -2104,6 +2144,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2133,6 +2174,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2159,6 +2201,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2186,6 +2229,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2215,6 +2259,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2242,6 +2287,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2273,6 +2319,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2294,6 +2341,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -2301,6 +2349,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2320,6 +2369,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2340,6 +2390,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2363,6 +2414,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -2370,6 +2422,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2405,6 +2458,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2426,6 +2480,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2447,6 +2502,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -2454,6 +2510,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2473,6 +2530,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2493,6 +2551,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2516,6 +2575,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -2523,6 +2583,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2574,6 +2635,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2595,6 +2657,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -2616,6 +2679,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -2623,6 +2687,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -2642,6 +2707,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -2661,6 +2727,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2721,6 +2788,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2750,6 +2818,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2782,6 +2851,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2811,6 +2881,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2840,6 +2911,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2870,6 +2942,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -2928,6 +3001,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -3033,6 +3107,7 @@ Section McpCadenceSafetyProofs.
       (slot_number s) (mls_skipped_slots chorus) = false ->
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -3082,6 +3157,7 @@ Section McpCadenceSafetyProofs.
     slot_number_skipped slot_no (mls_skipped_slots chorus) = false ->
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -3204,6 +3280,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -3232,6 +3309,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -3239,6 +3317,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -3293,6 +3372,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -3334,6 +3414,7 @@ Section McpCadenceSafetyProofs.
     slot_number_skipped slot_no (mls_skipped_slots chorus) = false ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me slot_no scheduled_slots chorus =
@@ -3356,6 +3437,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate me
            (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -3363,6 +3445,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me slot_no rest chorus1)
@@ -3486,6 +3569,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me slot_no rest chorus)
@@ -3538,6 +3622,7 @@ Section McpCadenceSafetyProofs.
       0 < slot_no) ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -3563,6 +3648,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -3570,6 +3656,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -3627,6 +3714,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -3660,6 +3748,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -3684,6 +3773,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -3691,6 +3781,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -3738,6 +3829,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -3762,6 +3854,7 @@ Section McpCadenceSafetyProofs.
       slot_number (acs_slot_at conductor_config slot_no) = slot_no) ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -3787,6 +3880,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -3794,6 +3888,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -3842,6 +3937,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -3940,6 +4036,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -4042,6 +4139,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -4074,6 +4172,7 @@ Section McpCadenceSafetyProofs.
       (timers : list (timer_command McpTimerT)) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -4098,6 +4197,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -4105,6 +4205,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -4176,6 +4277,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -4196,6 +4298,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -4230,6 +4333,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -5250,6 +5354,7 @@ Section McpCadenceSafetyProofs.
     slot_number_skipped slot_no (mls_skipped_slots chorus) = false ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -5273,6 +5378,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config slot_no) chorus)
@@ -5280,6 +5386,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -5337,6 +5444,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -5344,6 +5452,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -5443,6 +5552,7 @@ Section McpCadenceSafetyProofs.
     slot_number_skipped low (mls_skipped_slots chorus) = false ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no
@@ -5506,6 +5616,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -5537,6 +5648,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -5544,6 +5656,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -5699,6 +5812,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -5783,6 +5897,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -5809,6 +5924,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -5816,6 +5932,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -5885,6 +6002,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -5912,6 +6030,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -5935,6 +6054,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -5942,6 +6062,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -5985,6 +6106,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -6012,6 +6134,7 @@ Section McpCadenceSafetyProofs.
       (slot_no : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -6035,6 +6158,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -6042,6 +6166,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -6088,6 +6213,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -6126,6 +6252,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate me s chorus =
       (outputs, chorus', sent, timers) ->
@@ -6194,6 +6321,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -6216,6 +6344,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -6223,6 +6352,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -6246,6 +6376,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -6272,6 +6403,7 @@ Section McpCadenceSafetyProofs.
       (pv : ProposalVectorT) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
+      decrypt_share
       recover_proposals sign_fallback_entry sign_commit_entries
       valid_fast_commit_certificate conductor_config
       me target_slot_no scheduled_slots chorus =
@@ -6295,6 +6427,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate me
              (acs_slot_at conductor_config scheduled_slot_no) chorus)
@@ -6302,6 +6435,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus1)
@@ -6349,6 +6483,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me target_slot_no rest chorus)
@@ -6982,6 +7117,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -7274,6 +7410,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -7607,6 +7744,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -7930,6 +8068,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -8236,6 +8375,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -8777,6 +8917,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -8899,6 +9040,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -9398,6 +9540,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -9503,6 +9646,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -10011,6 +10155,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -10116,6 +10261,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -10415,6 +10561,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -11039,6 +11186,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -12854,6 +13002,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13000,6 +13149,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13100,6 +13250,7 @@ Section McpCadenceSafetyProofs.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
+         decrypt_share
          recover_proposals sign_fallback_entry sign_commit_entries
          valid_fast_commit_certificate conductor_config
          me (slot_number (acs_slot_at conductor_config slot_no))
@@ -13252,6 +13403,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13410,6 +13562,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13581,6 +13734,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13728,6 +13882,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -13891,6 +14046,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -14150,6 +14306,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -18328,6 +18485,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
@@ -18453,6 +18611,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number open_slot)
@@ -18836,6 +18995,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -19041,6 +19201,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -19258,6 +19419,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -19698,6 +19860,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number opened) (acs_scheduled_slots (cls_conductor st))
@@ -19904,6 +20067,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -20193,6 +20357,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -22828,6 +22993,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            (st_owner scheduled) (slot_number fired)
@@ -22979,6 +23145,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -23210,6 +23377,7 @@ Section McpCadenceSafetyProofs.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
+           decrypt_share
            recover_proposals sign_fallback_entry sign_commit_entries
            valid_fast_commit_certificate conductor_config
            me (slot_number s) (acs_scheduled_slots (cls_conductor st))
@@ -23598,6 +23766,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me (slot_number open_slot)
@@ -23973,6 +24142,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me (slot_number open_slot)
@@ -25583,6 +25753,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me (slot_number open_slot)
@@ -29581,6 +29752,7 @@ Section McpCadenceSafetyProofs.
           destruct
             (cadence_open_scheduled_prefix
                validators network_delta phase_gap clock_epsilon
+               decrypt_share
                recover_proposals sign_fallback_entry sign_commit_entries
                valid_fast_commit_certificate conductor_config
                (st_owner scheduled) (slot_number opened)
@@ -40977,6 +41149,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me (slot_number open_slot)
@@ -41064,6 +41237,7 @@ Section McpCadenceSafetyProofs.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
+             decrypt_share
              recover_proposals sign_fallback_entry sign_commit_entries
              valid_fast_commit_certificate conductor_config
              me (slot_number open_slot)
