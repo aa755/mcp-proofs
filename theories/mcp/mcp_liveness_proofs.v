@@ -2276,13 +2276,23 @@ Section McpLivenessProofs.
              validators sign_fallback_entry sign_commit_entries
              valid_commit_vote valid_fast_commit_certificate retained).
         {
-          inversion Hhandler; subst; clear Hhandler.
-          eexists.
-          simpl.
-          right.
-          right.
-          left.
-          reflexivity.
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower opened st)).
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            eexists.
+            simpl.
+            right.
+            right.
+            left.
+            reflexivity.
+          }
+          inversion Hhandler; subst; simpl in Hcompleted.
+          destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+            discriminate.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted.
@@ -2349,22 +2359,32 @@ Section McpLivenessProofs.
              validators sign_fallback_entry sign_commit_entries
              valid_commit_vote valid_fast_commit_certificate retained).
         {
-          inversion Hhandler; subst; clear Hhandler.
-          eexists.
-          eexists.
-          simpl.
-          split.
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower opened st)).
           {
-            right.
-            left.
-            reflexivity.
+            inversion Hhandler; subst; clear Hhandler.
+            eexists.
+            eexists.
+            simpl.
+            split.
+            {
+              right.
+              left.
+              reflexivity.
+            }
+            {
+              right.
+              right.
+              left.
+              reflexivity.
+            }
           }
-          {
-            right.
-            right.
-            left.
-            reflexivity.
-          }
+          inversion Hhandler; subst; simpl in Hcompleted.
+          destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+            discriminate.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted.
@@ -2435,23 +2455,33 @@ Section McpLivenessProofs.
              validators sign_fallback_entry sign_commit_entries
              valid_commit_vote valid_fast_commit_certificate retained).
         {
-          inversion Hhandler; subst; clear Hhandler.
-          simpl in Hcompleted.
-          destruct Hcompleted as
-            [Hcompleted |
-             [Hcompleted |
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate retained
+               (open_slot_and_skip_lower opened st)).
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            simpl in Hcompleted.
+            destruct Hcompleted as
               [Hcompleted |
-               [Hcompleted | []]]]];
-            try discriminate.
-          inversion Hcompleted; subst slot_no; clear Hcompleted.
-          exists
-            (recover_proposals
-               (retained_finalization_slot retained)
-               (retained_finalization_entries retained)).
-          eexists.
-          rewrite Hrecover_slot.
-          simpl.
-          repeat split; auto.
+               [Hcompleted |
+                [Hcompleted |
+                 [Hcompleted | []]]]];
+              try discriminate.
+            inversion Hcompleted; subst slot_no; clear Hcompleted.
+            exists
+              (recover_proposals
+                 (retained_finalization_slot retained)
+                 (retained_finalization_entries retained)).
+            eexists.
+            rewrite Hrecover_slot.
+            simpl.
+            repeat split; auto.
+          }
+          inversion Hhandler; subst; simpl in Hcompleted.
+          destruct Hcompleted as [Hcompleted | [Hcompleted | []]];
+            discriminate.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted.
@@ -2476,6 +2506,146 @@ Section McpLivenessProofs.
       simpl in Hhandler.
     all: inversion Hhandler; subst; simpl in Hcompleted; contradiction.
   Qed.
+
+  Lemma mcp_finalize_retained_certificate_completed_output_has_finalized_log_output
+      (retained : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ validators recover_proposals retained st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold finalize_retained_certificate, emit_finalization_outputs.
+    intros Hhandler Hcompleted.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hcompleted.
+    destruct Hcompleted as
+      [Hcompleted | [Hcompleted | [Hcompleted | []]]];
+      try discriminate.
+    eexists.
+    eexists.
+    simpl.
+    split; [left; reflexivity | right; left; reflexivity].
+  Qed.
+
+  Lemma mcp_process_retained_certificate_completed_output_has_finalized_log_output
+      (retained : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @process_retained_finalization_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      retained st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate retained st).
+    {
+      eapply
+        mcp_finalize_retained_certificate_completed_output_has_finalized_log_output.
+    }
+    intros Hhandler Hcompleted.
+    inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+  Qed.
+
+  Lemma mcp_retry_retained_finalization_completed_output_has_finalized_log_output
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    @retry_retained_finalization
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [retained |]; simpl.
+    {
+      destruct
+        (retained_finalization_recovery_ready
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate retained st).
+      {
+        eapply
+          mcp_finalize_retained_certificate_completed_output_has_finalized_log_output.
+      }
+      intros Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    intros Hhandler Hcompleted.
+    inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+  Qed.
+
+  Lemma mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+      (me : Validator) (s : SlotT)
+      (base_outputs : list McpOutputT) (base_st : McpLocalStateT)
+      (base_sent : list (Validator * McpMessageT))
+      (outs : list McpOutputT) (st' : McpLocalStateT)
+      (sent : list (Validator * McpMessageT)) (slot_no : nat) :
+    @continue_after_chunk_progress
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s (base_outputs, base_st, base_sent) = (outs, st', sent) ->
+    ~ In (MOutputCompleted slot_no) base_outputs ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s base_st))
+      as [slot_state fallback_sent].
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate s
+         (put_slot_state s slot_state base_st))
+      as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
+    intros Hhandler Hbase Hcompleted.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite List.in_app_iff in Hcompleted.
+    destruct Hcompleted as [Hcompleted | Hcompleted].
+    { contradiction. }
+    destruct
+      (mcp_retry_retained_finalization_completed_output_has_finalized_log_output
+         s (put_slot_state s slot_state base_st) slot_no
+         Hretry Hcompleted) as [pv [log [Hfinalized Hlog]]].
+    exists pv, log.
+    rewrite !List.in_app_iff.
+    split; right; assumption.
+  Qed.
+
   Lemma mcp_honest_net_handler_completed_output_has_finalized_log_output
       (now : LocalTime) (me src : Validator)
       (msg : McpMessageT) (st st' : McpLocalStateT)
@@ -2513,7 +2683,24 @@ Section McpLivenessProofs.
               false)) eqn:Hguard;
           simpl in Hhandler.
         {
-          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+          eapply
+            (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+               me (chunk_header_slot (chunk_message_header chunk)) []
+               (put_slot_state
+                  (chunk_header_slot (chunk_message_header chunk))
+                  (record_chunk
+                     (decidable.bool_decide
+                        (now <=
+                         slot_deadline
+                           (chunk_header_slot (chunk_message_header chunk))))
+                     chunk
+                     (get_slot_state
+                        (chunk_header_slot (chunk_message_header chunk)) st))
+                  st)
+               [] slot_no).
+          { unfold continue_after_chunk_progress. exact Hhandler. }
+          { simpl. tauto. }
+          exact Hcompleted.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -2536,7 +2723,13 @@ Section McpLivenessProofs.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks
+                 valid_chunk_message
+                 (decidable.bool_decide
+                    (now <= slot_deadline (vote_message_slot vote)))
+                 (vote_message_chunks vote) slot_state0)).
         fold slot_state0 in Hhandler.
         fold slot_state in Hhandler.
         destruct (try_fast_metablock
@@ -2574,9 +2767,15 @@ Section McpLivenessProofs.
               as [[slot_state' outs_fast] sent_fast] eqn:Hfast_step.
             simpl in Hno_completed.
             simpl in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            exfalso.
-            exact (Hno_completed Hcompleted).
+            eapply
+              (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+                 me (vote_message_slot vote) outs_fast
+                 (put_slot_state
+                    (vote_message_slot vote) slot_state' st)
+                 sent_fast slot_no).
+            { exact Hhandler. }
+            { exact Hno_completed. }
+            exact Hcompleted.
           }
           {
             pose proof
@@ -2603,9 +2802,13 @@ Section McpLivenessProofs.
               as [[outs_phase st_phase] sent_phase] eqn:Hphase.
             simpl in Hno_completed.
             simpl in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            exfalso.
-            exact (Hno_completed Hcompleted).
+            eapply
+              (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+                 me (vote_message_slot vote) outs_phase st_phase sent_phase
+                 slot_no).
+            { exact Hhandler. }
+            { exact Hno_completed. }
+            exact Hcompleted.
           }
         }
         {
@@ -2633,9 +2836,13 @@ Section McpLivenessProofs.
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           simpl in Hno_completed.
           simpl in Hhandler.
-          inversion Hhandler; subst; clear Hhandler.
-          exfalso.
-          exact (Hno_completed Hcompleted).
+          eapply
+            (mcp_continue_after_chunk_progress_completed_output_has_finalized_log_output
+               me (vote_message_slot vote) outs_phase st_phase sent_phase
+               slot_no).
+          { exact Hhandler. }
+          { exact Hno_completed. }
+          exact Hcompleted.
         }
       }
       {
@@ -2717,40 +2924,44 @@ Section McpLivenessProofs.
             eqn:Hcert_valid;
             simpl in Hhandler.
           {
+            set (retained :=
+              @RetainedFastCommitCertificate
+                Validator Root Share Sig FastCommitCert
+                (commit_vote_slot commit_vote)
+                (commit_vote_entries commit_vote) commit_cert).
+            set (st_recovery :=
+              remember_finalization_certificate retained st_before_commit).
+            fold retained in Hhandler.
+            fold st_recovery in Hhandler.
             destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (commit_vote_slot commit_vote)
-                 (mkMetaBlock
-                    (commit_vote_slot commit_vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry, EvidenceFastQC entry []))
-                       (commit_vote_entries commit_vote))
-                    None)
-                 st_before_commit) as [outs_commit st_commit] eqn:Hemit.
+              (@process_retained_finalization_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _ _ _ validators
+                 recover_proposals sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained st_recovery)
+              as [[outs_commit st_commit] sent_commit] eqn:Hprocess.
             inversion Hhandler; subst; clear Hhandler.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
-            eexists.
-            eexists.
-            split.
+            apply List.in_app_or in Hcompleted.
+            destruct Hcompleted as [Hcompleted | Hcompleted].
             {
-              rewrite List.in_app_iff.
-              right.
-              simpl.
-              left.
-              reflexivity.
+              destruct
+                (speculative_fast_output_on_new_share_quorum_only_speculative
+                   validators decrypt_share recover_proposals
+                   valid_fast_metablock valid_commit_vote
+                   (commit_vote_slot commit_vote)
+                   (commit_vote_entries commit_vote)
+                   (get_slot_state (commit_vote_slot commit_vote) st)
+                   slot_state (MOutputCompleted slot_no) Hcompleted)
+                as [pv Hspeculative].
+              discriminate.
             }
-            {
-              rewrite List.in_app_iff.
-              right.
-              simpl.
-              right.
-              left.
-              reflexivity.
-            }
+            destruct
+              (mcp_process_retained_certificate_completed_output_has_finalized_log_output
+                 retained st_recovery slot_no Hprocess Hcompleted)
+              as [pv [log [Hfinalized Hlog]]].
+            exists pv, log.
+            split; apply List.in_or_app; right; assumption.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -2794,20 +3005,18 @@ Section McpLivenessProofs.
 	      {
 	        destruct (active_participating qc_slot st).
 	        {
-	          inversion Hhandler; subst; clear Hhandler.
-	          eexists.
-	          eexists.
-	          simpl.
-	          split.
-	          {
-	            left.
-	            reflexivity.
-	          }
-	          {
-	            right.
-	            left.
-	            reflexivity.
-	          }
+	          eapply
+	            (mcp_process_retained_certificate_completed_output_has_finalized_log_output
+	               (@RetainedFastCommitCertificate
+	                  Validator Root Share Sig FastCommitCert
+	                  qc_slot entries cert)
+	               (remember_finalization_certificate
+	                  (@RetainedFastCommitCertificate
+	                     Validator Root Share Sig FastCommitCert
+	                     qc_slot entries cert) st)
+	               slot_no).
+	          { exact Hhandler. }
+	          exact Hcompleted.
 	        }
 	        {
 	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -2902,13 +3111,23 @@ Section McpLivenessProofs.
             eqn:Hcert_valid;
           simpl in Hhandler.
           {
-            unfold finalize_retained_certificate,
-              emit_finalization_outputs in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            eexists.
-            eexists.
-            simpl.
-            split; [left; reflexivity | right; left; reflexivity].
+            eapply
+              (mcp_process_retained_certificate_completed_output_has_finalized_log_output
+                 (@RetainedFallbackCommitCertificate
+                    Validator Root Share Sig FastCommitCert
+                    (fallback_commit_vote_slot fallback_commit_vote)
+                    (fallback_commit_vote_entries fallback_commit_vote) cert)
+                 (remember_finalization_certificate
+                    (@RetainedFallbackCommitCertificate
+                       Validator Root Share Sig FastCommitCert
+                       (fallback_commit_vote_slot fallback_commit_vote)
+                       (fallback_commit_vote_entries fallback_commit_vote) cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot fallback_commit_vote)
+                       slot_state st))
+                 slot_no).
+            { exact Hhandler. }
+            exact Hcompleted.
           }
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
@@ -2929,11 +3148,18 @@ Section McpLivenessProofs.
 	      {
 	        destruct (active_participating fallback_qc_slot st).
 	        {
-	          inversion Hhandler; subst; clear Hhandler.
-	          eexists.
-	          eexists.
-	          simpl.
-	          split; [left; reflexivity | right; left; reflexivity].
+	          eapply
+	            (mcp_process_retained_certificate_completed_output_has_finalized_log_output
+	               (@RetainedFallbackCommitCertificate
+	                  Validator Root Share Sig FastCommitCert
+	                  fallback_qc_slot fallback_entries fallback_cert)
+	               (remember_finalization_certificate
+	                  (@RetainedFallbackCommitCertificate
+	                     Validator Root Share Sig FastCommitCert
+	                     fallback_qc_slot fallback_entries fallback_cert) st)
+	               slot_no).
+	          { exact Hhandler. }
+	          exact Hcompleted.
 	        }
 	        {
 	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -2944,6 +3170,154 @@ Section McpLivenessProofs.
     {
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
+  Qed.
+
+  Lemma mcp_finalize_retained_certificate_completed_output_matches_slot
+      (retained : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ validators recover_proposals retained st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold finalize_retained_certificate, emit_finalization_outputs.
+    intros Hrecover Hhandler Hcompleted.
+    inversion Hhandler; subst; clear Hhandler.
+    simpl in Hcompleted.
+    destruct Hcompleted as
+      [Hcompleted | [Hcompleted | [Hcompleted | []]]];
+      try discriminate.
+    inversion Hcompleted; subst; clear Hcompleted.
+    eexists.
+    eexists.
+    rewrite Hrecover.
+    simpl.
+    repeat split; auto.
+  Qed.
+
+  Lemma mcp_process_retained_certificate_completed_output_matches_slot
+      (retained : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @process_retained_finalization_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      retained st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate retained st).
+    { eapply mcp_finalize_retained_certificate_completed_output_matches_slot. }
+    intros Hrecover Hhandler Hcompleted.
+    inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+  Qed.
+
+  Lemma mcp_retry_retained_finalization_completed_output_matches_slot
+      (s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @retry_retained_finalization
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hrecover Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hrecover Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [retained |]; simpl.
+    {
+      destruct
+        (retained_finalization_recovery_ready
+           validators sign_fallback_entry sign_commit_entries
+           valid_commit_vote valid_fast_commit_certificate retained st).
+      { eapply mcp_finalize_retained_certificate_completed_output_matches_slot. }
+      intros Hrecover Hhandler Hcompleted.
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    intros Hrecover Hhandler Hcompleted.
+    inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+  Qed.
+
+  Lemma mcp_continue_after_chunk_progress_completed_output_matches_slot
+      (me : Validator) (s : SlotT)
+      (base_outputs : list McpOutputT) (base_st : McpLocalStateT)
+      (base_sent : list (Validator * McpMessageT))
+      (outs : list McpOutputT) (st' : McpLocalStateT)
+      (sent : list (Validator * McpMessageT)) (slot_no : nat) :
+    (forall s entries,
+      pv_slot (recover_proposals s entries) = s) ->
+    @continue_after_chunk_progress
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s (base_outputs, base_st, base_sent) = (outs, st', sent) ->
+    ~ In (MOutputCompleted slot_no) base_outputs ->
+    In (MOutputCompleted slot_no) outs ->
+    exists pv log,
+      slot_number (pv_slot pv) = slot_no /\
+      In (MOutputFinalized pv) outs /\
+      In (MOutputLog log) outs.
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s base_st))
+      as [slot_state fallback_sent].
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate s
+         (put_slot_state s slot_state base_st))
+      as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
+    intros Hrecover Hhandler Hbase Hcompleted.
+    inversion Hhandler; subst; clear Hhandler.
+    rewrite List.in_app_iff in Hcompleted.
+    destruct Hcompleted as [Hcompleted | Hcompleted].
+    { contradiction. }
+    destruct
+      (mcp_retry_retained_finalization_completed_output_matches_slot
+         s (put_slot_state s slot_state base_st) slot_no
+         Hrecover Hretry Hcompleted)
+      as [pv [log [Hslot [Hfinalized Hlog]]]].
+    exists pv, log.
+    rewrite !List.in_app_iff.
+    repeat split; try assumption; right; assumption.
   Qed.
 
   Lemma
@@ -2985,9 +3359,27 @@ Section McpLivenessProofs.
                    (get_slot_state
                       (chunk_header_slot (chunk_message_header chunk)) st)) =
               false)) eqn:Hguard;
-          simpl in Hhandler.
-        {
-          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+	          simpl in Hhandler.
+	        {
+	          eapply
+	            (mcp_continue_after_chunk_progress_completed_output_matches_slot
+	               me (chunk_header_slot (chunk_message_header chunk)) []
+	               (put_slot_state
+	                  (chunk_header_slot (chunk_message_header chunk))
+	                  (record_chunk
+	                     (decidable.bool_decide
+	                        (now <=
+	                         slot_deadline
+	                           (chunk_header_slot (chunk_message_header chunk))))
+	                     chunk
+	                     (get_slot_state
+	                        (chunk_header_slot (chunk_message_header chunk)) st))
+	                  st)
+	               [] slot_no).
+	          { exact Hrecover_slot. }
+	          { unfold continue_after_chunk_progress. exact Hhandler. }
+	          { simpl. tauto. }
+	          exact Hcompleted.
         }
         {
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -3010,7 +3402,13 @@ Section McpLivenessProofs.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks
+                 valid_chunk_message
+                 (decidable.bool_decide
+                    (now <= slot_deadline (vote_message_slot vote)))
+                 (vote_message_chunks vote) slot_state0)).
         fold slot_state0 in Hhandler.
         fold slot_state in Hhandler.
         destruct (try_fast_metablock
@@ -3048,9 +3446,16 @@ Section McpLivenessProofs.
               as [[slot_state' outs_fast] sent_fast] eqn:Hfast_step.
             simpl in Hno_completed.
             simpl in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            exfalso.
-            exact (Hno_completed Hcompleted).
+            eapply
+              (mcp_continue_after_chunk_progress_completed_output_matches_slot
+                 me (vote_message_slot vote) outs_fast
+                 (put_slot_state
+                    (vote_message_slot vote) slot_state' st)
+                 sent_fast slot_no).
+            { exact Hrecover_slot. }
+            { exact Hhandler. }
+            { exact Hno_completed. }
+            exact Hcompleted.
           }
           {
             pose proof
@@ -3077,9 +3482,14 @@ Section McpLivenessProofs.
               as [[outs_phase st_phase] sent_phase] eqn:Hphase.
             simpl in Hno_completed.
             simpl in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            exfalso.
-            exact (Hno_completed Hcompleted).
+            eapply
+              (mcp_continue_after_chunk_progress_completed_output_matches_slot
+                 me (vote_message_slot vote) outs_phase st_phase sent_phase
+                 slot_no).
+            { exact Hrecover_slot. }
+            { exact Hhandler. }
+            { exact Hno_completed. }
+            exact Hcompleted.
           }
         }
         {
@@ -3107,9 +3517,14 @@ Section McpLivenessProofs.
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           simpl in Hno_completed.
           simpl in Hhandler.
-          inversion Hhandler; subst; clear Hhandler.
-          exfalso.
-          exact (Hno_completed Hcompleted).
+          eapply
+            (mcp_continue_after_chunk_progress_completed_output_matches_slot
+               me (vote_message_slot vote) outs_phase st_phase sent_phase
+               slot_no).
+          { exact Hrecover_slot. }
+          { exact Hhandler. }
+          { exact Hno_completed. }
+          exact Hcompleted.
         }
       }
       {
@@ -3191,23 +3606,25 @@ Section McpLivenessProofs.
             eqn:Hcert_valid;
             simpl in Hhandler.
           {
+            set (retained :=
+              @RetainedFastCommitCertificate
+                Validator Root Share Sig FastCommitCert
+                (commit_vote_slot commit_vote)
+                (commit_vote_entries commit_vote) commit_cert).
+            set (st_recovery :=
+              remember_finalization_certificate retained st_before_commit).
+            fold retained in Hhandler.
+            fold st_recovery in Hhandler.
             destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (commit_vote_slot commit_vote)
-                 (mkMetaBlock
-                    (commit_vote_slot commit_vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry, EvidenceFastQC entry []))
-                       (commit_vote_entries commit_vote))
-                    None)
-                 st_before_commit) as [outs_commit st_commit] eqn:Hemit.
+              (@process_retained_finalization_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _ _ _ validators
+                 recover_proposals sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained st_recovery)
+              as [[outs_commit st_commit] sent_commit] eqn:Hprocess.
             inversion Hhandler; subst; clear Hhandler.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
-            rewrite List.in_app_iff in Hcompleted.
+            apply List.in_app_or in Hcompleted.
             destruct Hcompleted as [Hspeculative | Hcompleted].
             {
               destruct
@@ -3221,50 +3638,13 @@ Section McpLivenessProofs.
                 as [pv Hspeculative_output].
               discriminate.
             }
-            simpl in Hcompleted.
-            destruct Hcompleted as
-              [Hcompleted | [Hcompleted | [Hcompleted | []]]].
-            {
-              discriminate.
-            }
-            {
-              discriminate.
-            }
-	            inversion Hcompleted; subst slot_no; clear Hcompleted.
-	            exists (recover_proposals
-	                      (commit_vote_slot commit_vote)
-	                      (commit_vote_entries commit_vote)).
-	            exists
-	              (flush_completed_log
-	                 (slot_number (commit_vote_slot commit_vote) ::
-	                  mls_completed_slots st)
-	                 (mls_skipped_slots st)
-	                 (recover_proposals
-	                    (commit_vote_slot commit_vote)
-	                    (commit_vote_entries commit_vote) ::
-	                  mls_finalized_vectors st)
-	                 (mls_log st)).
-            split.
-            {
-              rewrite Hrecover_slot.
-              reflexivity.
-            }
-            split.
-            {
-              rewrite List.in_app_iff.
-              right.
-              simpl.
-              left.
-              reflexivity.
-            }
-            {
-              rewrite List.in_app_iff.
-              right.
-              simpl.
-              right.
-              left.
-              reflexivity.
-            }
+            destruct
+              (mcp_process_retained_certificate_completed_output_matches_slot
+                 retained st_recovery slot_no Hrecover_slot Hprocess Hcompleted)
+              as [pv [log [Hslot [Hfinalized Hlog]]]].
+            exists pv, log.
+            repeat split; try assumption;
+              apply List.in_or_app; right; assumption.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -3308,20 +3688,19 @@ Section McpLivenessProofs.
 	      {
 	        destruct (active_participating qc_slot st).
 	        {
-	          inversion Hhandler; subst; clear Hhandler.
-	          simpl in Hcompleted.
-	          destruct Hcompleted as
-	            [Hcompleted | [Hcompleted | [Hcompleted | []]]];
-	            try discriminate.
-	          inversion Hcompleted; subst slot_no; clear Hcompleted.
-	          exists (recover_proposals qc_slot entries).
-	          eexists.
-	          split.
-	          {
-	            rewrite Hrecover_slot.
-	            reflexivity.
-	          }
-	          split; simpl; [left; reflexivity | right; left; reflexivity].
+	          eapply
+	            (mcp_process_retained_certificate_completed_output_matches_slot
+	               (@RetainedFastCommitCertificate
+	                  Validator Root Share Sig FastCommitCert
+	                  qc_slot entries cert)
+	               (remember_finalization_certificate
+	                  (@RetainedFastCommitCertificate
+	                     Validator Root Share Sig FastCommitCert
+	                     qc_slot entries cert) st)
+	               slot_no).
+	          { exact Hrecover_slot. }
+	          { exact Hhandler. }
+	          exact Hcompleted.
 	        }
 	        {
 	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
@@ -3414,42 +3793,26 @@ Section McpLivenessProofs.
                (fallback_commit_vote_slot fallback_commit_vote)
                (fallback_commit_vote_entries fallback_commit_vote) cert)
             eqn:Hcert_valid;
-            simpl in Hhandler.
+          simpl in Hhandler.
           {
-            destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (fallback_commit_vote_slot fallback_commit_vote)
-                 (mkMetaBlock
+            eapply
+              (mcp_process_retained_certificate_completed_output_matches_slot
+                 (@RetainedFallbackCommitCertificate
+                    Validator Root Share Sig FastCommitCert
                     (fallback_commit_vote_slot fallback_commit_vote)
-                    (List.map
-                       (fun entry =>
-                          (entry_proposer entry,
-                           EvidenceFallbackQC entry []))
-                       (fallback_commit_vote_entries fallback_commit_vote))
-                    (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot fallback_commit_vote)
-                    slot_state st))
-              as [outs_commit st_commit] eqn:Hemit.
-            inversion Hhandler; subst; clear Hhandler.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
-            simpl in Hcompleted.
-            destruct Hcompleted as
-              [Hcompleted | [Hcompleted | [Hcompleted | []]]];
-              try discriminate.
-            inversion Hcompleted; subst slot_no; clear Hcompleted.
-            repeat rewrite metablock_entries_fallback_qc_entries.
-            exists
-              (recover_proposals
-                 (fallback_commit_vote_slot fallback_commit_vote)
-                 (fallback_commit_vote_entries fallback_commit_vote)).
-            eexists.
-            split.
-            { rewrite Hrecover_slot. reflexivity. }
-            split; simpl; [left; reflexivity | right; left; reflexivity].
+                    (fallback_commit_vote_entries fallback_commit_vote) cert)
+                 (remember_finalization_certificate
+                    (@RetainedFallbackCommitCertificate
+                       Validator Root Share Sig FastCommitCert
+                       (fallback_commit_vote_slot fallback_commit_vote)
+                       (fallback_commit_vote_entries fallback_commit_vote) cert)
+                    (put_slot_state
+                       (fallback_commit_vote_slot fallback_commit_vote)
+                       slot_state st))
+                 slot_no).
+            { exact Hrecover_slot. }
+            { exact Hhandler. }
+            exact Hcompleted.
           }
           inversion Hhandler; subst; simpl in Hcompleted; contradiction.
         }
@@ -3470,17 +3833,19 @@ Section McpLivenessProofs.
 	      {
 	        destruct (active_participating fallback_qc_slot st).
 	        {
-	          inversion Hhandler; subst; clear Hhandler.
-	          simpl in Hcompleted.
-	          destruct Hcompleted as
-	            [Hcompleted | [Hcompleted | [Hcompleted | []]]];
-	            try discriminate.
-	          inversion Hcompleted; subst slot_no; clear Hcompleted.
-	          exists (recover_proposals fallback_qc_slot fallback_entries).
-	          eexists.
-	          split.
-	          { rewrite Hrecover_slot. reflexivity. }
-	          split; simpl; [left; reflexivity | right; left; reflexivity].
+	          eapply
+	            (mcp_process_retained_certificate_completed_output_matches_slot
+	               (@RetainedFallbackCommitCertificate
+	                  Validator Root Share Sig FastCommitCert
+	                  fallback_qc_slot fallback_entries fallback_cert)
+	               (remember_finalization_certificate
+	                  (@RetainedFallbackCommitCertificate
+	                     Validator Root Share Sig FastCommitCert
+	                     fallback_qc_slot fallback_entries fallback_cert) st)
+	               slot_no).
+	          { exact Hrecover_slot. }
+	          { exact Hhandler. }
+	          exact Hcompleted.
 	        }
 	        {
 	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
