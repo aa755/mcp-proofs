@@ -1865,7 +1865,7 @@ Section McpConductorInterface.
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)
-             (decrypt_share v s)) = true;
+             None) = true;
     mcp_liveness_module_honest_fallback_packets_verify :
       mcp_honest_fallback_packets_verify tr;
     mcp_liveness_module_fast_metablock_mvba_valid :
