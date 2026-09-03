@@ -38918,6 +38918,504 @@ Section CadenceConcreteSafety.
     }
   Qed.
 
+  Lemma cadence_retained_release_broadcast_facts
+      (me dst : Validator)
+      (retained cert : RetainedFinalizationCertificate)
+      (share : Share) (mvba_witness : option MvbaCert) :
+    In (dst, MMsgShareRelease cert share mvba_witness)
+      ((broadcast validators (retained_finalization_message retained) ++
+        broadcast validators
+          (retained_share_release_message decrypt_share me retained))
+       : list (Validator * McpMessageT)) ->
+    cert = retained /\
+    share = decrypt_share me (retained_finalization_slot retained) /\
+    mvba_witness = None.
+  Proof.
+    intros Hin.
+    apply List.in_app_or in Hin as [Hin | Hin].
+    {
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [recipient [Heq _]].
+      destruct retained; discriminate Heq.
+    }
+    {
+      unfold broadcast in Hin.
+      apply List.in_map_iff in Hin.
+      destruct Hin as [recipient [Heq _]].
+      unfold retained_share_release_message in Heq.
+      inversion Heq; subst.
+      repeat split; reflexivity.
+    }
+  Qed.
+
+  Lemma cadence_share_release_facts_app_l
+      (me : Validator)
+      (cert : RetainedFinalizationCertificate)
+      (share : Share) (mvba_witness : option MvbaCert)
+      (prefix outputs : list McpOutputT) :
+    cadence_share_release_facts me cert share mvba_witness outputs ->
+    cadence_share_release_facts
+      me cert share mvba_witness (prefix ++ outputs).
+  Proof.
+    intros [Hvalid [Hshare [Hwitness Houtput]]].
+    repeat split; try assumption.
+    apply List.in_or_app.
+    right.
+    exact Houtput.
+  Qed.
+
+  Lemma cadence_honest_protocol_message_handler_share_release_facts
+      (now : LocalTime) (me src dst : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (cert : RetainedFinalizationCertificate)
+      (share : Share) (mvba_witness : option MvbaCert) :
+    honest_protocol_message_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (dst, MMsgShareRelease cert share mvba_witness) sent ->
+    cadence_share_release_facts me cert share mvba_witness outputs.
+  Proof.
+    intros Hhandler Hin.
+    destruct msg as
+      [chunk | vote | fast_slot fast_mb | vote |
+       qc_slot qc_entries qc_cert | vote | vote |
+       qc_slot qc_entries qc_cert | release_cert release_share release_witness |
+       original_src buffered];
+      cbn [honest_protocol_message_handler] in Hhandler.
+    {
+      repeat
+        match goal with
+        | H : context[if ?test then _ else _] |- _ => destruct test eqn:?
+        end;
+        inversion Hhandler; subst; contradiction.
+    }
+    {
+      destruct
+        (bool_decide
+          (validator_member validators (vote_message_voter vote) = true /\
+           valid_vote_message (vote_message_voter vote) vote = true /\
+           active_participating (vote_message_slot vote) st = true));
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      set (slot_state0 := get_slot_state (vote_message_slot vote) st).
+      set (slot_state :=
+        if vote_seen vote (mss_votes slot_state0)
+        then slot_state0
+        else record_vote vote slot_state0).
+      fold slot_state0 slot_state in Hhandler.
+      destruct
+        (cadence_try_fast_metablock
+          (vote_message_slot vote) (mss_votes slot_state))
+        as [mb |] eqn:Hfast;
+        cbn in Hhandler.
+      {
+        destruct
+          (bool_decide
+            (metablock_for_slot (vote_message_slot vote) mb = true /\
+             cadence_valid_fast_metablock mb = true));
+          cbn in Hhandler.
+        {
+          destruct
+            (process_fast_metablock_and_due_mvba
+              validators phase_gap decrypt_share recover_proposals
+              cadence_validator_sign_commit_entries
+              cadence_valid_fast_metablock cadence_valid_commit_vote
+              cadence_valid_mvba_input cadence_try_fallback_metablock
+              me now (vote_message_slot vote) mb slot_state)
+            as [[phase_state phase_outputs] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst.
+          exfalso.
+          exact
+            ((cadence_process_fast_metablock_and_due_mvba_sends_no_share_release
+              phase_gap me dst now (vote_message_slot vote) mb slot_state
+              cert share mvba_witness)
+              Hphase Hin).
+        }
+        {
+          destruct
+            (slot_phase_step
+              validators phase_gap
+              fallback_reencoded_chunk fallback_reencoded_merkle_proof
+              decrypt_share fallback_decoded_root
+              cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+              cadence_validator_sign_fallback_slot
+              cadence_valid_fast_metablock cadence_valid_mvba_input
+              cadence_try_fallback_metablock
+              me now (vote_message_slot vote)
+              (put_slot_state (vote_message_slot vote) slot_state st))
+            as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+          inversion Hhandler; subst.
+          exfalso.
+          exact
+            ((cadence_slot_phase_sends_no_share_release
+              phase_gap me dst now (vote_message_slot vote)
+              (put_slot_state (vote_message_slot vote) slot_state st)
+              cert share mvba_witness)
+              Hphase Hin).
+        }
+      }
+      {
+        destruct
+          (slot_phase_step
+            validators phase_gap
+            fallback_reencoded_chunk fallback_reencoded_merkle_proof
+            decrypt_share fallback_decoded_root
+            cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+            cadence_validator_sign_fallback_slot
+            cadence_valid_fast_metablock cadence_valid_mvba_input
+            cadence_try_fallback_metablock
+            me now (vote_message_slot vote)
+            (put_slot_state (vote_message_slot vote) slot_state st))
+          as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+        inversion Hhandler; subst.
+        exfalso.
+        exact
+          ((cadence_slot_phase_sends_no_share_release
+            phase_gap me dst now (vote_message_slot vote)
+            (put_slot_state (vote_message_slot vote) slot_state st)
+            cert share mvba_witness)
+            Hphase Hin).
+      }
+    }
+    {
+      destruct
+        (bool_decide
+          (cadence_valid_fast_metablock fast_mb = true /\
+           metablock_slot fast_mb = fast_slot /\
+           active_participating fast_slot st = true));
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      destruct
+        (process_fast_metablock_and_due_mvba
+          validators phase_gap decrypt_share recover_proposals
+          cadence_validator_sign_commit_entries
+          cadence_valid_fast_metablock cadence_valid_commit_vote
+          cadence_valid_mvba_input cadence_try_fallback_metablock
+          me now fast_slot fast_mb (get_slot_state fast_slot st))
+        as [[phase_state phase_outputs] phase_sent] eqn:Hphase.
+      inversion Hhandler; subst.
+      exfalso.
+      exact
+        ((cadence_process_fast_metablock_and_due_mvba_sends_no_share_release
+          phase_gap me dst now fast_slot fast_mb
+          (get_slot_state fast_slot st)
+          cert share mvba_witness)
+          Hphase Hin).
+    }
+    {
+      destruct
+        (bool_decide
+          (validator_member validators (commit_vote_voter vote) = true /\
+           cadence_valid_commit_vote (commit_vote_voter vote) vote = true /\
+           active_participating (commit_vote_slot vote) st = true /\
+           commit_vote_seen vote
+             (mss_commit_votes (get_slot_state (commit_vote_slot vote) st)) =
+             false));
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      set (slot_state :=
+        record_commit_vote vote
+          (get_slot_state (commit_vote_slot vote) st)).
+      fold slot_state in Hhandler.
+      destruct
+        (cadence_try_fast_commit_certificate
+          (commit_vote_slot vote) (commit_vote_entries vote)
+          (mss_commit_votes slot_state))
+        as [fast_cert |] eqn:Hcert;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      destruct
+        (bool_decide
+          (cadence_valid_fast_commit_certificate
+             (commit_vote_slot vote) (commit_vote_entries vote) fast_cert =
+           true)) eqn:Hvalid;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      remember
+        (RetainedFastCommitCertificate
+          (commit_vote_slot vote) (commit_vote_entries vote) fast_cert)
+        as retained.
+      inversion Hhandler; subst outputs st' sent.
+      apply bool_decide_eq_true_1 in Hvalid.
+      assert
+        (Hretained_valid :
+          retained_finalization_certificate_valid
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            cadence_valid_fast_commit_certificate retained = true).
+      {
+        rewrite Heqretained.
+        exact Hvalid.
+      }
+      destruct
+        (cadence_retained_release_broadcast_facts
+          me dst retained cert share mvba_witness
+          ltac:(rewrite Heqretained in Hin |- *; exact Hin))
+        as [Hcert_eq [Hshare Hwitness]].
+      subst cert share mvba_witness.
+      unfold cadence_share_release_facts.
+      repeat split; try assumption; try reflexivity.
+      apply List.in_or_app.
+      right.
+      simpl.
+      left.
+      f_equal.
+      rewrite Heqretained.
+      reflexivity.
+    }
+    {
+      destruct
+        (bool_decide
+          (cadence_valid_fast_commit_certificate
+             qc_slot qc_entries qc_cert = true /\
+           slot_finalized qc_slot st = false /\
+           slot_skipped qc_slot st = false)) eqn:Hvalid;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      remember
+        (RetainedFastCommitCertificate qc_slot qc_entries qc_cert)
+        as retained.
+      destruct (active_participating qc_slot st) eqn:Hactive;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      inversion Hhandler; subst outputs st' sent.
+      apply bool_decide_eq_true_1 in Hvalid as [Hvalid _].
+      assert
+        (Hretained_valid :
+          retained_finalization_certificate_valid
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            cadence_valid_fast_commit_certificate retained = true).
+      {
+        rewrite Heqretained.
+        exact Hvalid.
+      }
+      destruct
+        (cadence_retained_release_broadcast_facts
+          me dst retained cert share mvba_witness
+          ltac:(rewrite Heqretained in Hin |- *; exact Hin))
+        as [Hcert_eq [Hshare Hwitness]].
+      subst cert share mvba_witness.
+      unfold cadence_share_release_facts.
+      repeat split; try assumption; try reflexivity.
+      simpl.
+      left.
+      f_equal.
+      rewrite Heqretained.
+      reflexivity.
+    }
+    {
+      destruct
+        (bool_decide
+          (validator_member validators (fallback_vote_voter vote) = true /\
+           valid_fallback_vote (fallback_vote_voter vote) vote = true /\
+           active_participating (fallback_vote_slot vote) st = true));
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      set (slot_state :=
+        record_fallback_vote vote
+          (get_slot_state (fallback_vote_slot vote) st)).
+      fold slot_state in Hhandler.
+      destruct
+        (slot_phase_step
+          validators phase_gap
+          fallback_reencoded_chunk fallback_reencoded_merkle_proof
+          decrypt_share fallback_decoded_root
+          cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+          cadence_validator_sign_fallback_slot
+          cadence_valid_fast_metablock cadence_valid_mvba_input
+          cadence_try_fallback_metablock
+          me now (fallback_vote_slot vote)
+          (put_slot_state (fallback_vote_slot vote) slot_state st))
+        as [[phase_outputs phase_state] phase_sent] eqn:Hphase.
+      inversion Hhandler; subst.
+      exfalso.
+      exact
+        ((cadence_slot_phase_sends_no_share_release
+          phase_gap me dst now (fallback_vote_slot vote)
+          (put_slot_state (fallback_vote_slot vote) slot_state st)
+          cert share mvba_witness)
+          Hphase Hin).
+    }
+    {
+      destruct
+        (bool_decide
+          (validator_member validators (fallback_commit_vote_voter vote) =
+             true /\
+           valid_fallback_commit_vote
+             cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             (fallback_commit_vote_voter vote) vote = true /\
+           active_participating (fallback_commit_vote_slot vote) st = true));
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      set (slot_state :=
+        record_fallback_commit_vote vote
+          (get_slot_state (fallback_commit_vote_slot vote) st)).
+      fold slot_state in Hhandler.
+      destruct
+        (try_fallback_commit_certificate
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          (fallback_commit_vote_slot vote)
+          (fallback_commit_vote_entries vote)
+          (mss_fallback_commit_votes slot_state))
+        as [fallback_cert |] eqn:Hcert;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      destruct
+        (fallback_commit_certificate_valid
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          (fallback_commit_vote_slot vote)
+          (fallback_commit_vote_entries vote) fallback_cert)
+        eqn:Hvalid;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      remember
+        (RetainedFallbackCommitCertificate
+          (fallback_commit_vote_slot vote)
+          (fallback_commit_vote_entries vote) fallback_cert)
+        as retained.
+      inversion Hhandler; subst outputs st' sent.
+      assert
+        (Hretained_valid :
+          retained_finalization_certificate_valid
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            cadence_valid_fast_commit_certificate retained = true).
+      {
+        rewrite Heqretained.
+        exact Hvalid.
+      }
+      destruct
+        (cadence_retained_release_broadcast_facts
+          me dst retained cert share mvba_witness
+          ltac:(rewrite Heqretained in Hin |- *; exact Hin))
+        as [Hcert_eq [Hshare Hwitness]].
+      subst cert share mvba_witness.
+      unfold cadence_share_release_facts.
+      repeat split; try assumption; try reflexivity.
+      simpl.
+      left.
+      f_equal.
+      rewrite Heqretained.
+      reflexivity.
+    }
+    {
+      destruct
+        (bool_decide
+          (fallback_commit_certificate_valid
+             validators cadence_validator_sign_fallback_entry
+             cadence_validator_sign_commit_entries
+             qc_slot qc_entries qc_cert = true /\
+           slot_finalized qc_slot st = false /\
+           slot_skipped qc_slot st = false)) eqn:Hvalid;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      remember
+        (RetainedFallbackCommitCertificate qc_slot qc_entries qc_cert)
+        as retained.
+      destruct (active_participating qc_slot st) eqn:Hactive;
+        cbn in Hhandler.
+      2: {
+        inversion Hhandler; subst; contradiction.
+      }
+      inversion Hhandler; subst outputs st' sent.
+      apply bool_decide_eq_true_1 in Hvalid as [Hvalid _].
+      assert
+        (Hretained_valid :
+          retained_finalization_certificate_valid
+            validators cadence_validator_sign_fallback_entry
+            cadence_validator_sign_commit_entries
+            cadence_valid_fast_commit_certificate retained = true).
+      {
+        rewrite Heqretained.
+        exact Hvalid.
+      }
+      destruct
+        (cadence_retained_release_broadcast_facts
+          me dst retained cert share mvba_witness
+          ltac:(rewrite Heqretained in Hin |- *; exact Hin))
+        as [Hcert_eq [Hshare Hwitness]].
+      subst cert share mvba_witness.
+      unfold cadence_share_release_facts.
+      repeat split; try assumption; try reflexivity.
+      simpl.
+      left.
+      f_equal.
+      rewrite Heqretained.
+      reflexivity.
+    }
+    all: inversion Hhandler; subst; contradiction.
+  Qed.
+
+  Lemma cadence_honest_net_handler_share_release_facts
+      (now : LocalTime) (me src dst : Validator)
+      (msg : McpMessageT) (st st' : McpLocalStateT)
+      (outputs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (cert : RetainedFinalizationCertificate)
+      (share : Share) (mvba_witness : option MvbaCert) :
+    honest_net_handler
+      validators phase_gap
+      fallback_reencoded_chunk fallback_reencoded_merkle_proof
+      decrypt_share recover_proposals fallback_decoded_root
+      cadence_validator_sign_entry cadence_validator_sign_fallback_entry
+      cadence_validator_sign_fallback_slot
+      cadence_validator_sign_commit_entries
+      valid_chunk_message valid_vote_message cadence_valid_fast_metablock
+      cadence_valid_commit_vote cadence_valid_fast_commit_certificate
+      valid_fallback_vote cadence_valid_mvba_input
+      cadence_try_fast_metablock cadence_try_fast_commit_certificate
+      cadence_try_fallback_metablock
+      now me src msg st = (outputs, st', sent) ->
+    In (dst, MMsgShareRelease cert share mvba_witness) sent ->
+    cadence_share_release_facts me cert share mvba_witness outputs.
+  Proof.
+    intros Hhandler Hin.
+    unfold honest_net_handler in Hhandler.
+    eapply cadence_honest_protocol_message_handler_share_release_facts;
+      eauto.
+  Qed.
+
   Theorem cadence_public_safety_target_holds :
     @cadence_public_safety_target
       Validator Payload Root Chunk MerkleProof Share Sig MvbaCert PrivateKey
