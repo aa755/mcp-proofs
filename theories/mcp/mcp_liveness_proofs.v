@@ -172,6 +172,7 @@ Section McpLivenessProofs.
       | fallback_vote
       | fallback_commit_vote
       | fallback_qc_slot fallback_entries fallback_cert
+      | recovery_cert recovery_chunks
       | commit_slot commit_mb commit_cert
       | replay_src replay_msg];
     simpl in Hordinary; try contradiction;
@@ -199,6 +200,7 @@ Section McpLivenessProofs.
       | incoming_fallback_vote
       | incoming_fallback_commit_vote
       | fallback_qc_slot fallback_entries fallback_cert
+      | recovery_cert recovery_chunks
       | commit_slot mb cert
       | replay_src replay_msg];
     simpl in Hordinary; try contradiction;
@@ -3180,6 +3182,42 @@ Section McpLivenessProofs.
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
     {
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized
+              (retained_finalization_slot recovery_cert) st = false /\
+            slot_skipped
+              (retained_finalization_slot recovery_cert) st = false)) eqn:Hguard;
+        simpl in Hhandler.
+      {
+        destruct
+          (active_participating
+             (retained_finalization_slot recovery_cert) st).
+        {
+          eapply
+            (mcp_process_retained_certificate_completed_output_has_finalized_log_output
+               recovery_cert
+               (remember_finalization_certificate recovery_cert
+                  (put_slot_state
+                     (retained_finalization_slot recovery_cert)
+                     (record_valid_vote_chunks
+                        valid_chunk_message false recovery_chunks
+                        (get_slot_state
+                           (retained_finalization_slot recovery_cert) st))
+                     st))
+               slot_no).
+          { exact Hhandler. }
+          exact Hcompleted.
+        }
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+      }
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    {
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
   Qed.
@@ -3868,6 +3906,43 @@ Section McpLivenessProofs.
 	        {
 	          inversion Hhandler; subst; simpl in Hcompleted; contradiction.
 	        }
+      }
+      inversion Hhandler; subst; simpl in Hcompleted; contradiction.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized
+              (retained_finalization_slot recovery_cert) st = false /\
+            slot_skipped
+              (retained_finalization_slot recovery_cert) st = false)) eqn:Hguard;
+        simpl in Hhandler.
+      {
+        destruct
+          (active_participating
+             (retained_finalization_slot recovery_cert) st).
+        {
+          eapply
+            (mcp_process_retained_certificate_completed_output_matches_slot
+               recovery_cert
+               (remember_finalization_certificate recovery_cert
+                  (put_slot_state
+                     (retained_finalization_slot recovery_cert)
+                     (record_valid_vote_chunks
+                        valid_chunk_message false recovery_chunks
+                        (get_slot_state
+                           (retained_finalization_slot recovery_cert) st))
+                     st))
+               slot_no).
+          { exact Hrecover_slot. }
+          { exact Hhandler. }
+          exact Hcompleted.
+        }
+        inversion Hhandler; subst; simpl in Hcompleted; contradiction.
       }
       inversion Hhandler; subst; simpl in Hcompleted; contradiction.
     }
