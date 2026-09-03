@@ -616,7 +616,14 @@ Section McpLivenessProofs.
       exact I.
     }
     {
-      exact I.
+      intros Hvalid_input Hvalid_cert.
+      eapply mcp_metablock_vote_provenance_by_time_monotone.
+      {
+        exact Hle.
+      }
+      {
+        exact (Hprov Hvalid_input Hvalid_cert).
+      }
     }
     {
       eapply mcp_buffered_message_vote_provenance_by_time_monotone.
@@ -12360,7 +12367,7 @@ Section McpLivenessProofs.
                commit_vote_entries := metablock_entries mb;
                commit_vote_signature :=
                  sign_commit_entries me s (metablock_entries mb);
-                 commit_vote_share := None;
+                 commit_vote_share := decrypt_share me s;
              |}
              (mss_commit_votes
                 {|
@@ -12427,7 +12434,7 @@ Section McpLivenessProofs.
                commit_vote_entries := metablock_entries mb;
                commit_vote_signature :=
                  sign_commit_entries me s (metablock_entries mb);
-                 commit_vote_share := None;
+                 commit_vote_share := decrypt_share me s;
              |}
              (mss_commit_votes
                 {|
@@ -12500,7 +12507,7 @@ Section McpLivenessProofs.
                commit_vote_entries := metablock_entries mb;
                commit_vote_signature :=
                  sign_commit_entries me s (metablock_entries mb);
-                 commit_vote_share := None;
+                 commit_vote_share := decrypt_share me s;
              |}
              (mss_commit_votes
                 {|
@@ -12554,7 +12561,7 @@ Section McpLivenessProofs.
       mkCommitVoteRecord
         s me (metablock_entries mb)
         (sign_commit_entries me s (metablock_entries mb))
-        None in
+        (decrypt_share me s) in
     commit_vote_seen vote (mss_commit_votes slot_state') = true /\
     forall dst,
       In dst validators ->
@@ -13066,7 +13073,7 @@ Section McpLivenessProofs.
       mkCommitVoteRecord
         s me (metablock_entries mb)
         (sign_commit_entries me s (metablock_entries mb))
-        None in
+        (decrypt_share me s) in
     commit_vote_seen vote (mss_commit_votes slot_state') = true /\
     forall dst,
       In dst validators ->
@@ -13092,7 +13099,7 @@ Section McpLivenessProofs.
           mkCommitVoteRecord
             s me (metablock_entries mb)
             (sign_commit_entries me s (metablock_entries mb))
-            None in
+        (decrypt_share me s) in
         commit_vote_seen vote (mss_commit_votes slot_state1) = true /\
         forall dst,
           In dst validators ->
@@ -14574,7 +14581,7 @@ Section McpLivenessProofs.
       mkCommitVoteRecord
         s me (metablock_entries mb)
         (sign_commit_entries me s (metablock_entries mb))
-        None in
+        (decrypt_share me s) in
     commit_vote_seen vote
       (mss_commit_votes (get_slot_state s st')) = true /\
     forall dst,
@@ -14598,7 +14605,7 @@ Section McpLivenessProofs.
           mkCommitVoteRecord
             s me (metablock_entries mb)
             (sign_commit_entries me s (metablock_entries mb))
-            None in
+        (decrypt_share me s) in
         commit_vote_seen vote
           (mss_commit_votes slot_state_after) = true /\
         forall dst,
@@ -14668,7 +14675,7 @@ Section McpLivenessProofs.
            s (tp_dst p) (metablock_entries mb)
            (sign_commit_entries
               (tp_dst p) s (metablock_entries mb))
-           None in
+              (decrypt_share (tp_dst p) s) in
        commit_vote_seen vote
          (mss_commit_votes (get_slot_state s st_after)) = true /\
        forall dst,
@@ -14732,7 +14739,7 @@ Section McpLivenessProofs.
                s (tp_dst p) (metablock_entries mb)
                (sign_commit_entries
                   (tp_dst p) s (metablock_entries mb))
-               None) /\
+                  (decrypt_share (tp_dst p) s)) /\
         tp_sent_at p_commit = te_time ev.
   Proof.
     intros Hexec Hhonest_dst Hin Hdeliver Hbody Hvalid Hslot Hdst.
@@ -14766,7 +14773,7 @@ Section McpLivenessProofs.
                s (tp_dst p) (metablock_entries mb)
                (sign_commit_entries
                   (tp_dst p) s (metablock_entries mb))
-               None in
+                  (decrypt_share (tp_dst p) s) in
            commit_vote_seen vote
              (mss_commit_votes (get_slot_state s st_after)) = true /\
            forall dst0,
@@ -14810,7 +14817,7 @@ Section McpLivenessProofs.
              s (tp_dst p) (metablock_entries mb)
              (sign_commit_entries
                 (tp_dst p) s (metablock_entries mb))
-             None)).
+                (decrypt_share (tp_dst p) s))).
     assert (Hsent : In (dst, commit_msg) sent).
     {
       subst commit_msg.
@@ -19713,7 +19720,7 @@ Section McpLivenessProofs.
                s (tp_dst p_fast) (metablock_entries mb)
                (sign_commit_entries
                   (tp_dst p_fast) s (metablock_entries mb))
-               None) /\
+                  (decrypt_share (tp_dst p_fast) s)) /\
         tp_sent_at p_commit = te_time ev_fast /\
         @delivered_same_contents_in_trace_by McpTimedParamsT
           p_commit
@@ -19741,7 +19748,7 @@ Section McpLivenessProofs.
                    s (tp_dst p_fast) (metablock_entries mb)
                    (sign_commit_entries
                       (tp_dst p_fast) s (metablock_entries mb))
-                   None) /\
+                      (decrypt_share (tp_dst p_fast) s)) /\
             tp_sent_at p_commit = te_time ev_fast).
     {
       eapply mcp_liveness_honest_deliver_fast_block_commit_vote_packet_if_active.
@@ -19900,7 +19907,7 @@ Section McpLivenessProofs.
                s (tp_dst p_fast) (metablock_entries mb)
                (sign_commit_entries
                   (tp_dst p_fast) s (metablock_entries mb))
-               None) /\
+                  (decrypt_share (tp_dst p_fast) s)) /\
         tp_sent_at p_commit = te_time ev_fast /\
         exists delivered_packet deliver_ev deliver_outputs deliver_new_packets
            receiver_st_before receiver_st_after sent next_id next_id',
@@ -19939,7 +19946,7 @@ Section McpLivenessProofs.
                  s (tp_dst p_fast) (metablock_entries mb)
                  (sign_commit_entries
                     (tp_dst p_fast) s (metablock_entries mb))
-                 None)
+                    (decrypt_share (tp_dst p_fast) s))
               (mss_commit_votes
                  (get_slot_state s receiver_st_before)) = false ->
             commit_vote_seen
@@ -19947,7 +19954,7 @@ Section McpLivenessProofs.
                  s (tp_dst p_fast) (metablock_entries mb)
                  (sign_commit_entries
                     (tp_dst p_fast) s (metablock_entries mb))
-                 None)
+                    (decrypt_share (tp_dst p_fast) s))
               (mss_commit_votes
                  (get_slot_state s receiver_st_after)) = true).
   Proof.
@@ -20074,7 +20081,7 @@ Section McpLivenessProofs.
              s (tp_dst p_fast) (metablock_entries mb)
              (sign_commit_entries
                 (tp_dst p_fast) s (metablock_entries mb))
-             None).
+                (decrypt_share (tp_dst p_fast) s)).
       assert
         (Hbody_vote :
           tp_body delivered_packet = MMsgCommitVote vote).
@@ -23667,7 +23674,7 @@ Section McpLivenessProofs.
                s (tp_dst p_fast) (metablock_entries mb)
                (sign_commit_entries
                  (tp_dst p_fast) s (metablock_entries mb))
-               None) /\
+                 (decrypt_share (tp_dst p_fast) s)) /\
         tp_sent_at p_commit = te_time ev_fast /\
         @same_packet_contents McpTimedParamsT
           p_commit delivered_packet /\
@@ -23704,7 +23711,7 @@ Section McpLivenessProofs.
               s (tp_dst p_fast) (metablock_entries mb)
               (sign_commit_entries
                  (tp_dst p_fast) s (metablock_entries mb))
-              None)
+                 (decrypt_share (tp_dst p_fast) s))
            (mss_commit_votes
               (get_slot_state s receiver_st_before)) = false ->
          commit_vote_seen
@@ -23712,7 +23719,7 @@ Section McpLivenessProofs.
               s (tp_dst p_fast) (metablock_entries mb)
               (sign_commit_entries
                  (tp_dst p_fast) s (metablock_entries mb))
-              None)
+                 (decrypt_share (tp_dst p_fast) s))
            (mss_commit_votes
               (get_slot_state s receiver_st_after)) = true).
   Proof.
@@ -24730,7 +24737,7 @@ Section McpLivenessProofs.
              (mkCommitVoteRecord
                 s me (metablock_entries mb)
                 (sign_commit_entries me s (metablock_entries mb))
-                None)
+                (decrypt_share me s))
              (mss_commit_votes (set_path_vote_fast slot_state)));
           unfold set_path_vote_fast; simpl; discriminate.
       }
@@ -58766,7 +58773,7 @@ Section McpLivenessProofs.
                commit_vote_entries := metablock_entries mb;
                commit_vote_signature :=
                  sign_commit_entries me s (metablock_entries mb);
-                 commit_vote_share := None;
+                 commit_vote_share := decrypt_share me s;
              |}
              (mss_commit_votes
                 {|
