@@ -893,6 +893,129 @@ Section McpPendingProofs.
     exact Hnodup.
   Qed.
 
+  Lemma finalize_retained_certificate_preserves_pending_keys_nodup
+      (recover_proposals :
+         SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @finalize_retained_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ validators recover_proposals cert st = (outs, st', sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold finalize_retained_certificate, emit_finalization_outputs.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    exact Hnodup.
+  Qed.
+
+  Lemma process_retained_finalization_certificate_preserves_pending_keys_nodup
+      (recover_proposals :
+         SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT) (outs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @process_retained_finalization_certificate
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      cert st = (outs, st', sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries valid_commit_vote
+         valid_fast_commit_certificate cert st).
+    { eapply finalize_retained_certificate_preserves_pending_keys_nodup. }
+    intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup.
+  Qed.
+
+  Lemma retry_retained_finalization_preserves_pending_keys_nodup
+      (recover_proposals :
+         SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
+      (s : SlotT) (st st' : McpLocalStateT) (outs : list McpOutputT)
+      (sent : list (Validator * McpMessageT)) :
+    @retry_retained_finalization
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      s st = (outs, st', sent) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert|]; simpl.
+    { destruct
+        (retained_finalization_recovery_ready
+           validators sign_fallback_entry sign_commit_entries valid_commit_vote
+           valid_fast_commit_certificate cert st).
+      { eapply finalize_retained_certificate_preserves_pending_keys_nodup. }
+      intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup. }
+    intros Hhandler Hnodup. inversion Hhandler; subst. exact Hnodup.
+  Qed.
+
+  Lemma continue_after_chunk_progress_preserves_pending_keys_nodup
+      (decrypt_share : Validator -> SlotT -> Share)
+      (recover_proposals :
+         SlotT -> list EntryT -> ProposalVector Validator Payload)
+      (sign_fallback_entry : Validator -> EntryT -> Sig)
+      (sign_commit_entries : Validator -> SlotT -> list EntryT -> Sig)
+      (valid_commit_vote : Validator -> CommitVoteRecordT -> bool)
+      (valid_fast_commit_certificate :
+         SlotT -> list EntryT -> FastCommitCert -> bool)
+      (me : Validator) (s : SlotT)
+      (st st' : McpLocalStateT)
+      (outputs outputs' : list McpOutputT)
+      (sent sent' : list (Validator * McpMessageT)) :
+    @continue_after_chunk_progress
+      Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert MvbaCert
+      _ _ _ validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s (outputs, st, sent) = (outputs', st', sent') ->
+    pending_proposals_keys_nodup (mls_pending_proposals st) ->
+    pending_proposals_keys_nodup (mls_pending_proposals st').
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state fallback_sent].
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate s
+         (put_slot_state s slot_state st))
+      as [[recovery_outputs recovery_st] recovery_sent] eqn:Hretry.
+    intros Hhandler Hnodup.
+    inversion Hhandler; subst; clear Hhandler.
+    eapply retry_retained_finalization_preserves_pending_keys_nodup.
+    { exact Hretry. }
+    simpl. exact Hnodup.
+  Qed.
+
   Lemma honest_input_handler_preserves_pending_keys_nodup
       (decrypt_share : Validator -> SlotT -> Share)
       (recover_proposals :
@@ -965,10 +1088,22 @@ Section McpPendingProofs.
             subst opened.
             simpl in Hretained.
             rewrite Hretained, Hvalid in Hhandler.
-            inversion Hhandler; subst; clear Hhandler.
-            apply update_slot_state_preserves_pending_keys_nodup.
-            apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
-            exact Hnodup.
+            destruct
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate retained
+                 (open_slot_and_skip_lower s st));
+              inversion Hhandler; subst; clear Hhandler.
+            {
+              apply update_slot_state_preserves_pending_keys_nodup.
+              simpl.
+              apply add_open_slot_preserves_pending_keys_nodup.
+              exact Hnodup.
+            }
+            {
+              apply open_slot_and_skip_lower_preserves_pending_keys_nodup.
+              exact Hnodup.
+            }
           }
           {
             intros Hhandler Hnodup.
@@ -1308,8 +1443,28 @@ Section McpPendingProofs.
               false));
           simpl.
         {
+          set (st0 :=
+            put_slot_state
+              (chunk_header_slot (chunk_message_header chunk))
+              (record_chunk
+                 (decidable.bool_decide
+                    (now <=
+                     slot_deadline
+                       (chunk_header_slot (chunk_message_header chunk))))
+                 chunk
+                 (get_slot_state
+                    (chunk_header_slot (chunk_message_header chunk)) st))
+              st).
           intros Hhandler Hnodup.
-          inversion Hhandler; subst; clear Hhandler.
+          eapply
+            (@continue_after_chunk_progress_preserves_pending_keys_nodup
+               decrypt_share recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate me
+               (chunk_header_slot (chunk_message_header chunk))
+               st0 st' [] outs [] sent).
+          { unfold continue_after_chunk_progress. exact Hhandler. }
+          apply put_slot_state_preserves_pending_keys_nodup.
           exact Hnodup.
         }
         all:
@@ -1333,7 +1488,13 @@ Section McpPendingProofs.
         set (slot_state :=
           if vote_seen vote (mss_votes slot_state0)
           then slot_state0
-          else record_vote vote slot_state0).
+          else
+            record_vote vote
+              (record_valid_vote_chunks
+                 valid_chunk_message
+                 (decidable.bool_decide
+                    (now <= slot_deadline (vote_message_slot vote)))
+                 (vote_message_chunks vote) slot_state0)).
         destruct
           (try_fast_metablock
              (vote_message_slot vote) (mss_votes slot_state)) as [mb|];
@@ -1354,7 +1515,15 @@ Section McpPendingProofs.
                  me now (vote_message_slot vote) mb slot_state)
               as [[slot_state' outs_fast] sent_fast].
             intros Hhandler Hnodup.
-            inversion Hhandler; subst; clear Hhandler.
+            eapply
+              (@continue_after_chunk_progress_preserves_pending_keys_nodup
+                 decrypt_share recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate me (vote_message_slot vote)
+                 (put_slot_state
+                    (vote_message_slot vote) slot_state' st)
+                 st' outs_fast outs sent_fast sent).
+            { exact Hhandler. }
             apply put_slot_state_preserves_pending_keys_nodup.
             exact Hnodup.
           }
@@ -1371,15 +1540,17 @@ Section McpPendingProofs.
                (put_slot_state (vote_message_slot vote) slot_state st))
             as [[outs_phase st_phase] sent_phase] eqn:Hphase.
           intros Hhandler Hnodup.
-          inversion Hhandler; subst; clear Hhandler.
+          eapply
+            (@continue_after_chunk_progress_preserves_pending_keys_nodup
+               decrypt_share recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate me (vote_message_slot vote)
+               st_phase st' outs_phase outs sent_phase sent).
+          { exact Hhandler. }
           eapply slot_phase_step_preserves_pending_keys_nodup.
-          {
-            exact Hphase.
-          }
-          {
-            apply put_slot_state_preserves_pending_keys_nodup.
-            exact Hnodup.
-          }
+          { exact Hphase. }
+          apply put_slot_state_preserves_pending_keys_nodup.
+          exact Hnodup.
         }
         destruct
           (@slot_phase_step
@@ -1394,15 +1565,17 @@ Section McpPendingProofs.
              (put_slot_state (vote_message_slot vote) slot_state st))
           as [[outs_phase st_phase] sent_phase] eqn:Hphase.
         intros Hhandler Hnodup.
-        inversion Hhandler; subst; clear Hhandler.
+        eapply
+          (@continue_after_chunk_progress_preserves_pending_keys_nodup
+             decrypt_share recover_proposals sign_fallback_entry
+             sign_commit_entries valid_commit_vote
+             valid_fast_commit_certificate me (vote_message_slot vote)
+             st_phase st' outs_phase outs sent_phase sent).
+        { exact Hhandler. }
         eapply slot_phase_step_preserves_pending_keys_nodup.
-        {
-          exact Hphase.
-        }
-        {
-          apply put_slot_state_preserves_pending_keys_nodup.
-          exact Hnodup.
-        }
+        { exact Hphase. }
+        apply put_slot_state_preserves_pending_keys_nodup.
+        exact Hnodup.
       }
       destruct
         (decidable.bool_decide
@@ -1465,26 +1638,26 @@ Section McpPendingProofs.
                   commit_cert = true));
             simpl.
           {
+            set (retained :=
+              RetainedFastCommitCertificate
+                (commit_vote_slot vote) (commit_vote_entries vote)
+                commit_cert).
+            set (st0 :=
+              remember_finalization_certificate retained
+                (put_slot_state (commit_vote_slot vote) slot_state st)).
             destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (commit_vote_slot vote)
-                 (mkMetaBlock
-                    (commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry, EvidenceFastQC entry []))
-                       (commit_vote_entries vote))
-                    None)
-                 (put_slot_state
-                    (commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit] eqn:Hemit.
+              (@process_retained_finalization_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _ _ _ validators
+                 recover_proposals sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate retained st0)
+              as [[outputs state'] sent'] eqn:Hprocess.
             intros Hhandler Hnodup.
             inversion Hhandler; subst; clear Hhandler.
-            apply update_slot_state_preserves_pending_keys_nodup.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
+            eapply
+              process_retained_finalization_certificate_preserves_pending_keys_nodup.
+            { exact Hprocess. }
+            unfold st0, remember_finalization_certificate.
             simpl.
             exact Hnodup.
           }
@@ -1514,8 +1687,10 @@ Section McpPendingProofs.
         destruct (active_participating s st); simpl.
         {
           intros Hhandler Hnodup.
-          inversion Hhandler; subst; clear Hhandler.
-          apply update_slot_state_preserves_pending_keys_nodup.
+          eapply
+            process_retained_finalization_certificate_preserves_pending_keys_nodup.
+          { exact Hhandler. }
+          simpl.
           exact Hnodup.
         }
         {
@@ -1601,27 +1776,27 @@ Section McpPendingProofs.
                (fallback_commit_vote_entries vote) commit_cert);
             simpl.
           {
+            set (retained :=
+              RetainedFallbackCommitCertificate
+                (fallback_commit_vote_slot vote)
+                (fallback_commit_vote_entries vote) commit_cert).
+            set (st0 :=
+              remember_finalization_certificate retained
+                (put_slot_state
+                   (fallback_commit_vote_slot vote) slot_state st)).
             destruct
-              (@emit_commit_outputs
-                 Validator Payload Root Chunk MerkleProof Share Sig FastCommitCert
-                 recover_proposals
-                 (fallback_commit_vote_slot vote)
-                 (mkMetaBlock
-                    (fallback_commit_vote_slot vote)
-                    (List.map
-                       (fun entry =>
-                         (entry_proposer entry,
-                          EvidenceFallbackQC entry []))
-                       (fallback_commit_vote_entries vote))
-                    (Some []))
-                 (put_slot_state
-                    (fallback_commit_vote_slot vote) slot_state st))
-              as [outs_commit st_commit] eqn:Hemit.
+              (@process_retained_finalization_certificate
+                 Validator Payload Root Chunk MerkleProof Share Sig
+                 FastCommitCert MvbaCert _ _ _ validators
+                 recover_proposals sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate retained st0)
+              as [[outputs state'] sent'] eqn:Hprocess.
             intros Hhandler Hnodup.
             inversion Hhandler; subst; clear Hhandler.
-            apply update_slot_state_preserves_pending_keys_nodup.
-            unfold emit_commit_outputs in Hemit.
-            inversion Hemit; subst; clear Hemit.
+            eapply
+              process_retained_finalization_certificate_preserves_pending_keys_nodup.
+            { exact Hprocess. }
+            unfold st0, remember_finalization_certificate.
             simpl.
             exact Hnodup.
           }
@@ -1654,8 +1829,10 @@ Section McpPendingProofs.
         destruct (active_participating s st); simpl.
         {
           intros Hhandler Hnodup.
-          inversion Hhandler; subst; clear Hhandler.
-          apply update_slot_state_preserves_pending_keys_nodup.
+          eapply
+            process_retained_finalization_certificate_preserves_pending_keys_nodup.
+          { exact Hhandler. }
+          simpl.
           exact Hnodup.
         }
         {

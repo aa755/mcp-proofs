@@ -12389,8 +12389,13 @@ Section McpLivenessProofs.
                     metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
+                  mss_fallback_commit_votes :=
+                    mss_fallback_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
                   mss_mvba_invoked := mss_mvba_invoked slot_state;
+                  mss_pending_mvba_decision :=
+                    mss_pending_mvba_decision slot_state;
+                  mss_buffered_messages := mss_buffered_messages slot_state;
                   mss_finalized := mss_finalized slot_state;
                 |}));
           simpl;
@@ -12456,8 +12461,13 @@ Section McpLivenessProofs.
                     metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
+                  mss_fallback_commit_votes :=
+                    mss_fallback_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
                   mss_mvba_invoked := mss_mvba_invoked slot_state;
+                  mss_pending_mvba_decision :=
+                    mss_pending_mvba_decision slot_state;
+                  mss_buffered_messages := mss_buffered_messages slot_state;
                   mss_finalized := mss_finalized slot_state;
                 |})).
         {
@@ -12529,8 +12539,13 @@ Section McpLivenessProofs.
                     metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
+                  mss_fallback_commit_votes :=
+                    mss_fallback_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
                   mss_mvba_invoked := mss_mvba_invoked slot_state;
+                  mss_pending_mvba_decision :=
+                    mss_pending_mvba_decision slot_state;
+                  mss_buffered_messages := mss_buffered_messages slot_state;
                   mss_finalized := mss_finalized slot_state;
                 |})).
         {
@@ -58867,8 +58882,13 @@ Section McpLivenessProofs.
                     metablock_evidence mb ++ mss_evidence slot_state;
                   mss_fallback_votes := mss_fallback_votes slot_state;
                   mss_commit_votes := mss_commit_votes slot_state;
+                  mss_fallback_commit_votes :=
+                    mss_fallback_commit_votes slot_state;
                   mss_path_vote := mss_path_vote slot_state;
                   mss_mvba_invoked := mss_mvba_invoked slot_state;
+                  mss_pending_mvba_decision :=
+                    mss_pending_mvba_decision slot_state;
+                  mss_buffered_messages := mss_buffered_messages slot_state;
                   mss_finalized := mss_finalized slot_state;
                 |}));
           reflexivity.

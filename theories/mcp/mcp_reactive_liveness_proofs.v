@@ -6452,6 +6452,9 @@ Section McpReactiveLivenessProofs.
              mss_mvba_invoked :=
                mss_mvba_invoked
                  (record_fallback_vote fallback_vote slot_state_after_vote);
+             mss_pending_mvba_decision :=
+               mss_pending_mvba_decision
+                 (record_fallback_vote fallback_vote slot_state_after_vote);
              mss_buffered_messages :=
                mss_buffered_messages
                  (record_fallback_vote fallback_vote slot_state_after_vote);
