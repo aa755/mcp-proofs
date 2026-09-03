@@ -55030,6 +55030,33 @@ Section McpLivenessProofs.
     congruence.
   Qed.
 
+  Lemma mcp_liveness_process_retained_finalization_completed_slot
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (slot_no : nat) :
+    process_retained_finalization_certificate
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate
+      cert st = (outs, st', sent) ->
+    In (MOutputCompleted slot_no) outs ->
+    slot_no = slot_number (retained_finalization_slot cert).
+  Proof using Type.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st).
+    {
+      intros Hstep Hcompleted.
+      eapply mcp_liveness_finalize_retained_certificate_completed_slot;
+        eauto.
+    }
+    intros Hstep Hcompleted.
+    inversion Hstep; subst; simpl in Hcompleted; contradiction.
+  Qed.
+
   Lemma mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed
       (now : LocalTime) (me src : Validator)
       (s : SlotT) (entries : list EntryT) (cert : FastCommitCert)
@@ -55272,15 +55299,28 @@ Section McpLivenessProofs.
                (mls_finalization_certificates (add_open_slot opened st)) =
              Some retained) in Hretained.
           rewrite Hretained, Hvalid in Hhandler.
-          inversion Hhandler; subst; clear Hhandler.
-          simpl in Hleft, Hright.
-          destruct Hleft as
-            [Hleft | [Hleft | [Hleft | [Hleft | []]]]];
-            try discriminate.
-          destruct Hright as
-            [Hright | [Hright | [Hright | [Hright | []]]]];
-            try discriminate.
-          congruence.
+          destruct
+            (retained_finalization_recovery_ready
+               validators sign_fallback_entry sign_commit_entries
+               valid_commit_vote valid_fast_commit_certificate
+               retained (open_slot_and_skip_lower opened st)).
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            simpl in Hleft, Hright.
+            destruct Hleft as
+              [Hleft | [Hleft | [Hleft | [Hleft | []]]]];
+              try discriminate.
+            destruct Hright as
+              [Hright | [Hright | [Hright | [Hright | []]]]];
+              try discriminate.
+            congruence.
+          }
+          {
+            inversion Hhandler; subst; clear Hhandler.
+            simpl in Hleft.
+            destruct Hleft as [Hleft | [Hleft | []]];
+              discriminate.
+          }
         }
         {
           subst opened_state.
@@ -55381,6 +55421,16 @@ Section McpLivenessProofs.
           eqn:Hcert_valid;
           simpl in Hhandler.
         {
+          destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate
+               (RetainedFastCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFastCommitCertificate s entries cert)
+                  st_before_commit))
+            as [[cert_outputs cert_state] cert_sent] eqn:Hprocess.
           inversion Hhandler; subst; clear Hhandler.
           apply in_app_iff in Hcompleted.
           destruct Hcompleted as [Hspeculative | Hcompleted].
@@ -55395,11 +55445,11 @@ Section McpLivenessProofs.
             discriminate Heq.
           }
           {
+            eapply mcp_liveness_process_retained_finalization_completed_slot
+              in Hcompleted.
+            2: { exact Hprocess. }
             simpl in Hcompleted.
-            destruct Hcompleted as
-              [Hcompleted | [Hcompleted | [Hcompleted | []]]];
-              try discriminate.
-            congruence.
+            exact Hcompleted.
           }
         }
         {
@@ -55470,7 +55520,10 @@ Section McpLivenessProofs.
         simpl in Hhandler.
       {
         pose proof
-          (mcp_liveness_finalize_retained_certificate_completed_slot
+          (mcp_liveness_process_retained_finalization_completed_slot
+             (RetainedFastCommitCertificate s entries cert)
+             (remember_finalization_certificate
+                (RetainedFastCommitCertificate s entries cert) st)
              slot_no Hhandler Hcompleted) as Hslot.
         simpl in Hslot.
         exact Hslot.
@@ -55545,7 +55598,11 @@ Section McpLivenessProofs.
           simpl in Hhandler.
         {
           pose proof
-            (mcp_liveness_finalize_retained_certificate_completed_slot
+            (mcp_liveness_process_retained_finalization_completed_slot
+               (RetainedFallbackCommitCertificate s entries cert)
+               (remember_finalization_certificate
+                  (RetainedFallbackCommitCertificate s entries cert)
+                  st_before_commit)
                slot_no Hhandler Hcompleted) as Hslot.
           simpl in Hslot.
           exact Hslot.
@@ -55605,7 +55662,10 @@ Section McpLivenessProofs.
         simpl in Hhandler.
       {
         pose proof
-          (mcp_liveness_finalize_retained_certificate_completed_slot
+          (mcp_liveness_process_retained_finalization_completed_slot
+             (RetainedFallbackCommitCertificate s entries cert)
+             (remember_finalization_certificate
+                (RetainedFallbackCommitCertificate s entries cert) st)
              slot_no Hhandler Hcompleted) as Hslot.
         simpl in Hslot.
         exact Hslot.
