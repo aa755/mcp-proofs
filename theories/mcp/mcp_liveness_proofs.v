@@ -29049,7 +29049,7 @@ Section McpLivenessProofs.
       FastCommitCert MvbaCert _
       validators recover_proposals cert st = (outs, st', sent) ->
     In (dst, msg) sent ->
-    msg = retained_finalization_message cert.
+    msg = retained_finalization_recovery_message cert st.
   Proof.
     intros Hhandler Hin.
     unfold finalize_retained_certificate in Hhandler.
@@ -29117,7 +29117,7 @@ Section McpLivenessProofs.
      (prefix ++ cert_outputs, cert_state, cert_sent)) =
     (outs, st', sent) ->
     In (dst, msg) sent ->
-    msg = retained_finalization_message cert.
+    msg = retained_finalization_recovery_message cert st.
   Proof.
     intros Hhandler Hin.
     destruct
@@ -30481,6 +30481,53 @@ Section McpLivenessProofs.
       }
     }
     {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        assert
+          (Hseen_st0 :
+            vote_seen seen_vote
+              (mss_votes (get_slot_state target_slot st0)) = true).
+        {
+          subst st0.
+          cbn [remember_finalization_certificate].
+          eapply mcp_liveness_put_slot_state_preserves_vote_seen.
+          {
+            intro Heq.
+            subst target_slot.
+            rewrite mcp_liveness_record_valid_vote_chunks_preserves_votes.
+            exact Hseen.
+          }
+          exact Hseen.
+        }
+        destruct (active_participating msg_slot st).
+        {
+          eapply
+            mcp_liveness_process_retained_finalization_preserves_vote_seen_any_slot.
+          { exact Hhandler. }
+          exact Hseen_st0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hseen_st0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hseen.
+    }
+    {
       inversion Hhandler; subst; clear Hhandler.
       exact Hseen.
     }
@@ -31031,6 +31078,53 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; clear Hhandler.
         exact Hreflected.
       }
+    }
+    {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        assert
+          (Hreflected_st0 :
+            own_vote_reflected me (get_slot_state target_slot st0)).
+        {
+          subst st0.
+          cbn [remember_finalization_certificate].
+          eapply mcp_liveness_put_slot_state_preserves_own_vote_reflected.
+          {
+            intro Heq.
+            subst target_slot.
+            apply
+              mcp_liveness_record_valid_vote_chunks_preserves_own_vote_reflected.
+            exact Hreflected.
+          }
+          exact Hreflected.
+        }
+        destruct (active_participating msg_slot st).
+        {
+          eapply
+            mcp_liveness_process_retained_finalization_preserves_own_vote_reflected_any_slot.
+          { exact Hhandler. }
+          exact Hreflected_st0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hreflected_st0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hreflected.
     }
     {
       inversion Hhandler; subst; clear Hhandler.
