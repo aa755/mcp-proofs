@@ -66031,6 +66031,34 @@ Section McpLivenessProofs.
       }
     }
     {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st); simpl in Hhandler.
+        {
+          exfalso.
+          eapply mcp_liveness_process_retained_finalization_no_mvba_output.
+          {
+            exact Hhandler.
+          }
+          exact Hin.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        simpl in Hin.
+        contradiction.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      simpl in Hin.
+      contradiction.
+    }
+    {
       inversion Hhandler; subst; clear Hhandler.
       simpl in Hin.
       contradiction.
@@ -66590,6 +66618,52 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; clear Hhandler.
         exact Hinvoked.
       }
+    }
+    {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      assert
+        (Hst0 :
+          mss_mvba_invoked (get_slot_state target st0) = true).
+      {
+        subst st0.
+        cbn [remember_finalization_certificate].
+        eapply mcp_liveness_put_slot_state_preserves_existing_mvba_invoked.
+        {
+          intro Hmsg_slot.
+          rewrite
+            mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked.
+          exact Hmsg_slot.
+        }
+        exact Hinvoked.
+      }
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st).
+        {
+          apply
+            (@mcp_liveness_process_retained_finalization_preserves_existing_mvba_invoked
+               target recovery_cert st0 st' outs sent Hhandler).
+          exact Hst0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hst0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hinvoked.
     }
     {
       inversion Hhandler; subst; clear Hhandler.
@@ -67245,6 +67319,72 @@ Section McpLivenessProofs.
         left.
         exact Hinvoked.
       }
+    }
+    {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (slot_state :=
+           record_valid_vote_chunks
+             valid_chunk_message false recovery_chunks
+             (get_slot_state msg_slot st)) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot slot_state st)) in *.
+      assert
+        (Hslot_back :
+          mss_mvba_invoked slot_state = true ->
+          mss_mvba_invoked (get_slot_state msg_slot st) = true).
+      {
+        subst slot_state.
+        intro Hinvoked.
+        rewrite mcp_liveness_record_valid_vote_chunks_preserves_mvba_invoked
+          in Hinvoked.
+        exact Hinvoked.
+      }
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st).
+        {
+          unfold mcp_mvba_invoked_local_source.
+          intros Hinvoked.
+          left.
+          pose proof
+            (@mcp_liveness_process_retained_finalization_mvba_invoked_back
+               target recovery_cert st0 st' outs sent Hhandler Hinvoked)
+            as Hst0_invoked.
+          subst st0.
+          cbn [remember_finalization_certificate] in Hst0_invoked.
+          eapply mcp_liveness_put_slot_state_mvba_invoked_back.
+          {
+            exact Hslot_back.
+          }
+          exact Hst0_invoked.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_mvba_invoked_local_source.
+        intros Hinvoked.
+        left.
+        subst st0.
+        cbn [remember_finalization_certificate] in Hinvoked.
+        eapply mcp_liveness_put_slot_state_mvba_invoked_back.
+        {
+          exact Hslot_back.
+        }
+        exact Hinvoked.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      unfold mcp_mvba_invoked_local_source.
+      intros Hinvoked.
+      left.
+      exact Hinvoked.
     }
     {
       inversion Hhandler; subst; clear Hhandler.
