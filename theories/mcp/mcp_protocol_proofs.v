@@ -9525,7 +9525,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -10011,6 +10012,56 @@ Section McpNetHandlerProofs.
                (RetainedFallbackCommitCertificate s entries cert)
                (remember_finalization_certificate
                   (RetainedFallbackCommitCertificate s entries cert) st))
+            as Hlength.
+          rewrite Hprocess in Hlength.
+          simpl in Hlength.
+          eapply Nat.le_trans.
+          { exact Hlength. }
+          nia.
+        }
+        lia.
+      }
+      lia.
+    }
+    {
+      destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      {
+        destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        {
+          destruct
+            (process_retained_finalization_certificate
+               validators recover_proposals sign_fallback_entry
+               sign_commit_entries valid_commit_vote
+               valid_fast_commit_certificate retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
+            as [[outputs st'] sent] eqn:Hprocess.
+          simpl.
+          pose proof
+            (process_retained_finalization_certificate_sent_length_le
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st)))
             as Hlength.
           rewrite Hprocess in Hlength.
           simpl in Hlength.
@@ -10866,7 +10917,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     { destruct (valid_chunk_message chunk) eqn:Hvalid; simpl.
@@ -11097,6 +11149,32 @@ Section McpNetHandlerProofs.
           exact Hlog. }
         apply log_extends_refl. }
       apply log_extends_refl. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        { pose proof
+            (process_retained_finalization_certificate_log_extends
+               retained
+               (remember_finalization_certificate retained
+                  (put_slot_state
+                     (retained_finalization_slot retained)
+                     (record_valid_vote_chunks valid_chunk_message false chunks
+                        (get_slot_state
+                           (retained_finalization_slot retained) st))
+                     st))) as Hlog.
+          simpl in Hlog.
+          exact Hlog. }
+        apply log_extends_refl. }
+      apply log_extends_refl. }
     apply log_extends_refl.
   Qed.
 
@@ -11273,7 +11351,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl; intros Hhandler Hin.
     { destruct (valid_chunk_message chunk) eqn:Hvalid; simpl in Hhandler.
@@ -11605,6 +11684,23 @@ Section McpNetHandlerProofs.
             eauto. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl in Hhandler.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl in Hhandler.
+        { eapply
+            process_retained_finalization_certificate_log_output_matches_state;
+            eauto. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
+      inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
 
@@ -11781,7 +11877,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl; intros Hhandler Hin.
     {
@@ -12130,6 +12227,23 @@ Section McpNetHandlerProofs.
             eauto. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl in Hhandler.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl in Hhandler.
+        { eapply
+            process_retained_finalization_certificate_finalized_output_matches_state;
+            eauto. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
+      inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
 
@@ -12308,7 +12422,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl; intros Hhandler Hin.
     {
@@ -12657,6 +12772,23 @@ Section McpNetHandlerProofs.
             eauto. }
         inversion Hhandler; subst; simpl in Hin; contradiction. }
       inversion Hhandler; subst; simpl in Hin; contradiction. }
+    { destruct
+        (bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl in Hhandler.
+      { destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl in Hhandler.
+        { eapply
+            process_retained_finalization_certificate_completed_output_matches_state;
+            eauto. }
+        inversion Hhandler; subst; simpl in Hin; contradiction. }
+      inversion Hhandler; subst; simpl in Hin; contradiction. }
     inversion Hhandler; subst; simpl in Hin; contradiction.
   Qed.
 
@@ -12854,7 +12986,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl; intros Hhandler Hin.
     {
@@ -13455,7 +13588,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl; intros Hhandler Hin.
     {
@@ -14005,7 +14139,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -14592,7 +14727,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -15199,7 +15335,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -15748,7 +15885,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -16297,7 +16435,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -16892,7 +17031,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -17811,7 +17951,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -18265,7 +18406,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -18719,7 +18861,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -19311,7 +19454,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -19903,7 +20047,8 @@ Section McpNetHandlerProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
