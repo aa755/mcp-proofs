@@ -2298,15 +2298,21 @@ Section McpProtocol.
             votes)).
 
   (**
-    The certificate-before-release repair deliberately removes the old early
-    speculative output.  Once a commitment certificate exists, ordinary
-    finalization handles recovery; before it exists, honest votes expose no
-    slot-key shares.
+    Compatibility behavior for legacy share-bearing commit votes.  Honest
+    commit votes contain [None], so an authenticated execution cannot reach
+    this output from honest pre-certificate votes.  The normal repaired path
+    recovers after a commitment certificate and uses ordinary finalization.
   *)
   Definition speculative_fast_output_if_ready
       (s : SlotT) (mb : MetaBlock) (slot_state : McpSlotState)
       : list McpOutput :=
-    [].
+    let entries := metablock_entries mb in
+    if bool_decide
+         (metablock_slot mb = s /\ valid_fast_metablock mb = true) &&
+       fast_commit_share_quorum_reached
+         s entries (mss_commit_votes slot_state)
+    then [MOutputSpeculative (recover_proposals s entries)]
+    else [].
 
   (**
     Compatibility hook retained for proof interfaces that distinguish
@@ -2316,7 +2322,17 @@ Section McpProtocol.
   Definition speculative_fast_output_on_new_share_quorum
       (s : SlotT) (entries : list Entry)
       (before after : McpSlotState) : list McpOutput :=
-    [].
+    if fast_commit_share_quorum_reached
+         s entries (mss_commit_votes before)
+    then []
+    else
+      match fast_metablock_from_evidence s (mss_evidence after) with
+      | Some mb =>
+          if bool_decide (metablock_entries mb = entries)
+          then speculative_fast_output_if_ready s mb after
+          else []
+      | None => []
+      end.
 
   Definition fallback_commit_vote_seen
       (vote : FallbackCommitVoteRecord)
