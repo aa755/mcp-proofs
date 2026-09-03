@@ -1956,16 +1956,14 @@ Section CadencePublicLiveness.
                (MvbaCert := MvbaCert)
                validators recover_proposals retained st_open)
             as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-          pose proof
-            (cadence_finalize_retained_preserves_harvested_evidence
-              (cert:=retained) (st:=st_open)
-              Hfinalize Hopen_valid)
-            as Hfinalized_valid.
-          unfold finalize_retained_certificate_and_release in Hhandler.
-          rewrite Hfinalize in Hhandler.
-          assert (Hstate' : final_state = st') by congruence.
-          rewrite <- Hstate'.
-          exact Hfinalized_valid.
+          inversion Hhandler; subst outputs st' sent; clear Hhandler.
+          eapply cadence_finalize_retained_preserves_harvested_evidence.
+          {
+            exact Hfinalize.
+          }
+          {
+            exact Hopen_valid.
+          }
         }
         {
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
@@ -2500,16 +2498,9 @@ Section CadencePublicLiveness.
            (MvbaCert := MvbaCert)
            validators recover_proposals retained retained_state)
         as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-      pose proof
-        (cadence_finalize_retained_preserves_harvested_evidence
-          (cert:=retained) (st:=retained_state)
-          Hfinalize Hretained)
-        as Hfinalized_valid.
-      unfold finalize_retained_certificate_and_release in Hhandler.
-      rewrite Hfinalize in Hhandler.
-      assert (Hstate' : final_state = st') by congruence.
-      rewrite <- Hstate'.
-      exact Hfinalized_valid.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finalize_retained_preserves_harvested_evidence;
+        eassumption.
     }
     {
       simpl in Hhandler.
@@ -2655,16 +2646,9 @@ Section CadencePublicLiveness.
            (MvbaCert := MvbaCert)
            validators recover_proposals retained retained_state)
         as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-      pose proof
-        (cadence_finalize_retained_preserves_harvested_evidence
-          (cert:=retained) (st:=retained_state)
-          Hfinalize Hretained)
-        as Hfinalized_valid.
-      unfold finalize_retained_certificate_and_release in Hhandler.
-      rewrite Hfinalize in Hhandler.
-      assert (Hstate' : final_state = st') by congruence.
-      rewrite <- Hstate'.
-      exact Hfinalized_valid.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finalize_retained_preserves_harvested_evidence;
+        eassumption.
     }
     {
       simpl in Hhandler.
@@ -2705,16 +2689,9 @@ Section CadencePublicLiveness.
            (MvbaCert := MvbaCert)
            validators recover_proposals retained retained_state)
         as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-      pose proof
-        (cadence_finalize_retained_preserves_harvested_evidence
-          (cert:=retained) (st:=retained_state)
-          Hfinalize Hretained)
-        as Hfinalized_valid.
-      unfold finalize_retained_certificate_and_release in Hhandler.
-      rewrite Hfinalize in Hhandler.
-      assert (Hstate' : final_state = st') by congruence.
-      rewrite <- Hstate'.
-      exact Hfinalized_valid.
+      inversion Hhandler; subst outputs st' sent; clear Hhandler.
+      eapply cadence_finalize_retained_preserves_harvested_evidence;
+        eassumption.
     }
     all:
       simpl in Hhandler;
@@ -3015,10 +2992,8 @@ Section CadencePublicLiveness.
                   fast_cert = true)).
           {
             inversion Hhandler; subst outputs st' sent; clear Hhandler.
-            apply List.in_app_or in Hin.
-            destruct Hin as [Hin | Hin];
-              apply broadcast_message_body in Hin;
-              discriminate Hin.
+            apply broadcast_message_body in Hin.
+            discriminate Hin.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -3051,10 +3026,9 @@ Section CadencePublicLiveness.
         destruct (active_participating qc_slot st).
         {
           inversion Hhandler; subst outputs st' sent; clear Hhandler.
-          apply List.in_app_or in Hin.
-          destruct Hin as [Hin | Hin];
-            apply broadcast_message_body in Hin.
-          all: subst retained; discriminate Hin.
+          apply broadcast_message_body in Hin.
+          subst retained.
+          discriminate Hin.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -3174,8 +3148,7 @@ Section CadencePublicLiveness.
               (mcp_liveness_finalize_retained_certificate_sent_message
                  dst (MMsgFallbackVote vote) Hhandler Hin)
               as Hmessage.
-            destruct Hmessage as [Hmessage | Hmessage];
-              discriminate Hmessage.
+            discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -3214,8 +3187,7 @@ Section CadencePublicLiveness.
                dst (MMsgFallbackVote vote) Hhandler Hin)
             as Hmessage.
           subst retained.
-          destruct Hmessage as [Hmessage | Hmessage];
-            discriminate Hmessage.
+          discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -3244,7 +3216,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -3286,18 +3257,16 @@ Section CadencePublicLiveness.
     }
     destruct
       (finalize_retained_certificate
-         (MvbaCert := MvbaCert)
          validators recover_proposals cert opened)
       as [[final_outputs final_state] final_sent] eqn:Hfinalize.
-    pose proof
-      (cadence_finalize_retained_preserves_harvested_evidence
-        (cert:=cert) (st:=opened) Hfinalize Hopened)
-      as Hfinalized_valid.
-    unfold finalize_retained_certificate_and_release in Hopen.
-    rewrite Hfinalize in Hopen.
-    assert (Hstate' : final_state = chorus') by congruence.
-    rewrite <- Hstate'.
-    exact Hfinalized_valid.
+    inversion Hopen; subst outputs chorus' sent timers.
+    eapply cadence_finalize_retained_preserves_harvested_evidence.
+    {
+      exact Hfinalize.
+    }
+    {
+      exact Hopened.
+    }
   Qed.
 
   Lemma cadence_open_scheduled_prefix_preserves_harvested_evidence
@@ -3313,7 +3282,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -3336,7 +3304,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate me
@@ -3345,7 +3312,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -3370,7 +3336,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -3678,7 +3643,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -3926,7 +3890,6 @@ Section CadencePublicLiveness.
         (cadence_open_scheduled_prefix
            (MvbaCert:=MvbaCert)
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -3952,7 +3915,6 @@ Section CadencePublicLiveness.
              Validator Payload Root Chunk MerkleProof Share Sig MvbaCert
              PrivateKey _ _ _
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals validator_private_key sign
              window_size readiness_threshold slot_period slot_proposers_at
              me dst (slot_number open_slot)
@@ -3961,8 +3923,7 @@ Section CadencePublicLiveness.
              (MMsgFallbackVote vote)
              Hopen Hmcp_in I)
           as [[s0 [entries0 [cert0 Heq]]] |
-              [[s0 [entries0 [cert0 Heq]]] |
-               [release_cert [share [mvba_witness Heq]]]]];
+              [s0 [entries0 [cert0 Heq]]]];
           discriminate Heq.
       }
       {
@@ -5547,20 +5508,13 @@ Section CadencePublicLiveness.
                cadence_valid_fast_commit_certificate retained)
             eqn:Hvalid_retained.
           {
-            pose proof
-              (mcp_liveness_finalize_retained_certificate_sent_message_with_prefix
-                (me:=me) (cert:=retained)
-                (st:=open_slot_and_skip_lower s st)
-                (prefix:=[MOutputOpened s])
-                dst (MMsgFallbackVote vote) Hhonest Hin)
-              as Hmessage.
-            destruct Hmessage as [Hmessage | Hmessage].
-            {
-              destruct retained; discriminate Hmessage.
-            }
-            {
-              discriminate Hmessage.
-            }
+            inversion Hhonest; subst honest_sent.
+            unfold finalize_retained_certificate, broadcast in Hin.
+            destruct retained;
+              cbn [retained_finalization_message] in Hin;
+              apply List.in_map_iff in Hin;
+              destruct Hin as [recipient [Heq _]];
+              inversion Heq.
           }
           {
             inversion Hhonest; subst honest_sent.
@@ -6500,7 +6454,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate me s chorus =
@@ -6558,7 +6511,6 @@ Section CadencePublicLiveness.
       {
         destruct
           (finalize_retained_certificate
-             (MvbaCert := MvbaCert)
              validators recover_proposals cert opened_state)
           as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
         assert
@@ -6568,13 +6520,9 @@ Section CadencePublicLiveness.
           eapply projection_finalize_retained_certificate_preserves_open_slots.
           exact Hfinalize.
         }
-        unfold finalize_retained_certificate_and_release in Hopen.
-        rewrite Hfinalize in Hopen.
-        assert (Hstate : cert_state = chorus') by congruence.
+        inversion Hopen; subst; clear Hopen.
         unfold slot_opened.
-        rewrite <- Hstate.
         rewrite Hopen_slots.
-        subst opened_state.
         pose proof (projection_slot_opened_open_self s chorus) as Hopened.
         unfold slot_opened in Hopened.
         exact Hopened.
@@ -6602,7 +6550,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate me s chorus =
@@ -6647,7 +6594,6 @@ Section CadencePublicLiveness.
       {
         destruct
           (finalize_retained_certificate
-             (MvbaCert := MvbaCert)
              validators recover_proposals cert opened_state)
           as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
         assert
@@ -6657,13 +6603,9 @@ Section CadencePublicLiveness.
           eapply projection_finalize_retained_certificate_preserves_open_slots.
           exact Hfinalize.
         }
-        unfold finalize_retained_certificate_and_release in Hopen.
-        rewrite Hfinalize in Hopen.
-        assert (Hstate : cert_state = chorus') by congruence.
+        inversion Hopen; subst; clear Hopen.
         unfold slot_opened.
-        rewrite <- Hstate.
         rewrite Hopen_slots.
-        subst opened_state.
         unfold slot_opened in Hopened_after_open.
         exact Hopened_after_open.
       }
@@ -6691,7 +6633,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -6715,7 +6656,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate me
@@ -6724,7 +6664,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate conductor_config
@@ -6749,7 +6688,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate conductor_config
@@ -6780,7 +6718,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -6806,7 +6743,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_chorus_slot
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate me
@@ -6815,7 +6751,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate conductor_config
@@ -6899,7 +6834,6 @@ Section CadencePublicLiveness.
         destruct
           (cadence_open_scheduled_prefix
              validators network_delta phase_gap clock_epsilon
-             decrypt_share
              recover_proposals cadence_validator_sign_fallback_entry
              cadence_validator_sign_commit_entries
              cadence_valid_fast_commit_certificate conductor_config
@@ -6967,7 +6901,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -14357,7 +14290,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals
            cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
@@ -15409,7 +15341,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -17189,7 +17120,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -17305,7 +17235,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -17426,7 +17355,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -25991,7 +25919,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -26808,7 +26735,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -28564,7 +28490,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -33100,7 +33025,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -33160,7 +33084,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -33183,7 +33106,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate me
@@ -33192,7 +33114,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -33242,7 +33163,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -33265,7 +33185,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate me s chorus =
@@ -33307,7 +33226,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate me s chorus =
@@ -33404,7 +33322,6 @@ Section CadencePublicLiveness.
       (timers : list (timer_command (@McpTimer Validator))) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -33427,7 +33344,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate me
@@ -33436,7 +33352,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -33462,7 +33377,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -33491,7 +33405,6 @@ Section CadencePublicLiveness.
       proposal_vector_wf (recover_proposals s entries)) ->
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -33533,7 +33446,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate me
@@ -33542,7 +33454,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -33761,7 +33672,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -34279,7 +34189,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -34379,7 +34288,6 @@ Section CadencePublicLiveness.
       (completed_slot : nat) :
     cadence_open_chorus_slot
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate
@@ -34431,7 +34339,6 @@ Section CadencePublicLiveness.
       (completed_slot : nat) :
     cadence_open_scheduled_prefix
       validators network_delta phase_gap clock_epsilon
-      decrypt_share
       recover_proposals cadence_validator_sign_fallback_entry
       cadence_validator_sign_commit_entries
       cadence_valid_fast_commit_certificate conductor_config
@@ -34454,7 +34361,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_chorus_slot
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate
@@ -34463,7 +34369,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -34485,7 +34390,6 @@ Section CadencePublicLiveness.
     destruct
       (cadence_open_scheduled_prefix
          validators network_delta phase_gap clock_epsilon
-         decrypt_share
          recover_proposals cadence_validator_sign_fallback_entry
          cadence_validator_sign_commit_entries
          cadence_valid_fast_commit_certificate conductor_config
@@ -34605,7 +34509,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
@@ -35768,7 +35671,6 @@ Section CadencePublicLiveness.
       destruct
         (cadence_open_scheduled_prefix
            validators network_delta phase_gap clock_epsilon
-           decrypt_share
            recover_proposals cadence_validator_sign_fallback_entry
            cadence_validator_sign_commit_entries
            cadence_valid_fast_commit_certificate conductor_config
