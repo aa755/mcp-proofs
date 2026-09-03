@@ -27450,7 +27450,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  Lemma mcp_liveness_finalize_retained_certificate_sent_message_raw
+  Lemma mcp_liveness_finalize_retained_certificate_sent_message
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -27481,48 +27481,6 @@ Section McpLivenessProofs.
     destruct Hin as [receiver [Heq _Hin]].
     inversion Heq.
     reflexivity.
-  Qed.
-
-  Lemma mcp_liveness_finalize_retained_certificate_sent_message
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
-      (dst : Validator) (msg : McpMessageT) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    In (dst, msg) sent ->
-    msg = retained_finalization_message cert \/
-    msg = retained_share_release_message decrypt_share me cert.
-  Proof.
-    intros Hhandler Hin.
-    unfold finalize_retained_certificate_and_release in Hhandler.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
-    inversion Hhandler; subst; clear Hhandler.
-    apply in_app_iff in Hin.
-    destruct Hin as [Hin | Hin].
-    {
-      left.
-      eapply mcp_liveness_finalize_retained_certificate_sent_message_raw;
-        eauto.
-    }
-    {
-      right.
-      unfold broadcast in Hin.
-      apply in_map_iff in Hin.
-      destruct Hin as [receiver [Heq _]].
-      inversion Heq.
-      reflexivity.
-    }
   Qed.
 
   Lemma mcp_liveness_prefixed_finalize_result
@@ -27557,7 +27515,6 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma mcp_liveness_finalize_retained_certificate_sent_message_with_prefix
-      (me : Validator)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -27565,22 +27522,21 @@ Section McpLivenessProofs.
       (dst : Validator) (msg : McpMessageT)
       {prefix : list McpOutputT} :
     (let '(cert_outputs, cert_state, cert_sent) :=
-       @finalize_retained_certificate_and_release
+       @finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert st in
+         validators recover_proposals cert st in
      (prefix ++ cert_outputs, cert_state, cert_sent)) =
     (outs, st', sent) ->
     In (dst, msg) sent ->
-    msg = retained_finalization_message cert \/
-    msg = retained_share_release_message decrypt_share me cert.
+    msg = retained_finalization_message cert.
   Proof.
     intros Hhandler Hin.
     destruct
-      (@finalize_retained_certificate_and_release
+      (@finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert st)
+         validators recover_proposals cert st)
       as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
     inversion Hhandler; subst; clear Hhandler.
     eapply mcp_liveness_finalize_retained_certificate_sent_message.
@@ -27659,17 +27615,16 @@ Section McpLivenessProofs.
 
   Lemma
       mcp_liveness_finalize_remembered_certificate_slot_state_transition_with_prefix
-      (me : Validator)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       {prefix : list McpOutputT} :
     (let '(cert_outputs, cert_state, cert_sent) :=
-       @finalize_retained_certificate_and_release
+       @finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert
+         validators recover_proposals cert
          (remember_finalization_certificate cert st) in
      (prefix ++ cert_outputs, cert_state, cert_sent)) =
     (outs, st', sent) ->
@@ -27680,14 +27635,15 @@ Section McpLivenessProofs.
   Proof.
     intros Hhandler target_slot.
     destruct
-      (@finalize_retained_certificate_and_release
+      (@finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert
+         validators recover_proposals cert
          (remember_finalization_certificate cert st))
       as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
     inversion Hhandler; subst; clear Hhandler.
-    eapply mcp_liveness_finalize_remembered_certificate_slot_state_transition.
+    eapply
+      mcp_liveness_finalize_remembered_certificate_slot_state_transition_raw.
     exact Hfinalize.
   Qed.
 
@@ -30707,7 +30663,7 @@ Section McpLivenessProofs.
             pose proof
               (mcp_liveness_finalize_retained_certificate_sent_message_with_prefix
                  dst (MMsgFallbackVote vote) Hhandler Hin) as Hmessage.
-            destruct Hmessage; discriminate.
+            discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -30739,7 +30695,8 @@ Section McpLivenessProofs.
           pose proof
             (mcp_liveness_finalize_retained_certificate_sent_message
                dst (MMsgFallbackVote vote) Hhandler Hin) as Hmessage.
-          destruct Hmessage; subst retained; discriminate.
+          subst retained.
+          discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -30830,7 +30787,7 @@ Section McpLivenessProofs.
             pose proof
               (mcp_liveness_finalize_retained_certificate_sent_message
                  dst (MMsgFallbackVote vote) Hhandler Hin) as Hmessage.
-            destruct Hmessage; discriminate.
+            discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -30865,7 +30822,8 @@ Section McpLivenessProofs.
           pose proof
             (mcp_liveness_finalize_retained_certificate_sent_message
                dst (MMsgFallbackVote vote) Hhandler Hin) as Hmessage.
-          destruct Hmessage; subst retained; discriminate.
+          subst retained.
+          discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -33764,7 +33722,7 @@ Section McpLivenessProofs.
             pose proof
               (mcp_liveness_finalize_retained_certificate_sent_message_with_prefix
                  dst (MMsgVote vote) Hhandler Hin) as Hmessage.
-            destruct Hmessage; discriminate.
+            discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -33796,7 +33754,8 @@ Section McpLivenessProofs.
           pose proof
             (mcp_liveness_finalize_retained_certificate_sent_message
                dst (MMsgVote vote) Hhandler Hin) as Hmessage.
-          destruct Hmessage; subst retained; discriminate.
+          subst retained.
+          discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -33902,7 +33861,7 @@ Section McpLivenessProofs.
             pose proof
               (mcp_liveness_finalize_retained_certificate_sent_message
                  dst (MMsgVote vote) Hhandler Hin) as Hmessage.
-            destruct Hmessage; discriminate.
+            discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -33937,7 +33896,8 @@ Section McpLivenessProofs.
           pose proof
             (mcp_liveness_finalize_retained_certificate_sent_message
                dst (MMsgVote vote) Hhandler Hin) as Hmessage.
-          destruct Hmessage; subst retained; discriminate.
+          subst retained.
+          discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -34012,18 +33972,17 @@ Section McpLivenessProofs.
                valid_fast_commit_certificate retained).
           {
             destruct
-              (@finalize_retained_certificate_and_release
+              (@finalize_retained_certificate
                  Validator Payload Root Chunk MerkleProof Share Sig
                  FastCommitCert MvbaCert _
-                 validators decrypt_share recover_proposals me retained
-                 opened_state)
+                 validators recover_proposals retained opened_state)
               as [[finalization_outputs finalization_state] finalization_sent]
               eqn:Hfinalize.
             inversion Hhandler; subst; clear Hhandler.
             pose proof
               (mcp_liveness_finalize_retained_certificate_sent_message
                  dst (MMsgVote vote) Hfinalize Hin) as Hmessage.
-            destruct Hmessage; destruct retained; discriminate.
+            destruct retained; discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -42821,7 +42780,7 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
-      mcp_liveness_finalize_remembered_certificate_finalized_slots_completed_state_raw
+      mcp_liveness_finalize_remembered_certificate_finalized_slots_completed_state
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -42844,36 +42803,6 @@ Section McpLivenessProofs.
       cbn [remember_finalization_certificate].
       exact Hstate.
     }
-  Qed.
-
-  Lemma
-      mcp_liveness_finalize_remembered_certificate_finalized_slots_completed_state
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert
-      (remember_finalization_certificate cert st) = (outs, st', sent) ->
-    mcp_liveness_finalized_slots_completed_state st ->
-    mcp_liveness_finalized_slots_completed_state st'.
-  Proof using Type.
-    intros Hfinalize Hstate.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert
-         (remember_finalization_certificate cert st))
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    eapply
-      mcp_liveness_finalize_remembered_certificate_finalized_slots_completed_state_raw;
-      eauto.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_finalized_slots_completed_state
@@ -42935,9 +42864,6 @@ Section McpLivenessProofs.
               as [[finalization_outputs finalization_state] finalization_sent]
               eqn:Hfinalize.
             intros Hhandler Hstate.
-            unfold finalize_retained_certificate_and_release in Hhandler.
-            rewrite Hfinalize in Hhandler.
-            cbn in Hhandler.
             inversion Hhandler; subst; clear Hhandler.
             eapply
               mcp_liveness_finalize_retained_certificate_finalized_slots_completed_state.
