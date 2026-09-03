@@ -27526,32 +27526,30 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma mcp_liveness_prefixed_finalize_result
-      (me : Validator)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       {prefix : list McpOutputT} :
     (let '(cert_outputs, cert_state, cert_sent) :=
-       @finalize_retained_certificate_and_release
+       @finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert st in
+         validators recover_proposals cert st in
      (prefix ++ cert_outputs, cert_state, cert_sent)) =
     (outs, st', sent) ->
     exists cert_outputs,
-      @finalize_retained_certificate_and_release
+      @finalize_retained_certificate
         Validator Payload Root Chunk MerkleProof Share Sig
         FastCommitCert MvbaCert _
-        validators decrypt_share recover_proposals me cert st =
-        (cert_outputs, st', sent).
+        validators recover_proposals cert st = (cert_outputs, st', sent).
   Proof.
     intros Hhandler.
     destruct
-      (@finalize_retained_certificate_and_release
+      (@finalize_retained_certificate
          Validator Payload Root Chunk MerkleProof Share Sig
          FastCommitCert MvbaCert _
-         validators decrypt_share recover_proposals me cert st)
+         validators recover_proposals cert st)
       as [[cert_outputs cert_state] cert_sent] eqn:Hfinalize.
     inversion Hhandler; subst; clear Hhandler.
     exists cert_outputs.
@@ -49574,7 +49572,7 @@ Section McpLivenessProofs.
     }
   Qed.
 
-  (* Obsolete direct-commit adapters.  [MMsgShareRelease] is a compatibility
+  (* Obsolete direct-commit adapters.  [MMsgCommit] is a compatibility
      constructor whose current network-handler branch is a no-op; fallback
      completion is driven by [MMsgFallbackCommitVote] and
      [MMsgFallbackCommitQC].
@@ -49596,7 +49594,7 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease s mb cert) st = (outs, st', sent) ->
+      now me src (MMsgCommit s mb cert) st = (outs, st', sent) ->
     valid_mvba_input mb = true ->
     valid_mvba_certificate mb cert = true ->
     metablock_slot mb = s ->
@@ -49720,7 +49718,7 @@ Section McpLivenessProofs.
       @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
     tp_dst p = v ->
     erm_message (effective_received_message (tp_src p) (tp_body p)) =
-      MMsgShareRelease s mb cert ->
+      MMsgCommit s mb cert ->
     valid_mvba_input mb = true ->
     valid_mvba_certificate mb cert = true ->
     metablock_slot mb = s ->
@@ -51731,7 +51729,7 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease s mb cert) st =
+      now me src (MMsgCommit s mb cert) st =
       (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     exists pv,
@@ -51748,7 +51746,7 @@ Section McpLivenessProofs.
 
   *)
 
-  Lemma mcp_liveness_finalize_retained_certificate_outputs_completed_raw
+  Lemma mcp_liveness_finalize_retained_certificate_outputs_completed
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -51783,35 +51781,7 @@ Section McpLivenessProofs.
     reflexivity.
   Qed.
 
-  Lemma mcp_liveness_finalize_retained_certificate_outputs_completed
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    In
-      (MOutputCompleted (slot_number (retained_finalization_slot cert)))
-      outs.
-  Proof.
-    intros Hfinalize.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    eapply mcp_liveness_finalize_retained_certificate_outputs_completed_raw.
-    exact Hraw.
-  Qed.
-
-  Lemma mcp_liveness_finalize_retained_certificate_completed_slot_raw
+  Lemma mcp_liveness_finalize_retained_certificate_completed_slot
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
@@ -51844,34 +51814,6 @@ Section McpLivenessProofs.
       [Hcompleted | [Hcompleted | [Hcompleted | []]]];
       try discriminate.
     congruence.
-  Qed.
-
-  Lemma mcp_liveness_finalize_retained_certificate_completed_slot
-      (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
-      (slot_no : nat) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    In (MOutputCompleted slot_no) outs ->
-    slot_no = slot_number (retained_finalization_slot cert).
-  Proof.
-    intros Hfinalize Hcompleted.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    eapply mcp_liveness_finalize_retained_certificate_completed_slot_raw;
-      eauto.
   Qed.
 
   Lemma mcp_liveness_honest_net_handler_fast_commit_qc_outputs_completed
@@ -51973,7 +51915,7 @@ Section McpLivenessProofs.
     exact Hcompleted.
   Qed.
 
-  (* Obsolete: [MMsgShareRelease] is a no-op and therefore cannot emit completion.
+  (* Obsolete: [MMsgCommit] is a no-op and therefore cannot emit completion.
 
   Lemma mcp_liveness_honest_net_handler_commit_outputs_completed
       (now : LocalTime) (me src : Validator)
@@ -51995,7 +51937,7 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease s mb cert) st =
+      now me src (MMsgCommit s mb cert) st =
       (outs, st', sent) ->
     In (MOutputCompleted (slot_number s)) outs.
   Proof.
@@ -52413,9 +52355,7 @@ Section McpLivenessProofs.
 
   Lemma mcp_liveness_honest_net_handler_commit_completed_slot
       (now : LocalTime) (me src : Validator)
-      (retained : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (share : Share) (mvba_witness : option MvbaCert)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       (slot_no : nat) :
@@ -52429,10 +52369,10 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease retained share mvba_witness) st =
+      now me src (MMsgCommit s mb cert) st =
       (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
-    slot_no = slot_number (retained_finalization_slot retained).
+    slot_no = slot_number s.
   Proof.
     intros Hhandler Hcompleted.
     unfold honest_net_handler in Hhandler.
@@ -53620,7 +53560,7 @@ Section McpLivenessProofs.
   Qed.
 
   Lemma
-      mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector_raw
+      mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector
       (pv : ProposalVectorT)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
@@ -53640,35 +53580,6 @@ Section McpLivenessProofs.
     simpl.
     right.
     exact Hretained.
-  Qed.
-
-  Lemma
-      mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector
-      (pv : ProposalVectorT) (me : Validator)
-      (cert : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (st st' : McpLocalStateT)
-      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
-    mcp_finalized_vector_retained pv st ->
-    mcp_finalized_vector_retained pv st'.
-  Proof.
-    intros Hfinalize Hretained.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    eapply
-      mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector_raw;
-      eauto.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_retains_finalized_vector
@@ -53728,12 +53639,9 @@ Section McpLivenessProofs.
               as [[finalization_outputs finalization_state]
                   finalization_sent] eqn:Hfinalize.
             intros Hhandler Hretained.
-            unfold finalize_retained_certificate_and_release in Hhandler.
-            rewrite Hfinalize in Hhandler.
-            cbn in Hhandler.
             inversion Hhandler; subst outs st' sent; clear Hhandler.
             eapply
-              mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector_raw.
+              mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector.
             {
               exact Hfinalize.
             }
@@ -55059,9 +54967,7 @@ Section McpLivenessProofs.
                  [MOutputOpened opened; MOutputFinalized new_pv;
                   MOutputLog log; MOutputCompleted (slot_number opened)]
                  (broadcast validators
-                    (retained_finalization_message retained) ++
-                  broadcast validators
-                    (retained_share_release_message decrypt_share v retained))
+                    (retained_finalization_message retained))
                  log target_slot pv).
             {
               exact Hrecover_slot.
@@ -55662,16 +55568,14 @@ Section McpLivenessProofs.
 
   Lemma
     mcp_finalize_retained_certificate_resolved_log_contains_from_prefix
-      (me : Validator)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
+    @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
+      validators recover_proposals cert st = (outs, st', sent) ->
     pv_slot
       (recover_proposals
          (retained_finalization_slot cert)
@@ -55699,15 +55603,6 @@ Section McpLivenessProofs.
       log_contains_vector pv log.
   Proof.
     intros Hfinalize Hpv_slot Hnext Hnot_skipped Hprefix.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    rename Hraw into Hfinalize.
     unfold finalize_retained_certificate in Hfinalize.
     destruct
       (@emit_finalization_outputs
@@ -55861,7 +55756,6 @@ Section McpLivenessProofs.
         subst slot_no.
         destruct
           (@mcp_finalize_retained_certificate_resolved_log_contains_from_prefix
-             me
              (RetainedFastCommitCertificate s entries cert)
              st_with_certificate st' outs sent Hhandler)
           as [pv [log [Hpv [Hfinalized [Hlog Hcontains]]]]].
@@ -55976,7 +55870,6 @@ Section McpLivenessProofs.
         subst slot_no.
         destruct
           (@mcp_finalize_retained_certificate_resolved_log_contains_from_prefix
-             me
              (RetainedFallbackCommitCertificate s entries cert)
              st_with_certificate st' outs sent Hhandler)
           as [pv [log [Hpv [Hfinalized [Hlog Hcontains]]]]].
@@ -56187,9 +56080,7 @@ Section McpLivenessProofs.
 
   Lemma mcp_honest_net_handler_commit_completed_log_contains
       (now : LocalTime) (me src : Validator)
-      (retained : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (share : Share) (mvba_witness : option MvbaCert)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       (slot_no : nat) :
@@ -56207,8 +56098,7 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease retained share mvba_witness) st =
-      (outs, st', sent) ->
+      now me src (MMsgCommit s mb cert) st = (outs, st', sent) ->
     In (MOutputCompleted slot_no) outs ->
     S (last_log_slot_number (mls_log st)) <= slot_no ->
     slot_number_skipped slot_no (mls_skipped_slots st) = false ->
@@ -56237,16 +56127,15 @@ Section McpLivenessProofs.
 
   Lemma
     mcp_finalize_retained_certificate_resolved_log_contains_retained_vector
-      (target_slot : nat) (pv : ProposalVectorT) (me : Validator)
+      (target_slot : nat) (pv : ProposalVectorT)
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
-    @finalize_retained_certificate_and_release
+    @finalize_retained_certificate
       Validator Payload Root Chunk MerkleProof Share Sig
       FastCommitCert MvbaCert _
-      validators decrypt_share recover_proposals me cert st =
-      (outs, st', sent) ->
+      validators recover_proposals cert st = (outs, st', sent) ->
     pv_slot
       (recover_proposals
          (retained_finalization_slot cert)
@@ -56274,15 +56163,6 @@ Section McpLivenessProofs.
   Proof.
     intros Hfinalize Hrecover_slot Htarget_neq Hpv_slot Hfound Hnext
       Hcompleted Hnot_skipped Hprefix.
-    unfold finalize_retained_certificate_and_release in Hfinalize.
-    destruct
-      (@finalize_retained_certificate
-         Validator Payload Root Chunk MerkleProof Share Sig
-         FastCommitCert MvbaCert _
-         validators recover_proposals cert st)
-      as [[cert_outputs cert_state] cert_sent] eqn:Hraw.
-    inversion Hfinalize; subst; clear Hfinalize.
-    rename Hraw into Hfinalize.
     unfold finalize_retained_certificate in Hfinalize.
     destruct
       (@emit_finalization_outputs
@@ -56432,7 +56312,7 @@ Section McpLivenessProofs.
         subst completed_slot.
         eapply
           (@mcp_finalize_retained_certificate_resolved_log_contains_retained_vector
-             target_slot pv me
+             target_slot pv
              (RetainedFastCommitCertificate s entries cert)
              st_with_certificate st' outs sent).
         {
@@ -56560,7 +56440,7 @@ Section McpLivenessProofs.
         subst completed_slot.
         eapply
           (@mcp_finalize_retained_certificate_resolved_log_contains_retained_vector
-             target_slot pv me
+             target_slot pv
              (RetainedFallbackCommitCertificate s entries cert)
              st_with_certificate st' outs sent).
         {
@@ -56788,9 +56668,7 @@ Section McpLivenessProofs.
 
   Lemma mcp_honest_net_handler_commit_completed_log_contains_retained_vector
       (now : LocalTime) (me src : Validator)
-      (retained : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (share : Share) (mvba_witness : option MvbaCert)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (st st' : McpLocalStateT)
       (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
       (completed_slot target_slot : nat) (pv : ProposalVectorT) :
@@ -56808,8 +56686,7 @@ Section McpLivenessProofs.
       valid_fast_commit_certificate valid_fallback_vote
       valid_mvba_input try_fast_metablock
       try_fast_commit_certificate try_fallback_metablock
-      now me src (MMsgShareRelease retained share mvba_witness) st =
-      (outs, st', sent) ->
+      now me src (MMsgCommit s mb cert) st = (outs, st', sent) ->
     In (MOutputCompleted completed_slot) outs ->
     target_slot <> completed_slot ->
     slot_number (pv_slot pv) = target_slot ->
@@ -57084,9 +56961,7 @@ Section McpLivenessProofs.
       (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev : McpEventT)
-      (retained : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (share : Share) (mvba_witness : option MvbaCert)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (completed_slot target_slot : nat) (pv : ProposalVectorT) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     @honest_node Validator node_is_honest v ->
@@ -57101,7 +56976,7 @@ Section McpLivenessProofs.
       @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
     tp_dst p = v ->
     erm_message (effective_received_message (tp_src p) (tp_body p)) =
-      MMsgShareRelease retained share mvba_witness ->
+      MMsgCommit s mb cert ->
     In (MOutputCompleted completed_slot) outputs ->
     target_slot <> completed_slot ->
     slot_number (pv_slot pv) = target_slot ->
@@ -57146,7 +57021,7 @@ Section McpLivenessProofs.
          (tp_dst p) (tp_src p) (tp_body p) st_before
          (effective_src:=
             erm_src (effective_received_message (tp_src p) (tp_body p)))
-         (effective_msg:=MMsgShareRelease retained share mvba_witness)
+         (effective_msg:=MMsgCommit s mb cert)
          (st':=st_after) (outs:=outputs) (sent:=sent)
          eq_refl Hbody Hhandler)
       as Hhandler_effective.
@@ -57155,7 +57030,7 @@ Section McpLivenessProofs.
          (local_clock (tp_dst p) (te_time ev))
          (tp_dst p)
          (erm_src (effective_received_message (tp_src p) (tp_body p)))
-         retained share mvba_witness
+         s mb cert
          st_before st_after outputs sent completed_slot target_slot pv
          Hrecover_slot Hhandler_effective Hcompleted Htarget_neq Hpv_slot
          Hfound Hnext Hcompleted_target Hnot_skipped Hprefix)
@@ -57213,9 +57088,7 @@ Section McpLivenessProofs.
       (p : @timed_packet McpTimedParamsT) (outputs : list McpOutputT)
       (new_packets : list (@timed_packet McpTimedParamsT))
       (ev : McpEventT)
-      (retained : @RetainedFinalizationCertificate
-        Validator Root Share Sig FastCommitCert)
-      (share : Share) (mvba_witness : option MvbaCert)
+      (s : SlotT) (mb : MetaBlockT) (cert : MvbaCert)
       (slot_no : nat) :
     @initialized_timed_execution McpTimedParamsT tr net ->
     @honest_node Validator node_is_honest v ->
@@ -57230,7 +57103,7 @@ Section McpLivenessProofs.
       @TimedEventDeliver McpTimedParamsT p outputs new_packets ->
     tp_dst p = v ->
     erm_message (effective_received_message (tp_src p) (tp_body p)) =
-      MMsgShareRelease retained share mvba_witness ->
+      MMsgCommit s mb cert ->
     In (MOutputCompleted slot_no) outputs ->
     exists st_before : McpLocalStateT,
       S (last_log_slot_number (mls_log st_before)) <= slot_no ->
@@ -57270,7 +57143,7 @@ Section McpLivenessProofs.
          (tp_dst p) (tp_src p) (tp_body p) st_before
          (effective_src:=
             erm_src (effective_received_message (tp_src p) (tp_body p)))
-         (effective_msg:=MMsgShareRelease retained share mvba_witness)
+         (effective_msg:=MMsgCommit s mb cert)
          (st':=st_after)
          (outs:=outputs) (sent:=sent) eq_refl Hbody Hhandler)
       as Hhandler_effective.
@@ -57279,7 +57152,7 @@ Section McpLivenessProofs.
          (local_clock (tp_dst p) (te_time ev))
          (tp_dst p)
          (erm_src (effective_received_message (tp_src p) (tp_body p)))
-         retained share mvba_witness
+         s mb cert
          st_before st_after outputs sent slot_no
          Hrecover_slot Hhandler_effective
          Hcompleted
@@ -58383,7 +58256,7 @@ Section McpLivenessProofs.
     ((exists s mb cert,
         erm_message
           (effective_received_message (tp_src p) (tp_body p)) =
-        MMsgShareRelease s mb cert) \/
+        MMsgCommit s mb cert) \/
      (exists commit_vote,
         erm_message
           (effective_received_message (tp_src p) (tp_body p)) =
@@ -64556,7 +64429,7 @@ Section McpLivenessProofs.
     In (MOutputCompleted slot_no) outs ->
     (exists s mb cert,
       erm_message (effective_received_message src msg) =
-        MMsgShareRelease s mb cert) \/
+        MMsgCommit s mb cert) \/
     (exists commit_vote,
       erm_message (effective_received_message src msg) =
         MMsgCommitVote commit_vote) \/
@@ -65165,7 +65038,7 @@ Section McpLivenessProofs.
       (Hsource :
         (exists s mb cert,
           erm_message (effective_received_message src msg) =
-            MMsgShareRelease s mb cert) \/
+            MMsgCommit s mb cert) \/
         (exists commit_vote,
           erm_message (effective_received_message src msg) =
             MMsgCommitVote commit_vote) \/
@@ -65549,7 +65422,7 @@ Section McpLivenessProofs.
       (Hsource :
         (exists s mb cert,
           erm_message (effective_received_message src msg) =
-            MMsgShareRelease s mb cert) \/
+            MMsgCommit s mb cert) \/
         (exists commit_vote,
           erm_message (effective_received_message src msg) =
             MMsgCommitVote commit_vote) \/
@@ -65985,7 +65858,7 @@ Section McpLivenessProofs.
         ((exists s mb cert,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
-            MMsgShareRelease s mb cert) \/
+            MMsgCommit s mb cert) \/
          (exists commit_vote,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
@@ -69622,7 +69495,7 @@ Section McpLivenessProofs.
         ((exists s mb cert,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
-            MMsgShareRelease s mb cert) \/
+            MMsgCommit s mb cert) \/
          (exists commit_vote,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
@@ -76151,7 +76024,7 @@ Section McpLivenessProofs.
              (effective_src:=
                 erm_src
                   (effective_received_message (tp_src p) (tp_body p)))
-             (effective_msg:=MMsgShareRelease commit_slot mb cert)
+             (effective_msg:=MMsgCommit commit_slot mb cert)
              (st':=st_after) (outs:=outputs) (sent:=sent)
              eq_refl Hbody Hhandler)
           as Hhandler_effective.
@@ -76440,7 +76313,7 @@ Section McpLivenessProofs.
         ((exists s mb cert,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
-            MMsgShareRelease s mb cert) \/
+            MMsgCommit s mb cert) \/
          (exists commit_vote,
             erm_message
               (effective_received_message (tp_src p) (tp_body p)) =
@@ -77123,7 +76996,7 @@ Section McpLivenessProofs.
              (effective_src:=
                 erm_src
                   (effective_received_message (tp_src p) (tp_body p)))
-             (effective_msg:=MMsgShareRelease s mb cert)
+             (effective_msg:=MMsgCommit s mb cert)
              (st':=st_after) (outs:=outputs) (sent:=sent)
              eq_refl Hbody Hhandler)
           as Hhandler_effective.
@@ -86302,7 +86175,7 @@ Section McpLivenessProofs.
              (effective_src :=
                 erm_src
                   (effective_received_message (tp_src p) (tp_body p)))
-             (effective_msg := MMsgShareRelease commit_slot mb cert)
+             (effective_msg := MMsgCommit commit_slot mb cert)
              (st' := st_after) (outs := outputs) (sent := sent)
              eq_refl Hbody Hhandler)
           as Hhandler_effective.
