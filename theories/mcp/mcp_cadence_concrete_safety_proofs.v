@@ -40227,24 +40227,14 @@ Section CadenceConcreteSafety.
           (commands:=timer_commands)
           cert share mvba_witness Hhandler Hin)
         as [Hvalid [Hshare [Hwitness Houtput]]].
-      repeat split; try assumption.
-      {
-        rewrite Hsender.
-        exact Hshare.
-      }
-      {
-        unfold mcp_cadence_trace_observations.cadence_chorus_event_outputs,
-          mcp_cadence_trace_observations.cadence_event_outputs.
-        cbn.
-        split.
-        {
-          symmetry.
-          exact Hsender.
-        }
-        {
-          exact Houtput.
-        }
-      }
+      rewrite Hsender.
+      split; [ exact Hvalid | ].
+      split; [ exact Hshare | ].
+      split; [ exact Hwitness | ].
+      cbn
+        [mcp_cadence_trace_observations.cadence_chorus_event_outputs
+         mcp_cadence_trace_observations.cadence_event_outputs].
+      exact (conj eq_refl Houtput).
     }
     all: cbn [event_sent_packets] in Hpacket; contradiction.
   Qed.
@@ -40253,13 +40243,26 @@ Section CadenceConcreteSafety.
       (tr : list CadenceConcreteEventT)
       (net : CadenceConcreteNetworkT) :
     @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
-    @cadence_honest_share_release_gated
-      Validator Payload Root Chunk MerkleProof Share Sig
-      FastCommitCertT MvbaCert CadenceConcreteTimedParamsT
-      validators node_is_honest decrypt_share recover_proposals
-      cadence_validator_sign_fallback_entry
-      cadence_validator_sign_commit_entries
-      cadence_valid_fast_commit_certificate tr.
+    forall ev packet cert share mvba_witness,
+      In ev tr ->
+      In packet (@event_sent_packets CadenceConcreteTimedParamsT ev) ->
+      node_is_honest (tp_sender packet) = true ->
+      tp_body packet =
+        CMsgChorus (MMsgShareRelease cert share mvba_witness) ->
+      retained_finalization_certificate_valid
+        validators cadence_validator_sign_fallback_entry
+        cadence_validator_sign_commit_entries
+        cadence_valid_fast_commit_certificate cert = true /\
+      share =
+        decrypt_share
+          (tp_sender packet) (retained_finalization_slot cert) /\
+      mvba_witness = None /\
+      mcp_cadence_trace_observations.cadence_chorus_event_outputs
+        (tp_sender packet)
+        (MOutputFinalized
+          (recover_proposals
+            (retained_finalization_slot cert)
+            (retained_finalization_entries (Share:=Share) cert))) ev.
   Proof.
     intros Hexec ev packet cert share mvba_witness
       Hev Hpacket Hhonest Hbody.
@@ -40442,31 +40445,39 @@ Section CadenceConcreteSafety.
         exact Hfinalization_consistency.
       }
     }
-    unfold cadence_public_safety_property, cadence_safety_property.
     split.
     {
+      unfold cadence_public_safety_property, cadence_safety_property.
       split.
       {
-        exact Hlog_wf.
+        split.
+        {
+          exact Hlog_wf.
+        }
+        {
+          split.
+          {
+            exact Hlog_append_only.
+          }
+          {
+            exact Hlog_consistency.
+          }
+        }
       }
       {
         split.
         {
-          exact Hlog_append_only.
+          exact Hfinalization_wf.
         }
         {
-          exact Hlog_consistency.
+          exact Hfinalization_consistency.
         }
       }
     }
     {
-      split.
-      {
-        exact Hfinalization_wf.
-      }
-      {
-        exact Hfinalization_consistency.
-      }
+      unfold cadence_honest_share_release_gated.
+      eapply cadence_initialized_honest_share_release_gated.
+      exact Hexec.
     }
   Qed.
 End CadenceConcreteSafety.
