@@ -60256,7 +60256,7 @@ Section McpLivenessProofs.
             exact Htarget_neq.
           }
           {
-            reflexivity.
+            exact Hpv_slot.
           }
           {
             subst certificate_state st_before_commit.
