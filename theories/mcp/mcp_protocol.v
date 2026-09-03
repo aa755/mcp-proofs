@@ -246,15 +246,8 @@ Section McpProtocol.
     commit_vote_entries : list Entry;
     (* Signature over the commit-tagged entries. *)
     commit_vote_signature : Sig;
-    (*
-      Commit votes build the commitment certificate; they do not release a
-      slot-key share.  [None] is the only value emitted by an honest handler.
-      Keeping the field optional distinguishes legacy or Byzantine
-      share-bearing votes from the separate, certificate-authorized
-      share-release message below.  Certificate construction ignores this
-      field, so such a vote cannot itself trigger decryption.
-    *)
-    commit_vote_share : option Share;
+    (* Validated slot-key share released only after the entries are fixed. *)
+    commit_vote_share : Share;
   }.
 
   #[global] Instance commit_vote_record_eq_decision :
@@ -275,12 +268,8 @@ Section McpProtocol.
     fallback_commit_vote_domain_signature : Sig;
     (* Existing commit-domain signature binding the exact entry vector. *)
     fallback_commit_vote_entries_signature : Sig;
-    (*
-      As on the fast path, the commit vote itself carries no slot-key share.
-      Honest handlers emit [None]; release happens only after a fallback commit
-      certificate exists.
-    *)
-    fallback_commit_vote_share : option Share;
+    (* Validated slot-key share released after the certified MVBA decision. *)
+    fallback_commit_vote_share : Share;
   }.
 
   #[global] Instance fallback_commit_vote_record_eq_decision :
@@ -372,30 +361,31 @@ Section McpProtocol.
   Variable valid_mvba_certificate : MetaBlock -> MvbaCert -> bool.
 
   (**
-    Legacy or Byzantine commit votes may carry an optional share, but honest
-    handlers always leave this field empty.  Only a verifier-accepted canonical
-    share would be usable; the corrected protocol never relies on this path.
+    A valid commit vote carries the canonical slot-key share of its signer.
+    The model abstracts away malformed share encodings: a commit vote that
+    fails its verifier releases no usable share, while a valid vote releases
+    the unique share identified by its signer and slot.  This keeps the
+    cryptographic representation abstract without treating first-round votes
+    as key-share releases.
   *)
   Definition usable_fast_commit_vote_share
       (claimed_voter : Validator) (vote : CommitVoteRecord) : option Share :=
     if valid_commit_vote claimed_voter vote &&
        bool_decide
          (commit_vote_share vote =
-          Some (decrypt_share claimed_voter (commit_vote_slot vote)))
-    then commit_vote_share vote
+          decrypt_share claimed_voter (commit_vote_slot vote))
+    then Some (commit_vote_share vote)
     else None.
 
-  (** Compatibility projection for a legacy fallback commit-vote share. *)
+  (** Fallback commit votes use the same canonical slot-key share. *)
   Definition usable_fallback_commit_vote_share
       (claimed_voter : Validator) (vote : FallbackCommitVoteRecord)
       : option Share :=
     if valid_fallback_commit_vote claimed_voter vote &&
        bool_decide
          (fallback_commit_vote_share vote =
-          Some
-            (decrypt_share
-               claimed_voter (fallback_commit_vote_slot vote)))
-    then fallback_commit_vote_share vote
+          decrypt_share claimed_voter (fallback_commit_vote_slot vote))
+    then Some (fallback_commit_vote_share vote)
     else None.
 
   Variable try_fast_metablock : SlotT -> list VoteMessage -> option MetaBlock.
@@ -896,10 +886,10 @@ Section McpProtocol.
       (fallback_commit_slot : SlotT)
       (fallback_commit_entries : list Entry)
       (fallback_commit_certificate : list FallbackCommitVoteRecord)
-  | MMsgShareRelease
-      (share_release_certificate : RetainedFinalizationCertificate)
-      (share_release_voter : Validator)
-      (share_release_share : Share)
+  | MMsgCommit
+      (commit_slot : SlotT)
+      (commit_block : MetaBlock)
+      (commit_certificate : MvbaCert)
   | MMsgBufferedReplay
       (replay_original_src : Validator)
       (replay_message : BufferedMcpMessage).
@@ -945,7 +935,7 @@ Section McpProtocol.
     | MMsgFallbackVote vote => fallback_vote_slot vote
     | MMsgFallbackCommitVote vote => fallback_commit_vote_slot vote
     | MMsgFallbackCommitQC s _ _ => s
-    | MMsgShareRelease cert _ _ => retained_finalization_slot cert
+    | MMsgCommit s _ _ => s
     | MMsgBufferedReplay _ buffered => buffered_mcp_message_slot buffered
     end.
 
@@ -966,16 +956,6 @@ Section McpProtocol.
     | RetainedFallbackCommitCertificate s entries fallback_cert =>
         fallback_commit_certificate_valid s entries fallback_cert
     end.
-
-  (**
-    A share release carries the transferable commitment certificate that
-    authorizes it.  Thus a receiver can determine the exact fixed entry vector
-    from the same packet that first reveals the honest validator's slot share.
-  *)
-  Definition retained_share_release_message
-      (me : Validator) (cert : RetainedFinalizationCertificate) : McpMessage :=
-    MMsgShareRelease
-      cert me (decrypt_share me (retained_finalization_slot cert)).
 
   Inductive McpInput : Type :=
   | MInputProposal
@@ -1589,21 +1569,6 @@ Section McpProtocol.
      update_slot_state s mark_slot_finalized st',
      broadcast (retained_finalization_message cert)).
 
-  (**
-    Finalize a certified entry vector and release this validator's slot-key
-    share in a packet carrying that same certificate.  The certificate is
-    constructed or verified by the caller before this helper is entered.
-  *)
-  Definition finalize_retained_certificate_and_release
-      (me : Validator) (cert : RetainedFinalizationCertificate)
-      (st : McpLocalState)
-      : list McpOutput * McpLocalState *
-        list (Validator * McpMessage) :=
-    let '(outputs, st', sent) := finalize_retained_certificate cert st in
-    (outputs,
-     st',
-     sent ++ broadcast (retained_share_release_message me cert)).
-
   Definition honest_input_handler
       (me : Validator) (inp : McpInput) (st : McpLocalState)
       : list McpOutput * McpLocalState *
@@ -1639,7 +1604,7 @@ Section McpProtocol.
               if retained_finalization_certificate_valid cert
               then
                 let '(outputs, st'', sent) :=
-                  finalize_retained_certificate_and_release me cert st' in
+                  finalize_retained_certificate cert st' in
                 (MOutputOpened s :: outputs, st'', sent)
               else
                 ([MOutputOpened s; MOutputLog (mls_log st')],
@@ -1666,7 +1631,7 @@ Section McpProtocol.
               s me entries
               (sign_fallback_entry me (fallback_commit_marker me s))
               (sign_commit_entries me s entries)
-              None in
+              (decrypt_share me s) in
           (* The vote is deliberately not inserted here.  It is broadcast to
              every validator, including [me], and the ordinary message handler
              records and aggregates it on delivery.  Inserting it here without
@@ -2274,9 +2239,11 @@ Section McpProtocol.
       votes.
 
   (**
-    Compatibility predicate for legacy or Byzantine share-bearing commit
-    votes.  Honest handlers never satisfy it because they emit [None].  The
-    corrected protocol releases shares only in [MMsgShareRelease].
+    Whether the locally accepted fast commit votes contain [f+1] distinct
+    registered signers for one fixed entry vector.  Each matching valid vote
+    represents one usable slot-key share through
+    [usable_fast_commit_vote_share].
+    The ordinary commit certificate still requires [2f+1] votes.
   *)
   Definition fast_commit_share_quorum_reached
       (s : SlotT) (entries : list Entry)
@@ -2292,16 +2259,15 @@ Section McpProtocol.
                valid_commit_vote (commit_vote_voter vote) vote &&
                bool_decide
                  (commit_vote_share vote =
-                  Some
-                    (decrypt_share
-                       (commit_vote_voter vote) (commit_vote_slot vote))))
+                  decrypt_share
+                    (commit_vote_voter vote) (commit_vote_slot vote)))
             votes)).
 
   (**
-    Compatibility behavior for legacy share-bearing commit votes.  Honest
-    commit votes contain [None], so an authenticated execution cannot reach
-    this output from honest pre-certificate votes.  The normal repaired path
-    recovers after a commitment certificate and uses ordinary finalization.
+    Produce the paper's speculative result only after both prerequisites are
+    present locally: a valid fast meta-block fixes every entry, and [f+1]
+    valid fast commit votes release enough distinct slot-key shares to recover
+    the encrypted proposals.
   *)
   Definition speculative_fast_output_if_ready
       (s : SlotT) (mb : MetaBlock) (slot_state : McpSlotState)
@@ -2315,9 +2281,10 @@ Section McpProtocol.
     else [].
 
   (**
-    Compatibility hook retained for proof interfaces that distinguish
-    speculative outputs from finalization outputs.  The repaired protocol has
-    no pre-certificate speculative output, so this hook is empty.
+    A commit-vote delivery triggers speculative recovery exactly when it is
+    the delivery that first raises a matching share count to [f+1].  If the
+    shares arrived before the fast meta-block, the first fast-meta-block
+    transition performs the symmetric check in [process_fast_metablock].
   *)
   Definition speculative_fast_output_on_new_share_quorum
       (s : SlotT) (entries : list Entry)
@@ -2717,7 +2684,7 @@ Section McpProtocol.
         let vote :=
           mkCommitVoteRecord
             s me entries (sign_commit_entries me s entries)
-            None in
+            (decrypt_share me s) in
         let slot_state' :=
           set_path_vote_fast (record_commit_vote vote slot_state) in
         (slot_state',
@@ -2850,7 +2817,7 @@ Section McpProtocol.
                 RetainedFastCommitCertificate
                   s entries cert in
               let '(outputs, st'', sent) :=
-                finalize_retained_certificate_and_release me
+                finalize_retained_certificate
                   retained (remember_finalization_certificate retained st') in
               (speculative ++ outputs, st'', sent)
             else (speculative, st', [])
@@ -2878,7 +2845,7 @@ Section McpProtocol.
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st
-          then finalize_retained_certificate_and_release me retained st'
+          then finalize_retained_certificate retained st'
           else ([], st', [])
         else ([], st, [])
     | MMsgFallbackVote vote =>
@@ -2937,7 +2904,7 @@ Section McpProtocol.
                 let retained :=
                   RetainedFallbackCommitCertificate
                     s entries cert in
-                finalize_retained_certificate_and_release me
+                finalize_retained_certificate
                   retained (remember_finalization_certificate retained st')
               else ([], st', [])
           | None => ([], st', [])
@@ -2965,10 +2932,10 @@ Section McpProtocol.
           let st' := remember_finalization_certificate retained st in
           (* Receiving is pure buffering until Conductor opens the slot. *)
           if active_participating s st
-          then finalize_retained_certificate_and_release me retained st'
+          then finalize_retained_certificate retained st'
           else ([], st', [])
         else ([], st, [])
-    | MMsgShareRelease _ _ _ => ([], st, [])
+    | MMsgCommit _ _ _ => ([], st, [])
     | MMsgBufferedReplay _ _ => ([], st, [])
     end.
 
@@ -3031,10 +2998,10 @@ Section McpProtocol.
           erm_src := src;
           erm_message := MMsgFallbackCommitQC s entries cert;
         |}
-    | MMsgShareRelease cert voter share =>
+    | MMsgCommit s mb cert =>
         {|
           erm_src := src;
-          erm_message := MMsgShareRelease cert voter share;
+          erm_message := MMsgCommit s mb cert;
         |}
     end.
 
