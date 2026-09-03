@@ -1428,7 +1428,8 @@ Section McpPendingProofs.
     destruct (effective_received_message src msg)
       as [effective_src effective_msg].
     destruct effective_msg as
-      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert|s mb cert|replay_src replay_msg];
+      [chunk|vote|s mb|vote|s entries cert|vote|vote|s entries cert
+      |retained chunks|s mb cert|replay_src replay_msg];
       simpl in Heffective_ordinary; try contradiction;
       simpl.
     {
@@ -1846,6 +1847,39 @@ Section McpPendingProofs.
         {
           intros Hhandler Hnodup.
           inversion Hhandler; subst; clear Hhandler.
+          exact Hnodup.
+        }
+      }
+      intros Hhandler Hnodup.
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hnodup.
+    }
+    {
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate retained chunks = true /\
+            slot_finalized (retained_finalization_slot retained) st = false /\
+            slot_skipped (retained_finalization_slot retained) st = false));
+        simpl.
+      {
+        destruct
+          (active_participating (retained_finalization_slot retained) st);
+          simpl.
+        {
+          intros Hhandler Hnodup.
+          eapply
+            process_retained_finalization_certificate_preserves_pending_keys_nodup.
+          { exact Hhandler. }
+          simpl.
+          exact Hnodup.
+        }
+        {
+          intros Hhandler Hnodup.
+          inversion Hhandler; subst; clear Hhandler.
+          simpl.
           exact Hnodup.
         }
       }
