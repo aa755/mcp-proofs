@@ -59353,7 +59353,8 @@ Section McpLivenessProofs.
                  [MOutputOpened opened; MOutputFinalized new_pv;
                   MOutputLog log; MOutputCompleted (slot_number opened)]
                  (broadcast validators
-                    (retained_finalization_message retained))
+                    (retained_finalization_recovery_message
+                       retained opened_state))
                  log target_slot pv).
             {
               exact Hrecover_slot.
