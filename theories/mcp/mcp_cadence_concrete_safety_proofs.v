@@ -40237,7 +40237,7 @@ Section CadenceConcreteSafety.
     all: cbn [event_sent_packets] in Hpacket; contradiction.
   Qed.
 
-  Theorem cadence_initialized_honest_share_release_gated
+  Lemma cadence_initialized_honest_share_release_packet_facts
       (tr : list CadenceConcreteEventT)
       (net : CadenceConcreteNetworkT) :
     @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
@@ -40271,6 +40271,47 @@ Section CadenceConcreteSafety.
       as [pre [post [net_before [net_after [st_before
         [Htr [Hprefix [Hstep [Hsuffix Hstate]]]]]]]]].
     eapply cadence_timed_step_honest_share_release_facts; eauto.
+  Qed.
+
+  Theorem cadence_initialized_honest_share_release_gated
+      (tr : list CadenceConcreteEventT)
+      (net : CadenceConcreteNetworkT) :
+    @initialized_timed_execution CadenceConcreteTimedParamsT tr net ->
+    cadence_honest_share_release_gated tr.
+  Proof.
+    intros Hexec ev packet s share Hev Hpacket Hhonest Hexposes.
+    dependent destruction Hexposes.
+    {
+      destruct
+        (cadence_initialized_honest_fast_share_release_causal
+           (tr:=tr) (net:=net) ev packet (vote:=vote)
+           Hexec Hhonest Hev Hpacket (eq_sym x))
+        as [mb [fast_packet
+          [_ [_ [_ [_ [_ [_ Hno_share]]]]]]]].
+      congruence.
+    }
+    {
+      destruct
+        (cadence_initialized_honest_fallback_share_release_causal
+           (tr:=tr) (net:=net) ev packet (vote:=vote)
+           Hexec Hhonest Hev Hpacket (eq_sym x))
+        as [now [s [mb [cert
+          [_ [_ [_ [_ [_ [_ [_ Hno_share]]]]]]]]]]].
+      congruence.
+    }
+    destruct
+      (cadence_initialized_honest_share_release_packet_facts
+         (tr:=tr) (net:=net) Hexec
+         ev packet (cert:=cert) (share:=share)
+         (mvba_witness:=mvba_witness)
+         Hev Hpacket Hhonest (eq_sym x))
+      as [Hvalid [Hcanonical [Hno_witness Hfinalized]]].
+    subst mvba_witness.
+    exists cert.
+    split; [exact (eq_sym x) |].
+    split; [reflexivity |].
+    split; [exact Hvalid |].
+    split; [exact Hcanonical | exact Hfinalized].
   Qed.
 
   Theorem cadence_public_safety_target_holds :
@@ -40473,9 +40514,7 @@ Section CadenceConcreteSafety.
       }
     }
     {
-      unfold cadence_honest_share_release_gated.
-      eapply cadence_initialized_honest_share_release_gated.
-      exact Hexec.
+      exact (cadence_initialized_honest_share_release_gated Hexec).
     }
   Qed.
 
@@ -40510,11 +40549,22 @@ Section CadenceConcreteSafety.
       Hfinalization_event Hvalidator_honest Htime Hfinalization.
     intros Hsame_slot.
     destruct Hsafety as [_ [_ Hfinalization_consistency]].
+    assert
+      (Hexposes :
+        cadence_message_exposes_share
+          (retained_finalization_slot cert) share (tp_body packet)).
+    {
+      rewrite Hbody.
+      constructor.
+    }
     destruct
       (Hrelease_gated
-         release_event packet cert share mvba_witness
-         Hrelease_event Hpacket Hrelease_honest Hbody)
-      as [_ [_ [_ Hrelease_finalization]]].
+         release_event packet (retained_finalization_slot cert) share
+         Hrelease_event Hpacket Hrelease_honest Hexposes)
+      as [cert' [Hrelease_body
+        [_ [_ [_ Hrelease_finalization]]]]].
+    rewrite Hbody in Hrelease_body.
+    inversion Hrelease_body; subst cert'.
     unfold cadence_finalization_consistency_property
       in Hfinalization_consistency.
     eapply

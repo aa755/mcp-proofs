@@ -1843,6 +1843,9 @@ Section McpCadencePublicSafetyStatement.
     @FallbackCommitVoteRecord Validator Root Share Sig.
   Let FallbackVoteMessageT : Type := @FallbackVoteMessage Validator Root Sig.
   Let FastCommitCertT : Type := list CommitVoteRecordT.
+  Let CadenceMessageT : Type :=
+    @CadenceMessage Validator Root Chunk MerkleProof Share Sig
+      FastCommitCertT MvbaCert.
   Let CadenceByzantineDataT : Type :=
     @CadenceByzantineData PrivateKey Sig.
   Let SigningPayloadT : Type := @McpSigningPayload Validator Root.
@@ -2252,12 +2255,41 @@ Section McpCadencePublicSafetyStatement.
   }.
 
   (**
-    Causal gate for decryption-share release.
+    Every message representation through which the current datatype could
+    expose a slot-key share.  The two commit-vote cases cover legacy optional
+    fields as well as Byzantine messages; the final case is the corrected
+    certificate-carrying release message.  Proposal votes have no share field.
+  *)
+  Inductive cadence_message_exposes_share
+      : SlotT -> Share -> CadenceMessageT -> Prop :=
+  | CadenceFastCommitVoteExposesShare
+      (vote : CommitVoteRecordT) (share : Share) :
+      commit_vote_share vote = Some share ->
+      cadence_message_exposes_share
+        (commit_vote_slot vote) share
+        (CMsgChorus (MMsgCommitVote vote))
+  | CadenceFallbackCommitVoteExposesShare
+      (vote : FallbackCommitVoteRecordT) (share : Share) :
+      fallback_commit_vote_share vote = Some share ->
+      cadence_message_exposes_share
+        (fallback_commit_vote_slot vote) share
+        (CMsgChorus (MMsgFallbackCommitVote vote))
+  | CadenceCertifiedMessageExposesShare
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCertT)
+      (share : Share) (mvba_witness : option MvbaCert) :
+      cadence_message_exposes_share
+        (retained_finalization_slot cert) share
+        (CMsgChorus (MMsgShareRelease cert share mvba_witness)).
 
-    Whenever an honest Cadence handler sends a share, the same packet carries
-    a valid fast- or fallback-finalization certificate.  The released share is
-    the sender's canonical share for the certificate's slot, and the same
-    handler event visibly finalizes the proposal vector recovered from that
+  (**
+    Causal gate for every decryption-share exposure by an honest validator.
+
+    Any honest packet that exposes a share must be the corrected release form:
+    the legacy commit-vote share fields are empty.  The release carries a valid
+    fast- or fallback-finalization certificate, contains the sender's canonical
+    share for that certificate's slot, and has no unauthenticated MVBA witness.
+    The same handler event visibly finalizes the vector recovered from the
     certificate.  Thus the vector is fixed by finalization evidence before the
     share becomes observable; neither synchronized clocks nor a packet-order
     premise appears in this property.
@@ -2269,26 +2301,28 @@ Section McpCadencePublicSafetyStatement.
   *)
   Definition cadence_honest_share_release_gated
       (tr : list CadencePublicEventT) : Prop :=
-    forall ev packet cert share mvba_witness,
+    forall ev packet s share,
       In ev tr ->
       In packet (@event_sent_packets CadencePublicTimedParamsT ev) ->
       node_is_honest (tp_sender packet) = true ->
-      tp_body packet =
-        CMsgChorus (MMsgShareRelease cert share mvba_witness) ->
-      retained_finalization_certificate_valid
-        validators cadence_validator_sign_fallback_entry
-        cadence_validator_sign_commit_entries
-        cadence_valid_fast_commit_certificate cert = true /\
-      share =
-        decrypt_share
-          (tp_sender packet) (retained_finalization_slot cert) /\
-      mvba_witness = None /\
-      cadence_chorus_event_outputs
-        (tp_sender packet)
-        (MOutputFinalized
-          (recover_proposals
-            (retained_finalization_slot cert)
-            (retained_finalization_entries cert))) ev.
+      cadence_message_exposes_share s share (tp_body packet) ->
+      exists cert,
+        tp_body packet =
+          CMsgChorus (MMsgShareRelease cert share None) /\
+        retained_finalization_slot cert = s /\
+        retained_finalization_certificate_valid
+          validators cadence_validator_sign_fallback_entry
+          cadence_validator_sign_commit_entries
+          cadence_valid_fast_commit_certificate cert = true /\
+        share =
+          decrypt_share
+            (tp_sender packet) (retained_finalization_slot cert) /\
+        cadence_chorus_event_outputs
+          (tp_sender packet)
+          (MOutputFinalized
+            (recover_proposals
+              (retained_finalization_slot cert)
+              (retained_finalization_entries cert))) ev.
 
   (**
     A share-release fixation remains authoritative for the rest of the slot.
