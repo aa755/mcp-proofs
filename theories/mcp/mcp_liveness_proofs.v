@@ -28736,6 +28736,44 @@ Section McpLivenessProofs.
     exact Hfinalize.
   Qed.
 
+  Definition mcp_liveness_slot_state_transition
+      (slot_state slot_state' : McpSlotStateT) : Prop :=
+    slot_state' = slot_state \/
+    slot_state' = mark_slot_finalized slot_state \/
+    exists mb,
+      slot_state' = set_pending_mvba_decision mb slot_state \/
+      slot_state' =
+        clear_pending_mvba_decision
+          (set_pending_mvba_decision mb slot_state).
+
+  Lemma mcp_liveness_try_emit_pending_fallback_commit_state_shape
+      (me : Validator) (s : SlotT) (slot_state slot_state' : McpSlotStateT)
+      (sent : list (Validator * McpMessageT)) :
+    try_emit_pending_fallback_commit
+      validators decrypt_share sign_fallback_entry sign_commit_entries
+      me s slot_state = (slot_state', sent) ->
+    slot_state' = slot_state \/
+    slot_state' = clear_pending_mvba_decision slot_state.
+  Proof.
+    unfold try_emit_pending_fallback_commit.
+    destruct (mss_pending_mvba_decision slot_state) as [mb|]; simpl.
+    {
+      destruct
+        (decidable.bool_decide
+           (metablock_slot mb = s /\
+            mss_finalized slot_state = false /\
+            length (metablock_evidence mb) <= length validators)); simpl.
+      {
+        destruct
+          (fallback_commit_assigned_chunks
+             me (metablock_evidence mb) (mss_chunks slot_state));
+          intros Hstep; inversion Hstep; subst; auto.
+      }
+      intros Hstep; inversion Hstep; subst; auto.
+    }
+    intros Hstep; inversion Hstep; subst; auto.
+  Qed.
+
   Lemma mcp_liveness_honest_input_handler_slot_state_transition
       (me : Validator) (inp : McpInputT)
       (st st' : McpLocalStateT)
@@ -28748,9 +28786,9 @@ Section McpLivenessProofs.
       valid_commit_vote valid_fast_commit_certificate valid_mvba_input valid_mvba_certificate
       me inp st = (outs, st', sent) ->
     forall target_slot,
-      get_slot_state target_slot st' = get_slot_state target_slot st \/
-      get_slot_state target_slot st' =
-        mark_slot_finalized (get_slot_state target_slot st).
+      mcp_liveness_slot_state_transition
+        (get_slot_state target_slot st)
+        (get_slot_state target_slot st').
   Proof.
     intros Hhandler target_slot.
     unfold honest_input_handler in Hhandler.
@@ -28761,11 +28799,13 @@ Section McpLivenessProofs.
          negb (slot_resolved (proposal_slot proposal) st)).
       {
         inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_liveness_slot_state_transition.
         left.
         apply mcp_liveness_add_pending_proposal_get_slot_state.
       }
       {
         inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_liveness_slot_state_transition.
         left.
         reflexivity.
       }
@@ -28774,6 +28814,7 @@ Section McpLivenessProofs.
       destruct (slot_opened opened st || slot_resolved opened st).
       {
         inversion Hhandler; subst; clear Hhandler.
+        unfold mcp_liveness_slot_state_transition.
         left.
         reflexivity.
       }
@@ -28792,36 +28833,51 @@ Section McpLivenessProofs.
             eqn:Hvalid.
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[finalization_outputs finalization_state] finalization_sent]
-              eqn:Hfinalize.
-            inversion Hhandler; subst; clear Hhandler.
-            destruct
-              (mcp_liveness_finalize_retained_certificate_slot_state_transition
-                 Hfinalize target_slot)
-              as [Hsame | Hmarked].
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state) eqn:Hready.
             {
-              left.
-              etransitivity.
+              destruct
+                (@finalize_retained_certificate
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert _
+                   validators recover_proposals retained opened_state)
+                as [[finalization_outputs finalization_state] finalization_sent]
+                eqn:Hfinalize.
+              inversion Hhandler; subst; clear Hhandler.
+              destruct
+                (mcp_liveness_finalize_retained_certificate_slot_state_transition
+                   Hfinalize target_slot)
+                as [Hsame | Hmarked].
               {
-                exact Hsame.
+                unfold mcp_liveness_slot_state_transition.
+                left.
+                etransitivity.
+                {
+                  exact Hsame.
+                }
+                subst opened_state.
+                apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
               }
-              subst opened_state.
-              apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+              {
+                unfold mcp_liveness_slot_state_transition.
+                right; left.
+                rewrite Hmarked.
+                subst opened_state.
+                rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
+                reflexivity.
+              }
             }
-            {
-              right.
-              rewrite Hmarked.
-              subst opened_state.
-              rewrite mcp_liveness_open_slot_and_skip_lower_get_slot_state.
-              reflexivity.
-            }
+            inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_liveness_slot_state_transition.
+            left.
+            subst opened_state.
+            apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
+            unfold mcp_liveness_slot_state_transition.
             left.
             subst opened_state.
             apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
@@ -28829,6 +28885,7 @@ Section McpLivenessProofs.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
+          unfold mcp_liveness_slot_state_transition.
           left.
           subst opened_state.
           apply mcp_liveness_open_slot_and_skip_lower_get_slot_state.
@@ -28843,8 +28900,42 @@ Section McpLivenessProofs.
             metablock_slot mb = decision_slot /\
             active_participating decision_slot st = true /\
             mss_mvba_invoked (get_slot_state decision_slot st) = true /\
-            slot_finalized decision_slot st = false)).
-      all: inversion Hhandler; subst; clear Hhandler; left; reflexivity.
+            slot_finalized decision_slot st = false)) eqn:Hdecision.
+      {
+        set
+          (slot_state_pending :=
+             set_pending_mvba_decision mb
+               (get_slot_state decision_slot st)) in *.
+        destruct
+          (try_emit_pending_fallback_commit
+             validators decrypt_share sign_fallback_entry sign_commit_entries
+             me decision_slot slot_state_pending)
+          as [slot_state_after sent_after] eqn:Hpending.
+        inversion Hhandler; subst; clear Hhandler.
+        destruct (decide (target_slot = decision_slot)) as [Heq | Hneq].
+        {
+          subst target_slot.
+          unfold mcp_liveness_slot_state_transition.
+          rewrite mcp_liveness_get_put_slot_state_eq.
+          right; right.
+          exists mb.
+          pose proof
+            (mcp_liveness_try_emit_pending_fallback_commit_state_shape
+               me decision_slot slot_state_pending Hpending) as Hshape.
+          subst slot_state_pending.
+          exact Hshape.
+        }
+        {
+          unfold mcp_liveness_slot_state_transition.
+          rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+          left.
+          reflexivity.
+        }
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      unfold mcp_liveness_slot_state_transition.
+      left.
+      reflexivity.
     }
   Qed.
 
@@ -28866,7 +28957,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hseen.
@@ -28876,6 +28967,10 @@ Section McpLivenessProofs.
       apply mcp_liveness_mark_slot_finalized_preserves_vote_seen.
       exact Hseen.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hseen.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_fallback_vote_seen
@@ -28898,7 +28993,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hseen.
@@ -28908,6 +29003,10 @@ Section McpLivenessProofs.
       apply mcp_liveness_mark_slot_finalized_preserves_fallback_vote_seen.
       exact Hseen.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hseen.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_fallback_votes_valid
@@ -28928,7 +29027,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hvalid.
@@ -28938,6 +29037,10 @@ Section McpLivenessProofs.
       apply mcp_liveness_mark_slot_finalized_preserves_fallback_votes_valid.
       exact Hvalid.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hvalid.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_own_vote_reflected
@@ -28958,7 +29061,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hreflected.
@@ -28968,6 +29071,10 @@ Section McpLivenessProofs.
       apply mcp_liveness_mark_slot_finalized_preserves_own_vote_reflected.
       exact Hreflected.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hreflected.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_fallback_path_has_own_vote
@@ -28988,7 +29095,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hfallback_path.
@@ -28999,6 +29106,10 @@ Section McpLivenessProofs.
         mcp_liveness_mark_slot_finalized_preserves_fallback_path_has_own_vote.
       exact Hfallback_path.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hfallback_path.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_usable_fast_state
@@ -29019,7 +29130,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Husable.
@@ -29029,6 +29140,10 @@ Section McpLivenessProofs.
       apply mcp_liveness_mark_slot_finalized_preserves_usable_fast_state.
       exact Husable.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Husable.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_own_vote_sent
@@ -29049,7 +29164,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       reflexivity.
@@ -29058,6 +29173,9 @@ Section McpLivenessProofs.
       rewrite Hmarked.
       apply mcp_liveness_mark_slot_finalized_preserves_own_vote_sent.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      reflexivity.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_nonfallback_path
@@ -29078,7 +29196,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hnot_fallback.
@@ -29088,6 +29206,10 @@ Section McpLivenessProofs.
       rewrite mcp_liveness_mark_slot_finalized_preserves_path_vote.
       exact Hnot_fallback.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hnot_fallback.
   Qed.
 
   Lemma mcp_liveness_honest_input_handler_preserves_nonfast_path
@@ -29108,7 +29230,7 @@ Section McpLivenessProofs.
     destruct
       (mcp_liveness_honest_input_handler_slot_state_transition
          me inp st Hhandler s)
-      as [Hsame | Hmarked].
+      as [Hsame | [Hmarked | [mb [Hpending | Hcleared]]]].
     {
       rewrite Hsame.
       exact Hnot_fast.
@@ -29118,6 +29240,10 @@ Section McpLivenessProofs.
       rewrite mcp_liveness_mark_slot_finalized_preserves_path_vote.
       exact Hnot_fast.
     }
+    all:
+      rewrite Hpending || rewrite Hcleared;
+      cbn [set_pending_mvba_decision clear_pending_mvba_decision];
+      exact Hnot_fast.
   Qed.
 
   Lemma mcp_liveness_buffer_message_for_slot_preserves_votes
