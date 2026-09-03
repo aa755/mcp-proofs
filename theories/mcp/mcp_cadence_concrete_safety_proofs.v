@@ -707,6 +707,27 @@ Section CadenceConcreteSafety.
     try_transferable_fast_commit_certificate
       validators decrypt_share cadence_validator_sign_commit_entries.
 
+  (**
+    The public concrete commitment-proof representation transports the shares
+    needed by TIBE recovery.  In particular, receiving a valid re-broadcast
+    proof gives the receiver a quorum of shares for the proof's slot; this is
+    stronger than knowing only that the original proof collector once received
+    the underlying commit votes.
+  *)
+  Lemma cadence_public_valid_retained_certificate_carries_share_quorum
+      (cert :
+        @RetainedFinalizationCertificate
+          Validator Root Share Sig FastCommitCertT) :
+    retained_finalization_certificate_valid
+      validators cadence_validator_sign_fallback_entry
+      cadence_validator_sign_commit_entries cadence_valid_commit_vote
+      cadence_valid_fast_commit_certificate cert = true ->
+    retained_certificate_carries_share_quorum
+      validators decrypt_share (fun votes => votes) cert.
+  Proof.
+    apply concrete_retained_certificate_valid_carries_share_quorum.
+  Qed.
+
   Let cadence_valid_fast_metablock : MetaBlockT -> bool :=
     concrete_valid_fast_metablock validators cadence_validator_sign_entry.
 

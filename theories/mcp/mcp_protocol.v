@@ -1029,6 +1029,35 @@ Section McpProtocol.
         fallback_commit_certificate_valid s entries fallback_cert
     end.
 
+  (**
+    Availability evidence carried by the concrete, non-compact commitment
+    certificates used by the public Cadence model.  A certificate carries a
+    quorum of shares for its own slot, rather than merely asserting that some
+    collector once saw those shares.  This is the property that makes a
+    re-broadcast commitment proof sufficient to transfer the TIBE shares to a
+    new receiver.  Chunk availability is a separate DA obligation.
+  *)
+  Definition retained_certificate_carries_share_quorum
+      (fast_certificate_votes : FastCommitCert -> list CommitVoteRecord)
+      (cert : RetainedFinalizationCertificate) : Prop :=
+    match cert with
+    | RetainedFastCommitCertificate s _ fast_cert =>
+        let votes := fast_certificate_votes fast_cert in
+        mcp_quorum_size <= length votes /\
+        Forall
+          (fun vote =>
+            commit_vote_share vote =
+              decrypt_share (commit_vote_voter vote) s)
+          votes
+    | RetainedFallbackCommitCertificate s _ votes =>
+        mcp_quorum_size <= length votes /\
+        Forall
+          (fun vote =>
+            fallback_commit_vote_share vote =
+              decrypt_share (fallback_commit_vote_voter vote) s)
+          votes
+    end.
+
   Inductive McpInput : Type :=
   | MInputProposal
       (input_proposal : ProposalT)

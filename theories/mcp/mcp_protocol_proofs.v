@@ -18115,4 +18115,66 @@ Section McpConcreteCertificateProofs.
     apply andb_true_iff in Hvote as [_ Hshare].
     exact Hshare.
   Qed.
+
+  (** A valid concrete commitment proof itself transports a quorum of valid
+      slot-key shares to every receiver of that proof. *)
+  Lemma concrete_retained_certificate_valid_carries_share_quorum
+      (cert :
+        @RetainedFinalizationCertificate
+          Validator Root Share Sig (list CommitVoteRecordT)) :
+    retained_finalization_certificate_valid
+      validators sign_fallback_entry sign_commit_entries
+      (concrete_valid_share_commit_vote decrypt_share sign_commit_entries)
+      (transferable_fast_commit_certificate_valid
+         validators decrypt_share sign_commit_entries)
+      cert = true ->
+    retained_certificate_carries_share_quorum
+      validators decrypt_share (fun votes => votes) cert.
+  Proof.
+    destruct cert as [s entries votes | s entries votes]; cbn.
+    {
+      intros Hvalid.
+      pose proof
+        (transferable_fast_commit_certificate_valid_shares
+           s entries votes Hvalid) as [Hquorum Hshares].
+      unfold transferable_fast_commit_certificate_valid in Hvalid.
+      apply andb_true_iff in Hvalid as [Hcertificate _].
+      pose proof
+        (fast_commit_certificate_valid_facts
+           s entries votes Hcertificate) as [_ [_ Hfacts]].
+      split; [exact Hquorum |].
+      apply Forall_forall.
+      intros vote Hin.
+      apply Forall_forall with (x:=vote) in Hshares; [|exact Hin].
+      apply Forall_forall with (x:=vote) in Hfacts; [|exact Hin].
+      destruct Hfacts as [_ [Hslot _]].
+      rewrite Hslot in Hshares.
+      exact Hshares.
+    }
+    {
+      intros Hvalid.
+      unfold fallback_commit_certificate_valid in Hvalid.
+      apply andb_true_iff in Hvalid as [Hvalid Hall].
+      apply andb_true_iff in Hvalid as [Hquorum _].
+      split.
+      {
+        exact (bool_decide_eq_true_1 _ Hquorum).
+      }
+      apply Forall_forall.
+      intros vote Hin.
+      apply List.forallb_forall with (x:=vote) in Hall; [|exact Hin].
+      unfold fallback_commit_vote_matches in Hall.
+      apply andb_true_iff in Hall as [Hmatches Hvote].
+      apply andb_true_iff in Hmatches as [Hslot _].
+      unfold valid_fallback_commit_vote in Hvote.
+      apply andb_true_iff in Hvote as [_ Hcommit].
+      unfold concrete_valid_share_commit_vote in Hcommit.
+      apply andb_true_iff in Hcommit as [_ Hshare].
+      apply bool_decide_eq_true_1 in Hslot.
+      apply bool_decide_eq_true_1 in Hshare.
+      cbn in Hshare.
+      rewrite Hslot in Hshare.
+      exact Hshare.
+    }
+  Qed.
 End McpConcreteCertificateProofs.
