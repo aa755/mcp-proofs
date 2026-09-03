@@ -1456,14 +1456,22 @@ Section McpPendingProofs.
                     (chunk_header_slot (chunk_message_header chunk)) st))
               st).
           intros Hhandler Hnodup.
-          eapply
-            (@continue_after_chunk_progress_preserves_pending_keys_nodup
-               decrypt_share recover_proposals sign_fallback_entry
-               sign_commit_entries valid_commit_vote
-               valid_fast_commit_certificate me
-               (chunk_header_slot (chunk_message_header chunk))
-               st0 st' [] outs [] sent).
-          { unfold continue_after_chunk_progress. exact Hhandler. }
+          destruct
+            (active_participating
+               (chunk_header_slot (chunk_message_header chunk)) st)
+            eqn:Hactive;
+            simpl in Hhandler.
+          { eapply
+              (@continue_after_chunk_progress_preserves_pending_keys_nodup
+                 decrypt_share recover_proposals sign_fallback_entry
+                 sign_commit_entries valid_commit_vote
+                 valid_fast_commit_certificate me
+                 (chunk_header_slot (chunk_message_header chunk))
+                 st0 st' [] outs [] sent).
+            { unfold continue_after_chunk_progress. exact Hhandler. }
+            apply put_slot_state_preserves_pending_keys_nodup.
+            exact Hnodup. }
+          inversion Hhandler; subst; clear Hhandler.
           apply put_slot_state_preserves_pending_keys_nodup.
           exact Hnodup.
         }
