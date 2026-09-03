@@ -64236,6 +64236,83 @@ Section McpLivenessProofs.
       eauto.
   Qed.
 
+  Lemma
+    mcp_liveness_retry_retained_finalization_preserves_existing_mvba_invoked
+      (target s : SlotT) (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT)) :
+    retry_retained_finalization
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate s st =
+      (outs, st', sent) ->
+    mcp_mvba_invoked_local_preserved target st st'.
+  Proof.
+    unfold retry_retained_finalization.
+    destruct (slot_finalized s st); simpl.
+    { intros Hstep Hinvoked; inversion Hstep; subst; exact Hinvoked. }
+    destruct (slot_skipped s st); simpl.
+    { intros Hstep Hinvoked; inversion Hstep; subst; exact Hinvoked. }
+    destruct
+      (finalization_certificate_for s (mls_finalization_certificates st))
+      as [cert |] eqn:Hcert; simpl.
+    2: { intros Hstep Hinvoked; inversion Hstep; subst; exact Hinvoked. }
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st);
+      simpl.
+    {
+      intros Hstep.
+      eapply
+        mcp_liveness_finalize_retained_certificate_preserves_existing_mvba_invoked;
+        eauto.
+    }
+    { intros Hstep Hinvoked; inversion Hstep; subst; exact Hinvoked. }
+  Qed.
+
+  Lemma
+    mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked
+      (me : Validator) (s target : SlotT)
+      (initial_outputs : list McpOutputT) (st st' : McpLocalStateT)
+      (initial_sent sent : list (Validator * McpMessageT))
+      (outputs : list McpOutputT) :
+    continue_after_chunk_progress
+      validators decrypt_share recover_proposals sign_fallback_entry
+      sign_commit_entries valid_commit_vote valid_fast_commit_certificate
+      me s (initial_outputs, st, initial_sent) = (outputs, st', sent) ->
+    mcp_mvba_invoked_local_preserved target st st'.
+  Proof.
+    unfold continue_after_chunk_progress.
+    destruct
+      (try_emit_pending_fallback_commit
+         validators decrypt_share sign_fallback_entry sign_commit_entries
+         me s (get_slot_state s st))
+      as [slot_state' fallback_sent] eqn:Hfallback.
+    destruct
+      (retry_retained_finalization
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate
+         s (put_slot_state s slot_state' st))
+      as [[recovery_outputs recovery_state] recovery_sent] eqn:Hretry.
+    intros Hstep Hinvoked.
+    inversion Hstep; subst; clear Hstep.
+    eapply
+      mcp_liveness_retry_retained_finalization_preserves_existing_mvba_invoked.
+    { exact Hretry. }
+    destruct (decide (target = s)) as [Heq | Hneq].
+    {
+      subst target.
+      rewrite mcp_liveness_get_put_slot_state_eq.
+      rewrite
+        (mcp_liveness_try_emit_pending_fallback_commit_preserves_mvba_invoked
+           me s (get_slot_state s st) Hfallback).
+      exact Hinvoked.
+    }
+    {
+      rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+      exact Hinvoked.
+    }
+  Qed.
+
   Lemma mcp_liveness_prefixed_finalize_no_mvba_output
       (cert : @RetainedFinalizationCertificate
         Validator Root Share Sig FastCommitCert)
@@ -64270,6 +64347,67 @@ Section McpLivenessProofs.
       discriminate Heq.
     }
     eapply mcp_liveness_finalize_retained_certificate_no_mvba_output;
+      eauto.
+  Qed.
+
+  Lemma mcp_liveness_process_retained_finalization_no_mvba_output
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (outs : list McpOutputT) (sent : list (Validator * McpMessageT))
+      (target : SlotT) (mb : MetaBlockT) :
+    process_retained_finalization_certificate
+      validators recover_proposals sign_fallback_entry sign_commit_entries
+      valid_commit_vote valid_fast_commit_certificate cert st =
+      (outs, st', sent) ->
+    ~ In (MOutputMvbaPropose target mb) outs.
+  Proof.
+    unfold process_retained_finalization_certificate.
+    destruct
+      (retained_finalization_recovery_ready
+         validators sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st);
+      simpl.
+    {
+      intros Hstep.
+      eapply mcp_liveness_finalize_retained_certificate_no_mvba_output;
+        eauto.
+    }
+    { intros Hstep; inversion Hstep; subst; exact (fun H => H). }
+  Qed.
+
+  Lemma mcp_liveness_prefixed_process_retained_no_mvba_output
+      (cert : @RetainedFinalizationCertificate
+        Validator Root Share Sig FastCommitCert)
+      (st st' : McpLocalStateT)
+      (prefix outs : list McpOutputT)
+      (sent : list (Validator * McpMessageT))
+      (target : SlotT) (mb : MetaBlockT) :
+    (forall out,
+      In out prefix ->
+      exists pv, out = MOutputSpeculative pv) ->
+    (let '(cert_outputs, cert_state, cert_sent) :=
+       process_retained_finalization_certificate
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st in
+     (prefix ++ cert_outputs, cert_state, cert_sent)) =
+    (outs, st', sent) ->
+    ~ In (MOutputMvbaPropose target mb) outs.
+  Proof.
+    intros Hprefix Hhandler Hin.
+    destruct
+      (process_retained_finalization_certificate
+         validators recover_proposals sign_fallback_entry sign_commit_entries
+         valid_commit_vote valid_fast_commit_certificate cert st)
+      as [[cert_outputs cert_state] cert_sent] eqn:Hprocess.
+    inversion Hhandler; subst; clear Hhandler.
+    apply List.in_app_iff in Hin.
+    destruct Hin as [Hin | Hin].
+    {
+      destruct (Hprefix _ Hin) as [pv Heq].
+      discriminate Heq.
+    }
+    eapply mcp_liveness_process_retained_finalization_no_mvba_output;
       eauto.
   Qed.
 
@@ -64346,7 +64484,12 @@ Section McpLivenessProofs.
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
              then slot_state0
-             else record_vote incoming_vote slot_state0) in *.
+             else
+               record_vote incoming_vote
+                 (record_valid_vote_chunks
+                    valid_chunk_message
+                    (decidable.bool_decide (now <= slot_deadline msg_slot))
+                    (vote_message_chunks incoming_vote) slot_state0)) in *.
         destruct (try_fast_metablock msg_slot (mss_votes slot_state))
           as [mb |] eqn:Hfast.
         {
@@ -64361,7 +64504,11 @@ Section McpLivenessProofs.
                  valid_fast_metablock valid_commit_vote valid_mvba_input try_fallback_metablock
                  me now msg_slot mb slot_state)
               as [[slot_state_after outs_fast] sent_fast] eqn:Hprocess.
-            inversion Hhandler; subst; clear Hhandler.
+            pose proof
+              (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+                 me msg_slot outs_fast
+                 (put_slot_state msg_slot slot_state_after st)
+                 sent_fast target mb_output Hhandler Hin) as Hin_fast.
             assert
               (Hprocess_out :
                 target = msg_slot /\
@@ -64373,13 +64520,20 @@ Section McpLivenessProofs.
                 exact Hprocess.
               }
               {
-                exact Hin.
+                exact Hin_fast.
               }
             }
             destruct Hprocess_out as [Hslot Hinvoked].
             subst target.
-            rewrite mcp_liveness_get_put_slot_state_eq.
-            exact Hinvoked.
+            eapply
+              mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
+            {
+              exact Hhandler.
+            }
+            {
+              rewrite mcp_liveness_get_put_slot_state_eq.
+              exact Hinvoked.
+            }
           }
           {
             set (st0 := put_slot_state msg_slot slot_state st) in *.
@@ -64391,13 +64545,23 @@ Section McpLivenessProofs.
                  sign_fallback_slot valid_fast_metablock valid_mvba_input
                  try_fallback_metablock me now msg_slot st0)
               as [[outs_phase st_after] sent_phase] eqn:Hphase.
-            inversion Hhandler; subst; clear Hhandler.
-            eapply mcp_liveness_slot_phase_step_output_sets_invoked_any_slot.
+            pose proof
+              (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+                 me msg_slot outs_phase st_after sent_phase
+                 target mb_output Hhandler Hin) as Hin_phase.
+            eapply
+              mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
             {
-              exact Hphase.
+              exact Hhandler.
             }
             {
-              exact Hin.
+              eapply mcp_liveness_slot_phase_step_output_sets_invoked_any_slot.
+              {
+                exact Hphase.
+              }
+              {
+                exact Hin_phase.
+              }
             }
           }
         }
@@ -64411,13 +64575,23 @@ Section McpLivenessProofs.
                sign_fallback_slot valid_fast_metablock valid_mvba_input
                try_fallback_metablock me now msg_slot st0)
             as [[outs_phase st_after] sent_phase] eqn:Hphase.
-          inversion Hhandler; subst; clear Hhandler.
-          eapply mcp_liveness_slot_phase_step_output_sets_invoked_any_slot.
+          pose proof
+            (mcp_liveness_continue_after_chunk_progress_mvba_output_from_initial
+               me msg_slot outs_phase st_after sent_phase
+               target mb_output Hhandler Hin) as Hin_phase.
+          eapply
+            mcp_liveness_continue_after_chunk_progress_preserves_existing_mvba_invoked.
           {
-            exact Hphase.
+            exact Hhandler.
           }
           {
-            exact Hin.
+            eapply mcp_liveness_slot_phase_step_output_sets_invoked_any_slot.
+            {
+              exact Hphase.
+            }
+            {
+              exact Hin_phase.
+            }
           }
         }
       }
@@ -64497,7 +64671,7 @@ Section McpLivenessProofs.
           {
             exfalso.
             eapply
-              mcp_liveness_prefixed_finalize_no_mvba_output.
+              mcp_liveness_prefixed_process_retained_no_mvba_output.
             {
               intros output Houtput.
               eapply
@@ -64797,7 +64971,12 @@ Section McpLivenessProofs.
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
              then slot_state0
-             else record_vote incoming_vote slot_state0) in *.
+             else
+               record_vote incoming_vote
+                 (record_valid_vote_chunks
+                    valid_chunk_message
+                    (decidable.bool_decide (now <= slot_deadline msg_slot))
+                    (vote_message_chunks incoming_vote) slot_state0)) in *.
         assert
           (Hslot_forward :
             mss_mvba_invoked (get_slot_state msg_slot st) = true ->
@@ -65357,7 +65536,12 @@ Section McpLivenessProofs.
           (slot_state :=
              if vote_seen incoming_vote (mss_votes slot_state0)
              then slot_state0
-             else record_vote incoming_vote slot_state0) in *.
+             else
+               record_vote incoming_vote
+                 (record_valid_vote_chunks
+                    valid_chunk_message
+                    (decidable.bool_decide (now <= slot_deadline msg_slot))
+                    (vote_message_chunks incoming_vote) slot_state0)) in *.
         assert
           (Hslot_back :
             mss_mvba_invoked slot_state = true ->
@@ -88048,7 +88232,12 @@ Section McpLivenessProofs.
         (slot_state :=
            if vote_seen incoming_vote (mss_votes slot_state0)
            then slot_state0
-           else record_vote incoming_vote slot_state0) in *.
+           else
+             record_vote incoming_vote
+               (record_valid_vote_chunks
+                  valid_chunk_message
+                  (decidable.bool_decide (now <= slot_deadline msg_slot))
+                  (vote_message_chunks incoming_vote) slot_state0)) in *.
       assert
         (Hslot_state :
           target = msg_slot ->
