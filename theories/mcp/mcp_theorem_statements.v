@@ -1228,7 +1228,8 @@ Section McpTheoremStatements.
     | MMsgCommitVote _
     | MMsgFastCommitQC _ _ _
     | MMsgFallbackCommitVote _
-    | MMsgFallbackCommitQC _ _ _ => True
+    | MMsgFallbackCommitQC _ _ _
+    | MMsgRecoveryBundle _ _ => True
     | MMsgBufferedReplay _ buffered =>
         mcp_buffered_message_vote_provenance_by_time tr t buffered
     end.
