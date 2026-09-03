@@ -36407,6 +36407,66 @@ Section McpLivenessProofs.
       }
     }
     {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      assert
+        (Hst0_vote :
+          mss_own_vote_sent (get_slot_state s st0) =
+          mss_own_vote_sent (get_slot_state s st)).
+      {
+        subst st0.
+        cbn [remember_finalization_certificate].
+        change
+          (mss_own_vote_sent
+             (get_slot_state s
+                (put_slot_state msg_slot
+                   (record_valid_vote_chunks
+                      valid_chunk_message false recovery_chunks
+                      (get_slot_state msg_slot st)) st)) =
+           mss_own_vote_sent (get_slot_state s st)).
+        destruct (decide (s = msg_slot)) as [Heq | Hneq].
+        {
+          subst s.
+          rewrite mcp_liveness_get_put_slot_state_eq.
+          apply mcp_liveness_record_valid_vote_chunks_preserves_own_vote_sent.
+        }
+        rewrite mcp_liveness_get_put_slot_state_neq by exact Hneq.
+        reflexivity.
+      }
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st).
+        {
+          rewrite
+            (mcp_liveness_process_retained_finalization_preserves_own_vote_sent_any_slot
+               recovery_cert s st0 Hhandler) in Hvoted_after.
+          rewrite Hst0_vote in Hvoted_after.
+          rewrite Hnot_voted in Hvoted_after.
+          discriminate.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        rewrite Hst0_vote in Hvoted_after.
+        rewrite Hnot_voted in Hvoted_after.
+        discriminate.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      rewrite Hnot_voted in Hvoted_after.
+      discriminate.
+    }
+    {
       inversion Hhandler; subst; clear Hhandler.
       rewrite Hnot_voted in Hvoted_after.
       discriminate.
@@ -36804,19 +36864,18 @@ Section McpLivenessProofs.
                   msg_slot (commit_vote_entries incoming_commit_vote)
                   fast_cert = true)).
           {
-            assert
-              (Hmessage :
-                (MMsgVote vote : McpMessageT) =
-                retained_finalization_message
-                  (RetainedFastCommitCertificate
-                     msg_slot (commit_vote_entries incoming_commit_vote)
-                     fast_cert)).
-            {
-              eapply
-                mcp_liveness_process_retained_finalization_sent_message_with_prefix;
-                eauto.
-            }
-            discriminate Hmessage.
+            pose proof
+              (mcp_liveness_process_retained_finalization_sent_message_with_prefix
+                 (RetainedFastCommitCertificate
+                    msg_slot (commit_vote_entries incoming_commit_vote)
+                    fast_cert)
+                 (remember_finalization_certificate
+                    (RetainedFastCommitCertificate
+                       msg_slot (commit_vote_entries incoming_commit_vote)
+                       fast_cert)
+                    (put_slot_state msg_slot slot_state st))
+                 dst (MMsgVote vote) Hhandler Hin) as Hmessage.
+            destruct Hmessage as [Hmessage | Hmessage]; discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -36845,16 +36904,12 @@ Section McpLivenessProofs.
              RetainedFastCommitCertificate qc_slot entries cert) in *.
         destruct (active_participating qc_slot st).
         {
-          assert
-            (Hmessage :
-              (MMsgVote vote : McpMessageT) =
-              retained_finalization_message retained).
-          {
-            eapply mcp_liveness_process_retained_finalization_sent_message;
-              eauto.
-          }
+          pose proof
+            (mcp_liveness_process_retained_finalization_sent_message
+               retained (remember_finalization_certificate retained st)
+               dst (MMsgVote vote) Hhandler Hin) as Hmessage.
           subst retained.
-          discriminate Hmessage.
+          destruct Hmessage as [Hmessage | Hmessage]; discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -36960,17 +37015,14 @@ Section McpLivenessProofs.
                valid_commit_vote
                msg_slot entries cert').
           {
-            assert
-              (Hmessage :
-                (MMsgVote vote : McpMessageT) =
-                retained_finalization_message
-                  (RetainedFallbackCommitCertificate
-                     msg_slot entries cert')).
-            {
-              eapply mcp_liveness_process_retained_finalization_sent_message;
-                eauto.
-            }
-            discriminate Hmessage.
+            pose proof
+              (mcp_liveness_process_retained_finalization_sent_message
+                 (RetainedFallbackCommitCertificate msg_slot entries cert')
+                 (remember_finalization_certificate
+                    (RetainedFallbackCommitCertificate msg_slot entries cert')
+                    st0)
+                 dst (MMsgVote vote) Hhandler Hin) as Hmessage.
+            destruct Hmessage as [Hmessage | Hmessage]; discriminate Hmessage.
           }
           {
             inversion Hhandler; subst; clear Hhandler.
@@ -37003,16 +37055,12 @@ Section McpLivenessProofs.
                fallback_qc_slot fallback_entries fallback_cert) in *.
         destruct (active_participating fallback_qc_slot st).
         {
-          assert
-            (Hmessage :
-              (MMsgVote vote : McpMessageT) =
-              retained_finalization_message retained).
-          {
-            eapply mcp_liveness_process_retained_finalization_sent_message;
-              eauto.
-          }
+          pose proof
+            (mcp_liveness_process_retained_finalization_sent_message
+               retained (remember_finalization_certificate retained st)
+               dst (MMsgVote vote) Hhandler Hin) as Hmessage.
           subst retained.
-          discriminate Hmessage.
+          destruct Hmessage as [Hmessage | Hmessage]; discriminate Hmessage.
         }
         {
           inversion Hhandler; subst; clear Hhandler.
@@ -37023,6 +37071,39 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; clear Hhandler.
         contradiction.
       }
+    }
+    {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        destruct (active_participating msg_slot st).
+        {
+          pose proof
+            (mcp_liveness_process_retained_finalization_sent_message
+               recovery_cert st0 dst (MMsgVote vote) Hhandler Hin) as Hmessage.
+          destruct Hmessage as [Hmessage | Hmessage].
+          { destruct recovery_cert; discriminate Hmessage. }
+          discriminate Hmessage.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        contradiction.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      contradiction.
     }
     {
       inversion Hhandler; subst; clear Hhandler.
