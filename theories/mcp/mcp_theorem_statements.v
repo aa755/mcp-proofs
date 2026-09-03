@@ -1215,12 +1215,15 @@ Section McpTheoremStatements.
           In (proposer, evidence) (fallback_vote_evidence vote) ->
           mcp_evidence_vote_provenance_by_time
             tr t (fallback_vote_slot vote) evidence
+    | MMsgCommit s mb cert =>
+        valid_mvba_input mb = true ->
+        valid_mvba_certificate mb cert = true ->
+        mcp_metablock_vote_provenance_by_time tr t s mb
     | MMsgChunk _
     | MMsgCommitVote _
     | MMsgFastCommitQC _ _ _
     | MMsgFallbackCommitVote _
-    | MMsgFallbackCommitQC _ _ _
-    | MMsgShareRelease _ _ _ => True
+    | MMsgFallbackCommitQC _ _ _ => True
     | MMsgBufferedReplay _ buffered =>
         mcp_buffered_message_vote_provenance_by_time tr t buffered
     end.
@@ -1737,7 +1740,7 @@ Section McpTheoremStatements.
         valid_commit_vote v
           (mkCommitVoteRecord
              s v entries (sign_commit_entries v s entries)
-             None) = true;
+             (decrypt_share v s)) = true;
     (**
       Fallback votes actually emitted by honest handlers pass the abstract
       fallback verifier.  Unlike the former arbitrary-state premise, this does
