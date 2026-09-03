@@ -31770,6 +31770,54 @@ Section McpLivenessProofs.
       }
     }
     {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        assert
+          (Husable_st0 :
+            usable_fast_metablock_state target_slot
+              (get_slot_state target_slot st0)).
+        {
+          subst st0.
+          cbn [remember_finalization_certificate].
+          eapply mcp_liveness_put_slot_state_preserves_usable_fast_state.
+          {
+            intro Heq.
+            subst target_slot.
+            apply
+              mcp_liveness_record_valid_vote_chunks_preserves_usable_fast_state.
+            exact Husable.
+          }
+          exact Husable.
+        }
+        destruct (active_participating msg_slot st).
+        {
+          eapply
+            mcp_liveness_process_retained_finalization_preserves_usable_fast_state_any_slot.
+          { exact Hhandler. }
+          exact Husable_st0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Husable_st0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Husable.
+    }
+    {
       inversion Hhandler; subst; clear Hhandler.
       exact Husable.
     }
@@ -32490,6 +32538,54 @@ Section McpLivenessProofs.
         inversion Hhandler; subst; clear Hhandler.
         exact Hreflected.
       }
+    }
+    {
+      set (msg_slot := retained_finalization_slot recovery_cert) in *.
+      set
+        (st0 :=
+           remember_finalization_certificate recovery_cert
+             (put_slot_state msg_slot
+                (record_valid_vote_chunks
+                   valid_chunk_message false recovery_chunks
+                   (get_slot_state msg_slot st)) st)) in *.
+      destruct
+        (decidable.bool_decide
+           (recovery_bundle_valid
+              validators sign_fallback_entry sign_commit_entries
+              valid_chunk_message valid_commit_vote
+              valid_fast_commit_certificate recovery_cert recovery_chunks = true /\
+            slot_finalized msg_slot st = false /\
+            slot_skipped msg_slot st = false)).
+      {
+        assert
+          (Hreflected_st0 :
+            fallback_path_has_own_vote me target_slot
+              (get_slot_state target_slot st0)).
+        {
+          subst st0.
+          cbn [remember_finalization_certificate].
+          eapply
+            mcp_liveness_put_slot_state_preserves_fallback_path_has_own_vote.
+          {
+            intro Heq.
+            subst target_slot.
+            apply mcp_liveness_record_valid_vote_chunks_preserves_fallback_path.
+            exact Hreflected.
+          }
+          exact Hreflected.
+        }
+        destruct (active_participating msg_slot st).
+        {
+          eapply
+            mcp_liveness_process_retained_finalization_preserves_fallback_path_any_slot.
+          { exact Hhandler. }
+          exact Hreflected_st0.
+        }
+        inversion Hhandler; subst; clear Hhandler.
+        exact Hreflected_st0.
+      }
+      inversion Hhandler; subst; clear Hhandler.
+      exact Hreflected.
     }
     {
       inversion Hhandler; subst; clear Hhandler.
