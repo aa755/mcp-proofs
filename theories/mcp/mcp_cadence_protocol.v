@@ -898,8 +898,8 @@ Section McpCadenceProtocol.
                valid_fast_commit_certificate cert
           then
             let '(outputs, chorus'', sent) :=
-              finalize_retained_certificate_and_release
-                validators decrypt_share recover_proposals me cert chorus' in
+              finalize_retained_certificate
+                validators recover_proposals cert chorus' in
             (MOutputOpened s :: outputs,
              chorus'',
              sent,
