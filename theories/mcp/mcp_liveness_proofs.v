@@ -64729,7 +64729,7 @@ Section McpLivenessProofs.
         {
           exfalso.
           eapply
-            mcp_liveness_finalize_retained_certificate_no_mvba_output.
+            mcp_liveness_process_retained_finalization_no_mvba_output.
           {
             exact Hhandler.
           }
@@ -64829,7 +64829,7 @@ Section McpLivenessProofs.
           {
             exfalso.
             eapply
-              mcp_liveness_finalize_retained_certificate_no_mvba_output.
+              mcp_liveness_process_retained_finalization_no_mvba_output.
             {
               exact Hhandler.
             }
@@ -64870,7 +64870,7 @@ Section McpLivenessProofs.
         {
           exfalso.
           eapply
-            mcp_liveness_finalize_retained_certificate_no_mvba_output.
+            mcp_liveness_process_retained_finalization_no_mvba_output.
           {
             exact Hhandler.
           }
