@@ -56958,20 +56958,36 @@ Section McpLivenessProofs.
             eqn:Hretained_valid.
           {
             destruct
-              (@finalize_retained_certificate
-                 Validator Payload Root Chunk MerkleProof Share Sig
-                 FastCommitCert MvbaCert _
-                 validators recover_proposals retained opened_state)
-              as [[finalization_outputs finalization_state]
-                  finalization_sent] eqn:Hfinalize.
-            intros Hhandler Hretained.
-            inversion Hhandler; subst outs st' sent; clear Hhandler.
-            eapply
-              mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector.
+              (retained_finalization_recovery_ready
+                 validators sign_fallback_entry sign_commit_entries
+                 valid_commit_vote valid_fast_commit_certificate
+                 retained opened_state)
+              eqn:Hrecovery_ready.
             {
-              exact Hfinalize.
+              destruct
+                (@finalize_retained_certificate
+                   Validator Payload Root Chunk MerkleProof Share Sig
+                   FastCommitCert MvbaCert _
+                   validators recover_proposals retained opened_state)
+                as [[finalization_outputs finalization_state]
+                    finalization_sent] eqn:Hfinalize.
+              intros Hhandler Hretained.
+              inversion Hhandler; subst outs st' sent; clear Hhandler.
+              eapply
+                mcp_liveness_finalize_retained_certificate_retains_old_finalized_vector.
+              {
+                exact Hfinalize.
+              }
+              {
+                subst opened_state.
+                apply
+                  mcp_liveness_open_slot_and_skip_lower_retains_finalized_vector.
+                exact Hretained.
+              }
             }
             {
+              intros Hhandler Hretained.
+              inversion Hhandler; subst outs st' sent; clear Hhandler.
               subst opened_state.
               apply
                 mcp_liveness_open_slot_and_skip_lower_retains_finalized_vector.
